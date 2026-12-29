@@ -245,7 +245,11 @@ pub fn scenes_on(mut s: ScenesState, move msg: ScenesMsg, ev: web.Event, mut cmd
 }
 
 pub fn scenes_notify(mut s: ScenesState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<ScenesMsg>) -> bool {
-    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return s.sheet.turns() }
+    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else {
+        // When the sheet gives its cells back because nobody sees it, the two screens do so too.
+        if s.sheet.ink.w <= 8 && s.hers.w > 8 { s.hers = press.Print.new(8, 8); s.bens = press.Print.new(8, 8); s.tones = [] }
+        return s.sheet.turns()
+    }
     s.owed += dt * 60.0
     let new = false
     while s.owed >= 1.0 {
