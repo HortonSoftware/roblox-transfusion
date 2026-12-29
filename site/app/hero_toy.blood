@@ -134,15 +134,8 @@ pub fn Toy.rest(mut t: Toy) {
 /// Where the stud of the brick is into which the bag runs, in pixels: the middle of its upper side.
 pub fn Toy.stud(t: Toy) -> (f32, f32) { ((t.plug() + 0.5) * t.size, t.high - t.size * bricks.FOOT - 1.8 * t.size) }
 
-/// Draws the bricks: those farther from the eye first, lifted ones last.
 pub fn Toy.print(mut t: Toy) {
     let (x, y) = (t.look.0.x - 0.5, t.look.1.x - 0.5)
     let gaze = if t.narrow { bricks.Gaze { x: 4.2 + x * 2.0, y: 7.6 - y * 1.6, shine: x * 0.3 } } else { bricks.Gaze { x: 7.4 + x * 3.4, y: 6.6 - y * 1.8, shine: x * 0.35 } }
-    t.wall.begin(gaze)
-    for lifted in [false, true] { for i in 0..t.all.len() { let b = t.all[i].b; if (b.out > 0.01) == lifted { t.wall.put(b, t.covered(b)) } } }
-}
-/// Whether another brick lies on it, so that nobody sees its upper side.
-priv fn Toy.covered(t: Toy, b: bricks.Brick) -> bool {
-    for q in t.all { if q.b.row == b.row + 1.0 && q.b.col == b.col { return q.b.up == 0.0 && q.b.out == 0.0 && q.b.roll == 0.0 } }
-    false
+    t.wall.draw([q.b for q in t.all], gaze)
 }

@@ -30,8 +30,8 @@ priv const LETTER_HIGH: f32 = 1.13
 priv const FIELD_WIDE: u64 = FINE + 2
 priv const FIELD_ROWS: u64 = 122
 
-/// A letter as a field: how far each place of the brick's front lies inside of it, in widths of the brick; below 0 outside.
-pub struct Field { priv far: Vec<f32>, pub left: f32, pub right: f32 }
+/// A letter as a field: how far each place of the front lies inside of it, in widths of the brick, below 0 outside; and how light falls on its rim.
+pub struct Field { priv far: Vec<f32>, priv slope: Vec<f32> }
 
 /// The lines around a letter: from, to, in the brick's own measure.
 priv struct Rim { x0: f32, y0: f32, x1: f32, y1: f32 }
@@ -95,8 +95,6 @@ priv fn rims(letter: u8) -> Vec<Rim> {
 pub fn Field.new(letter: u8) -> Field {
     let rims = rims(letter)
     let far = Vec.with_capacity<f32>(FIELD_WIDE * FIELD_ROWS)
-    let (left, right) = (1.0f32, 0.0f32)
-    for r in rims { left = std.f32.min(left, r.x0); right = std.f32.max(right, r.x0) }
     for row in 0..FIELD_ROWS {
         for col in 0..FIELD_WIDE {
             let (x, y) = (col.to_f32() / FINE.to_f32(), row.to_f32() / FINE.to_f32())
@@ -114,7 +112,20 @@ pub fn Field.new(letter: u8) -> Field {
             far.push(if inside { d } else { -d })
         }
     }
-    Field { far, left, right }
+    let f = Field { far, slope: Vec.filled<f32>(FIELD_WIDE * FIELD_ROWS, 0.0) }
+    for row in 0..FIELD_ROWS {
+        for col in 0..FIELD_WIDE {
+            let (x, y) = (col.to_f32() / FINE.to_f32(), row.to_f32() / FINE.to_f32())
+            f.slope[row * FIELD_WIDE + col] = ((f.at(x + 0.02, y) - f.at(x - 0.02, y)) * SUN.x + (f.at(x, y + 0.02) - f.at(x, y - 0.02)) * SUN.y) / 0.034
+        }
+    }
+    f
+}
+/// How much a slope into the letter looks to the light there, near the letter's rim: -1 to 1.
+@inline(always)
+pub fn Field.lit(f: Field, x: f32, y: f32) -> f32 {
+    let (i, j) = ((std.f32.clamp(x, 0.0, 1.0) * FINE.to_f32() + 0.5).to_u64(), (std.f32.clamp(y, 0.0, HIGH) * FINE.to_f32() + 0.5).to_u64())
+    f.slope[j * FIELD_WIDE + i]
 }
 
 /// How far a place of the brick's front lies inside of the letter.
