@@ -14,6 +14,7 @@ fn Models.card(mut m: Models, wide: u64, high: u64) -> dots.Screen {
     let one = bricks.across(false) / (wide.to_f32() - 2.0 * CARD_SIDE)
     let all = [bricks.Brick { col: b.col + CARD_SIDE * one, level: bricks.REST, ..b } for b in bricks.name(false)]
     let wall = bricks.Wall.new()
+    while wall.learn() {}
     wall.lay(cols, rows, wide.to_f32() * one, all)
     wall.draw(all, bricks.gaze(false, 0.0, 0.0))
     let laid = wall.finish()
