@@ -2,13 +2,13 @@
 -- The build puts in front of it all printed files as one, with `need`, a `Vector3`, which plain Luau has not, and `NAME`, the game's name.
 local code, places = need("border"), need("game_places")
 
--- A number as short as it can be. JSON has no NaN and nothing without an end.
+-- A number as short as it can be. JSON knows neither NaN nor infinity.
 local function number(v)
 	if v ~= v or math.abs(v) == math.huge then return "null" end
 	-- `+ 0`, for -0 is 0
 	return (string.gsub(tostring(v + 0), "e([+-])0", "e%1"))
 end
--- A `Vector3` has places for nine digits, and shows more of them that say nothing.
+-- A `Vector3` holds nine digits at most; what stands behind them says nothing.
 local function digits(v) return number(tonumber(string.format("%.9g", v))) end
 local function json(v)
 	local t = type(v)

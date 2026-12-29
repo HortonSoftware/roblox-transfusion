@@ -116,6 +116,6 @@ test "letters are counted as Studio counts them" {
 }
 test "a plant is a name and two texts" {
     assert plant_of("-- plant Off: \"a\\tb\" => \"\\\"c\\\"\"")? is .Some(p) && p.name == "Off" && p.old == "a\tb" && p.now == "\"c\""
-    assert plant_of("-- plant is what one does with a tree")?.is_none() && plant_of("local x = 1")?.is_none()
+    for other in ["local x = 1", "-- plant a tree: \"a\" => \"b\"", "-- plant Off: \"a\" => \"b\" and so on"] { assert plant_of(other)?.is_none() }
     assert (try plant_of("-- plant Off: \"\\d\" => \"x\"")).is_err()
 }
