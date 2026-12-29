@@ -17,6 +17,8 @@ pub fn row(w: World, id: u64, mut out: Vec<Rec>) { Place.rows(w, .Player(id), mu
 /// A step: what the players ask for, then the rules. False when one stopped with a mistake: take everything in again
 /// from the instances and call it once more, and it is left out; `stopped` says which and why.
 pub fn run(mut w: World, step: Step, mut stopped: Vec<Stop>) -> bool { one_step(mut w, step, mut stopped) }
+/// One picture on a device: the rules that only draw. What they bent stands in the `drawn` of the world.
+pub fn draw(mut w: World, frame: Frame, mut stopped: Vec<Stop>) { one_picture(mut w, frame, mut stopped) }
 pub fn rules() -> Vec<str> { Game.rules<World>() }
 pub fn asks() -> Vec<str> { Game.asks<World>() }
 pub fn screen_kinds() -> Vec<Kind> { Game.screen_kinds<World>() }

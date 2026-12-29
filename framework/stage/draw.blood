@@ -1,0 +1,49 @@
+//! Pictures: what a device draws between two steps. Nothing is drawn in a test that does not ask for it.
+
+const PICTURES_A_SECOND: f64 = 60.0
+
+/// Lets time pass like `run`, and meanwhile the device of this player draws 60 pictures a second.
+pub fn Stage.draw<G: Place + Game>(mut s: Stage<G>, p: u64, seconds: f64) needs { std.test.Asserts } {
+    let (steps, each) = ((seconds * s.hz.to_f64() + 0.5).to_u32(), (PICTURES_A_SECOND / s.hz.to_f64()).to_u32())
+    for _ in 0u32..steps {
+        let before: Vec<Moving> = []
+        Place.bodies(s.devices[p].place, mut before)
+        s.tick()
+        for n in 0u32..each { s.picture(p, before, (n + 1).to_f64() / each.to_f64(), n.to_f64() / PICTURES_A_SECOND, 1.0 / PICTURES_A_SECOND) }
+    }
+}
+/// One picture, `after` so many seconds of the last step. Bodies are drawn on the way from where they stood `before` that step, and this is how much
+/// of it they have behind them.
+fn Stage.picture<G: Place + Game>(mut s: Stage<G>, p: u64, before: Vec<Moving>, way: f64, after: f64, dt: f64) needs { std.test.Asserts } {
+    let step = Step { now: s.device_now() + after, dt: 1.0 / s.hz.to_f64(), hands: s.hands_of([]), started: s.started }
+    let frame = Frame { step, dt, me: s.devices[p].who, eye: s.devices[p].at() }
+    let now: Vec<Moving> = []
+    Place.bodies(s.devices[p].place, mut now)
+    let drawn = [Moving { id: m.id, mine: m.mine, riders: m.riders.clone(), body: m.on_its_way(before, way) } for m in now]
+    let (from, back) = (0u64, 0u64)
+    Place.moved(mut s.devices[p].place, drawn, mut from)
+    one_picture(mut s.devices[p].place, frame, mut s.devices[p].stopped)
+    Place.moved(mut s.devices[p].place, now, mut back)
+    s.none_stopped()
+}
+priv fn Moving.on_its_way(m: Moving, before: Vec<Moving>, way: f64) -> Body {
+    let body = m.body
+    let .Some(was) = before.find({ b => b.id == m.id }) else { return body }
+    body.at = was.body.at.add(body.at.sub(was.body.at).mul(way))
+    body.facing = was.body.facing.add(body.facing.sub(was.body.facing).mul(way)).unit()
+    body
+}
+/// How a joint of a thing was bent last on the device of this player: `s.joint(ada, "Crane", "Bucket").nod`.
+pub fn Stage.joint<G: Place + Game>(s: Stage<G>, p: u64, thing: str, name: str) -> Joint needs { std.test.Asserts } {
+    let (rows, all) = (Vec.new<Rec>(), Vec.new<Bent>())
+    Place.rows(s.devices[p].place, .At(thing.clone()), mut rows)
+    for r in rows { all.append_move(Game.joints(s.devices[p].place, r.id)) }
+    for b in all { if b.name == name { return Joint { nod: b.nod, spin: b.spin, lean: b.lean, shift: b.shift } } }
+    std.test.fail_msg("no rule has set the joint `$name` of `$thing` here; set are: ${listing([b.name.clone() for b in all])}")
+    Joint {}
+}
+/// Now and then every device draws a picture, so that people who play as they like find a mistake there too.
+fn Stage.glance<G: Place + Game>(mut s: Stage<G>) needs { std.test.Asserts } {
+    if s.step % 10 != 0 || Game.draws<G>().is_empty() { return }
+    for p in 0..s.devices.len() { if s.devices[p].on && s.devices[p].inside { s.picture(p, [], 1.0, 0.0, 0.1) } }
+}

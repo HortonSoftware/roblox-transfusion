@@ -1,0 +1,172 @@
+/// Rules that only draw: `frame: Frame` in the head in place of `step: Step`. What such a rule may take, and the code that runs it.
+namespace weave
+
+fn Func.draws(f: Func) -> bool { f.params.any({ p => p.ty == "Frame" }) }
+/// The kinds of things that it draws: the one that it is about, every kind that has the parts it takes, or the only one of a kind.
+fn drawn_by(f: Func, k: Kinds) -> Vec<str> {
+    if f.one() is .Some(one) { return [one] }
+    if !f.having.is_empty() { return f.having.clone() }
+    if f.params.find({ p => k.lone(p.ty) }) is .Some(p) { [p.ty.clone()] } else { [] }
+}
+/// What a device remembers of each thing for this rule: a struct of the game that is no thing, no part of one and no class of Roblox.
+fn Param.is_memory(p: Param, k: Kinds) -> bool { p.changes && k.find(p.ty).is_some() && !k.is_kind(p.ty) && !k.is_part(p.ty) }
+/// How it begins: `looks.Swing.new()`, or `looks.Swing {}`.
+fn begun(ty: str, g: Game) -> str { if has_new(ty, g) { "$ty.new()" } else { "$ty {}" } }
+fn has_new(ty: str, g: Game) -> bool {
+    g.pages.any { p => methods_in(p).any({ f => f.name == "new" && f.params.is_empty() && in_full(f.ns, p.ns, long_names(g.kinds.types)) == ty }) }
+}
+/// The line makes the `new` with which a device begins what a rule remembers.
+fn begins_memory(g: Game, p: Page, l: Line) -> bool {
+    g.of(.Draw).any { f => f.params.any { q => q.is_memory(g.kinds) && l.text.starts_with("fn ${short(q.ty)}.new()") } }
+}
+/// The fields of a struct that have no value to begin with.
+fn Type.empty_fields(t: Type) -> Vec<str> {
+    let left = without_notes(t.body[1..std.num.max(t.body.len(), 2) - 1].clone()).replace("\n", ",")
+    [word_at(f, if f.starts_with("priv ") { 5 } else { 0 }) for f in split(left) if !f.contains("=")]
+}
+
+fn check_draws(g: Game, mut wrong: Wrong) {
+    let k = g.kinds
+    for f in g.of(.Draw) {
+        let me = "`${f.full()}`"
+        if f.ret != "" || !f.fails.is_empty() {
+            wrong.add(f.place(), ["$me only draws, and nobody takes what it gives back or refuses; leave that out"])
+        }
+        for p in f.params { check_drawn_with(g, f, p, mut wrong) }
+        if !(f.params.any { p => p.ty == "Joints" && p.changes }) {
+            wrong.add(f.place(), ["nothing would come of $me: a rule that draws bends the joints of a thing, so take `mut joints: Joints`"])
+        }
+        let kinds = drawn_by(f, k)
+        if kinds.is_empty() && parts_of(f, k).is_empty() {
+            wrong.add(f.place(), ["nothing says whose joints $me bends; take one thing, `door: Door`, or parts of one, `body: Body`"])
+        }
+        for kind in kinds {
+            if !k.fields(kind, "Body").is_empty() { continue }
+            wrong.add(f.place(), ["$me would draw a `$kind`, which has no `Body` and so stands nowhere; write `body: Body` into it"])
+        }
+    }
+}
+/// One parameter of a rule that draws.
+fn check_drawn_with(g: Game, f: Func, p: Param, mut wrong: Wrong) {
+    let k = g.kinds
+    let me = "`${f.full()}`"
+    if p.ty == "Frame" || p.ty == "Joints" { return }
+    if p.ty == "Step" {
+        wrong.add(f.place(), ["$me draws, and the step is in its frame: leave out `${p.name}: Step` and write `frame.step`"])
+        return
+    }
+    if k.is_kind(p.kind()) || k.is_part(p.ty) || every(p.ty).is_some() {
+        if !p.changes { return }
+        wrong.add(f.place(), [
+            "$me only draws, and a rule that draws changes nothing of the game: take `${p.name}: ${p.ty}` without `mut`."
+            "What the game should know of is for a rule with `step: Step`"
+        ])
+        return
+    }
+    let .Some(t) = k.find(p.ty) else {
+        wrong.add(f.place(), [
+            "$me draws, and such a rule takes things, `Things<..>`, parts, `Every<..>` of a part, `frame: Frame`, `mut joints: Joints`, and a"
+            "`pub struct` of the game to remember something in; there is no `${p.ty}` to give it (`${p.name}`)"
+        ])
+        return
+    }
+    if !p.changes {
+        wrong.add(f.place(), ["`${p.name}: ${p.ty}` is what $me remembers of each thing, and it would never change: take `mut ${p.name}: ${p.ty}`"])
+        return
+    }
+    let empty = t.empty_fields()
+    if empty.is_empty() || has_new(p.ty, g) { return }
+    let fields = std.text.join(["`$x`" for x in empty], ", ")
+    wrong.add(t.place(), [
+        "a device begins a `${p.ty}` for each thing by itself, for $me, and nothing says with which $fields; give each a value, `x: f64 = 0.0`,"
+        "or write `fn ${short(p.ty)}.new() -> ${short(p.ty)}`"
+    ])
+}
+
+/// What only a device has: the joints of each thing of a kind, and what each rule remembers of it. Nothing in a game without such rules.
+fn write_drawn(g: Game) -> str {
+    let k = g.kinds
+    let (joints, own): (Vec<str>, Vec<str>) = ([], [])
+    for f in g.of(.Draw) {
+        for kind in drawn_by(f, k) {
+            let line = "    ${k.field(kind)}: Memory<Joints> = Memory {}"
+            if !joints.contains(line) { joints.push(line) }
+            for p in f.params { if p.is_memory(k) { own.push("    ${memory_of(f, p, kind, k)}: Memory<${p.ty}> = Memory {}") } }
+        }
+    }
+    joints.append_move(own)
+    if joints.is_empty() { return "" }
+    """
+
+    /// What only a device has, to draw with: how the joints of its things are bent, and what a rule remembers of each.
+    pub struct Drawn {
+    ${lines(joints)}
+    }
+
+    """
+}
+fn memory_of(f: Func, p: Param, kind: str, k: Kinds) -> str { "${f.ns}_${f.name}_${p.name}_${k.field(kind)}" }
+
+fn write_draw(f: Func, g: Game) -> str {
+    let k = g.kinds
+    let (takes, runs) = (heads(f, k), Vec.new<str>())
+    for kind in drawn_by(f, k) {
+        let all = "all_${k.field(kind)}"
+        if k.lone(kind) {
+            takes.push("${k.handed(kind)}_at: Placed")
+            runs.push("    let $all = Things.only(${k.handed(kind)}.clone(), ${k.handed(kind)}_at)")
+        }
+        runs.push("    drawn.${k.field(kind)}.keep($all, { => Joints.new() })")
+        for p in f.params { if p.is_memory(k) { runs.push("    drawn.${memory_of(f, p, kind, k)}.keep($all, { => ${begun(p.ty, g)} })") } }
+        let gets = commas([drawn_with(f, i, kind, k) for i in 0..f.params.len()])
+        runs.push("    for i in 0..$all.all().len() { if $all.draws(i, frame) { ${f.full()}($gets) } }")
+    }
+    takes.append_move(["mut drawn: Drawn", "frame: Frame"])
+    """
+
+    fn draw_${f.ns}_${f.name}(${commas(takes)}) {
+    ${lines(runs)}
+    }
+
+    """
+}
+/// What it gets for its parameter `i` when it is at the thing `i` of its kind.
+fn drawn_with(f: Func, i: u64, kind: str, k: Kinds) -> str {
+    let (p, it) = (f.params[i].clone(), "all_${k.field(kind)}.all()[i]")
+    if p.ty == "Frame" { return "frame" }
+    if p.ty == "Joints" { return "mut drawn.${k.field(kind)}.its[i]" }
+    if p.is_memory(k) { return "mut drawn.${memory_of(f, p, kind, k)}.its[i]" }
+    if f.about == .Some(i) { return it }
+    given(f, i, Whose { name: it, kind: kind.clone() }, k)
+}
+/// The part of `impl Game` for the rules that draw; nothing in a game that has none.
+fn write_drawing(g: Game) -> str {
+    let k = g.kinds
+    let all = g.of(.Draw)
+    if all.is_empty() { return "" }
+    let (draws, joints): (Vec<str>, Vec<str>) = ([], [])
+    for i in 0..all.len() {
+        let kinds = drawn_by(all[i], k)
+        let ats = std.text.join(["w.${k.field(kind)}_at, " for kind in kinds if k.lone(kind)], "")
+        draws.push("            $i => ${in_a_block(on_world(all[i], k, "draw", "${ats}mut w.drawn, frame"))}")
+        for kind in kinds {
+            let line = "        joints_of(w.drawn.${k.field(kind)}, id, mut out)"
+            if !joints.contains(line) { joints.push(line) }
+        }
+    }
+    """
+        fn draws() -> Vec<str> { [${commas(["\"${f.full()}\"" for f in all])}] }
+        fn draw(mut w: Self, rule: u32, frame: Frame) {
+            match rule {
+    ${lines(draws)}
+                _ => {}
+            }
+        }
+        fn joints(w: Self, id: u64) -> Vec<Bent> {
+            let out: Vec<Bent> = []
+    ${lines(joints)}
+            out
+        }
+
+    """
+}

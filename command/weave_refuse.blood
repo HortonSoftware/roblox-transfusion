@@ -13,6 +13,7 @@ fn refusals(g: Game) -> Vec<str> {
     check_tools(g, mut wrong)
     check_kinds(g, mut wrong)
     check_roles(g, mut wrong)
+    check_draws(g, mut wrong)
     check_attributes(g, mut wrong)
     check_refusals(g, mut wrong)
     check_methods(g, mut wrong)
@@ -91,6 +92,10 @@ fn check_roles(g: Game, mut wrong: Wrong) {
     let k = g.kinds
     for f in g.fns {
         if f.role.is_some() { continue }
+        if f.params.any({ p => p.ty == "Joints" }) {
+            wrong.add(f.place(), ["`${f.full()}` bends joints, and nothing says when; a rule that draws takes `frame: Frame`"])
+            continue
+        }
         wrong.add(f.place(), [
             "`${f.full()}` is `pub`, but nothing says when it runs. An ask starts with `by: ${k.player}` and `fails { No }`;"
             "a rule takes `step: Step` and gives nothing back; a scene starts with `mut s: Story<World>` and `fails { Later }`;"
@@ -107,6 +112,10 @@ fn check_roles(g: Game, mut wrong: Wrong) {
         for p in f.wants() {
             let of_all = every(p.ty) is .Some(part) && k.is_part(part)
             if p.ty == "Step" || k.is_kind(p.ty) || table(p.ty).is_some() || k.is_part(p.ty) || of_all { continue }
+            if p.ty == "Joints" {
+                wrong.add(f.place(), ["`${f.full()}` is $what, and joints are bent for each picture, by a rule with `frame: Frame` that only draws"])
+                continue
+            }
             wrong.add(f.place(), [
                 "`${f.full()}` is $what, and $what takes things, `Things<..>`, parts, `Every<..>` of a part and `step: Step`;"
                 "there is no `${p.ty}` to give it (`${p.name}`)"
@@ -244,7 +253,9 @@ fn check_places(g: Game, mut wrong: Wrong) {
 
 /// A rule is run by the build and by nobody else.
 fn check_calls(g: Game, mut wrong: Wrong) {
-    for f in g.of(.Rule) {
+    let all = g.of(.Rule)
+    all.append_move(g.of(.Draw))
+    for f in all {
         let short = "${f.name}("
         let whole = "${f.full()}("
         let made = "fn $short"
@@ -253,10 +264,17 @@ fn check_calls(g: Game, mut wrong: Wrong) {
             for l in p.lines {
                 let here = p.name == f.file && calls(l.text, short) && !l.text.contains(made)
                 if !here && !calls(l.text, whole) { continue }
-                wrong.add(p.place(l.at), [
-                    "`${f.full()}` takes a `Step` and only things, so it is a rule and runs by itself in every step;"
-                    "do not call it, or let it take what it needs of the step, `step.now`"
-                ])
+                wrong.add(p.place(l.at), if f.draws() {
+                    [
+                        "`${f.full()}` takes a `Frame`, so it is a rule that draws and runs by itself before each picture;"
+                        "do not call it, or let it take what it needs of the frame, `frame.dt`"
+                    ]
+                } else {
+                    [
+                        "`${f.full()}` takes a `Step` and only things, so it is a rule and runs by itself in every step;"
+                        "do not call it, or let it take what it needs of the step, `step.now`"
+                    ]
+                })
             }
         }
     }
@@ -275,9 +293,9 @@ fn check_parts(g: Game, lacking: Vec<str>, mut wrong: Wrong) {
     let k = g.kinds
     for f in g.fns {
         let parts = parts_of(f, k)
-        if parts.is_empty() || !(f.role is .Some(.Rule) | .Some(.Law)) { continue }
+        if parts.is_empty() || !(f.role is .Some(.Rule) | .Some(.Draw) | .Some(.Law)) { continue }
         let names = std.text.join(["`${p.ty}`" for p in parts], " and ")
-        let goes = if f.role is .Some(.Rule) { "runs for" } else { "looks at" }
+        let goes = if f.role is .Some(.Law) { "looks at" } else { "runs for" }
         if f.one() is .Some(one) {
             wrong.add(f.place(), [
                 "`${f.full()}` is about one `$one` and takes $names too, and nothing says whose; take `Things<$one>`,"
@@ -380,7 +398,7 @@ fn check_helpers(g: Game, mut wrong: Wrong) {
     for p in g.pages {
         for l in p.lines {
             let .Some(name) = helper(l.text) else { continue }
-            if is_used(everything, name) { continue }
+            if is_used(everything, name) || (name == "new" && begins_memory(g, p, l)) { continue }
             wrong.add(p.place(l.at), ["nothing calls `$name`. If the build should run it, as an ask, a rule, a scene or a law, write `pub fn`"])
         }
     }
@@ -419,6 +437,7 @@ fn check_looks(g: Game, mut wrong: Wrong) {
 fn check_one_and_all(g: Game, mut wrong: Wrong) {
     for f in g.fns {
         let .Some(one) = f.one() else { continue }
+        if f.role is .Some(.Draw) { continue }
         for p in f.params {
             if !p.changes || !(table(p.ty) is .Some(kind) && kind == one) { continue }
             wrong.add(f.place(), [

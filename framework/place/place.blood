@@ -39,6 +39,11 @@ pub trait Game {
     fn upgrade(from: u32, mut old: Saved);
     /// What a `ProceduralModel` of the place is made of. The engine calls it in Edit whenever a slider moves.
     fn grow(model: Rec, mut out: Vec<Rec>);
+    /// The rules that only draw, on every device, and one of them for all that this device has. Most games have none.
+    fn draws() -> Vec<str> { [] }
+    fn draw(mut _t: Self, _rule: u32, _frame: Frame) {}
+    /// How they bent the joints of the thing with this number.
+    fn joints(_t: Self, _id: u64) -> Vec<Bent> { [] }
 }
 
 /// Something that happened to a thing, as a player's device saw it: `Mech.Swung`, `Kaiju.Roaring`.

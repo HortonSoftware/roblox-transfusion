@@ -47,7 +47,7 @@ fn Kinds.is_ahead(k: Kinds, kind: str) -> bool {
 }
 fn Func.runs_on_device(f: Func, k: Kinds) -> bool {
     match f.role {
-        .Some(.Ask) | .Some(.Screen) => true
+        .Some(.Ask) | .Some(.Screen) | .Some(.Draw) => true
         .Some(.Rule) => needs_of(f, k).any({ n => n.changes && k.is_ahead(n.kind) })
         _ => false
     }
