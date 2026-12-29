@@ -44,6 +44,14 @@ fn check_draws(g: Game, mut wrong: Wrong) {
         if !(f.params.any { p => p.ty == "Joints" && p.changes }) {
             wrong.add(f.place(), ["nothing would come of $me: a rule that draws bends the joints of a thing, so take `mut joints: Joints`"])
         }
+        if page_of(g.pages, f.file) is .Some(p) {
+            for at in found(p.text, f, ".just(") {
+                wrong.add(p.place(at), [
+                    "`.just(..)` is true for one step, and a picture can miss that step or see it twice; look at `.ago(frame.step)`, and remember in"
+                    "a `mut` struct of your own what you have seen"
+                ])
+            }
+        }
         let kinds = drawn_by(f, k)
         if kinds.is_empty() && parts_of(f, k).is_empty() {
             wrong.add(f.place(), ["nothing says whose joints $me bends; take one thing, `door: Door`, or parts of one, `body: Body`"])

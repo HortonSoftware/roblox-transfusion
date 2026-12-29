@@ -51,7 +51,8 @@ test "weave: what a rule that draws may not take is said with what to write" {
         ("frame: Frame", "step: Step", "by a rule with `frame: Frame` that only draws")
         (", frame: Frame", "", "`lamp.hang` bends joints, and nothing says when; a rule that draws takes `frame: Frame`")
         ("pub fn", "@derive(Cell) pub struct Desk { panel: Frame }\npub fn", "write `panel: Panel`, and above it")
-        ("pub fn", "$RICH\npub fn", "`lamp.rich` runs on a player's device, and what others keep does not come there: `p.kept` is as on their first day")
+        ("+= frame.dt", "= if lamp.on.just(frame.step) { 1.0 } else { 0.0 }", "look at `.ago(frame.step)`, and remember in a `mut` struct")
+        ("pub fn", "$RICH\npub fn", "runs on a player's device, and what others keep does not come there: `p.kept` is as on their first day")
     ]
     provide { std.sys.MemFs } {
         assert refused(CHAIN)? == ""
