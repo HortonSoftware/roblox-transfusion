@@ -30,9 +30,9 @@ and the count is there again on the next server.
 
 ## What you need
 
-Windows 10 or 11 on a processor with AVX2, [git](https://git-scm.com) and [Blood](https://github.com/anomalyco/blood). The commands here
-are a program in Blood, which Blood builds before it runs it. For that it needs clang, with `clang.exe` on the PATH or named in
-`BLOOD_CC`, and Microsoft's C++ build tools, and then a new terminal:
+Windows 10 or 11 on a processor with AVX2, [git](https://git-scm.com) and [Blood](https://github.com/anomalyco/blood), 0.0.25 or 0.0.26.
+The commands here are a program in Blood, which Blood builds before it runs it. For that it needs Clang and Microsoft's C++ build tools,
+and finds both where their installers put them:
 
 ```
 winget install LLVM.LLVM
