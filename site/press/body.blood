@@ -7,7 +7,7 @@
 namespace press
 
 pub struct Body {
-    /// The blocks of each limb, the limb that it hangs on, its hinge, and where it is now.
+    /// The blocks of each limb, the largest first, the limb that it hangs on, its hinge, and where it is now.
     priv blocks: Vec<Vec<Block>>
     priv names: Vec<str>
     priv on: Vec<u64>
@@ -17,8 +17,10 @@ pub struct Body {
 
 pub fn Body.new(limbs: [shapes.Limb]) -> Body {
     let names: Vec<str> = [l.name.clone() for l in limbs]
+    let blocks = [[block_of(q) for q in l.pieces] for l in limbs]
+    for some in mut blocks { some.sort_by_key { q => -matters(q) } }
     Body {
-        blocks: [[block_of(q) for q in l.pieces] for l in limbs]
+        blocks
         on: [index_in(names, l.on) for l in limbs]
         hinges: [v3_of(l.hinge) for l in limbs]
         poses: [Pose {} for _ in limbs]
@@ -36,14 +38,55 @@ pub fn Body.bend(mut b: Body, pose: Pose, bends: [shapes.Bend]) {
     }
 }
 
-pub fn Body.put(b: Body, mut p: Print, shadow: bool = true) { for i in 0..b.blocks.len() { p.put(b.blocks[i], b.poses[i], shadow) } }
-/// One limb once more, for one that was chosen or struck.
-pub fn Body.put_limb(b: Body, mut p: Print, limb: u64) { p.put(b.blocks[limb], b.poses[limb], false) }
+/// So many dots a piece must measure from corner to corner. From far away a body is only its large shapes and its blood: one sees them better,
+/// and they take less time.
+priv const PIECE: f32 = 6.0
+priv fn matters(q: Block) -> f32 { if q.glow && q.ink is .Red { 9999.0 } else { q.size.dot(q.size) } }
+pub fn Body.put(b: Body, mut p: Print, shadow: bool = true) {
+    let least = PIECE * b.poses[0].at.sub(p.eye).length() / p.cells.sharp
+    for i in 0..b.blocks.len() {
+        let n = 0u64
+        while n < b.blocks[i].len() && matters(b.blocks[i][n]) > least * least { n += 1 }
+        p.put(b.blocks[i][..n], b.poses[i], shadow)
+    }
+}
+/// One limb once more, with all that hangs on it, for one that was chosen or struck. What is darker than `least` in it is as light as that, so
+/// that one sees its ink.
+pub fn Body.put_limb(b: Body, mut p: Print, limb: u64, least: f32 = 0.0) {
+    for i in 0..b.blocks.len() {
+        if b.hangs(i, limb) { p.put([Block { shade: std.f32.max(q.shade, least), ..q } for q in b.blocks[i]], b.poses[i], false) }
+    }
+}
+/// Whether a limb is this one, or hangs on it, or on one that does. The first limb hangs on nothing.
+priv fn Body.hangs(b: Body, limb: u64, on: u64) -> bool {
+    let i = limb
+    while i != on && i > 0 { i = b.on[i] }
+    i == on
+}
 /// The number of a limb; 0, the whole body, for a name that it has not.
 pub fn Body.limb(b: Body, name: str) -> u64 { index_in(b.names, name) }
 priv fn index_in(names: [str], name: str) -> u64 { for i in 0..names.len() { if names[i] == name { return i } }; 0 }
 /// Where a point of a limb is now, given as in `shapes`: with the body at rest.
 pub fn Body.spot(b: Body, limb: u64, at: shapes.At) -> V3 { b.poses[limb].of(v3_of(at)) }
+/// The blocks of one limb, for a model of their own: from the middle of the limb, `larger` times as large.
+pub fn Body.model(b: Body, limb: u64, larger: f32) -> Vec<Block> {
+    let mid = b.middle(limb).0
+    [Block { at: q.at.sub(mid).mul(larger), size: q.size.mul(larger), ..q } for q in b.blocks[limb]]
+}
+/// Where a limb is, for what goes along with it.
+pub fn Body.pose(b: Body, limb: u64) -> Pose { b.poses[limb] }
+/// The middle of a limb on the side that one sees in this picture: where a wire to it ends.
+pub fn Body.facing(b: Body, p: Print, limb: u64) -> V3 { let (mid, half) = b.middle(limb); facing_side(p, b.poses[limb], mid, half.mul(0.8)) }
+/// The middle of the box around a limb, and half its size.
+priv fn Body.middle(b: Body, limb: u64) -> (V3, V3) {
+    let (least, most) = (v3(999.0, 999.0, 999.0), v3(-999.0, -999.0, -999.0))
+    for q in b.blocks[limb] {
+        let half = q.size.mul(0.5)
+        least = v3(std.f32.min(least.x, q.at.x - half.x), std.f32.min(least.y, q.at.y - half.y), std.f32.min(least.z, q.at.z - half.z))
+        most = v3(std.f32.max(most.x, q.at.x + half.x), std.f32.max(most.y, q.at.y + half.y), std.f32.max(most.z, q.at.z + half.z))
+    }
+    (least.add(most).mul(0.5), most.sub(least).mul(0.5))
+}
 
 priv fn v3_of(a: shapes.At) -> V3 { V3 { x: a.x, y: a.y, z: a.z } }
 priv fn block_of(q: shapes.Piece) -> Block {

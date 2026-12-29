@@ -3,9 +3,10 @@
 /// air, and the two who stand there. It ends in tones for the page's dot screen.
 namespace site
 
-/// Somebody at the lamp: where they stand, how much of them is there, 0 to 1, and how high they are in a step.
+/// Somebody at the lamp: where they stand, how much of them is there, 0 to 1, how high they are in a step, and how far to their left from -Z they
+/// look.
 @derive(Copy)
-pub struct LampPeg { x: f32 = 0.0, z: f32 = 0.0, here: f32 = 0.0, hop: f32 = 0.0, red: bool = false }
+pub struct LampPeg { x: f32 = 0.0, z: f32 = 0.0, here: f32 = 0.0, hop: f32 = 0.0, faces: f32 = 0.0, red: bool = false }
 
 /// What a picture shows. `come`: how far the light has come, to 1 on its way down and from there to 2 over the floor.
 pub struct LampSee { level: f32, come: f32, bulb: f32, time: f32, pegs: [LampPeg; 2] }
@@ -15,6 +16,8 @@ pub struct LampLight {
     tone: Vec<f32>, red: Vec<bool>, bytes: Vec<u8>
     /// How wide a peg is at each twelfth of a stud of its height: what its shadow is cut out of.
     side: Vec<f32>
+    /// The same little person as everywhere on the page.
+    somebody: Vec<press.Block>
     /// Slow noise for the dust, 128 by 128.
     dust: Vec<f32>
 }
@@ -31,16 +34,17 @@ priv const LAMP_REACH: f32 = 13.2
 priv struct LampEye { y: f32, z: f32, s: f32, c: f32, sharp: f32, mx: f32, my: f32 }
 
 pub fn LampLight.new() -> LampLight {
+    let somebody = press.player(.Paper)
     let side: Vec<f32> = []
     for i in 0u32..64 {
-        let y = i.to_f32() / 12.0
-        let wide: f32 = if y < 0.5 { 1.25 } else { 0.0 }
-        let (body, head) = ((y - 1.9) / 2.3, (y - 4.05) / 0.95)
-        if body * body < 1.0 { wide = std.f32.max(wide, 0.95 * std.f32.sqrt(1.0 - body * body)) }
-        if head * head < 1.0 { wide = std.f32.max(wide, 0.95 * std.f32.sqrt(1.0 - head * head)) }
+        let (y, wide) = (i.to_f32() / 12.0, 0.0f32)
+        for b in somebody {
+            let (off, half) = (std.f32.abs(y - b.at.y) / (b.size.y * 0.5), b.size.x * 0.5)
+            if off < 1.0 { wide = std.f32.max(wide, std.f32.abs(b.at.x) + if b.shape is .Ball { half * std.f32.sqrt(1.0 - off * off) } else { half }) }
+        }
         side.push(wide)
     }
-    LampLight { w: 0, h: 0, tone: [], red: [], bytes: [], side, dust: lamp_dust() }
+    LampLight { w: 0, h: 0, tone: [], red: [], bytes: [], side, somebody, dust: lamp_dust() }
 }
 
 /// Smooth noise around 1 that repeats after 128 cells: two waves of a coarse grid.
@@ -162,16 +166,57 @@ priv fn lamp_seam(x: f32, thin: f32) -> f32 {
     if off < thin { 0.4 } else { 1.0 }
 }
 
-/// Somebody who plays: two legs, two arms, a body and a head.
+/// Somebody who plays: legs, body and arms are blocks, the head is a ball. What is farther away comes first.
 priv fn LampLight.peg(mut l: LampLight, e: LampEye, see: LampSee, p: LampPeg) {
     if p.here <= 0.01 { return }
-    let up = p.hop
-    for side in [-1.0f32, 1.0] {
-        l.ball(e, see, press.v3(p.x + side * 0.5, 0.95 + up, p.z), press.v3(0.48, 1.05, 0.5), p.red, p.here)
-        l.ball(e, see, press.v3(p.x + side * 1.2, 2.75 + up, p.z), press.v3(0.36, 1.05, 0.42), p.red, p.here)
+    let turn = press.Turn.spin(p.faces)
+    let parts = [press.Block { at: turn.of(b.at).add(press.v3(p.x, p.hop, p.z)), turn, ..b } for b in l.somebody]
+    parts.sort_by_key { b => (b.at.y - e.y) * e.s + (b.at.z - e.z) * e.c }
+    for b in parts { if b.shape is .Ball { l.ball(e, see, b.at, b.size.mul(0.5), p.red, p.here) } else { l.block(e, see, b, p.red, p.here) } }
+}
+
+/// Around it a line of dark, as around a ball.
+@overflow(wrap)
+priv fn LampLight.block(mut l: LampLight, e: LampEye, see: LampSee, b: press.Block, red: bool, here: f32) {
+    // From its middle to the eye.
+    let o = press.v3(-b.at.x, e.y - b.at.y, e.z - b.at.z)
+    let deep = o.y * e.s + o.z * e.c
+    if deep < 4.0 { return }
+    let (k, half) = (e.sharp / deep, b.size.mul(0.5))
+    let (cx, cy, round) = (e.mx - o.x * k, e.my + (o.y * e.c - o.z * e.s) * k, std.f32.sqrt(half.x * half.x + half.z * half.z))
+    let (rx, ry) = (round * k * 1.05 + 2.0, (half.y * e.c + round * e.s) * k * 1.05 + 2.0)
+    // One cell more than the block.
+    let ring = half.add(press.v3(1.2 / k, 1.2 / k, 1.2 / k))
+    let from = lamp_seen_by(b.turn, o)
+    for j in lamp_cell(cy - ry, l.h)..lamp_cell(cy + ry + 1.0, l.h) {
+        let v = (j.to_f32() + 0.5 - e.my) / e.sharp
+        for i in lamp_cell(cx - rx, l.w)..lamp_cell(cx + rx + 1.0, l.w) {
+            let d = press.v3((i.to_f32() + 0.5 - e.mx) / e.sharp, -e.s - v * e.c, -e.c + v * e.s)
+            let to = lamp_seen_by(b.turn, d)
+            let n = j * l.w + i
+            let (t, out) = lamp_meets(from, to, half)
+            if t <= 0.0 { if lamp_meets(from, to, ring).0 > 0.0 { l.tone[n] *= 1.0 - 0.75 * here }; continue }
+            let tone = lamp_on_skin(press.v3(d.x * t, e.y + d.y * t, e.z + d.z * t), b.turn.of(out), see)
+            // The visor is black glass.
+            if b.shade < 0.1 { tone = tone * 0.12 } else if red { tone = tone * 1.3 + 0.1 }
+            l.tone[n] = mix(l.tone[n], tone, here)
+            l.red[n] = red && (here > 0.5 || l.red[n])
+        }
     }
-    l.ball(e, see, press.v3(p.x, 2.75 + up, p.z), press.v3(0.95, 1.25, 0.7), p.red, p.here)
-    l.ball(e, see, press.v3(p.x, 4.4 + up, p.z), press.v3(0.76, 0.76, 0.76), p.red, p.here)
+}
+/// The same way, as one says it who is turned like this.
+priv fn lamp_seen_by(t: press.Turn, v: press.V3) -> press.V3 { press.v3(t.x.dot(v), t.y.dot(v), t.z.dot(v)) }
+/// Where a look meets a block that is so large by half, from `o` and seen from its middle: how far on its way, and to where that side of the
+/// block looks. 0: it goes past.
+priv fn lamp_meets(o: press.V3, d: press.V3, half: press.V3) -> (f32, press.V3) {
+    let dx = if std.f32.abs(d.x) < 0.00001 { 0.00001f32 } else { d.x }
+    let (x, y, z) = (half.x / std.f32.abs(dx), half.y / std.f32.abs(d.y), half.z / std.f32.abs(d.z))
+    let (mx, my, mz) = (-o.x / dx, -o.y / d.y, -o.z / d.z)
+    let on = std.f32.max(mx - x, std.f32.max(my - y, mz - z))
+    if on >= std.f32.min(mx + x, std.f32.min(my + y, mz + z)) { return (0.0, press.V3 {}) }
+    if on == mx - x { return (on, press.v3(if dx > 0.0 { -1.0 } else { 1.0 }, 0.0, 0.0)) }
+    if on == my - y { return (on, press.v3(0.0, if d.y > 0.0 { -1.0 } else { 1.0 }, 0.0)) }
+    (on, press.v3(0.0, 0.0, if d.z > 0.0 { -1.0 } else { 1.0 }))
 }
 
 /// A ball, longer one way or another. Around it a line of dark, so that it stands off from what is behind it.
@@ -212,8 +257,8 @@ priv fn LampLight.ball(mut l: LampLight, e: LampEye, see: LampSee, at: press.V3,
 }
 /// How light a skin is that looks to `out`: a little light of the night from the upper left, and the lamp.
 priv fn lamp_on_skin(on: press.V3, out: press.V3, see: LampSee) -> f32 {
-    let sun = std.f32.max(0.0, -0.55 * out.x + 0.75 * out.y + 0.36 * out.z)
-    let tone = 0.035 + 0.28 * sun * sun
+    let sun = std.f32.max(0.0, -0.5 * out.x + 0.7 * out.y + 0.5 * out.z)
+    let tone = 0.045 + 0.42 * sun * sun
     if see.level <= 0.004 || see.come < 1.0 { return tone }
     let to = press.v3(-on.x, LAMP_HIGH - on.y, -on.z)
     let d2 = to.dot(to)

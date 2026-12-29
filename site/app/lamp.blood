@@ -311,6 +311,12 @@ priv fn lamp_shines(mut s: LampState, dt: f32) -> bool {
             s.see.pegs[k].x = x; s.see.pegs[k].z = z
             if far > 0.02 && far < 2.0 { s.steps[k] += far / 3.4; moves = true; s.dusty = false } else { s.steps[k] = std.f32.round(s.steps[k]) }
             s.see.pegs[k].hop = 0.34 * std.f32.abs(std.f32.sin(s.steps[k] * std.f32.PI))
+            // On their way they look ahead, and else at the lamp.
+            let to = if far > 0.02 && far < 2.0 { std.f32.atan2(-dx, -dz) } else { std.f32.atan2(x, z) } - s.see.pegs[k].faces
+            let off = std.f32.atan2(std.f32.sin(to), std.f32.cos(to))
+            if dt <= 0.0 || s.sheet.calm() || far >= 2.0 || std.f32.abs(off) < 0.01 { s.see.pegs[k].faces += off; continue }
+            s.see.pegs[k].faces += off * (1.0 - std.f32.exp(-11.0 * dt))
+            moves = true; s.dusty = false
         }
     }
     for k in 0u64..2 {

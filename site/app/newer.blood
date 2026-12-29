@@ -16,11 +16,12 @@ pub enum NewerMsg { Number, Send }
 struct NewerMark { x: f32, z: f32, rx: f32, rz: f32, gone: f32, fast: bool }
 
 /// What the text cannot say, because it is no part of the game: which foot is in the air, and the marks.
-struct NewerView { gone: f32 = 0.0, step: f32 = 0.0, stride: f32 = 0.0, since: u32 = 0, marks: Vec<NewerMark> = [] }
+struct NewerView { gone: f32 = 0.0, since: u32 = 0, marks: Vec<NewerMark> = [] }
 
 pub struct NewerState {
     pub sheet: Sheet
-    cast: Cast
+    mech: CastMech
+    rider: Vec<press.Block>
     /// The game, while it plays here: one or none.
     a: Vec<arena.Arena>
     see: NewerView
@@ -73,7 +74,8 @@ priv fn newer_goes_on(moment: str) -> arena.Arena {
 
 pub fn newer_new(_init: str) -> NewerState {
     let s = NewerState {
-        sheet: Sheet.new(".$NEWER_ME-it .track"), cast: Cast.new(), a: [], see: NewerView {}, owed: 0.0, typed: false, other: false, asked: false
+        sheet: Sheet.new(".$NEWER_ME-it .track"), mech: CastMech.new(), rider: press.rider(.Paper)
+        a: [], see: NewerView {}, owed: 0.0, typed: false, other: false, asked: false
         came: 99.0, landed: press.v3(0.0, 0.0, 0.0), focus: false, fast: 0, moment: [], lines: 0, letters: 0, seat: "", credits: "", mission: "", until: 0.0
     }
     if NEWER_FIRST {
@@ -110,7 +112,9 @@ priv fn newer_step(mut s: NewerState) {
         s.a[0].push(0, way.x.to_f64(), way.z.to_f64())
     }
     s.a[0].step()
-    let gone = newer_mech(s).0.sub(at).length()
+    let (now, face) = newer_mech(s)
+    s.mech.see(newer_seen(now, face), 1.0 / 60.0)
+    let gone = now.sub(at).length()
     s.fast = std.f32.round(gone * 60.0).to_u32()
     s.see.gone += gone
     s.see.since += 1
@@ -120,8 +124,23 @@ priv fn newer_step(mut s: NewerState) {
         let old = s.see.gone - NEWER_KEEPS
         s.see.marks.retain { m => m.gone > old }
     }
-    s.see.step += gone / 8.0
-    s.see.stride += (std.f32.min(1.0, gone * 60.0 / 14.0) - s.see.stride) * 0.14
+}
+/// She looks where she drives.
+priv fn newer_seen(at: press.V3, way: press.V3) -> shapes.ScoutSeen {
+    let ahead = at.add(way.unit().mul(60.0))
+    let prey = shapes.at(ahead.x, 7.0, ahead.z)
+    shapes.ScoutSeen { at: shapes.at(at.x, at.y, at.z), faces: std.f32.atan2(-way.x, -way.z), manned: true, prey: .Some(prey) }
+}
+/// The text of the game does not say how the legs of her mech were. It walks the last marks once more, unseen, and goes on from there.
+priv fn newer_walks_in(mut s: NewerState) {
+    let marks = s.see.marks.len()
+    let way = [press.v3(m.x, 0.0, m.z) for m in s.see.marks[(marks - std.num.min(marks, 6))..]]
+    way.push(newer_mech(s).0)
+    for i in 1..way.len() {
+        let steps = if i + 1 == way.len() { s.see.since } else { 15 }
+        let on = way[i].sub(way[i - 1])
+        for k in 1u32..steps + 1 { s.mech.see(newer_seen(way[i - 1].add(on.mul(k.to_f32() / steps.to_f32())), on), 1.0 / 60.0) }
+    }
 }
 
 /// Writes the game down as text, and picks the lines out of it that speak of Ada. Two dots stand for what is left out.
@@ -246,7 +265,7 @@ pub fn newer_on(mut s: NewerState, move msg: NewerMsg, _: web.Event, mut cmds: w
 /// The whole game goes to the other file, as text.
 priv fn newer_sends(mut s: NewerState, mut cmds: web.Cmds<NewerMsg>) {
     if s.a.len() == 0 { return }
-    let seen = "${s.see.gone} ${s.see.step} ${s.see.stride} ${s.see.since}"
+    let seen = "${s.see.gone} ${s.see.since}"
     for m in s.see.marks { seen = "$seen ${m.x} ${m.z} ${m.rx} ${m.rz} ${m.gone} ${if m.fast { 1u32 } else { 0u32 }}" }
     cmds.broadcast("$NEWER_OTHER.game", "$seen\n${s.a[0].stage.moment()}")
     s.a = []
@@ -259,16 +278,17 @@ priv fn newer_takes(mut s: NewerState, data: str, mut cmds: web.Cmds<NewerMsg>) 
     let n: Vec<f32> = []
     let head = data[0..cut].clone()
     for word in head.split(" ") { n.push(std.num.parse_f32(word) ?? 0.0) }
-    if n.len() < 4 { return }
-    s.see = NewerView { gone: n[0], step: n[1], stride: n[2], since: n[3].to_u32() }
-    for i in 0..(n.len() - 4) / 6 {
-        let k = 4 + i * 6
+    if n.len() < 2 { return }
+    s.see = NewerView { gone: n[0], since: n[1].to_u32() }
+    for i in 0..(n.len() - 2) / 6 {
+        let k = 2 + i * 6
         s.see.marks.push(NewerMark { x: n[k], z: n[k + 1], rx: n[k + 2], rz: n[k + 3], gone: n[k + 4], fast: n[k + 5] > 0.5 })
     }
     s.a = [newer_goes_on(data[cut + 1..data.len()].clone())]
     s.typed = false; s.asked = false; s.came = 0.0; s.owed = 0.0; s.focus = true; s.until = 0.0
     s.sheet.still = false
     s.landed = newer_mech(s).0
+    newer_walks_in(mut s)
     // Whoever wants no motion sees how far she has come a little later.
     for _ in 0u32..(if s.sheet.calm() { 62u32 } else { 1u32 }) { newer_step(mut s) }
     newer_write(mut s)
@@ -281,7 +301,7 @@ const NEWER_LIGHT: [press.Pool; 2] = [press.Pool { x: -14.0, z: -20.0, wide: 36.
 const NEWER_ACROSS: [f32; 13] = [-48.0, -40.0, -32.0, -24.0, -16.0, -8.0, 0.0, 8.0, 16.0, 24.0, 32.0, 40.0, 48.0]
 const NEWER_ALONG: [f32; 11] = [-60.0, -52.0, -44.0, -36.0, -28.0, -20.0, -12.0, -4.0, 4.0, 12.0, 20.0]
 priv fn newer_print(mut s: NewerState, mut cmds: web.Cmds<NewerMsg>) {
-    let (at, face) = newer_mech(s)
+    let at = newer_mech(s).0
     // On a phone the eye comes nearer and goes along.
     let near = s.sheet.ink.w < 340
     let along = if near { at.x * 0.62 } else { 0.0 }
@@ -296,9 +316,9 @@ priv fn newer_print(mut s: NewerState, mut cmds: web.Cmds<NewerMsg>) {
     }
     // Where the new code found her.
     if s.came < 0.6 && !s.sheet.calm() { s.sheet.ink.ring(s.landed, 4.0 + 44.0 * s.came, 1.1 - 1.7 * s.came, .Red) }
-    let pose = press.Pose.facing(at, at.add(face))
-    s.cast.mech.put(mut s.sheet.ink, pose, press.MechMove { step: s.see.step, stride: s.see.stride })
-    s.cast.mech.beam(mut s.sheet.ink, pose, s.see.gone / 24.0)
+    s.mech.body.put(mut s.sheet.ink)
+    s.mech.seat(mut s.sheet.ink, s.rider)
+    s.mech.beam(mut s.sheet.ink, s.see.gone / 24.0)
     s.sheet.show(mut cmds)
 }
 

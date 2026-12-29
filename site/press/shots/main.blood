@@ -35,17 +35,18 @@ priv fn draw(names: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { NoPict
     std.sys.Fs.make_dir_all(to)?
     let models = Models.new()
     for n in if names.is_empty() { all() } else { names.clone() } {
-        let picture = still(models, n)
+        let picture = still(mut models, n)
         // The page shows the name itself until the first print is there.
         std.sys.Fs.write("$to/$n.png", if n.starts_with("name") { picture.small() } else { picture.png() })?
         std.sys.Stdio.write_out("site/.cache/stills/$n.png\n")?
     }
 }
-/// A picture as large as the page has it. That of links, `card`, does not fade out.
-priv fn still(models: Models, name: str) -> dots.Screen {
+/// A picture as large as the page has it.
+priv fn still(mut models: Models, name: str) -> dots.Screen {
     if name.starts_with("name") { return name_still(name) }
+    if name == "card" { return models.card(1200, 630) }
     let (wide, high, side, top): (u64, u64, f64, f64) =
-        if name.starts_with("phone-") { (390, 340, 30.0, 30.0) } else if name == "card" { (1200, 630, 0.0, 0.0) } else { (1200, 660, 120.0, 70.0) }
+        if name.starts_with("phone-") { (390, 340, 30.0, 30.0) } else { (1200, 660, 120.0, 70.0) }
     let cols = std.f64.ceil(wide.to_f64() / dots.PITCH).to_u64()
     let rows = std.f64.ceil(high.to_f64() / dots.PITCH).to_u64()
     if is_strip(name) { return dots.Screen { cells: strip(name, cols, rows), cols, rows, wide, high, side: 0.0, top: 0.0 } }
