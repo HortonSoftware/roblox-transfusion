@@ -3,7 +3,7 @@ local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local WANTED = require(script.Parent.Gym)
 
-local PARTS, BODY_PARTS, LIGHTS, SHADOWS = 1800, 320, 24, 4
+local PARTS, BODY_PARTS, LIGHTS, SHADOWS = 2000, 320, 24, 4
 local NEAR = 0.06 -- studs; what is closer than this touches
 local FLUSH = 0.012 -- two faces closer than this flicker
 local LARGE = 1 -- square studs of two such faces that are worth a word
