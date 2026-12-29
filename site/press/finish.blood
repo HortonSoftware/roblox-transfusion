@@ -22,13 +22,18 @@ pub fn Print.finish(mut p: Print) -> [u8] {
         p.cells.what[last_row + x + wide] = p.cells.what[last_row + x]
     }
     for f in mut p.cells.faces { f.light(p.sun, p.fill, p.back) }
+    p.gather()
+    p.spread()
+    p.hazy = p.hazy || p.air.used
     for y in 0..h {
         let (k, at) = (p.looks(y), p.cells.row(y))
         // Groups of four; the border has room for the rest of the last one.
         let to = at + (w + 3) / 4 * 4
-        let (white, red) = (p.white.slice_mut(at, to), p.red.slice_mut(at, to))
-        light_row(k, p.sunny, p.cells, p.taps, y, p.clear, mut white, mut red)
+        let (white, red, haze, haze_red, air) = (p.white.slice_mut(at, to), p.red.slice_mut(at, to), p.haze.slice_mut(at, to), p.haze_red.slice_mut(at, to), p.line_of.view_of_mut())
+        if p.air.used { p.air.line(y, mut air) }
+        light_row(k, p.sunny, p.cells, p.taps, y, p.clear, if p.air.used { air } else { air[..0] }, mut white, mut red, mut haze, mut haze_red)
     }
+    p.mirror()
     // How fast a look through a row climbs: with how far it goes that gives the height of what it meets.
     let small = 1.0 / (p.cells.sharp * p.cells.sharp)
     let clean = !p.hazy && !p.haunted
@@ -36,7 +41,7 @@ pub fn Print.finish(mut p: Print) -> [u8] {
         let climb = p.cells.ahead.y + (y.to_f32() + 0.5 - p.cells.my) * p.cells.down_way.y * small
         let x: u64 = 0
         while x < w {
-            let tones = four(p, p.cells.row(y) + x, climb, clean)
+            let tones = four(p, p.cells.row(y) + x, y, climb, clean)
             std.simd.u32x4.store(tones, mut p.rgba, (y * w + x) * 4)
             x += 4
             if x < w && x + 4 > w { x = w - 4 }
@@ -45,10 +50,10 @@ pub fn Print.finish(mut p: Print) -> [u8] {
     p.rgba
 }
 
-/// The tones of four cells beside each other. `climb` is how fast looks through their row climb, `clean` whether nothing lies over the
-/// picture. What few cells need stands in branches.
+/// The tones of four cells beside each other in row `y`. `climb` is how fast looks through their row climb, `clean` whether nothing lies
+/// over the picture. What few cells need stands in branches.
 @inline(always) @overflow(wrap)
-priv fn four(p: Print, i: u64, climb: f32, clean: bool) -> simd<u32, 4> {
+priv fn four(p: Print, i: u64, y: u64, climb: f32, clean: bool) -> simd<u32, 4> {
     let wide = p.cells.wide
     let what = std.simd.u32x4.load_slice(p.cells.what, i)
     let (up_is, down_is, west_is, east_is) = (std.simd.u32x4.load_slice(p.cells.what, i - wide), std.simd.u32x4.load_slice(p.cells.what, i + wide), std.simd.u32x4.load_slice(p.cells.what, i - 1), std.simd.u32x4.load_slice(p.cells.what, i + 1))
@@ -56,10 +61,11 @@ priv fn four(p: Print, i: u64, climb: f32, clean: bool) -> simd<u32, 4> {
     let apart = up_not | down_not | west_not | east_not
     let (none, other) = (std.simd.u32x4.splat(0), std.simd.u32x4.splat(0xFFFF))
     // Nothing is here, nothing beside, and nothing lies over it.
-    if !std.simd.boolx4.any((apart | what) != none) && (clean || !std.simd.boolx4.any((std.simd.f32x4.load_slice(p.haze, i) > f4(0.0)) | (std.simd.u32x4.load_slice(p.over, i) != none))) { return std.simd.u32x4.splat(OPAQUE) }
+    if !std.simd.boolx4.any((apart | what) != none) && (clean || !std.simd.boolx4.any((std.simd.f32x4.load_slice(p.haze, i) + std.simd.f32x4.load_slice(p.haze_red, i) > f4(0.0)) | (std.simd.u32x4.load_slice(p.over, i) != none))) { return std.simd.u32x4.splat(OPAQUE) }
     let near = std.simd.f32x4.load_slice(p.cells.near, i)
     let fade = std.simd.f32x4.max(f4(0.0), std.simd.f32x4.min(f4(1.0), (near - f4(p.cells.dark)) * f4(p.clear)))
-    let light = std.simd.f32x4.load_slice(p.white, i) + std.simd.f32x4.load_slice(p.red, i)
+    let ruby = std.simd.f32x4.load_slice(p.red, i)
+    let light = std.simd.f32x4.load_slice(p.white, i) + ruby
     // Ink grows a little slower than light: light ^ 1.12 * 1.06, near enough without a power.
     let tone = light * (f4(0.7738) + light * (f4(0.477) - light * f4(0.1908)))
     let kind = std.simd.u32x4.splat(OPAQUE)
@@ -82,8 +88,8 @@ priv fn four(p: Print, i: u64, climb: f32, clean: bool) -> simd<u32, 4> {
         tone = std.simd.f32x4.select(close, tone + std.simd.f32x4.min(f4(1.0), bent) * (tone * f4(0.6) + fade * f4(0.13)), tone)
         kind = kind | std.simd.u32x4.select(sharp, std.simd.u32x4.splat(IS_EDGE), none)
     }
+    let red = (what & std.simd.u32x4.splat(RED)) != none
     if std.simd.boolx4.any((what & std.simd.u32x4.splat(RED | FILL)) != none) {
-        let red = (what & std.simd.u32x4.splat(RED)) != none
         if p.filled {
             // Lower than the level is: climb / near < level - eye. The rim is a tenth of a stud thick, and never less than two cells.
             let (up, top) = (f4(climb), f4(p.level - p.eye.y) * near)
@@ -94,19 +100,27 @@ priv fn four(p: Print, i: u64, climb: f32, clean: bool) -> simd<u32, 4> {
             red = red | below
         }
         tone = std.simd.f32x4.select(red, tone * f4(1.25) + fade * f4(0.1), tone)
-        kind = kind | std.simd.u32x4.select(red, std.simd.u32x4.splat(IS_RED), none)
     }
-    if p.hazy {
-        // Light on its way lies over everything, and washes out what is red and darker than it.
-        let glow = std.simd.f32x4.load_slice(p.haze, i)
-        kind = std.simd.u32x4.select(glow > tone, kind & std.simd.u32x4.splat(OPAQUE | IS_EDGE), kind)
-        tone = tone + glow * (f4(1.0) - std.simd.f32x4.min(f4(1.0), tone) * f4(0.6))
+    if p.hazy || std.simd.boolx4.any(red | (ruby > f4(0.0))) {
+        let rosy = std.simd.f32x4.select(red, tone, tone * ruby / std.simd.f32x4.max(light, f4(0.000_1)))
+        if p.hazy {
+            // Light on its way lies over everything.
+            let (pale, rose, room) = (std.simd.f32x4.load_slice(p.haze, i), std.simd.f32x4.load_slice(p.haze_red, i), f4(1.0) - std.simd.f32x4.min(f4(1.0), tone) * f4(0.6))
+            tone = tone + (pale + rose) * room
+            rosy = rosy + rose * room
+        }
+        // A dot has one ink. Where both fall on a place some dots are red and some are not, evenly spread.
+        let s = (y & 3) * 4
+        kind = kind | std.simd.u32x4.select(rosy > tone * std.simd.f32x4.load_slice(SHARES, s), std.simd.u32x4.splat(IS_RED), none)
     }
     let done = std.simd.f32x4.to_u32(std.simd.f32x4.min(f4(1.0), tone) * f4(255.0)) | kind
     if !p.haunted { return done }
     let over = std.simd.u32x4.load_slice(p.over, i)
     std.simd.u32x4.select(over == none, done, over)
 }
+
+/// How much of the light of a place has to be red for its dot to be red, for four rows of four.
+priv const SHARES: [f32; 16] = [0.27, 0.52, 0.33, 0.58, 0.64, 0.39, 0.7, 0.45, 0.36, 0.61, 0.3, 0.55, 0.73, 0.48, 0.67, 0.42]
 
 /// The bytes of a cell, as they lie in memory.
 priv const IS_RED: u32 = 0xFF00

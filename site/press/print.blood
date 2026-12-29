@@ -60,8 +60,14 @@ pub struct Print {
     priv red: Vec<f32>
     /// What is left of ghosts: the colour that goes over everything.
     priv over: Vec<u32>
-    /// Light on its way to somewhere else, noise for the dust in it, and one row of that.
+    /// The light in the air around what glows, a part of it, what the floor mirrors, and one row of either.
+    priv air: Soft
+    priv close: Vec<f32>
+    priv pool: Soft
+    priv line_of: Vec<f32>
+    /// Light on its way to somewhere else, white and red, noise for the dust in it, and one row of that.
     priv haze: Vec<f32>
+    priv haze_red: Vec<f32>
     priv grain: Vec<f32>
     priv dust: Vec<f32>
     priv hazy: bool
@@ -110,9 +116,11 @@ pub fn Print.new(w: u32, h: u32) -> Print {
     let side = std.num.clamp(w * 5 / 32 * 8, 256, 1024)
     let cells = Layer.new(w, h, false, false)
     let taps = rings(cells)
+    let air = Soft.new(w, h, 4)
+    let (close, line_of) = (Vec.filled<f32>(air.at.len(), 0.0), Vec.filled<f32>((w / 2 + 4) * 4, 0.0))
     Print {
         w, h, cells, taps, veil: Layer.new(w, h, true, false), sunny: Layer.new(side, side, true, true), white: Vec.filled<f32>(n, 0.0), red: Vec.filled<f32>(n, 0.0)
-        over: Vec.filled<u32>(n, 0), haze: Vec.filled<f32>(n, 0.0), grain: grains(), dust: Vec.filled<f32>(w + 32, 0.0), hazy: false,
+        over: Vec.filled<u32>(n, 0), air, close, pool: Soft.new(w, h, 2), line_of, haze: Vec.filled<f32>(n, 0.0), haze_red: Vec.filled<f32>(n, 0.0), grain: grains(), dust: Vec.filled<f32>(w + 32, 0.0), hazy: false,
         rgba: Vec.filled<u8>(w * h * 4, 255), lit: Vec.filled<f32>(w, 0.0), eye: V3 {}, sun: V3 {}, fill: V3 {}, back: V3 {}, clear: 0.0,
         painted: false, marks: 0, lift: 1.0, level: 0.0, filled: false, ghostly: false, haunted: false,
     }
@@ -147,7 +155,10 @@ pub fn Print.begin(mut p: Print, eye: Eye) {
         p.hazy = false
         let haze = p.haze.view_of_mut()
         haze.fill(0.0)
+        let haze = p.haze_red.view_of_mut()
+        haze.fill(0.0)
     }
+    p.air.wipe()
     let near = p.cells.near.view_of_mut()
     near.fill(0.0)
     let what = p.cells.what.view_of_mut()

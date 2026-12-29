@@ -205,10 +205,10 @@ test "where two things meet it is darker than where the face is alone" {
     p.begin(Eye { at: v3(0.0, 5.0, 10.0), look: v3(0.0, 5.0, 0.0), fov: 90.0 })
     let wall: [Block; 1] = [Block { size: v3(40.0, 40.0, 1.0), at: v3(0.0, 5.0, -5.5), shade: 1.0 }]
     p.put(wall, Pose {}, false)
-    let alone = tone_at(mut p, Cell { x: 60.0, y: 40.0 })
+    let alone = tone_at(mut p, Cell { x: 66.0, y: 40.0 })
     let post: [Block; 1] = [Block { size: v3(2.0, 40.0, 2.0), at: v3(4.0, 5.0, -4.0), shade: 0.0 }]
     p.put(post, Pose {}, false)
-    assert tone_at(mut p, Cell { x: 60.0, y: 40.0 }) < alone && tone_at(mut p, Cell { x: 20.0, y: 40.0 }) == tone_at(mut p, Cell { x: 16.0, y: 40.0 })
+    assert tone_at(mut p, Cell { x: 66.0, y: 40.0 }) < alone && tone_at(mut p, Cell { x: 20.0, y: 40.0 }) == tone_at(mut p, Cell { x: 16.0, y: 40.0 })
 }
 
 test "a ghost may hold a ball" {

@@ -21,6 +21,9 @@ priv const KEY: f32 = 1.8
 priv const DUSK: f32 = 0.07
 priv const FILL_LIGHT: f32 = 0.2
 priv const RIM: f32 = 1.1
+/// How much of the light in the air one sees, and how much of it falls on what is as near as that which glows.
+priv const AIR: f32 = 0.9
+priv const NEARBY: f32 = 0.6
 priv const SHINE: f32 = 0.9
 
 /// What is the same for all cells of a flat face.
@@ -34,7 +37,7 @@ fn Face.light(mut f: Face, sun: V3, fill: V3, back: V3) {
 
 /// Light for every cell of row `y`, into `white` and `red`.
 @overflow(wrap)
-priv fn light_row(k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: f32, mut white: [f32], mut red: [f32]) {
+priv fn light_row(k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: f32, air: [f32], mut white: [f32], mut red: [f32], mut haze: [f32], mut haze_red: [f32]) {
     let (zero, one, none) = (f4(0.0), f4(1.0), u4(0))
     let x = f4(0.5 - l.mx) + std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
     let (faces, what, all, at, dark) = (l.faces.view_of(), l.what.view_of(), l.near.view_of(), l.row(y), l.dark)
@@ -42,9 +45,9 @@ priv fn light_row(k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: 
     let i: u64 = 0
     while i + 4 <= white.len() {
         let words = std.simd.u32x4.load_slice(what, at + i)
-        let (tone, is_red) = (zero, words & u4(RED) != none)
+        let (tone, paint, is_red) = (zero, zero, words & u4(RED) != none)
+        let here = std.simd.f32x4.load_slice(all, at + i)
         if std.simd.boolx4.any(words != none) {
-            let here = std.simd.f32x4.load_slice(all, at + i)
             // The ring of cells around these that is asked what stands close by. It ends at the edge of the picture.
             let ring = std.num.min(std.num.min(std.f32.min(std.simd.f32x4.lane(here, 0) * l.sharp * CLOSE, 100.0).to_u64(), room), std.num.min(i, if i + 4 < l.w { l.w - 4 - i } else { 0 }))
             let around = Around { sharp: f4(l.sharp), near: all, at: at + i, taps: if ring < 2 { taps[..0] } else { taps[((y & 1) * RINGS + ring) * 8..][..8] } }
@@ -54,15 +57,33 @@ priv fn light_row(k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: 
             while left != 0 {
                 let word = std.simd.u32x4.lane(words, left.trailing_zeros().to_u64())
                 let mine = ids == u4(word >> 16)
-                tone = std.simd.f32x4.select(mine, lit(k, sunny, faces[(word >> 16).to_u64()], word, words, here, x, around), tone)
+                let f = faces[(word >> 16).to_u64()]
+                tone = std.simd.f32x4.select(mine, lit(k, sunny, f, word, words, here, x, around), tone)
+                paint = std.simd.f32x4.select(mine, f4(f.paint), paint)
                 left = left & ~std.simd.boolx4.bitmask(mine)
             }
             // Bright light grows ever slower.
             tone = std.simd.f32x4.min(f4(2.0), tone)
             tone = (tone - tone * tone * f4(0.25)) * std.simd.f32x4.max(zero, std.simd.f32x4.min(one, (here - f4(dark)) * f4(clear)))
         }
+        let ruby = zero
+        if air.len() > 0 {
+            // The air has one place for every four cells.
+            let (a, b) = (std.simd.f32x4.load_slice(air, i), std.simd.f32x4.load_slice(air, i + 4))
+            if std.simd.f32x4.lane(a, 0) + std.simd.f32x4.lane(a, 1) + std.simd.f32x4.lane(b, 0) + std.simd.f32x4.lane(b, 1) > 0.02 {
+                let (t, more) = (std.simd.f32x4.from_array([0.125, 0.375, 0.625, 0.875]), b - a)
+                let (pale, rose) = (f4(std.simd.f32x4.lane(a, 0)) + t * f4(std.simd.f32x4.lane(more, 0)), f4(std.simd.f32x4.lane(a, 1)) + t * f4(std.simd.f32x4.lane(more, 1)))
+                std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(haze, i) + pale * f4(AIR), mut haze, i)
+                std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(haze_red, i) + rose * f4(AIR), mut haze_red, i)
+                // What is as far away as that which glows is close to it.
+                let apart = here * (pale + rose) / (f4(std.simd.f32x4.lane(a, 2)) + t * f4(std.simd.f32x4.lane(more, 2)) + f4(0.000_001)) - one
+                let close = paint * f4(NEARBY) / (one + apart * apart * f4(16.0))
+                tone = tone + pale * close
+                ruby = rose * close
+            }
+        }
         std.simd.f32x4.store_slice(std.simd.f32x4.select(is_red, zero, tone), mut white, i)
-        std.simd.f32x4.store_slice(std.simd.f32x4.select(is_red, tone, zero), mut red, i)
+        std.simd.f32x4.store_slice(ruby + std.simd.f32x4.select(is_red, tone, zero), mut red, i)
         x = x + f4(4.0)
         i += 4
     }
