@@ -1,0 +1,102 @@
+/// Holds what the compiler makes of a folder's functions against what Blood itself answers. The folder has one file, NAME/NAME.blood, with functions
+/// such as `a1_words()` that each answer a text. What Blood answers stands in the last test of the file (checks_answers.blood writes it).
+/// NAME/native.luau, where there is one, plays the engine: its first line holds the `--native` flags, and all of it goes ahead of the printed file.
+namespace checks.judge
+
+/// How the Luau of a function came out. `Wrong` is the worst there is: it does something else than the Blood, and nobody was told.
+@derive(Copy, Eq) pub enum How { Right, Refused, Wrong, NotLoaded }
+pub struct Row { name: str, blood: str, luau: str, how: How }
+
+/// One letter, one digit, `_` and words: what a function is called that is a check.
+pub fn is_check(name: str) -> bool {
+    name.len() > 3 && std.text.is_ascii_lower(name.byte(0)) && std.text.is_ascii_digit(name.byte(1)) && name.byte(2) == '_' && checks.word_at_end(name) == name
+}
+
+pub fn rows(b: checks.Bench, folder: str) -> Vec<Row> needs { sys.Here } fails { sys.Stop } {
+    let dir = sys.full(folder)?
+    let unit = checks.last_name(dir)
+    let out = "${b.cache()}/checks/$unit"
+    let blood = asked(unit, sys.read("$dir/$unit.blood")?)?
+    let engine = if sys.is_there("$dir/native.luau") { sys.read("$dir/native.luau")? } else { "" }
+    sys.folder(out)?
+    let job = b.job(dir, out, ["$unit.$n" for n in blood.names])
+    job.allow_gaps = true
+    job.native = native_of(engine)
+    let made = printer.to_luau(b.root, job)?
+    if made.code != 0 {
+        let why = checks.first_line(made.said)
+        return [Row { name: "$unit.${blood.names[i]}", blood: blood.answers[i].clone(), luau: why.clone(), how: .NotLoaded } for i in 0..blood.names.len()]
+    }
+    if engine != "" { let _ = sys.write("$out/$unit.luau", "$engine${sys.read("$out/$unit.luau")?}")? }
+    let _ = sys.write("$out/run.luau", every_check_of(unit))?
+    let heard = sys.run(sys.Call { words: [tools.luau(), "-O2", "run.luau"], at: out, env: [] })?.out
+    held(unit, blood, heard)
+}
+
+/// `engine.Pose=Pose ..` out of the first line of a native.luau, `--native engine.Pose=Pose ..`.
+pub fn native_of(engine: str) -> Vec<str> { checks.first_line(engine).split(" ").filter({ w => w.contains("=") }) }
+
+/// The checks that the last test of a file calls, and what Blood answers to each, in the same order.
+pub struct Asked { names: Vec<str>, answers: Vec<str> }
+
+pub fn asked(unit: str, src: str) -> Asked fails { sys.Stop } {
+    let from = checks.line_with(src, "test \"") ?? src.len()
+    let expects = src.rfind("== \"") ?? 0
+    if expects < from { return sys.stop<Asked>("$unit.blood has no test with Blood's answers: `blood run checks.main -- answers FOLDER` writes it")? }
+    let calls = src[from..expects].clone()
+    let names = [checks.word_at_end(before) for before in calls.split("()") if is_check(checks.word_at_end(before))]
+    let line = checks.text_of(src[expects + 3..src.len()])?
+    // the answers stand in one text: `3 0; got 8`, or with their names, `t1_take: 3 0; t3_and: got 8; `
+    let answers = (line.strip_suffix("; ") ?? line.clone()).split("; ")
+    if names.len() != answers.len() { return sys.stop<Asked>("$unit: ${names.len()} functions and ${answers.len()} answers")? }
+    for i in 0..names.len() { answers[i] = answers[i].strip_prefix("${names[i]}: ") ?? answers[i].clone() }
+    Asked { names, answers }
+}
+
+/// A program in Luau that runs every check of a printed file and says what it answers, or where it stops.
+priv fn every_check_of(unit: str) -> str {
+    """
+    local m = require("./$unit")
+    for k, f in m do if string.match(k, "^%l%d_") then local fine, said = pcall(f) print(k .. ": " .. (fine and tostring(said) or ("STOPS " .. tostring(said)))) end end
+    """
+}
+
+/// What Luau said, held against Blood.
+priv fn held(unit: str, blood: Asked, heard: str) -> Vec<Row> {
+    let luau: Map<str, str> = Map.new()
+    for line in heard.split("\n") {
+        let two = line.split_once(": ") ?? continue
+        if is_check(two.before) { luau.insert(two.before.clone(), two.after.clone()) }
+    }
+    let loaded = !luau.is_empty()
+    let all: Vec<Row> = []
+    for i in 0..blood.names.len() {
+        let want = blood.answers[i].clone()
+        let got = luau.get(blood.names[i]) ?? if loaded { "nothing" } else { checks.first_line(heard) }
+        let how: How = if got == want { .Right } else if got.contains("not printed from Blood") { .Refused } else if loaded { .Wrong } else { .NotLoaded }
+        all.push(Row { name: "$unit.${blood.names[i]}", blood: want, luau: without_the_place(got), how })
+    }
+    all
+}
+/// `STOPS lent.luau:12: trap: ..` becomes `stops: trap: ..`.
+priv fn without_the_place(got: str) -> str {
+    if !got.starts_with("STOPS ") { return got.clone() }
+    let at = got.find(": ") ?? return got.clone()
+    "stops: ${got[at + 2..got.len()]}"
+}
+
+pub fn how_many(rows: [Row], how: How) -> u64 {
+    let n = 0u64
+    for r in rows { if r.how == how { n += 1 } }
+    n
+}
+/// Says how many came out how, and shows what is wrong; with `all` also what is refused.
+pub fn tell(what: str, rows: [Row], all: bool) needs { std.sys.Stdio } {
+    let unloaded = how_many(rows, .NotLoaded)
+    let in_a_bad_file = if unloaded > 0 { "$unloaded in a file that does not load, " } else { "" }
+    sys.say("${rows.len()} $what: ${how_many(rows, .Right)} right, ${how_many(rows, .Refused)} refused in words, $in_a_bad_file${how_many(rows, .Wrong)} WRONG WITHOUT A WORD")
+    for r in rows {
+        if r.how == .Right || (r.how == .Refused && !all) { continue }
+        sys.say("    ${r.name}: Blood ${checks.cut(r.blood, 160)} | Luau ${checks.cut(r.luau, 160)}")
+    }
+}
