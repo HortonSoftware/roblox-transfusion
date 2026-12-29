@@ -15,7 +15,8 @@ pub fn quick(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } {
     let said = r.out.replace("the VM stopped without a verdict (trap 7)", "too long for Blood's own machine")
     sys.say(said)
     if native.is_none() && (said != r.out || now(g)? - began > 20_000_000_000) {
-        sys.say("Blood's own machine played this, step by step. With zig and Microsoft's C++ build tools (README.md, \"What you need\") Blood builds the tests first, and they take seconds.")
+        let faster = "With zig and Microsoft's C++ build tools (README.md, \"What you need\") Blood builds the tests first, and they take seconds."
+        sys.say("Blood's own machine played this, step by step. $faster")
     }
     // A test that looks for the bad case by itself runs only in Blood's own machine.
     let left = only_by_steps(r.out)

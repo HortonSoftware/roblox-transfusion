@@ -10,7 +10,8 @@ priv fn unproven(g: Game, seen: Vec<str>) -> Vec<str> needs { sys.Here } fails {
         for a in asks {
             if !(asked.any { x => is_ask(x.0, a) }) { out.push("${g.at}/${a.at}: nobody ever got `${a.fn_name}`") }
             for s in a.says {
-                if !(said.any { x => is_ask(x.0, a) && like(s.text, x.1) }) { out.push("${g.at}/${s.at}: `${a.fn_name}` never refused with \"${s.text}\"") }
+                if said.any({ x => is_ask(x.0, a) && like(s.text, x.1) }) { continue }
+                out.push("${g.at}/${s.at}: `${a.fn_name}` never refused with \"${s.text}\"")
             }
         }
     }

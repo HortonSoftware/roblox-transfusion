@@ -108,8 +108,9 @@ priv fn tested(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop, O
         explain(g, s, all.plays[f], runs.len() > 1)?
     }
     if words == "" && bad == 0 {
-        let open = unproven(g, all.seen)?
-        sys.say(if open.is_empty() { "the tests have seen every ask, every refusal, every rule and every beat" } else { "no test has seen this yet:\n  ${std.text.join(open, "\n  ")}" })
+        let open = std.text.join(unproven(g, all.seen)?, "\n  ")
+        let all_seen = "the tests have seen every ask, every refusal, every rule and every beat"
+        sys.say(if open == "" { all_seen } else { "no test has seen this yet:\n  $open" })
     }
     sys.say("${by_name.len()} tests, $bad failed")
     if bad == 0 { 0 } else { 1 }
@@ -152,7 +153,7 @@ priv fn behind(line: str, mark: str) -> str {
     let at = line.find(mark) ?? return line.clone()
     line[at + mark.len()..line.len()].clone()
 }
-/// A line of played.luau as the line of Blood that it comes from, `games/gym/play_tests.blood:12: assert ..`. As it is when none of the game's is there.
+/// A line of played.luau as the line of Blood that it comes from, `games/gym/play_tests.blood:12: assert ..`; as it is when that is not the game's.
 priv fn blame(g: Game, s: Side, line: u64) -> str needs { sys.Here } fails { sys.Stop } {
     let luau = sys.read("${s.dir}/played.luau")?.split("\n")
     // `do -- door` stands in front of the first line of door.luau

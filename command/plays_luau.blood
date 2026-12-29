@@ -1,12 +1,12 @@
 /// The game with its tests as one file of Luau, played.luau, which `luau.exe` plays: framework/tools/play.luau is the part of it that plays.
 namespace plays
 
-/// One version of the game. In `dir` stands what is made of it: `copy`, the Blood with its tests as functions; `printed`, that as Luau; and played.luau.
+/// One version of the game. What is made of it stands in `dir`: `copy`, the Blood with its tests as functions; `printed`, that as Luau; played.luau.
 priv struct Side { name: str, w: parts.Where, game: str, dir: str }
 priv fn as_it_stands(g: Game) -> Side { Side { name: "after", w: g.w.clone(), game: "${g.w.home}/${g.at}", dir: "${g.cache}/now" } }
 
-/// Sees to it that played.luau is there. It stands until the Blood in it, the compiler or these tools change; until then it is not made again. Answers
-/// the changes that go nowhere, a sentence each.
+/// Sees to it that played.luau is there. It is made again only when the Blood in it, the compiler or these tools have changed. Answers the changes
+/// that go nowhere, a sentence each.
 priv fn in_luau(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop, Over } {
     let _ = played.copy(s.w.root, s.w.home, g.name, "${s.dir}/copy", false)?
     let (mark, number) = ("${s.dir}/played.luau.made", number_of(g, s)?)
@@ -34,7 +34,9 @@ priv fn number_of(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop }
 }
 
 /// What the player of tests calls in the copy.
-const ROOTS: [str; 8] = ["play.run_test", "play.test_names", "play.lines_of", "play.why_then", "play.fields", "play.scenes_of", "play.shape", "play.lost_from"]
+const ROOTS: [str; 8] = [
+    "play.run_test", "play.test_names", "play.lines_of", "play.why_then", "play.fields", "play.scenes_of", "play.shape", "play.lost_from",
+]
 /// What it listens to in the framework. A game that never uses one of them does not have it printed; one that the framework has no more is a mistake.
 const HEARD: [str; 8] = ["Stage.tick", "Stage.open", "Stage.resume", "mistake_in", "catches", "act", "rows_of", "came_to"]
 
@@ -45,7 +47,8 @@ priv fn print(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop, Over
     let r = printer.to_luau(g.w.root, printer.Job { project: "${s.dir}/copy", out: printed.clone(), roots, names: true, tree: tree.clone() })?
     if r.code != 0 {
         // Blood itself names the files that somebody edits, and not those of the copy
-        let c = sys.run(sys.Call { words: [tools.blood(), "check", "--all-errors"], at: parts.workspace_of(s.w, g.name, s.dir)?, env: parts.env_for(g.cache)? })?
+        let at = parts.workspace_of(s.w, g.name, s.dir)?
+        let c = sys.run(sys.Call { words: [tools.blood(), "check", "--all-errors"], at, env: parts.env_for(g.cache)? })?
         fail Over { said: if c.ok { r.said.clone() } else { c.out.trim() } }
     }
     let _ = sys.write("${s.dir}/played.luau", joined(g, s, printed)?)?
@@ -56,7 +59,9 @@ priv fn print(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop, Over
 /// All printed modules and the player of tests as one file.
 priv fn joined(g: Game, s: Side, printed: str) -> str needs { sys.Here } fails { sys.Stop, Over } {
     let framework: Vec<str> = []
-    for part in ["place", "stage"] { for f in sys.names("${s.dir}/copy/$part") { framework.append_move(sys.read("${s.dir}/copy/$part/$f")?.split("\n")) } }
+    for dir in ["${s.dir}/copy/place", "${s.dir}/copy/stage"] {
+        for f in sys.names(dir) { framework.append_move(sys.read("$dir/$f")?.split("\n")) }
+    }
     for name in HEARD {
         if !(framework.any { l => begins(l, name) }) { fail Over { said: "play.luau listens to $name, and the framework has no such function" } }
     }

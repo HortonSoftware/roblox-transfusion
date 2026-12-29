@@ -4,8 +4,11 @@ test "a test becomes a function on the same line, and nothing else changes" {
     let tests: Vec<Test> = []
     assert as_function("test \"it rains\" (seed: u64) { let s = 1", mut tests) == "fn test_1(seed: u64) needs { std.test.Asserts } { let s = 1"
     assert as_function("test \"5$ {\" {", mut tests) == "fn test_2(_seed: u64) needs { std.test.Asserts } {"
-    for l in ["  test \"in a text\" {", "test \"\" {", "test \"it takes more\" (n: u32) {", "// test \"x\" {"] { assert as_function(l, mut tests) == l }
-    assert tests.len() == 2 && all_played(tests).contains("        2 => test_2(seed)\n") && all_played(tests).contains("[\"8 seeds: it rains\", \"5$ {\"]")
+    for l in ["  test \"further in\" {", "test \"\" {", "test \"it takes more\" (n: u32) {", "// test \"x\" {"] {
+        assert as_function(l, mut tests) == l
+    }
+    let all = all_played(tests)
+    assert tests.len() == 2 && all.contains("\n        2 => test_2(seed)\n") && all.contains("[\"8 seeds: it rains\", \"5$ {\"]")
 }
 
 namespace plays
@@ -44,10 +47,13 @@ test "two plays go apart in a state rather than in a place" {
     let .Some(end) = fork_of(was, play_in("1 0 5 ok it rains\n4\tMech\t:Position\t1, 2\n4\tAda\tPresses\t1"), 0) else { fail NotFound {} }
     assert end.step == 9 && end.key == "" && end.how == "went"
 }
-test "a lost change is read, and what Blood says about itself is left out" {
+test "a lost change is read, and the function that it is in is found by its name" {
     let .Some(l) = lost_in("ONLY LOOKED AT: lamp.switch line 12: `k`") else { fail NotFound {} }
     assert l.how == "ONLY LOOKED AT" && l.fn_name == "lamp.switch" && l.line == 12 && l.what == "k" && lost_in("12 names changed in place").is_none()
     assert begins("pub fn switch(mut by: Person)", "switch") && !begins("fn switched()", "switch") && begins("fn Lamp.turn<T>()", "Lamp.turn")
-    let r = clean(sys.Ran { ok: false, code: 1, out: "query-v2 warm\nfailed it rains (depth 3, fresh) native\nrefused it (never) snows: 3 rows require VM execution\n" })
+}
+test "what Blood says of its tests is read without what it says about itself" {
+    let said = "query-v2 warm\nfailed it rains (depth 3, fresh) native\nrefused it (never) snows: 3 rows require VM execution\n"
+    let r = clean(sys.Ran { ok: false, code: 1, out: said })
     assert r.out == "failed it rains\nrefused it (never) snows: 3 rows require VM execution" && only_by_steps(r.out) == ["it (never) snows"]
 }
