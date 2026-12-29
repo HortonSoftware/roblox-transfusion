@@ -1,7 +1,8 @@
 --!nocheck
 -- The named checks of the gym, for a copy of the place while it plays: `bun blood.ts build gym checks`, gate push, Play. They
 -- begin by themselves on both sides. The device presses what a player would press, through the actions' own bindings, never a
--- key or the mouse; the server only tells it what is true there. One line for each stands in the output and in `Lines`.
+-- key or the mouse; the server only tells it what is true there. One line for each stands in the output and in `Lines`. With two
+-- players the first one does all that, and the second one looks on.
 -- `plant NAME: "OLD" => "NEW"` puts the game's code beside them once more with that change, to come as new code while it plays.
 -- plant Stops: "function own.swarm(c: Crawler, mechs: Place.Things<Mech>, step: Place.Step)\n" => "function own.swarm(c: Crawler, mechs: Place.Things<Mech>, step: Place.Step)\n\tif c.heat.burnt.at == -7 then error(\"planted\") end\n"
 -- plant Faster: "local WALK = 24" => "local WALK = 48"
@@ -155,6 +156,40 @@ local function play()
 		return worst
 	end
 
+	local function sum() say(`{held} of {all} hold`) end
+
+	if until_true(function() return me:GetAttribute("Looks") ~= nil end, 10) and me:GetAttribute("Looks") then
+		local mech = until_true(function() return one("Mech") end, 10)
+		local seat = mech:FindFirstChildWhichIsA("Seat", true)
+		check("somebody else sits in the machine", function() must(until_true(function() return seat.Occupant and seat.Occupant.Parent ~= me.Character end, 60), "nobody") end, 61)
+		check("what another player drives is only shown here", function()
+			ask("put", ask("spot", "Mech") + Vector3.new(12, 2, 12))
+			task.wait(1)
+			local guessed = {}
+			for _, p in mech:GetDescendants() do if p:IsA("BasePart") and RunService:GetPredictionStatus(p) ~= Enum.PredictionStatus.None then table.insert(guessed, p.Name) end end
+			for _, p in seat.Occupant.Parent:GetDescendants() do if p:IsA("BasePart") and RunService:GetPredictionStatus(p) ~= Enum.PredictionStatus.None then table.insert(guessed, p.Name) end end
+			must(#guessed == 0, `Roblox works out ahead: {table.concat(guessed, ", ")}`)
+			must(not Blood.TryHere:Invoke("ahead").Mech, "its rules run ahead here")
+			return `farthest jump in 4 s {n(watch(mech.PrimaryPart, 4))} studs`
+		end)
+		check("the prompt of a taken seat says so", function()
+			local prompt = mech:FindFirstChildWhichIsA("ProximityPrompt", true)
+			local camera = workspace.CurrentCamera
+			camera.CameraType = Enum.CameraType.Scriptable
+			local fine = until_true(function()
+				ask("put", ask("spot", "Mech") + Vector3.new(5, 2, 0))
+				camera.CFrame = CFrame.lookAt(mech.PrimaryPart.Position + Vector3.new(12, 10, 0), mech.PrimaryPart.Position)
+				task.wait(0.3)
+				return prompt.ObjectText ~= ""
+			end, 6)
+			camera.CameraType = Enum.CameraType.Custom
+			must(fine, "it says nothing")
+			return `"{prompt.ObjectText}"`
+		end)
+		sum()
+		return
+	end
+
 	check("both sides run", function()
 		must(until_true(function() return Blood:FindFirstChild("Ask") end, 10), "the server's side did not start")
 		local a, b = ask("try", "cost"), Blood.TryHere:Invoke("cost")
@@ -272,13 +307,17 @@ local function play()
 		must(until_true(function() return #ask("try", "stopped") > 0 end, 5), "nothing stopped")
 		local stopped = ask("try", "stopped")
 		must(#stopped == 1 and string.find(stopped[1], "crawler.swarm", 1, true), table.concat(stopped, " | "))
-		-- the machine is on the other side now: whoever still follows turns round
-		ask("move", "Mech", at + Vector3.new(-40, 0, 0))
-		task.wait(0.5)
-		local one, two, left = ask("crawler", 1), ask("crawler", 2), ask("crawler", 3)
-		local follows = (one.here and one.vel.X < -5) or (two.here and two.vel.X < -5)
-		must(follows, `the others do not follow: {one.here} {one.vel}, {two.here} {two.vel}`)
-		must(not (left.vel.X < -13), "the one it stopped at follows as well")
+		-- The machine is on one side of them, then on the other: whoever still follows turns round.
+		local speeds = {}
+		for _, side in { 60, -60 } do
+			ask("move", "Mech", at + Vector3.new(side, 0, 0))
+			task.wait(0.5)
+			table.insert(speeds, { ask("crawler", 1), ask("crawler", 2), ask("crawler", 3) })
+		end
+		ask("move", "Mech", at)
+		local first, second = speeds[1], speeds[2]
+		must((first[1].vel.X > 5 and second[1].vel.X < -5) or (first[2].vel.X > 5 and second[2].vel.X < -5), `the others do not turn round: {first[1].vel} to {second[1].vel}, {first[2].vel} to {second[2].vel}`)
+		must((second[3].vel - first[3].vel).Magnitude < 1, `the one it stopped at turns round as well: {first[3].vel} to {second[3].vel}`)
 		push(Vector3.new(1, 0, 0))
 		must(until_true(function() return speed("Mech") > 20 end, 1), "the machine does not drive any more")
 		push(Vector3.zero)
@@ -393,7 +432,7 @@ local function play()
 	end)
 	local a, b = ask("try", "cost"), Blood.TryHere:Invoke("cost")
 	say(`a step: server {string.format("%.2f", a.ms)} ms, worst {string.format("%.1f", a.worst)}; device {string.format("%.2f", b.ms)} ms, worst {string.format("%.1f", b.worst)}`)
-	say(`{held} of {all} hold`)
+	sum()
 end
 
 return {
@@ -402,6 +441,10 @@ return {
 			local ask = Instance.new("RemoteFunction")
 			ask.OnServerInvoke = function(player, what, ...) return Do[what](player, ...) end
 			ask.Name, ask.Parent = "Do", script
+			local came = 0
+			local function come(player) came += 1; player:SetAttribute("Looks", came > 1) end
+			Players.PlayerAdded:Connect(come)
+			for _, player in Players:GetPlayers() do come(player) end
 		else task.spawn(play) end
 	end,
 }
