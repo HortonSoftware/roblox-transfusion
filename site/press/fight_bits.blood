@@ -1,0 +1,358 @@
+//! What flies, falls and runs over the floor in a fight, and what is left of the kaiju in small bricks.
+namespace press
+
+/// Dust and smoke, a spark, a splinter of stone, a drop of blood. A drop that has met the floor stays there as a stain.
+@derive(Copy, Eq) priv enum Stuff { Dust, Spark, Splinter, Drop, Stain }
+/// One of them: where it is, how fast, how old and for how long it lives, and how wide it is.
+@derive(Copy)
+priv struct Bit { stuff: Stuff, at: V3, fast: V3, age: f32 = 0.0, lasts: f32, wide: f32, turn: f32 = 0.0 }
+priv const MOST_BITS: u64 = 260
+
+/// A plate that has broken off, or a slab that the floor threw up.
+@derive(Copy)
+priv struct Fallen { limb: u64, at: V3, turn: Turn, fast: V3, rolls: V3, down: bool = false }
+
+/// A number from -1 to 1, another one each time.
+@overflow(wrap)
+priv fn Fight.toss(mut f: Fight) -> f32 {
+    f.dice += 1
+    let h = (f.dice ^ 0x9E37) * 374_761_393
+    let k = (h ^ (h >> 13)) * 1_274_126_177
+    (k >> 8).to_f32() / 8_388_608.0 - 1.0
+}
+/// Some way, with a bow to where `way` points.
+priv fn Fight.scatter(mut f: Fight, way: V3, wild: f32) -> V3 { way.add(v3(f.toss(), f.toss(), f.toss()).mul(wild)) }
+priv fn Fight.throws(mut f: Fight, b: Bit) { if f.bits.len() < MOST_BITS { f.bits.push(b) } }
+
+priv fn Fight.dusts(mut f: Fight, at: V3, n: u32, way: V3, wild: f32, wide: f32) {
+    for _ in 0..n {
+        let fast = f.scatter(way, wild)
+        fast.y = std.f32.abs(fast.y) * 0.4
+        let place = at.add(v3(f.toss(), 0.0, f.toss()).mul(wide * 0.6))
+        let (size, lasts) = (wide * (0.8 + 0.4 * f.toss()), 0.9 + 0.35 * f.toss())
+        f.throws(Bit { stuff: .Dust, at: v3(place.x, std.f32.max(place.y, size * 0.4), place.z), fast, lasts, wide: size })
+    }
+}
+priv fn Fight.sparks(mut f: Fight, at: V3, n: u32, way: V3, wild: f32) {
+    for _ in 0..n {
+        let (fast, lasts) = (f.scatter(way, wild), 0.36 + 0.2 * f.toss())
+        // They are on their way already in the picture that holds still.
+        f.throws(Bit { stuff: .Spark, at: at.add(fast.mul(0.05)), fast, lasts, wide: 0.0 })
+    }
+}
+priv fn Fight.splinters(mut f: Fight, at: V3, n: u32, way: V3, wild: f32) {
+    for _ in 0..n {
+        let (fast, wide, turn) = (f.scatter(way, wild), 0.55 + 0.35 * f.toss(), f.toss() * 3.0)
+        f.throws(Bit { stuff: .Splinter, at: at.add(fast.mul(0.06)), fast, lasts: 2.6, wide, turn })
+    }
+}
+
+// ---------- what happens ----------
+
+/// A fist meets the stone.
+fn Fight.hits(mut f: Fight, heavy: bool) {
+    let left = f.now.mech.swing % 3 == 0
+    let fist = f.knuckles()
+    let (m, k) = (v3_of(f.now.mech.at), v3_of(f.now.kaiju.at))
+    let ahead = v3(k.x - m.x, 0.0, k.z - m.z).unit()
+    // The hand is deep in the stone, and an arm may be before it. What flies comes out where one sees it: for the right one, whose shoulder
+    // is in the way, a little beside.
+    let (to_eye, way) = (f.eye.at.sub(fist).unit(), f.ahead())
+    let across = v3(-way.z, 0.0, way.x)
+    let (nearer, beside): (f32, f32) = if f.now.mech.swing % 3 == 1 { (14.0, 3.6) } else { (8.5, 0.0) }
+    let at = fist.add(to_eye.mul(nearer)).add(across.mul(if across.dot(ahead) > 0.0 { beside } else { 0.0 - beside }))
+    let side = v3(-ahead.z, 0.0, ahead.x).mul(if left { -1.0 } else { 1.0 })
+    let out = side.mul(0.4).sub(ahead.mul(0.5)).add(to_eye.mul(0.5)).add(v3(0.0, 0.6, 0.0))
+    f.felt = 0.0
+    f.flash = (at.add(out.mul(2.0)), if heavy { 2.6 } else { 1.7 }, 0.0)
+    f.push = ahead.mul(if heavy { 2.0 } else { 0.9 })
+    f.shake = std.f32.max(f.shake, if heavy { 0.7 } else { 0.35 })
+    if !f.now.calm { f.holds = if heavy { 0.09 } else { 0.055 } }
+    f.sparks(at, if heavy { 64 } else { 26 }, out.mul(20.0), if heavy { 46.0 } else { 32.0 })
+    f.splinters(at, if heavy { 22 } else { 9 }, out.mul(13.0).add(v3(0.0, 8.0, 0.0)), 14.0)
+    f.dusts(at, if heavy { 9 } else { 5 }, out.mul(5.0), 6.0, if heavy { 2.2 } else { 1.5 })
+}
+/// Where the hand is that strikes.
+priv fn Fight.knuckles(f: Fight) -> V3 {
+    if f.now.mech.swing % 3 == 0 { f.scout.spot(f.scout.limb("LeftFist"), shapes.at(-4.3, 7.3, -5.6)) } else { f.scout.spot(f.scout.limb("RightFist"), shapes.at(4.6, 7.3, -5.83)) }
+}
+/// The mech is hurt: blood sprays out of its column, away from what struck it.
+fn Fight.bleeds(mut f: Fight) {
+    let (m, k) = (v3_of(f.now.mech.at), v3_of(f.now.kaiju.at))
+    let away = v3(m.x - k.x, 0.0, m.z - k.z).unit()
+    let at = f.scout.spot(f.scout.limb("Blood"), shapes.at(0.0, 9.6 + 4.0 * f.now.mech.health, 3.4))
+    for _ in 0u32..46 {
+        let fast = f.scatter(away.mul(14.0).add(v3(0.0, 12.0, 0.0)), 13.0)
+        f.throws(Bit { stuff: .Drop, at, fast, lasts: 4.0, wide: 0.5 })
+    }
+    f.sparks(m.add(v3(0.0, 8.0, 0.0)).sub(away.mul(3.0)), 14, away.mul(-6.0).add(v3(0.0, 10.0, 0.0)), 22.0)
+    f.push = away.mul(2.2)
+    f.shake = 1.1
+    if !f.now.calm { f.holds = 0.07 }
+}
+/// A boost pushes the dust aside.
+fn Fight.boosts(mut f: Fight) {
+    let m = v3_of(f.now.mech.at)
+    let turn = Turn.spin(f.now.mech.faces)
+    for side in [-1.0f32, 1.0] { f.dusts(m.add(turn.of(v3(side * 2.5, 0.4, 2.0))), 5, turn.of(v3(side * 13.0, 0.0, 7.0)), 5.0, 2.0) }
+    f.trails[0].clear()
+    f.trails[1].clear()
+    f.shake = std.f32.max(f.shake, 0.3)
+}
+/// The kaiju has run into a wall.
+fn Fight.crashes(mut f: Fight) {
+    let at = f.beast.spot(f.beast.limb("Head"), shapes.at(0.0, 9.6, -10.0))
+    let back = Turn.spin(f.now.kaiju.faces).of(v3(0.0, 0.3, 1.0))
+    f.shake = 1.0
+    f.splinters(at, 18, back.mul(14.0).add(v3(0.0, 8.0, 0.0)), 16.0)
+    f.sparks(at, 18, back.mul(18.0), 26.0)
+    f.dusts(at, 8, back.mul(6.0), 9.0, 3.0)
+}
+/// It is down.
+fn Fight.topples(mut f: Fight) {
+    let at = v3_of(f.now.kaiju.at)
+    f.shake = 1.0
+    for i in 0u32..14 {
+        let (sin, cos) = std.f32.sin_cos(i.to_f32() * 0.449)
+        f.dusts(at.add(v3(sin * 6.0, 0.6, cos * 6.0)), 2, v3(sin * 13.0, 0.0, cos * 13.0), 3.0, 3.4)
+    }
+}
+/// Both fists of the kaiju strike the floor.
+fn Fight.quakes(mut f: Fight) {
+    let at = v3_of(f.now.kaiju.at).add(Turn.spin(f.now.kaiju.faces).of(v3(0.0, 0.0, -9.6)))
+    f.quake = (v3_of(f.now.crater), 0.0)
+    f.struck = at
+    f.shake = 1.2
+    if !f.now.calm { f.holds = 0.06 }
+    f.flash = (at.add(v3(0.0, 1.5, 0.0)), 3.0, 0.0)
+    f.splinters(at, 26, v3(0.0, 22.0, 0.0), 15.0)
+    f.sparks(at, 14, v3(0.0, 18.0, 0.0), 26.0)
+    f.dusts(at, 12, v3(0.0, 4.0, 0.0), 12.0, 3.0)
+}
+
+/// Heavy feet raise dust where they come down.
+fn Fight.treads(mut f: Fight) {
+    let i: u64 = 0
+    for name in ["LeftFoot", "RightFoot", "LeftHand", "RightHand", "LeftFoot", "RightFoot"] {
+        let mine = i < 2
+        let (at, lift) = if mine { f.scout.lifted(name) } else { f.beast.lifted(name) }
+        let up = lift > (if f.up[i] { 0.18 } else { 0.55 })
+        if f.up[i] && !up && f.now.kaiju.temper != .Dead {
+            let runs = !mine && f.now.kaiju.temper == .Charging
+            f.dusts(at, if mine { 2 } else if runs { 4 } else { 3 }, V3 {}, if mine { 4.0 } else { 7.0 }, if mine { 0.9 } else { 1.9 })
+            if runs { f.shake = std.f32.max(f.shake, 0.4) }
+        }
+        f.up[i] = up
+        i += 1
+    }
+}
+/// Where the floor is under a limb's hinge, and how much higher that is than at rest.
+priv fn Body.lifted(b: Body, name: str) -> (V3, f32) {
+    let limb = b.limb(name)
+    let at = b.poses[limb].of(b.hinges[limb])
+    (v3(at.x, 0.0, at.z), at.y - b.hinges[limb].y)
+}
+
+/// The nozzles draw ribbons in a boost, and a fist draws one in a blow.
+fn Fight.streaks(mut f: Fight, lands: f32) {
+    for i in 0u64..2 {
+        if f.now.mech.boosted < 0.3 { f.trails[i].push(f.scout.spot(f.scout.limb("Motor"), shapes.at(if i == 0 { -2.05 } else { 2.05 }, 7.5, 5.2))) }
+        else if f.trails[i].len() > 0 { let _ = try f.trails[i].remove(0); if f.trails[i].len() > 1 { let _ = try f.trails[i].remove(0) } }
+    }
+    let since = f.now.mech.swung
+    if since > lands - 0.08 && since < lands + 0.05 { let at = f.knuckles(); f.trails[2].push(at) } else if since > lands + 0.12 { f.trails[2].clear() }
+}
+
+/// Every fifth of its health that is gone breaks a plate off its back.
+fn Fight.breaks(mut f: Fight, health: f32) {
+    for i in 0u64..5 {
+        let least = 0.8 - 0.2 * i.to_f32() + 0.001
+        if health >= least || f.left < least { continue }
+        let limb = f.beast.limb("Plate1") + i
+        let (at, turn) = (f.beast.poses[limb].of(f.beast.hinges[limb]), f.beast.poses[limb].turn)
+        let out = at.sub(v3_of(f.now.kaiju.at))
+        let fast = f.scatter(v3(out.x, 0.0, out.z).unit().mul(13.0).add(v3(0.0, 19.0, 0.0)), 5.0)
+        let rolls = v3(4.0 + 3.0 * f.toss(), 3.0 * f.toss(), 5.0 * f.toss())
+        f.fallen.push(Fallen { limb, at, turn, fast, rolls })
+        f.dusts(at, 5, V3 {}, 8.0, 1.6)
+        f.splinters(at, 10, v3(0.0, 9.0, 0.0), 13.0)
+    }
+}
+
+/// Everything that is in the air goes on.
+fn Fight.fly(mut f: Fight, dt: f32) {
+    if dt <= 0.0 { return }
+    let pull = v3(0.0, -62.0 * dt, 0.0)
+    for b in mut f.bits {
+        b.age += dt
+        if b.stuff == .Stain { continue }
+        if b.stuff == .Dust { b.fast = b.fast.mul(std.f32.exp(-2.6 * dt)).add(v3(0.0, 0.7 * dt, 0.0)) } else { b.fast = b.fast.add(pull) }
+        b.at = b.at.add(b.fast.mul(dt))
+        if b.stuff == .Dust || b.at.y > 0.12 || b.fast.y > 0.0 { continue }
+        b.at.y = 0.12
+        if b.stuff == .Drop { b.stuff = .Stain; b.age = 0.0; b.lasts = 14.0 } else { b.fast = v3(b.fast.x * 0.5, b.fast.y * -0.36, b.fast.z * 0.5) }
+    }
+    f.bits.retain { b => b.age < b.lasts }
+    for p in mut f.fallen {
+        if p.down { continue }
+        p.fast = p.fast.add(pull)
+        p.at = p.at.add(p.fast.mul(dt))
+        p.turn = Turn.nod(p.rolls.x * dt).with(Turn.spin(p.rolls.y * dt)).with(Turn.lean(p.rolls.z * dt)).with(p.turn)
+        if p.at.y > 0.9 || p.fast.y > 0.0 { continue }
+        p.at.y = 0.9
+        if p.fast.y > -9.0 { p.down = true } else { p.fast = v3(p.fast.x * 0.45, p.fast.y * -0.3, p.fast.z * 0.45); p.rolls = p.rolls.mul(0.35) }
+    }
+    // The ring stirs up dust on its way.
+    let (at, t) = f.quake
+    if t < 1.0 {
+        for _ in 0u32..2 {
+            let (sin, cos) = std.f32.sin_cos(f.toss() * std.f32.PI)
+            f.dusts(at.add(v3(sin, 0.0, cos).mul(RING * t)), 1, v3(sin * 14.0, 0.0, cos * 14.0), 2.0, 1.5 + t)
+        }
+    }
+}
+/// How fast the ring runs, in studs a second. After one second nothing is left of it.
+priv const RING: f32 = 45.0
+
+/// Whether nothing moves any more, but the two themselves.
+pub fn Fight.is_quiet(f: Fight) -> bool { f.late <= 0.0 && f.shake < 0.01 && f.quake.1 > 1.0 && !f.bits.any { b => b.stuff != .Stain } }
+
+// ---------- how it is drawn ----------
+
+/// A flat piece of light on the floor, `u` and `v` its half sides.
+priv fn Print.lies(mut p: Print, at: V3, u: V3, v: V3, light: f32, red: bool) {
+    let m = seen_from(p.cells, at.add(v3(0.0, 0.05, 0.0)).sub(p.eye))
+    let (a, b) = (seen_from(p.cells, u), seen_from(p.cells, v))
+    quad(mut p.cells, m, a, b, p.cells.numbered(Stamp { word: FLAT | (if red { RED } else { 0 }), lift: 1.0, paint: light }, Face { paint: light }))
+}
+/// The ring of a strike, which runs out from under it, and the stains of blood: they lie on the floor.
+fn Fight.put_ring(f: Fight, mut p: Print) {
+    for b in f.bits { if b.stuff == .Stain { let r = b.wide * (0.7 + 0.5 * std.f32.fract(b.at.x * 7.0)) * std.f32.min(1.0, (b.lasts - b.age) * 0.5); p.lies(b.at, v3(r, 0.0, 0.0), v3(0.0, 0.0, r * 0.7), 0.6, true) } }
+    let (at, t) = f.quake
+    if t >= 1.0 { return }
+    let left = 1.0 - t
+    for band in 0u32..6 {
+        let light = std.f32.exp2(-0.8 * band.to_f32())
+        let r = RING * t - 1.15 * band.to_f32()
+        if r <= 1.0 { continue }
+        for i in 0u32..56 {
+            let (sin, cos) = std.f32.sin_cos(i.to_f32() * std.f32.TAU / 56.0)
+            p.lies(at.add(v3(sin * r, 0.0, cos * r)), v3(cos, 0.0, -sin).mul((r + 0.6) * 0.0575), v3(sin, 0.0, cos).mul(0.58), light * left, false)
+        }
+    }
+}
+/// Splinters, plates that lie there, and slabs of the floor that the ring lifts.
+fn Fight.put_solid(f: Fight, mut p: Print) {
+    let chip: [Block; 2] = [Block { size: v3(1.0, 0.6, 0.8), at: V3 {}, shade: 0.5 }, Block { shape: .Wedge, size: v3(0.8, 0.8, 1.1), at: V3 {}, shade: 0.24 }]
+    for b in f.bits {
+        if b.stuff != .Splinter { continue }
+        let i: u64 = if b.turn > 0.0 { 0 } else { 1 }
+        let size = b.wide * std.f32.min(1.0, (b.lasts - b.age) * 3.0)
+        let roll = b.turn * (if b.fast.length() > 3.0 { b.age * 7.0 } else { 1.0 })
+        let one: [Block; 1] = [Block { size: chip[i].size.mul(size), ..chip[i] }]
+        p.put(one, Pose { at: b.at, turn: Turn.spin(roll).with(Turn.nod(roll * 1.7)) }, false)
+    }
+    for l in f.fallen { p.put(f.beast.blocks[l.limb], Pose { at: l.at.sub(l.turn.of(f.beast.hinges[l.limb])), turn: l.turn }) }
+    f.put_slabs(mut p)
+}
+priv fn Fight.put_slabs(f: Fight, mut p: Print) {
+    let (at, t) = f.quake
+    if t > 5.0 { return }
+    let slab: [Block; 1] = [Block { size: v3(4.2, 1.3, 3.6), at: V3 {}, shade: 0.12 }]
+    // Around its fists they stand up and stay for a while.
+    for i in 0u32..9 {
+        let a = i.to_f32() * 0.698 + 0.4 * std.f32.sin(i.to_f32() * 2.4)
+        let (sin, cos) = std.f32.sin_cos(a)
+        let up = std.f32.smoothstep(0.0, 0.07, t) * (1.0 - std.f32.smoothstep(3.4, 5.0, t))
+        let far = 4.6 + 1.2 * std.f32.sin(i.to_f32() * 5.1)
+        p.put(slab, Pose { at: f.struck.add(v3(sin * far, 1.5 * up - 1.0 + 0.5 * up * std.f32.sin(i.to_f32() * 3.7), cos * far)), turn: Turn.spin(a).with(Turn.nod(up * (0.75 + 0.3 * std.f32.sin(i.to_f32() * 1.9)))) })
+    }
+    // Farther out they rise while the ring goes through, and fall back.
+    for i in 0u32..44 {
+        let (a, far) = (i.to_f32() * 2.4, 11.0 + i.to_f32() * 0.72)
+        let on = 1.0 - std.f32.abs(RING * t - far - 1.5) / 5.0
+        if on <= 0.0 { continue }
+        let (sin, cos) = std.f32.sin_cos(a)
+        p.put(slab, Pose { at: at.add(v3(sin * far, 1.3 * on - 0.5, cos * far)), turn: Turn.spin(a).with(Turn.nod(0.5 * on)) })
+    }
+}
+/// Its eyes and its cracks shine through a dark that swallows the stone around them.
+priv fn Fight.put_cold(f: Fight, mut p: Print) {
+    let light = 5.0 * (1.0 - std.f32.smoothstep(1.4, 3.6, f.now.lit))
+    if light <= 0.0 { return }
+    for name in ["HipsLight", "ChestLight", "HeadLight", "JawLight"] {
+        let limb = f.beast.limb(name)
+        for b in f.beast.blocks[limb] {
+            let half = if b.size.x > b.size.y && b.size.x > b.size.z { v3(b.size.x * 0.5, 0.0, 0.0) } else if b.size.y > b.size.z { v3(0.0, b.size.y * 0.5, 0.0) } else { v3(0.0, 0.0, b.size.z * 0.5) }
+            let (inside, way) = (f.beast.poses[limb].of(b.at), f.beast.poses[limb].turn.of(b.turn.of(half)))
+            let mid = inside.add(f.eye.at.sub(inside).unit())
+            // The eyes are the brightest of it.
+            let eye = name == "HeadLight" && b.at.y > 10.0
+            for high in 0u32..(if eye { 3 } else { 1 }) {
+                let (a, z) = (mid.sub(way).add(v3(0.0, 0.16 * high.to_f32(), 0.0)), mid.add(way).add(v3(0.0, 0.16 * high.to_f32(), 0.0)))
+                p.spark(a, z, if eye { light } else { light * 0.3 })
+                p.spark(z, a, if eye { light } else { light * 0.3 })
+            }
+        }
+    }
+}
+/// Light and dust: they come last of all.
+fn Fight.put_air(mut f: Fight, mut p: Print) {
+    let lit = f.now.lit
+    // The lamp goes on with a stutter.
+    if lit > 0.0 && (lit < 0.05 || lit > 0.2 && lit < 0.27 || lit > 0.45 || f.now.calm) && f.now.mech.health > 0.0 && (f.now.mech.manned || f.now.seat == .Waits) {
+        let lamp = f.scout.limb("Lamp")
+        let from = f.scout.spot(lamp, shapes.at(-2.72, 12.45, -1.1))
+        let ahead = f.scout.spot(lamp, shapes.at(-2.72, 12.45, -2.1)).sub(from).unit()
+        p.beam(from, from.add(ahead.mul(46.0)), 9.0, f.time)
+    }
+    if f.now.mech.flared < 4.0 { f.put_flare(mut p) }
+    f.put_cold(mut p)
+    let eye = f.eye.at
+    f.bits.sort_by_key { b => 0.0 - b.at.sub(eye).length() }
+    for b in f.bits {
+        let k = b.age / b.lasts
+        match b.stuff {
+            .Dust => p.puff(b.at, b.wide * (1.0 + 1.5 * k), 0.95 * std.f32.min(1.0, b.age * 14.0) * (1.0 - k) * (1.0 - k * 0.4), 0.8)
+            .Spark => p.spark(b.at.sub(b.fast.mul(0.06)), b.at, 1.6 * (1.0 - k * k))
+            .Drop => p.spark(b.at.sub(b.fast.mul(0.03)), b.at, 1.0, .Red)
+            _ => {}
+        }
+    }
+    for i in 0u64..2 { p.ribbon(f.trails[i], 1.6, 1.1, .Red) }
+    p.ribbon(f.trails[2], 1.5, 0.7)
+    let (at, strong, age) = f.flash
+    if age < 0.16 && !f.now.calm { p.flash(at, 34.0, strong * (1.0 - age / 0.16)) }
+}
+/// It burns over the mech for four seconds and sinks.
+priv fn Fight.put_flare(f: Fight, mut p: Print) {
+    let t = f.now.mech.flared
+    let at = v3_of(f.now.mech.at).add(v3(0.0, 15.0 + 13.0 * (1.0 - std.f32.exp(-5.0 * t)) - 1.4 * t, 0.0))
+    p.put(flare(), Pose { at }, false)
+    p.puff(at.add(v3(0.0, 1.6, 0.0)), 2.4, 0.4 * (1.0 - t / 4.0), 0.8)
+}
+
+/// What is left of the kaiju, as a row of small bricks in the middle of the top of the picture, `top` cells from its edge. Each stands for a
+/// thirtieth of its health; the one that goes falls out of the row.
+pub fn Fight.row(f: Fight, mut tones: [u8], w: u64, top: u64) {
+    let n = std.f32.ceil(f.left * 30.0).to_u64()
+    let wide = std.num.clamp(w / 34, 6, 15)
+    if w < wide * 30 { return }
+    let from = (w - wide * 30) / 2
+    let high = wide / 2
+    for i in 0..n { brick_at(mut tones, w, from + i * wide, top, wide - std.num.max(wide / 5, 1), high) }
+    // Where the others were there are only dots.
+    for i in n..30 { let at = ((top + high) * w + from + i * wide + wide / 2) * 4; tones[at] = 90; tones[at + 1] = 0 }
+}
+/// A brick from the side, with one stud.
+priv fn brick_at(mut tones: [u8], w: u64, x: u64, y: u64, wide: u64, high: u64) {
+    let (stud, rise) = (wide * 2 / 5, high / 3)
+    for r in 0..high + rise {
+        let (a, b) = if r < rise { (x + (wide - stud) / 2, x + (wide + stud) / 2) } else { (x, x + wide) }
+        for c in a..b {
+            let at = ((y + r) * w + c) * 4
+            tones[at] = if r < rise || r == rise { 255 } else { 205 }
+            tones[at + 1] = 0
+        }
+    }
+}

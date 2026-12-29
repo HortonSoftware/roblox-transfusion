@@ -12,6 +12,7 @@ fn all() -> Vec<str> {
         "name", "name-phone", "name-empty", "name-wave"
     ]
     for n in scout_names() { names.push(n.clone()) }
+    for n in stage_names() { names.push(n.clone()) }
     names
 }
 

@@ -1,0 +1,96 @@
+//! The stage at the end of the page: each picture is a moment of a fight that is played here by hand.
+namespace shots
+
+fn stage_names() -> Vec<str> {
+    ["stage-wait", "stage-lamp", "stage-fight", "stage-hit", "stage-heavy", "stage-stomp", "stage-boost", "stage-down", "stage-hurt", "stage-film", "stage-roar", "stage-foot", "stage-blow", "stage-charge"]
+}
+
+/// As large as the stage is in a window, or on a phone. Two are strips of eight moments: the heavy blow, and a charge that nobody goes out of the
+/// way of.
+fn stage_still(name: str) -> dots.Screen {
+    let strip = name == "stage-blow" || name == "stage-charge"
+    let (wide, high): (u64, u64) = if name.starts_with("phone-") { (390, 700) } else if strip { (1600, 440) } else { (1200, 660) }
+    let (cols, rows) = ((wide.to_f64() / dots.PITCH).to_u64(), (high.to_f64() / dots.PITCH).to_u64())
+    let name = name.replace("phone-", "")
+    let cells = if name == "stage-blow" { stage_strip(cols, rows, "stage-heavy", [1.02, 1.15, 1.22, 1.27, 1.36, 1.43, 1.55, 1.8]) }
+        else if strip { stage_strip(cols, rows, name, [1.5, 1.65, 1.75, 1.85, 1.95, 2.1, 2.3, 2.6]) }
+        else { let p = press.Print.new(cols.to_u32(), rows.to_u32()); stage_at(mut p, name, stage_ends(name)) }
+    dots.Screen { cells, cols, rows, wide, high, side: 0.0, top: 0.0 }
+}
+/// The fight `name` from its beginning until `ends`, and the picture of that moment.
+priv fn stage_at(mut p: press.Print, name: str, ends: f32) -> Vec<u8> {
+    let fight = press.Fight.new()
+    let wide = p.w.to_f32() / p.h.to_f32()
+    let n: u32 = 0
+    while n.to_f32() / 60.0 <= ends {
+        fight.see(press.FightSeen { wide, ..stage_scene(name, n.to_f32() / 60.0) }, 1.0 / 60.0)
+        n += 1
+    }
+    fight.put(mut p)
+    let tones = std.slice.to_vec(p.finish())
+    if fight.now.seat != .Waits { fight.row(mut tones, p.w, 16) }
+    tones
+}
+/// Eight moments, four over four.
+priv fn stage_strip(cols: u64, rows: u64, name: str, at: [f32; 8]) -> Vec<u8> {
+    let (w, h) = (cols / 4, rows / 2)
+    let all = Vec.filled<u8>(cols * rows * 4, 0)
+    let p = press.Print.new(w.to_u32(), h.to_u32())
+    for k in 0u64..8 {
+        let small = stage_at(mut p, name, at[k])
+        for y in 0..h { for i in 0..w * 4 { all[((k / 4 * h + y) * cols + k % 4 * w) * 4 + i] = small[y * w * 4 + i] } }
+    }
+    all
+}
+
+/// After how many seconds the picture is taken.
+priv fn stage_ends(name: str) -> f32 {
+    match name { "stage-lamp" => 3.0, "stage-hit" => 1.27, "stage-heavy" => 1.37, "stage-stomp" => 1.98, "stage-boost" => 1.13, "stage-down" => 3.0, "stage-hurt" => 1.27, "stage-roar" => 1.8, "stage-film" => 7.0, _ => 1.0 }
+}
+
+/// The fight as the game would have it after `t` seconds of the picture `name`. What it shows begins after the first of them.
+priv fn stage_scene(name: str, t: f32) -> press.FightSeen {
+    let since = if t < 1.0 { 1000.0f32 } else { t - 1.0 }
+    let mech = shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -20.0), manned: true }
+    let kaiju = shapes.BeastSeen { at: shapes.at(0.0, 0.0, -70.0), faces: std.f32.PI }
+    let near = shapes.BeastSeen { at: shapes.at(0.0, 0.0, -58.0), faces: std.f32.PI, health: 0.62 }
+    let close = shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -45.0), ..mech }
+    match name {
+        "stage-wait" => press.FightSeen { seat: .Waits, blood: 0.45, lit: -1.0, mech: shapes.ScoutSeen { manned: false, ..mech }, kaiju }
+        "stage-lamp" => press.FightSeen { seat: .Waits, lit: t, mech: shapes.ScoutSeen { manned: false, ..mech }, kaiju }
+        "stage-hit" => press.FightSeen { mech: shapes.ScoutSeen { swung: since, swing: 1, ..close }, kaiju: if t < 1.1 { near } else { shapes.BeastSeen { health: 0.58, ..near } } }
+        "stage-heavy" => press.FightSeen { mech: shapes.ScoutSeen { swung: since, swing: 2, ..close }, kaiju: if t < 1.1 { near } else { shapes.BeastSeen { health: 0.55, ..near } } }
+        "stage-stomp" => press.FightSeen { mech: shapes.ScoutSeen { at: shapes.at(-6.0, 0.0, -36.0), ..mech }, kaiju: shapes.BeastSeen { at: shapes.at(2.0, 0.0, -64.0), stomped: since - 0.6, ..near }, crater: shapes.at(2.0, 0.0, -64.0) }
+        "stage-boost" => press.FightSeen { mech: shapes.ScoutSeen { at: shapes.at(-9.0 + 27.0 * std.f32.clamp(t - 1.0, 0.0, 0.3), 0.0, -26.0 - 86.0 * std.f32.clamp(t - 1.0, 0.0, 0.3)), faces: -0.3, boosted: since, ..mech }, kaiju: shapes.BeastSeen { at: shapes.at(4.0, 0.0, -78.0), ..near } }
+        "stage-hurt" => press.FightSeen { mech: shapes.ScoutSeen { hurt: since, health: if t < 1.0 { 0.75 } else { 0.5 }, ..close }, kaiju: shapes.BeastSeen { at: shapes.at(1.0, 0.0, -78.0 + 26.0 * t), temper: .Charging, since: t, ..near } }
+        "stage-charge" => {
+            let runs = shapes.BeastSeen { at: shapes.at(2.0, 0.0, -100.0 + 70.0 * std.f32.clamp(t - 1.0, 0.0, 1.5)), ..near }
+            let beast = if t < 1.0 { shapes.BeastSeen { temper: .Roaring, since: t, ..runs } } else if t < 2.5 { shapes.BeastSeen { temper: .Charging, since: t - 1.0, ..runs } } else { runs }
+            press.FightSeen { mech: if t < 1.67 { close } else { shapes.ScoutSeen { hurt: t - 1.67, health: 0.75, ..close } }, kaiju: beast }
+        }
+        "stage-down" => press.FightSeen { mech: close, kaiju: if t < 1.0 { shapes.BeastSeen { health: 0.03, ..near } } else { shapes.BeastSeen { health: 0.0, temper: .Dead, since, ..near } } }
+        "stage-roar" => press.FightSeen { mech: shapes.ScoutSeen { at: shapes.at(-3.0, 0.0, -34.0), ..mech }, kaiju: if t < 1.0 { near } else { shapes.BeastSeen { temper: .Roaring, since, ..near } } }
+        "stage-film" => press.FightSeen { seat: .Film, mech: shapes.ScoutSeen { health: 0.6, ..close }, kaiju: near }
+        "stage-foot" => press.FightSeen { mech: shapes.ScoutSeen { manned: false, ..mech }, foot: .Some(press.Stands { at: shapes.at(6.0, 0.0, -14.0 - 4.0 * t), faces: 0.2 }), kaiju }
+        _ => press.FightSeen { mech: shapes.ScoutSeen { at: shapes.at(-3.0, 0.0, -36.0 - 6.0 * t), health: 0.8, ..mech }, kaiju: shapes.BeastSeen { at: shapes.at(0.0, 0.0, -72.0 + 4.0 * t), since: t, ..near } }
+    }
+}
+
+/// `blood bench`: a whole picture of the stage, as many dots as the page lets it have, while the two walk, and around a heavy blow, a strike on
+/// the floor and a charge.
+pub fn bench_stage_fight(mut b: std.perf.Bencher) -> u64 { stage_drawn(mut b, "stage-fight") }
+pub fn bench_stage_heavy(mut b: std.perf.Bencher) -> u64 { stage_drawn(mut b, "stage-heavy") }
+pub fn bench_stage_stomp(mut b: std.perf.Bencher) -> u64 { stage_drawn(mut b, "stage-stomp") }
+pub fn bench_stage_charge(mut b: std.perf.Bencher) -> u64 { stage_drawn(mut b, "stage-charge") }
+priv fn stage_drawn(mut b: std.perf.Bencher, name: str) -> u64 {
+    let p = press.Print.new(763, 432)
+    let fight = press.Fight.new()
+    let (n, ink): (u32, u64) = (0, 0)
+    while b.step() {
+        fight.see(stage_scene(name, 1.0 + n.to_f32() / 60.0), 1.0 / 60.0)
+        n = (n + 1) % 60
+        fight.put(mut p)
+        ink ^= p.finish()[4001].to_u64()
+    }
+    ink
+}

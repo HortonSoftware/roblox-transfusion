@@ -1,0 +1,102 @@
+//! The eye that follows the fight. It is low and close, it never loses the kaiju, and it stays out of the walls.
+namespace press
+
+/// Where the strong light of the hall comes from. It stands still, so shadows turn when one goes around them.
+priv const HALL_SUN: V3 = V3 { x: 0.66, y: 0.66, z: 0.36 }
+
+/// The shots of a film, one after the other: from how far around, from behind the mech to behind the kaiju, how high, how close, and how
+/// much one sees. The mech is always on the left.
+@derive(Copy) priv struct Shot { round: f32, high: f32, close: f32, fov: f32 }
+priv const SHOTS: [Shot; 5] = [
+    Shot { round: 0.85, high: 8.0, close: 1.0, fov: 42.0 }, Shot { round: 1.8, high: 3.6, close: 1.35, fov: 40.0 }, Shot { round: 1.3, high: 2.6, close: 1.7, fov: 30.0 }
+    Shot { round: 0.45, high: 5.5, close: 0.9, fov: 50.0 }, Shot { round: 1.1, high: 17.0, close: 1.3, fov: 42.0 }
+]
+priv const SHOT_LASTS: f32 = 5.5
+
+/// Whom the eye follows: the mech, or whoever has got out of it.
+fn Fight.followed(f: Fight) -> V3 { if f.now.foot is .Some(s) { v3_of(s.at) } else { v3_of(f.now.mech.at) } }
+
+/// The eye after `dt` more seconds; at once where it wants to be when the fight is `new`.
+fn Fight.follows(mut f: Fight, dt: f32, new: bool) {
+    f.push = f.push.mul(std.f32.exp(-11.0 * dt))
+    f.shake *= std.f32.exp(-5.0 * dt)
+    if f.now.shot is .Some(eye) { f.eye = eye; f.sat = 0.0; return }
+    let (m, k) = (f.followed(), v3_of(f.now.kaiju.at))
+    let to = v3(k.x - m.x, 0.0, k.z - m.z)
+    let far = to.length()
+    let off = turned_part(0.0, std.f32.atan2(-to.x, -to.z) - f.yaw, 1.0)
+    // When both are very close it does not whirl around.
+    f.yaw += if new { off } else { std.f32.clamp(off * 4.0, -4.6, 4.6) * std.f32.clamp((far - 5.0) / 8.0, 0.0, 1.0) * dt }
+    let boosts = f.now.mech.boosted < 0.3
+    let back = if f.now.foot.is_some() { 15.0f32 } else if boosts { 31.0 } else if f.now.kaiju.temper == .Dead { 30.0 } else { 23.5 }
+    f.back = if new { back } else { near_to_it(f.back, back, if boosts { 9.0 } else { 2.6 }, dt) }
+    let wants = f.wants_eye(far)
+    // A film cuts from one shot to the next. Into its first one, and behind the mech, the eye flies.
+    let cuts = f.now.seat == .Film && f.sat >= SHOT_LASTS && std.f32.rem_euclid(f.sat, SHOT_LASTS) < dt
+    f.eye = if new || cuts { wants } else {
+        let k = 1.0 - std.f32.exp(-(if f.now.seat == .Film { 1.6 } else { 5.0 } + 6.0 * std.f32.min(f.sat * 0.6, 1.0)) * dt)
+        Eye { at: f.eye.at.add(wants.at.sub(f.eye.at).mul(k)), look: f.eye.look.add(wants.look.sub(f.eye.look).mul(k)), fov: f.eye.fov + (wants.fov - f.eye.fov) * k, clear: wants.clear, dark: wants.dark, sun: wants.sun }
+    }
+    f.eye.at = shoved(f.eye.at, f.now.kaiju)
+}
+/// The beast does not run through the eye. It shoves it aside, and thunders by.
+priv fn shoved(at: V3, k: shapes.BeastSeen) -> V3 {
+    let (sin, cos) = std.f32.sin_cos(k.faces)
+    let (x, z) = (at.x - k.at.x, at.z - k.at.z)
+    let (along, beside) = (-x * sin - z * cos, x * cos - z * sin)
+    let least = 18.0 * (1.0 - along * along / 729.0)
+    let more = std.f32.max(0.0, least - std.f32.abs(beside)) * (if beside < 0.0 { -1.0 } else { 1.0 })
+    at.add(v3(cos * more, 0.0, -sin * more))
+}
+priv fn near_to_it(from: f32, to: f32, quick: f32, dt: f32) -> f32 { from + (to - from) * (1.0 - std.f32.exp(-quick * dt)) }
+
+priv fn Fight.wants_eye(f: Fight, far: f32) -> Eye {
+    let (m, k) = (f.followed(), v3_of(f.now.kaiju.at))
+    let tall = f.now.wide < 1.0
+    // How far the light of the lamps has come.
+    let light = std.f32.smoothstep(1.4, 3.6, f.now.lit)
+    let (clear, dark) = (std.f32.lerp(10.0 + 16.0 * f.now.blood, 60.0, light), std.f32.lerp(190.0, 230.0, light))
+    let sun = Option.Some(HALL_SUN)
+    match f.now.seat {
+        .Waits => {
+            if tall { return Eye { at: m.add(v3(8.5, 23.0, 29.0)), look: m.add(v3(0.6, 6.4, -8.0)), fov: 46.0, clear, dark, sun } }
+            // It turns until the cap of the column is where the line comes down.
+            let (at, fov) = (m.add(v3(13.0, 11.0, 18.5)), 42.0f32)
+            let half = std.f32.tan(fov * std.f32.PI / 360.0) * f.now.wide
+            let way = std.f32.atan2(m.x - at.x, at.z - (m.z + 3.3)) + std.f32.atan2((0.5 - f.now.inlet) * 2.0 * half, 1.0)
+            Eye { at, look: at.add(v3(std.f32.sin(way) * 33.0, -3.0, -std.f32.cos(way) * 33.0)), fov, clear, dark, sun }
+        }
+        .Drives => {
+            // From the side as much as it takes for the mech not to stand before the kaiju: the closer they are, the more.
+            let aside = if tall { 0.42 } else { std.f32.lerp(1.08, 0.7, std.f32.smoothstep(12.0, 40.0, far)) }
+            let (sin, cos) = std.f32.sin_cos(aside)
+            let (high, low): (f32, f32) = if f.now.foot.is_some() { (6.0, 4.6) } else { (9.5, 7.6) }
+            let at = m.add(Turn.spin(f.yaw).of(if tall { v3(sin, 0.0, cos).mul(f.back * 1.28).add(v3(0.0, high * 2.1, 0.0)) } else { v3(sin, 0.0, cos).mul(f.back).add(v3(0.0, high, 0.0)) }))
+            let (dm, dk) = (v3(m.x - at.x, 0.0, m.z - at.z).unit(), v3(k.x - at.x, 0.0, k.z - at.z).unit())
+            let look = v3(at.x, low, at.z).add(dm.mul(0.5).add(dk.mul(0.5)).unit().mul(26.0))
+            Eye { at: inside(at), look, fov: if tall { 54.0 } else { 46.0 }, clear, dark, sun }
+        }
+        .Film => {
+            let s = SHOTS[(f.sat / SHOT_LASTS).to_u64() % SHOTS.len()]
+            let (sin, cos) = std.f32.sin_cos(s.round + 0.09 * std.f32.rem_euclid(f.sat, SHOT_LASTS))
+            let mid = m.add(k.sub(m).mul(0.5))
+            let away = (if tall { 40.0 } else { 21.0 } + far * 0.55) * s.close
+            Eye { at: inside(mid.add(Turn.spin(f.yaw).of(v3(sin * away, s.high, cos * away)))), look: mid.add(v3(0.0, 6.8, 0.0)), fov: s.fov, clear, dark, sun }
+        }
+    }
+}
+/// Within the walls; on the right that is the one with the door. Before one it goes up instead.
+priv fn inside(at: V3) -> V3 {
+    let (x, z) = (std.f32.clamp(at.x, -146.0, 95.0), std.f32.clamp(at.z, -130.0, 51.0))
+    v3(x, at.y + (std.f32.abs(at.x - x) + std.f32.abs(at.z - z)) * 0.6, z)
+}
+
+/// The eye as this picture has it: pushed by a blow, and shaken.
+fn Fight.seen_from_here(f: Fight) -> Eye {
+    if f.now.calm { return f.eye }
+    let q = f.shake * f.shake
+    let by = f.push.add(v3(std.f32.sin(f.time * 71.0), std.f32.sin(f.time * 83.0 + 1.0), std.f32.sin(f.time * 67.0 + 2.0)).mul(q))
+    Eye { at: f.eye.at.add(by), look: f.eye.look.add(by.mul(0.6)), ..f.eye }
+}
+/// The way that one looks, over the floor: up on the keys goes there.
+pub fn Fight.ahead(f: Fight) -> V3 { let way = f.eye.look.sub(f.eye.at); v3(way.x, 0.0, way.z).unit() }
