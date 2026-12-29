@@ -174,7 +174,7 @@ fn run_mission_enlist(mut the_mission: Mission, all_mechs: Things<Mech>, step: S
 }
 
 fn run_stomp_rear(mut all_kaiju: Things<Kaiju>, all_mechs: Things<Mech>, step: Step) {
-    all_kaiju.run_each { mut it => stomp.rear(mut it, all_mechs, step) }
+    stomp.rear(mut all_kaiju, all_mechs, step)
 }
 
 fn run_stomp_ring(mut all_mechs: Things<Mech>, all_kaiju: Things<Kaiju>, step: Step) {
