@@ -1,6 +1,6 @@
 # What the compiler does not print, and what is different in Luau
 
-Without `--allow-gaps`, one of these stops `blood2luau.ts` with the file, the line and what to write instead, and nothing is written.
+Without `--allow-gaps`, one of these stops the printer with the file, the line and what to write instead, and nothing is written.
 With it, the rest is printed, and such a function stops with `not printed from Blood: NAME (file:line): why` when it is called.
 
 ## Not printed. What to write instead

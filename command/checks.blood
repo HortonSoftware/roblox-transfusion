@@ -1,5 +1,5 @@
-/// `blood run start.checks.main`: holds the Luau that the compiler prints against Blood's own answers. The checks stand in compiler/checks: folders with a file
-/// of functions, and what Blood answers in the last test of the file.
+/// `blood run start.checks.main`: holds the Luau that the compiler prints against Blood's own answers. The checks stand in compiler/checks: folders with
+/// a file of functions, and what Blood answers in the last test of the file.
 namespace checks
 
 const USAGE: str = """
@@ -14,7 +14,10 @@ Everywhere but in the last, `--tools DIR` takes another build of the compiler th
 priv struct Group { what: str, folders: Vec<str> }
 priv fn groups() -> Vec<Group> {
     [
-        Group { what: "functions chosen to hurt it", folders: ["hard/${u}" for u in ["forms", "copies", "moved", "again", "loops", "tries", "saves", "odd", "muts"]] }
+        Group {
+            what: "functions chosen to hurt it"
+            folders: ["hard/$u" for u in ["forms", "copies", "moved", "again", "loops", "tries", "saves", "odd", "muts"]]
+        }
         // By three writers who were told neither what they are for nor what the printer gets wrong. Do not mend the printer on them and count them
         // again: write new ones, let `answers` write what Blood says, and use `judge`.
         Group { what: "everyday functions written by three who never saw the printer", folders: ["unseen/things", "unseen/flow", "unseen/values"] }
@@ -49,8 +52,8 @@ pub fn Bench.job(b: Bench, project: str, out: str, move roots: Vec<str>) -> prin
 /// 110 seconds, in nanoseconds.
 const LONG_ENOUGH: u64 = 110_000_000_000
 
-/// Plays the run.luau of some folders, `at_once` at most beside each other, and answers what each has said. What a compiler printed wrongly may also run
-/// for ever, so it is stopped when it takes too long; what it has said until then counts.
+/// Plays the run.luau of some folders, `at_once` at most beside each other, and answers what each has said. What a compiler printed wrongly may
+/// also run for ever, so it is stopped when it takes too long; what it has said until then counts.
 pub fn luau_says(folders: Vec<str>, at_once: u64) -> Vec<sys.Ran> needs { std.sys.Process, std.sys.Env } fails { sys.Stop } {
     let all: Vec<std.sys.Command> = []
     for at in folders {

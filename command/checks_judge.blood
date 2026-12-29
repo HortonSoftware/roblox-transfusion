@@ -9,7 +9,8 @@ pub struct Row { name: str, blood: str, luau: str, how: How }
 
 /// One letter, one digit, `_` and words: what a function is called that is a check.
 pub fn is_check(name: str) -> bool {
-    name.len() > 3 && std.text.is_ascii_lower(name.byte(0)) && std.text.is_ascii_digit(name.byte(1)) && name.byte(2) == '_' && checks.word_at_end(name) == name
+    if name.len() < 4 || checks.word_at_end(name) != name { return false }
+    std.text.is_ascii_lower(name.byte(0)) && std.text.is_ascii_digit(name.byte(1)) && name.byte(2) == '_'
 }
 
 pub fn rows(b: checks.Bench, folder: str) -> Vec<Row> needs { sys.Here } fails { sys.Stop } {
@@ -25,7 +26,7 @@ pub fn rows(b: checks.Bench, folder: str) -> Vec<Row> needs { sys.Here } fails {
     let made = printer.to_luau(b.root, job)?
     if made.code != 0 {
         let why = checks.first_line(made.said)
-        return [Row { name: "$unit.${blood.names[i]}", blood: blood.answers[i].clone(), luau: why.clone(), how: .NotLoaded } for i in 0..blood.names.len()]
+        return [row(unit, blood, i, why, .NotLoaded) for i in 0..blood.names.len()]
     }
     if engine != "" { let _ = sys.write("$out/$unit.luau", "$engine${sys.read("$out/$unit.luau")?}")? }
     let _ = sys.write("$out/run.luau", every_check_of(unit))?
@@ -57,8 +58,17 @@ pub fn asked(unit: str, src: str) -> Asked fails { sys.Stop } {
 priv fn every_check_of(unit: str) -> str {
     """
     local m = require("./$unit")
-    for k, f in m do if string.match(k, "^%l%d_") then local fine, said = pcall(f) print(k .. ": " .. (fine and tostring(said) or ("STOPS " .. tostring(said)))) end end
+    for name, f in m do
+        if string.match(name, "^%l%d_") then
+            local fine, said = pcall(f)
+            print(name .. ": " .. (if fine then "" else "STOPS ") .. tostring(said))
+        end
+    end
     """
+}
+
+priv fn row(unit: str, blood: Asked, i: u64, luau: str, how: How) -> Row {
+    Row { name: "$unit.${blood.names[i]}", blood: blood.answers[i].clone(), luau: luau.clone(), how }
 }
 
 /// What Luau said, held against Blood.
@@ -71,10 +81,12 @@ priv fn held(unit: str, blood: Asked, heard: str) -> Vec<Row> {
     let loaded = !luau.is_empty()
     let all: Vec<Row> = []
     for i in 0..blood.names.len() {
-        let want = blood.answers[i].clone()
         let got = luau.get(blood.names[i]) ?? if loaded { "nothing" } else { checks.first_line(heard) }
-        let how: How = if got == want { .Right } else if got.contains("not printed from Blood") { .Refused } else if loaded { .Wrong } else { .NotLoaded }
-        all.push(Row { name: "$unit.${blood.names[i]}", blood: want, luau: without_the_place(got), how })
+        let how: How = if got == blood.answers[i] { .Right }
+            else if got.contains("not printed from Blood") { .Refused }
+            else if loaded { .Wrong }
+            else { .NotLoaded }
+        all.push(row(unit, blood, i, without_the_place(got), how))
     }
     all
 }
@@ -94,7 +106,10 @@ pub fn how_many(rows: [Row], how: How) -> u64 {
 pub fn tell(what: str, rows: [Row], all: bool) needs { std.sys.Stdio } {
     let unloaded = how_many(rows, .NotLoaded)
     let in_a_bad_file = if unloaded > 0 { "$unloaded in a file that does not load, " } else { "" }
-    sys.say("${rows.len()} $what: ${how_many(rows, .Right)} right, ${how_many(rows, .Refused)} refused in words, $in_a_bad_file${how_many(rows, .Wrong)} WRONG WITHOUT A WORD")
+    let right = how_many(rows, .Right)
+    let refused = how_many(rows, .Refused)
+    let wrong = how_many(rows, .Wrong)
+    sys.say("${rows.len()} $what: $right right, $refused refused in words, $in_a_bad_file$wrong WRONG WITHOUT A WORD")
     for r in rows {
         if r.how == .Right || (r.how == .Refused && !all) { continue }
         sys.say("    ${r.name}: Blood ${checks.cut(r.blood, 160)} | Luau ${checks.cut(r.luau, 160)}")

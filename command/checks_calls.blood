@@ -1,4 +1,5 @@
-/// The printer as whoever calls it sees it: what it refuses, at which line, with which exit code, and that nothing is written then; and what its flags do.
+/// The printer as whoever calls it sees it: what it refuses, at which line, with which exit code, and that nothing is written then; and what its
+/// flags do.
 namespace checks.calls
 
 /// What came of one call, and whether that is what README.md says. `wrote` is what stands in OUT afterwards.
@@ -14,9 +15,17 @@ priv fn refusals() -> Vec<Refusal> {
             says: ["refused.blood:6: ", "refused.blood:10: ", "refused.blood:14: ", "refused.blood:19: ", "\n    Instead: "]
             times: 4
         }
-        Refusal { what: "an `Option` that has another form outside", roots: ["given_away"], says: ["refused.blood:25: ", "nobody outside knows that"] }
+        Refusal {
+            what: "an `Option` that has another form outside"
+            roots: ["given_away"]
+            says: ["refused.blood:25: ", "nobody outside knows that"]
+        }
         Refusal { what: "a u64 that goes round", roots: ["goes_round"], says: ["refused.blood:170: ", "checked_sub"] }
-        Refusal { what: "a function that Luau cannot load", roots: ["names"], says: ["refused.blood:", ": Luau cannot load what this becomes", "200 names"] }
+        Refusal {
+            what: "a function that Luau cannot load"
+            roots: ["names"]
+            says: ["refused.blood:", ": Luau cannot load what this becomes", "200 names"]
+        }
         Refusal { what: "a root that is not there", roots: ["not_there"], code: 2, says: [] }
         Refusal {
             what: "three changes inside of an engine value"
@@ -84,7 +93,13 @@ priv fn with_gaps(b: checks.Bench) -> Vec<Heard> needs { sys.Here } fails { sys.
     let stands = std.text.join(sys.names(out), " ")
     [
         Heard { what: "--allow-gaps", ok: first.code == 0 && wrote == "refused.luau refused.map rt.luau", code: first.code, said: first.said, wrote }
-        Heard { what: "a second run into the same folder", ok: again.code == 0 && stands == "mine.luau refused.luau refused.map rt.luau", code: again.code, said: again.said, wrote: stands }
+        Heard {
+            what: "a second run into the same folder"
+            ok: again.code == 0 && stands == "mine.luau refused.luau refused.map rt.luau"
+            code: again.code
+            said: again.said
+            wrote: stands
+        }
     ]
 }
 
@@ -103,7 +118,8 @@ priv fn numbers_from_outside(b: checks.Bench) -> Vec<Heard> needs { sys.Here } f
     let program = """
     local refused = require("./refused")
     local function try(f, x) local ok, said = pcall(f, x); print(ok, (string.gsub(tostring(said), "^.*: trap", "trap"))) end
-    for _, t in { "9007199254740991", "9007199254740992", "-9223372036854775808", "9223372036854775807", "9223372036854775808", "x" } do try(refused.reads_wide, t) end
+    local texts = { "9007199254740991", "9007199254740992", "-9223372036854775808", "9223372036854775807", "9223372036854775808", "x" }
+    for _, t in texts do try(refused.reads_wide, t) end
     for _, x in { 9e15, -9.5, 0 / 0, 1e17, 1e300, -1e300 } do try(refused.turns_wide, x) end
     """
     let stops = "false\ttrap: integer_overflow\n".repeat(3)
@@ -129,12 +145,14 @@ priv fn going_nowhere(b: checks.Bench) -> Vec<Heard> needs { sys.Here } fails { 
     let job = b.job("${b.folder()}/lost", "${b.cache()}/checks/lost", ["lost.all"])
     job.tree = "${job.out}.tree"
     let p = printer.to_luau(b.root, job)?
-    let said = if p.code != 0 { p.said } else { sys.run(sys.Call { words: ["${b.dir()}/print.exe", sys.win(job.tree), "--lost"], at: b.cache(), env: [] })?.out }
-    // `LOST: lost.lost_field line 17: `e``, and so with UNUSED and ONLY LOOKED AT
+    let said = p.said
+    if p.code == 0 { said = sys.run(sys.Call { words: ["${b.dir()}/print.exe", sys.win(job.tree), "--lost"], at: b.cache(), env: [] })?.out }
+    // `LOST: lost.lost_field line 17: `e``
+    let kinds: Vec<str> = ["LOST", "UNUSED", "ONLY LOOKED AT"]
     let named: Vec<str> = []
     for line in said.split("\n") {
         let two = line.split_once(": lost.") ?? continue
-        if two.before == "LOST" || two.before == "UNUSED" || two.before == "ONLY LOOKED AT" { named.push((two.after.split_once(" line") ?? continue).before.clone()) }
+        if kinds.contains(two.before) { named.push((two.after.split_once(" line") ?? continue).before.clone()) }
     }
     let meant: Vec<str> = []
     for line in sys.read("${b.folder()}/lost/lost.blood")?.split("\n") {
