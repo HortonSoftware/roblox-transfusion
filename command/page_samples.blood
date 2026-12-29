@@ -1,0 +1,62 @@
+/// Code of this repo that the website shows. site/samples/NAME.json belongs to the band NAME and says what to cut out of which file:
+///   { "buy": { "file": "games/gym/shop.blood", "from": "/// Buys it", "to": "}" } }
+/// becomes the text SHOP_BUY in Blood. A cut begins at the first line that begins with `from`, and ends with the first line after it that begins with
+/// `to`. A list instead of one cut is put together, with an empty line between. When a line is gone the build stops, so that the page and the code
+/// cannot drift apart.
+namespace samples
+
+@derive(std.Json) pub struct Cut { file: str, from: str, to: str }
+/// `file` and `line` are where its first cut begins.
+pub struct Sample { name: str, file: str, line: u64, text: str }
+
+/// Only what belongs to the bands `of`, so that somebody else's half-written sample does not stop a build.
+pub fn of_bands(repo: str, of: Vec<str>) -> Vec<Sample> needs { std.sys.Fs } fails { sys.Stop } {
+    let all: Vec<Sample> = []
+    for f in sys.names("$repo/site/samples") {
+        let band = std.text.strip_suffix(f, ".json") ?? continue
+        if !of.contains(band) { continue }
+        for (name, cuts) in cuts_of(sys.read("$repo/site/samples/$f")?) ?? sys.stop<Vec<(str, Vec<Cut>)>>("site/samples/$f does not say what to cut")? {
+            let texts: Vec<str> = []
+            let first: u64 = 0
+            for c in cuts {
+                let lines = sys.read("$repo/${c.file}")?.split("\n")
+                let (from, to) = where_in(lines, c, "site/samples/$f, $name")?
+                if texts.is_empty() { first = from + 1 }
+                texts.push(outdented(lines[from..to + 1]))
+            }
+            all.push(Sample { name: "${band}_$name", file: cuts[0].file.clone(), line: first, text: std.text.join(texts, "\n\n") })
+        }
+    }
+    all
+}
+/// What a file of samples/ says, in its order: a name, and one cut or a list of them.
+priv fn cuts_of(json: str) -> Vec<(str, Vec<Cut>)> fails { std.json.Bad } {
+    let all: Vec<(str, Vec<Cut>)> = []
+    let c = std.json.Cursor.new(json)
+    while c.next_field()? is .Some(f) {
+        let cuts: Vec<Cut> = if f.value.kind()? is .Array { f.value.decode<Vec<Cut>>()? } else { [f.value.decode<Cut>()?] }
+        all.push((f.key_str()?, cuts))
+    }
+    all
+}
+/// The first and the last line of a cut.
+priv fn where_in(lines: [str], c: Cut, who: str) -> (u64, u64) fails { sys.Stop } {
+    let .Some(from) = line_with(lines, c.from, 0) else { return missing(c, who, c.from, "")? }
+    // a cut of one line begins and ends with the same words
+    let .Some(to) = line_with(lines, c.to, if c.to == c.from { from } else { from + 1 }) else { return missing(c, who, c.to, " after it")? }
+    (from, to)
+}
+priv fn missing(c: Cut, who: str, start: str, more: str) -> (u64, u64) fails { sys.Stop } {
+    sys.stop<(u64, u64)>("$who: ${c.file} has no line that begins with ${std.json.encode(start)}$more")?
+}
+/// The first line from `at` on that begins with `start`.
+priv fn line_with(lines: [str], start: str, at: u64) -> Option<u64> {
+    for i in at..lines.len() { if lines[i].starts_with(start) { return .Some(i) } }
+    .None
+}
+/// The lines as one text, moved to the left as far as all of them can go.
+pub fn outdented(lines: [str]) -> str {
+    let room = std.u64.MAX
+    for l in lines { if !l.trim().is_empty() { room = std.num.min(room, l.len() - l.trim_start().len()) } }
+    std.text.join([if l.len() > room { l[room..].clone() } else { "" } for l in lines], "\n")
+}

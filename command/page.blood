@@ -1,0 +1,327 @@
+/// `blood run page.main`: the whole website, into docs/, where GitHub Pages takes it from.
+///   -- --only shop,boost   a page with these bands and nothing else, into site/.cache/dev/shop,boost/dist. Much quicker
+///   -- --only shop --dev   quicker still: the islands are hardly optimised, and count as little slower than they are
+///   more: --out FOLDER instead of docs/   --check  what Blood has to say about it, without building
+/// What is made on the way stands in site/.cache, and so does blood-web, which is fetched once.
+namespace page
+
+const WEB_FROM: str = "https://github.com/anomalyco/blood-web.git"
+const WEB_COMMIT: str = "49f7dca595840836a4edbdd2894113de9f5e3cd0"
+
+/// One page: the bands on it, and where the files for it are.
+priv struct Page {
+    repo: str
+    at: str                       // what is made on the way
+    dist: str                     // where the finished page goes
+    bands: Vec<bands.Band>
+    islands: Vec<bands.Island>    // those of all bands
+    shown: str                    // the code and the data that it shows, as Blood
+    linkers: Vec<sys.Var>
+    dev: bool
+    check: bool
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            build(std.os.args())?
+            0
+        } catch {
+            sys.Stop { why } => {
+                std.sys.Stdio.eprintln("\n$why")
+                1
+            }
+        }
+    }
+}
+
+priv fn build(words: Vec<str>) needs { sys.Here, std.sys.Clock } fails { sys.Stop } {
+    let root = parts.where_we_are()?.root
+    tools.need_tools(root)?
+    let linkers = need_linkers(root)?
+    let seconds = 0.0
+    step(mut seconds, "blood-web, at the pinned commit") { => need_web("$root/site/.cache/blood-web")? }?
+    let p = page_of(root, words, linkers)?
+
+    let modules = [m.clone() for m in bands.modules() if p.bands.any({ b => b.uses(m.name) })]
+    for m in modules {
+        lay_out(p, m)?
+        if p.check {
+            step(mut seconds, "${m.name}: check") { => blood(p, m.name, ["check", "--all-errors"])? }?
+            continue
+        }
+        let islands = [i.name.clone() for i in p.islands if i.module == m.name]
+        if !islands.is_empty() { step(mut seconds, "${m.name}.wasm, the islands ${std.text.join(islands, " ")}") { => compile(p, m.name)? }? }
+        step(mut seconds, "${m.name}: the first pictures") { => paint(p, m.name)? }?
+    }
+
+    lay_out_pages(p)?
+    if p.check {
+        step(mut seconds, "pages: check") { => blood(p, "pages", ["check", "--all-errors"])? }?
+        return
+    }
+    step(mut seconds, "the pages") { => put_together(p, modules)? }?
+    say_sizes(p)?
+    sys.say("${std.text.fmt_f64_fixed(seconds, 1)} s")
+}
+
+/// Does one step of the build, says how long it took, and adds that to `all`.
+priv fn step(mut all: f64, name: str, work: () -> () fails E) needs { std.sys.Clock, std.sys.Stdio } fails E {
+    let from = std.sys.Clock.now()
+    work()?
+    let took = (std.sys.Clock.now() - from).to_f64() / 1000000000.0
+    all += took
+    sys.say("${right(std.text.fmt_f64_fixed(took, 1), 6)} s  $name")
+}
+/// The text at the right end of a column that is `wide`.
+priv fn right(text: str, wide: u64) -> str {
+    let out = ""
+    std.text.push_pad_start(mut out, text, wide, std.text.Char(' '))
+    out
+}
+
+/// What the words of the call ask for.
+priv fn page_of(root: str, words: Vec<str>, linkers: Vec<sys.Var>) -> Page needs { sys.Here } fails { sys.Stop } {
+    let all = bands.all()
+    let only = after(words, "--only")
+    let wanted = (only ?? "").split(",")
+    if only.is_some() {
+        for n in wanted {
+            if all.any({ b => b.name == n }) { continue }
+            let there = std.text.join([b.name.clone() for b in all], ", ")
+            sys.stop<()>("there is no band \"$n\" in command/page_bands.blood, only $there")?
+        }
+    }
+    // a page with a few bands has a place of its own, so that several people can build at once
+    let at = if only is .Some(few) { "$root/site/.cache/dev/$few" } else { "$root/site/.cache/all" }
+    let dist = if after(words, "--out") is .Some(to) { sys.full(to)? } else if only.is_some() { "$at/dist" } else { "$root/docs" }
+    let on_it = [b.clone() for b in all if only.is_none() || wanted.contains(b.name)]
+    let names: Vec<str> = []
+    let islands: Vec<bands.Island> = []
+    for b in on_it {
+        names.append_move(b.names())
+        islands.append_move(b.islands())
+    }
+    let shown = written.shown(samples.of_bands(root, names)?, data_of(root)?)
+    Page {
+        repo: root.clone(), at, dist, bands: on_it, islands, shown, linkers: [v.clone() for v in linkers]
+        dev: words.contains("--dev"), check: words.contains("--check")
+    }
+}
+/// The word after `flag`.
+priv fn after(words: Vec<str>, flag: str) -> Option<str> {
+    for i in 1..words.len() { if words[i - 1] == flag { return .Some(words[i].clone()) } }
+    .None
+}
+/// What lies in site/data, without the spaces between its parts: a name and its JSON.
+priv fn data_of(root: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { sys.Stop } {
+    let all: Vec<(str, str)> = []
+    for f in sys.names("$root/site/data") {
+        let name = std.text.strip_suffix(f, ".json") ?? continue
+        let value = std.json.decode<std.json.Value>(sys.read("$root/site/data/$f")?) ?? sys.stop<std.json.Value>("site/data/$f is not JSON")?
+        all.push((name, std.json.encode(value)))
+    }
+    all
+}
+
+/// blood-web as it was at one commit.
+priv fn need_web(web: str) needs { sys.Here } fails { sys.Stop } {
+    if sys.is_there("$web/.git") && (git(web, ["rev-parse", "HEAD"]) ?? "") == WEB_COMMIT { return }
+    sys.remove(web)?
+    sys.folder(web)?
+    let _ = git(web, ["init", "-q"])?
+    let _ = git(web, ["fetch", "-q", "--depth", "1", WEB_FROM, WEB_COMMIT])?
+    let _ = git(web, ["checkout", "-q", "FETCH_HEAD"])?
+}
+priv fn git(at: str, words: [str]) -> str needs { sys.Here } fails { sys.Stop } {
+    let call: Vec<str> = ["git", "-c", "core.autocrlf=false"]
+    for w in words { call.push(w.clone()) }
+    let r = sys.run(sys.Call { words: call, at: at.clone(), env: [] })?
+    if r.ok { r.out.trim() } else { sys.stop<str>("git ${std.text.join(std.slice.to_vec(words), " ")}\n${r.out}")? }
+}
+
+/// The linkers: the one for Windows, and the one for WebAssembly.
+priv fn need_linkers(root: str) -> Vec<sys.Var> needs { sys.Here } fails { sys.Stop } {
+    let code = "const t = await import('$root/compiler/tools.ts'); try { for (const [k, v] of Object.entries(await t.need_linker(['wasm-ld']))) console.log(k + '=' + v) } catch (e) { console.log(e.message); process.exit(1) }"
+    let r = sys.run(sys.Call { words: ["bun", "-e", code], at: root.clone(), env: [] })?
+    if !r.ok { return sys.stop<Vec<sys.Var>>(r.out.trim())? }
+    let all: Vec<sys.Var> = []
+    for l in r.out.split("\n") {
+        let two = l.split_once("=") ?? continue
+        all.push(sys.var(two.before, two.after))
+    }
+    all
+}
+
+/// Blood, in the workspace of one part of the page. Each has a cache of its own: two that share one get in each other's way.
+priv fn blood(p: Page, part: str, words: [str]) needs { sys.Here } fails { sys.Stop } {
+    let own = "${p.at}/$part"
+    let env = parts.env_for(own)?
+    env.push(sys.var("TMPDIR", sys.win("$own/tmp")))
+    env.push(sys.var("BLOOD_CALLS", "off"))
+    for v in p.linkers { env.push(v.clone()) }
+    let call: Vec<str> = [tools.blood(), "--db", sys.win("$own/db")]
+    for w in words { call.push(w.clone()) }
+    let r = sys.run(sys.Call { words: call, at: "$own/ws", env })?
+    if r.ok { return }
+    let copies = "The files named above are copies: ${sys.slash(std.path.relative(p.repo, own))}/ws/site is site/app, and the rest stands where it is called so."
+    sys.stop<()>("${r.out.trim()}\n\nblood ${std.text.join(std.slice.to_vec(words), " ")}: ${r.code}\n$copies")?
+}
+
+/// The workspace of one WebAssembly file: the framework, the game that plays in it, and those of the exhibits that are asked for.
+priv fn lay_out(p: Page, m: bands.Module) needs { std.sys.Fs } fails { sys.Stop } {
+    let ws = "${p.at}/${m.name}/ws"
+    let site = "${p.repo}/site"
+    let here = [b.clone() for b in p.bands if b.module == m.name]
+    let mine = [i.clone() for i in p.islands if i.module == m.name]
+    let packages: Vec<str> = ["place", "stage", m.game.clone(), "press"]
+    if m.arena { packages.push("arena") }
+
+    library(p, ws, "web")?
+    for d in ["place", "stage"] { fill("$ws/$d", files_of("${p.repo}/framework/$d")?)? }
+    fill("$ws/${m.game}", game_of(p.repo, m)?)?
+    for d in packages[3..] { fill("$ws/$d", files_of("$site/$d")?)? }
+
+    let islands = files_of("$site/app")?
+    // of the bands only those that are asked for, so that somebody else's half-written one does not stop this build; what is not a band is shared
+    let names = [b.name.clone() for b in here]
+    for i in mine { names.push(i.name.clone()) }
+    let others: Vec<str> = []
+    for b in bands.all() { for n in b.names() { if !names.contains(n) { others.push(n.clone()) } } }
+    if !m.arena { others.push("cast") }
+    islands.retain { f, _ => !others.contains(f[0..f.find("_") ?? f.len() - ".blood".len()]) }
+    if !mine.is_empty() { islands.insert("slots.blood", written.register([i.name.clone() for i in mine])) }
+    islands.insert("samples.blood", p.shown.clone())
+    islands.insert("package.blood", written.site_package(packages))
+    fill("$ws/site", islands)?
+
+    let painter: Map<str, str> = Map.new()
+    painter.insert("main.blood", written.painter(here, mine))
+    painter.insert("package.blood", written.PAINTER_PACKAGE.clone())
+    fill("$ws/bands", painter)?
+
+    packages.append_move(["site", "bands"])
+    members(ws, packages)?
+}
+priv fn lay_out_pages(p: Page) needs { std.sys.Fs } fails { sys.Stop } {
+    let ws = "${p.at}/pages/ws"
+    library(p, ws, "web")?
+    library(p, ws, "web_build")?
+    fill("$ws/pages", files_of("${p.repo}/site/pages")?)?
+    members(ws, ["web_build", "pages"])?
+}
+/// The game that plays there. It keeps the text of its place beside its tests; an island that plays it needs that too.
+priv fn game_of(repo: str, m: bands.Module) -> Map<str, str> needs { std.sys.Fs } fails { sys.Stop } {
+    let at = "$repo/games/${m.game}"
+    let files = files_of(at)?
+    for e in m.edits {
+        let text = files.get(e.file) ?? ""
+        let from = text.find(e.from) ?? sys.stop<u64>("games/${m.game}/${e.file} has no `${e.from}` any more, which the module ${m.name} wants to change")?
+        files.insert(e.file.clone(), "${text[0..from]}${e.to}${text[from + e.from.len()..]}")
+    }
+    if sys.is_there("$at/places_tests.blood") { files.insert("places.blood", sys.read("$at/places_tests.blood")?) }
+    files
+}
+/// The .blood files of a folder and what is in them, without the tests.
+priv fn files_of(dir: str) -> Map<str, str> needs { std.sys.Fs } fails { sys.Stop } {
+    let all: Map<str, str> = Map.new()
+    for f in sys.names(dir) { if f.ends_with(".blood") && !f.ends_with("_tests.blood") { all.insert(f.clone(), sys.read("$dir/$f")?) } }
+    all
+}
+/// Makes the folder hold these files and nothing else, and touches only what differs, so that Blood sees at once what is new.
+priv fn fill(to: str, files: Map<str, str>) needs { std.sys.Fs } fails { sys.Stop } {
+    sys.folder(to)?
+    for f in sys.names(to) { if !files.contains(f) { sys.remove("$to/$f")? } }
+    for f in files.keys_view() { let _ = sys.write("$to/$f", files.get(f) ?? "")? }
+}
+priv fn members(ws: str, packages: [str]) needs { std.sys.Fs } fails { sys.Stop } {
+    let all = std.text.join(["\"$m\"" for m in packages], ", ")
+    let _ = sys.write("$ws/workspace.blood", "Workspace { members: [\"web\", $all] }\n")?
+}
+/// A package of blood-web, copied once.
+priv fn library(p: Page, ws: str, name: str) needs { std.sys.Fs } fails { sys.Stop } {
+    if !sys.is_there("$ws/$name") { copy("${p.repo}/site/.cache/blood-web/pkg/$name", "$ws/$name")? }
+}
+priv fn copy(from: str, to: str) needs { std.sys.Fs } fails { sys.Stop } {
+    sys.folder(to)?
+    for e in entries(from)? {
+        if e.kind is .Dir { copy("$from/${e.name}", "$to/${e.name}")? } else if !e.name.ends_with("_tests.blood") {
+            let _ = std.sys.Fs.copy_file_with("$from/${e.name}", "$to/${e.name}", std.sys.CopyOptions {}) ?? sys.stop<u64>("cannot copy $from/${e.name}")?
+        }
+    }
+}
+priv fn entries(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { sys.Stop } {
+    std.sys.Fs.list(dir) ?? sys.stop<Vec<std.sys.DirEntry>>("cannot read $dir")?
+}
+
+/// The islands of one module as WebAssembly.
+priv fn compile(p: Page, module: str) needs { sys.Here } fails { sys.Stop } {
+    let to = sys.win("${p.at}/$module.wasm")
+    let opt = if p.dev { "1" } else { "z" }
+    blood(p, module, ["build", "site.root", "-o", to, "--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", opt])?
+}
+/// The first picture of every band of one module. The program for it runs once and only here, so it is not optimised: a third of the time, and the
+/// same pages.
+priv fn paint(p: Page, module: str) needs { sys.Here } fails { sys.Stop } {
+    let exe = sys.win("${p.at}/$module-bands.exe")
+    blood(p, module, ["build", "bands.main", "-o", exe.clone(), "--opt", "0"])?
+    sys.folder("${p.at}/bands")?
+    let r = sys.run(sys.Call { words: [exe.clone(), "${p.at}/bands"], at: "${p.at}/$module/ws", env: [] })?
+    if !r.ok { sys.stop<()>("the first pictures of $module cannot be drawn (${r.code}): ${r.out}")? }
+}
+/// Everything into one folder: heads, sheets, the files of the islands, and the bands in their order.
+priv fn put_together(p: Page, modules: [bands.Module]) needs { sys.Here } fails { sys.Stop } {
+    let exe = sys.win("${p.at}/pages.exe")
+    let plan = sys.win("${p.at}/plan.txt")
+    blood(p, "pages", ["build", "pages.main", "-o", exe.clone(), "--opt", "0"])?
+    let _ = sys.write(plan, plan_of(p, modules))?
+    sys.remove(p.dist)?
+    let r = sys.run(sys.Call { words: [exe, plan], at: "${p.at}/pages/ws", env: [] })?
+    if !r.ok { sys.stop<()>("the pages cannot be written (${r.code}): ${r.out}")? }
+}
+/// What site/pages/main.blood is told.
+priv fn plan_of(p: Page, modules: [bands.Module]) -> str needs { std.sys.Fs } {
+    let site = "${p.repo}/site"
+    let plan: Vec<str> = [
+        "out ${p.dist}", "base /${bands.BASE}", "origin ${bands.ORIGIN}", "repo ${bands.REPO}", "public $site/public", "js $site/.cache/blood-web/js"
+    ]
+    for s in sheets(p) { plan.push("css $site/styles/$s") }
+    for m in modules { if sys.is_there("${p.at}/${m.name}.wasm") { plan.push("wasm ${m.name} ${p.at}/${m.name}.wasm") } }
+    for b in p.bands {
+        plan.push("${if b.shape == .Sheet { "sheet" } else { "piece" }} ${p.at}/bands/${b.name}.html")
+        for i in b.also { plan.push("also ${p.at}/bands/${i.name}.html") }
+    }
+    "${std.text.join(plan, "\n")}\n"
+}
+/// styles/NAME.css belongs to the band NAME; the others are everybody's, in the order of their names, and come first.
+priv fn sheets(p: Page) -> Vec<str> needs { std.sys.Fs } {
+    let there = [f.clone() for f in sys.names("${p.repo}/site/styles") if f.ends_with(".css")]
+    let of_bands: Vec<str> = []
+    for b in bands.all() { for n in b.names() { of_bands.push("$n.css") } }
+    let all = [f.clone() for f in there if !of_bands.contains(f)]
+    let mine = ["${i.name}.css" for i in p.islands]
+    for b in p.bands { mine.push("${b.name}.css") }
+    for f in mine { if there.contains(f) && !all.contains(f) { all.push(f.clone()) } }
+    all
+}
+
+/// How large the files are, and how much of them a visitor fetches.
+priv fn say_sizes(p: Page) needs { sys.Here } fails { sys.Stop } {
+    let raw: u64 = 0
+    let small: u64 = 0
+    sys.say("")
+    for f in files_under(p.dist)? {
+        let bytes = std.sys.Fs.read(f) ?? sys.stop<Vec<u8>>("cannot read $f")?
+        let zipped = if bytes.is_empty() { 0 } else { std.compress.gzip.compress_level(bytes, 9).len() }
+        raw += bytes.len()
+        small += zipped
+        let code = f.ends_with(".html") || f.ends_with(".css") || f.ends_with(".wasm") || f.ends_with(".js")
+        if code || bytes.len() > 20_000 { sys.say("${right("${bytes.len()}", 9)} ${right("$zipped", 8)} gzip  ${sys.slash(std.path.relative(p.dist, f))}") }
+    }
+    sys.say("${right("$raw", 9)} ${right("$small", 8)} gzip  in all, in ${sys.slash(std.path.relative(p.repo, p.dist))}")
+}
+priv fn files_under(dir: str) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } {
+    let all: Vec<str> = []
+    for e in entries(dir)? { if e.kind is .Dir { all.append_move(files_under("$dir/${e.name}")?) } else { all.push("$dir/${e.name}") } }
+    all
+}
