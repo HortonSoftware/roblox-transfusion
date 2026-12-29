@@ -41,6 +41,7 @@ priv fn draw(names: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { NoPict
 }
 /// A picture as large as the page has it. That of links, `card`, does not fade out.
 priv fn still(mut models: Models, name: str) -> dots.Screen {
+    if name.starts_with("name") { return name_still(name) }
     let (wide, high, side, top): (u64, u64, f64, f64) =
         if name.starts_with("phone-") { (390, 340, 30.0, 30.0) } else if name == "card" { (1200, 630, 0.0, 0.0) } else { (1200, 660, 120.0, 70.0) }
     let cols = std.f64.ceil(wide.to_f64() / dots.PITCH).to_u64()

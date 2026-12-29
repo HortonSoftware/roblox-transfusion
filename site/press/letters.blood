@@ -1,0 +1,148 @@
+//! The letters of the name, and how far any place lies inside of them: for a letter that is cut into a brick.
+namespace bricks
+
+/// The twelve capitals of ROBLOX and TRANSFUSION, read out of `public/fonts/anton.woff2` (Anton, SIL Open Font License: `anton-OFL.txt` beside
+/// it). M begins a ring, L is a line, Q a bend; y goes up, a capital is 1760 high, and all of them stand between 0 and 1000.
+pub fn ways_of(letter: u8) -> str {
+    match letter {
+        'R' => "M78 0L78 1760L618 1760Q753 1760 822 1699Q891 1637 915 1527Q938 1416 938 1267Q938 1123 902 1037Q865 951 764 918Q847 901 881 836Q914 770 914 666L914 0L567 0L567 689Q567 766 536 785Q504 803 434 803L434 0ZM436 1108L521 1108Q594 1108 594 1267Q594 1370 578 1402Q562 1434 518 1434L436 1434Z"
+        'O' => "M498 -16Q287 -16 176 112Q64 239 64 480L64 1316Q64 1542 175 1659Q285 1776 498 1776Q711 1776 822 1659Q932 1542 932 1316L932 480Q932 239 821 112Q709 -16 498 -16ZM501 308Q581 308 581 463L581 1322Q581 1452 503 1452Q415 1452 415 1319L415 461Q415 379 435 344Q455 308 501 308Z"
+        'B' => "M78 0L78 1760L555 1760Q747 1760 835 1667Q922 1573 922 1358L922 1281Q922 1157 878 1080Q833 1003 742 979Q861 949 902 839Q942 728 942 569Q942 398 910 270Q878 142 794 71Q710 0 555 0ZM422 1097L494 1097Q543 1097 557 1135Q571 1173 571 1226L571 1403Q571 1488 496 1488L422 1488ZM457 310Q594 310 594 440L594 660Q594 735 572 779Q549 822 487 822L422 822L422 312Q444 310 457 310Z"
+        'L' => "M78 0L78 1760L430 1760L430 300L792 300L792 0Z"
+        'X' => "M27 0L216 933L66 1761L410 1761L501 1156L582 1761L927 1761L777 933L965 0L609 0L498 688L384 0Z"
+        'T' => "M229 0L229 1422L20 1422L20 1760L790 1760L790 1422L581 1422L581 0Z"
+        'A' => "M30 0L200 1760L797 1760L964 0L631 0L606 284L394 284L372 0ZM419 565L579 565L502 1460L486 1460Z"
+        'N' => "M78 0L78 1760L440 1760L602 917L602 1760L942 1760L942 0L598 0L422 880L422 0Z"
+        'S' => "M496 -16Q255 -16 149 104Q42 224 42 486L42 658L390 658L390 438Q390 377 409 343Q427 308 473 308Q521 308 540 336Q558 364 558 428Q558 509 542 564Q526 618 487 668Q447 717 377 783L219 933Q42 1100 42 1315Q42 1540 147 1658Q251 1776 449 1776Q691 1776 793 1647Q894 1518 894 1255L536 1255L536 1376Q536 1412 516 1432Q495 1452 460 1452Q418 1452 399 1429Q379 1405 379 1368Q379 1331 399 1288Q419 1245 478 1189L681 994Q742 936 793 872Q844 807 875 722Q906 636 906 513Q906 265 815 125Q723 -16 496 -16Z"
+        'F' => "M78 0L78 1760L782 1760L782 1417L432 1417L432 1137L764 1137L764 798L432 798L432 0Z"
+        'U' => "M485 -16Q265 -16 161 108Q57 231 57 471L57 1760L399 1760L399 485Q399 441 404 401Q409 360 427 334Q445 308 485 308Q526 308 544 334Q562 359 567 400Q571 441 571 485L571 1760L913 1760L913 471Q913 231 809 108Q705 -16 485 -16Z"
+        'I' => "M62 0L62 1760L402 1760L402 0Z"
+        _ => ""
+    }
+}
+
+/// So many places of the field lie side by side in a brick.
+priv const FINE: u64 = 84
+/// How high a brick of the name is, when it is 1 wide, and how high the letter in it.
+pub const HIGH: f32 = 1.42
+priv const LETTER_HIGH: f32 = 1.13
+/// The field: a row for every place up the brick, each a little wider than the brick, so that nobody has to look where it ends.
+priv const FIELD_WIDE: u64 = FINE + 2
+priv const FIELD_ROWS: u64 = 122
+
+/// A letter as a field: how far each place of the front lies inside of it, in widths of the brick, below 0 outside; and how light falls on its rim.
+pub struct Field { priv far: Vec<f32>, priv slope: Vec<f32> }
+
+/// The lines around a letter: from, to, in the brick's own measure.
+priv struct Rim { x0: f32, y0: f32, x1: f32, y1: f32 }
+
+priv fn rims(letter: u8) -> Vec<Rim> {
+    let nums: Vec<f32> = []
+    let kinds: Vec<u8> = []
+    let ways = ways_of(letter)
+    // Numbers, and before them what they are for.
+    let i: u64 = 0
+    let kind: u8 = 0
+    while i < ways.len() {
+        let c = ways.byte(i)
+        if c == '-' || (c >= '0' && c <= '9') {
+            let less = c == '-'
+            if less { i += 1 }
+            let n: f32 = 0.0
+            while i < ways.len() && ways.byte(i) >= '0' && ways.byte(i) <= '9' { n = n * 10.0 + (ways.byte(i) - '0').to_f32(); i += 1 }
+            nums.push(if less { -n } else { n })
+            kinds.push(kind)
+            continue
+        }
+        kind = c
+        i += 1
+    }
+    let (least, most) = (9999.0f32, 0.0f32)
+    let n: u64 = 0
+    while n < nums.len() { least = std.f32.min(least, nums[n]); most = std.f32.max(most, nums[n]); n += 2 }
+    let by = LETTER_HIGH / 1760.0
+    let (dx, dy) = (0.5 - (least + most) * 0.5 * by, (HIGH - LETTER_HIGH) * 0.5)
+    let out: Vec<Rim> = []
+    let (x, y, from_x, from_y) = (0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    n = 0
+    while n < nums.len() {
+        let (a, b) = (nums[n] * by + dx, nums[n + 1] * by + dy)
+        if kinds[n] == 'M' {
+            if n > 0 { out.push(Rim { x0: x, y0: y, x1: from_x, y1: from_y }) }
+            from_x = a; from_y = b; x = a; y = b
+            n += 2
+        } else if kinds[n] == 'L' {
+            out.push(Rim { x0: x, y0: y, x1: a, y1: b })
+            x = a; y = b
+            n += 2
+        } else {
+            let (c, d) = (nums[n + 2] * by + dx, nums[n + 3] * by + dy)
+            let (sx, sy) = (x, y)
+            for k in 1u32..5 {
+                let t = k.to_f32() / 4.0
+                let (u, v, w) = ((1.0 - t) * (1.0 - t), 2.0 * t * (1.0 - t), t * t)
+                let (px, py) = (u * sx + v * a + w * c, u * sy + v * b + w * d)
+                out.push(Rim { x0: x, y0: y, x1: px, y1: py })
+                x = px; y = py
+            }
+            n += 4
+        }
+    }
+    out.push(Rim { x0: x, y0: y, x1: from_x, y1: from_y })
+    out
+}
+
+pub fn Field.new(letter: u8) -> Field {
+    let rims = rims(letter)
+    let far = Vec.with_capacity<f32>(FIELD_WIDE * FIELD_ROWS)
+    for row in 0..FIELD_ROWS {
+        for col in 0..FIELD_WIDE {
+            let (x, y) = (col.to_f32() / FINE.to_f32(), row.to_f32() / FINE.to_f32())
+            let near: f32 = 99.0
+            let inside = false
+            for r in rims {
+                let (ex, ey, px, py) = (r.x1 - r.x0, r.y1 - r.y0, x - r.x0, y - r.y0)
+                let along = ex * ex + ey * ey
+                let t = if along > 0.0 { std.f32.clamp((px * ex + py * ey) / along, 0.0, 1.0) } else { 0.0 }
+                let (qx, qy) = (px - ex * t, py - ey * t)
+                near = std.f32.min(near, qx * qx + qy * qy)
+                if (r.y0 > y) != (r.y1 > y) && x < r.x0 + ex * (y - r.y0) / ey { inside = !inside }
+            }
+            let d = std.f32.sqrt(near)
+            far.push(if inside { d } else { -d })
+        }
+    }
+    let f = Field { far, slope: Vec.filled<f32>(FIELD_WIDE * FIELD_ROWS, 0.0) }
+    for row in 0..FIELD_ROWS {
+        for col in 0..FIELD_WIDE {
+            let (x, y) = (col.to_f32() / FINE.to_f32(), row.to_f32() / FINE.to_f32())
+            f.slope[row * FIELD_WIDE + col] = ((f.at(x + 0.02, y) - f.at(x - 0.02, y)) * SUN.x + (f.at(x, y + 0.02) - f.at(x, y - 0.02)) * SUN.y) / 0.034
+        }
+    }
+    f
+}
+/// How much a slope into the letter looks to the light there, near the letter's rim: -1 to 1.
+@inline(always)
+pub fn Field.lit(f: Field, x: f32, y: f32) -> f32 {
+    let (i, j) = ((std.f32.clamp(x, 0.0, 1.0) * FINE.to_f32() + 0.5).to_u64(), (std.f32.clamp(y, 0.0, HIGH) * FINE.to_f32() + 0.5).to_u64())
+    f.slope[j * FIELD_WIDE + i]
+}
+
+/// How far a place of the brick's front lies inside of the letter.
+@inline(always)
+pub fn Field.at(f: Field, x: f32, y: f32) -> f32 {
+    let (u, v) = (std.f32.clamp(x, 0.0, 1.0) * FINE.to_f32(), std.f32.clamp(y, 0.0, HIGH) * FINE.to_f32())
+    let (i, j) = (u.to_u64(), v.to_u64())
+    let (a, b) = (u - i.to_f32(), v - j.to_f32())
+    let at = j * FIELD_WIDE + i
+    let (p, q, r, s) = (f.far[at], f.far[at + 1], f.far[at + FIELD_WIDE], f.far[at + FIELD_WIDE + 1])
+    let (low, high) = (p + (q - p) * a, r + (s - r) * a)
+    low + (high - low) * b
+}
+
+test "a letter knows its inside: a stem, a hole, and what lies beside" {
+    let i = Field.new('I')
+    assert i.at(0.5, 0.7) > 0.09 && i.at(0.1, 0.7) < -0.2
+    let o = Field.new('O')
+    assert o.at(0.5, 0.7) < 0.0 && o.at(0.3, 0.7) > 0.05
+}

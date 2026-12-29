@@ -1,4 +1,4 @@
-/// The line: out of the bag, down the gap beside the titles, with a stop at each of them, and at the end into the mech of the gym. Blood
+/// The line: out of the bricks of the name, down the gap beside the titles, with a stop at each of them, and at the end into the mech of the gym. Blood
 /// stands in it as far as one has read, and what is left to read after its end fills the mech.
 namespace site
 
@@ -58,7 +58,7 @@ priv fn DripTrack.down_to(t: DripTrack, y: f32) -> f32 {
 }
 
 pub struct DripState {
-    /// Three pieces, so that a step of the blood paints a narrow strip and not the window: out of the bag and round the corner, down past
+    /// Three pieces, so that a step of the blood paints a narrow strip and not the window: out of the bricks and round the corner, down past
     /// the titles, and into the mech. A piece that is not there has no length.
     out: DripTrack
     way: DripTrack
@@ -89,7 +89,7 @@ pub struct DripState {
     calm: bool
     asked: bool
     laid: bool
-    /// The first time it runs slowly out of the bag.
+    /// The first time it runs slowly out of the bricks.
     starts: bool
     /// What the mech was told last, in half percents.
     told: u32
@@ -175,17 +175,15 @@ priv fn DripState.lay(mut s: DripState) -> bool {
     for t in s.titles { if t.h > 0.0 { stops.push(t.y - oy + 13.0) } }
     if stops.len() == 0 { return false }
     let end = stops[stops.len() - 1]
-    // Out of the bag, under the words of the hero to the left, and down. Without a bag it comes from the top of the page.
+    // Out of the bricks, between the words of the hero, under them to the left, and down; on a small screen at once to the edge, because the words
+    // stand in the middle. Without a name it comes from the top of the page.
     let (out, from) = (DripTrack {}, 0.0f32)
     if s.spout.x != 0.0 || s.spout.y != 0.0 {
         let (x, y, low) = (s.spout.x - ox, s.spout.y - oy, s.hero.y + s.hero.h - oy)
         out = DripTrack.from(x, y)
         if s.small {
-            let turn = std.f32.max(y + 34.0, low - 8.0)
-            out.straight(x, turn - 26.0)
-            out.bend(x, turn, x - 20.0, turn, x - 60.0, turn)
-            out.straight(gap + 30.0, turn)
-            out.bend(gap + 8.0, turn, gap, turn + 8.0, gap, turn + 30.0)
+            out.straight(x, y + 8.0)
+            out.bend(x, y + 34.0, gap, y + 14.0, gap, y + 44.0)
         } else {
             let turn = std.f32.max(y + 76.0, low - 34.0)
             out.straight(x, turn - 76.0)
@@ -338,7 +336,7 @@ pub fn drip_notify(mut s: DripState, kind: u32, req_id: u32, payload: str, mut c
             let first_time = !s.laid
             s.laid = true
             let (to, _) = s.reads()
-            // Whoever comes in the middle of the page finds it full; at the top one sees it run out of the bag.
+            // Whoever comes in the middle of the page finds it full; at the top one sees it run out of the bricks.
             if first_time && s.top > 40.0 { s.run = Spring { x: to }; s.starts = false }
             if !new && !first_time { return false }
             let _ = s.tell(mut cmds)
