@@ -15,7 +15,7 @@ priv fn plan_place(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let (load, lose): (Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [])
     let (own, bodies, moved): (Vec<std.meta.Expr>, Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [], [])
     let (homes, people): (Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [])
-    let (without, stopped): (Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [])
+    let (own_too, without, stopped): (Vec<std.meta.Expr>, Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [], [])
     for f in fields {
         let (field, ty) = (f.name.clone(), f.ty)
         if field.ends_with("_at") && fields.any({ one => "${one.name}_at" == field }) {
@@ -37,6 +37,7 @@ priv fn plan_place(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
             continue
         }
         people.push(quote { $part.people::<$ty>($a.$field, mut $c) })
+        own_too.push(quote { $part.own_too::<$ty>(mut $a.$field, $c) })
         without.push(quote { $part.leave_out::<$ty>(mut $a.$field, $c) })
         stopped.push(quote { $part.stopped_at::<$ty>(mut $a.$field, mut $c) })
         empty.push(std.meta.FieldInit { name: field.clone(), value: quote { $part.empty::<$ty>() } })
@@ -56,6 +57,7 @@ priv fn plan_place(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         method("lose", std.meta.block_stmts(mut b, lose))
         method("rows", std.meta.block_stmts(mut b, rows))
         method("own", std.meta.block_stmts(mut b, own))
+        method("own_too", std.meta.block_stmts(mut b, own_too))
         method("bodies", std.meta.block_stmts(mut b, bodies))
         method("moved", std.meta.block_stmts(mut b, moved))
         method("home_in", std.meta.block_stmts(mut b, homes))

@@ -100,13 +100,14 @@ priv fn plan_thing(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let .Struct { fields, .. } = info.shape else {
         fail no("", "a thing is a struct: its fields are what the instance carries")
     }
-    let tag = std.meta.attr_str(std.meta.def_attrs(s, s.target), "tag", info.name)?
+    let (tag, near) = (std.meta.attr_str(std.meta.def_attrs(s, s.target), "tag", info.name)?, std.meta.attr_int(std.meta.def_attrs(s, s.target), "near", 0)?)
     let (x, to) = (std.meta.param(mut b, 0), std.meta.param(mut b, 1))
     let body = quote { no_body() }
     let seat = quote { nobody() }
     let stands = quote { Vector3 {} }
     let here = quote { true }
     let (moved, seats, freed): (Vec<std.meta.Expr>, Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [], [])
+    let studs = whole(mut b, near.to_u32())
     for f in fields {
         let .Named { def, .. } = std.meta.ty_node(s, f.ty) else { continue }
         let path = std.meta.def_info(s, def).path
@@ -123,8 +124,11 @@ priv fn plan_thing(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
             freed.push(quote { Seat.let_go(mut $x.$field, $to) })
         }
     }
+    if near < 0 || (near > 0 && moved.len() == 0) { fail no("", "`near` is how many studs around it, so it needs a `Body` and a number above 0") }
+    if near > 0 && seats.len() > 0 { fail no("", "`near` does not go with a `Seat`: the device of whoever sits in it runs it ahead, and no other knows what they press") }
     let fns = fields_of(mut b, s, "thing", [])?
     fns.push(method("tag", quote { $tag }))
+    fns.push(method("near", quote { $studs }))
     fns.push(method("body", body))
     fns.push(method("stands", stands))
     fns.push(method("here", here))

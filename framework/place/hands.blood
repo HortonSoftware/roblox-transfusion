@@ -1,20 +1,22 @@
 /// What one player does in this step. A press is a name and carries nothing else, so there is nothing in it to trust.
-/// `used`: the thing whose prompt they used. `at`: where this side knows them to be.
+/// `used`: the thing whose prompt they used, `wants`: what that prompt asks for. `at`: where this side knows them to be.
 pub struct Hand {
     who: Who
     new: Vec<str> = []
     down: Vec<str> = []
     push: Vector3 = Vector3 {}
     used: u64 = 0
+    wants: str = ""
     at: Vector3 = Vector3 {}
 }
 
 /// What all players do in this step. On a player's device only their own hand is in it.
 /// `prompts`: which thing's prompt asks for what, as the place says.
 pub struct Hands { all: Vec<Hand> = [], keys: Vec<(str, str)> = [], prompts: Vec<(u64, str)> = [] }
-/// What the prompt of this thing asks for; empty when it has none.
-pub fn Hands.prompt(h: Hands, thing: u64) -> str {
-    for (id, ask) in h.prompts { if id == thing { return ask.clone() } }
+/// What the prompt asks for that this hand used; empty when the place has no such prompt. Of a hand that does not say which one it
+/// is the first of its thing.
+pub fn Hands.prompt(h: Hands, hand: Hand) -> str {
+    for (id, ask) in h.prompts { if id == hand.used && (hand.wants == "" || hand.wants == ask) { return ask.clone() } }
     ""
 }
 
@@ -43,6 +45,7 @@ pub fn Hand.same(h: Hand) -> Hand {
     Hand {
         new: [n.clone() for n in h.new]
         down: [n.clone() for n in h.down]
+        wants: h.wants.clone()
         ..h
     }
 }

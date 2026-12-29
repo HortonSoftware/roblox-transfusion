@@ -7,6 +7,7 @@ pub trait Place {
     fn lose(mut p: Self, tag: str, id: u64);
     fn rows(p: Self, which: Which, mut out: Vec<Rec>);
     fn own(mut p: Self, me: Who);
+    fn own_too(mut p: Self, ids: Vec<u64>);
     fn bodies(p: Self, mut out: Vec<Moving>);
     fn moved(mut p: Self, to: Vec<Moving>, mut at: u64);
     fn home_in(mut p: Self, spot: str);
