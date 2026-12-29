@@ -181,6 +181,7 @@ priv fn WildState.sees(mut s: WildState) {
             .Kaiju => {
                 if x.here && !y.here { s.say("a kaiju comes down", x.id) }
                 if x.state != y.state { s.say("the kaiju: ${WILD_MOODS[x.state.to_u64()]}", x.id) }
+                if x.stomped < y.stomped { s.say("the kaiju: stomping", x.id) }
                 if x.full < y.full { s.say("the kaiju is hurt: ${(x.full * 300.0).round().to_u32()}", x.id) }
             }
             .Door => if x.state != y.state && x.state == 1 { s.say("the door is opening", x.id) } else if x.state != y.state && x.state == 3 { s.say("the door is closing", x.id) }
