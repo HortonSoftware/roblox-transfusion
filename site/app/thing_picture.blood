@@ -265,12 +265,8 @@ priv fn thing_crawler(mut s: ThingState, name: str, ago: f32, dt: f32) -> press.
     }
     mark
 }
-/// Only the outline of the crawler, where it was. Without its ball, which a ghost cannot print.
-priv fn thing_gone(mut s: ThingState, pose: press.Pose) {
-    let edges: Vec<press.Block> = []
-    for b in s.crawler { if b.shape != .Ball { edges.push(b) } }
-    s.sheet.ink.ghost(); s.sheet.ink.put(edges, pose); s.sheet.ink.solid(.Red)
-}
+/// Only the outline of the crawler, where it was.
+priv fn thing_gone(mut s: ThingState, pose: press.Pose) { s.sheet.ink.ghost(); s.sheet.ink.put(s.crawler, pose); s.sheet.ink.solid(.Red) }
 
 /// Where the thin wires end: at the children that are not picked, each with the number of its field.
 priv fn thing_ends(s: ThingState) -> Vec<(u64, f32, f32)> {
