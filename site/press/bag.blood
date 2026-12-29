@@ -1,0 +1,248 @@
+//! The bag of blood as a picture. What each of its cells can be is worked out once: always the same, dry, or wet. A picture then only asks
+//! where in the bag at rest a cell lies, while the bag swings, gives way under a finger and runs empty.
+namespace bricks
+
+/// The picture in pixels of its own, `BAG_WIDE` times `BAG_HIGH`, and in it the pouch and its middle.
+pub const BAG_WIDE: f32 = 236.0
+pub const BAG_HIGH: f32 = 316.0
+pub const POUCH_X: f32 = 38.0
+pub const POUCH_Y: f32 = 62.0
+pub const POUCH_WIDE: f32 = 160.0
+pub const POUCH_HIGH: f32 = 232.0
+pub const POUCH_MID: f32 = 118.0
+pub const POUCH_END: f32 = 294.0
+
+/// How the bag hangs now.
+@derive(Copy)
+pub struct Hang {
+    /// How full it is, 0 to 1.
+    pub full: f32 = 1.0
+    /// How hard a finger presses it, 0 to 1, and where.
+    pub give: f32 = 0.0
+    pub x: f32 = 118.0
+    pub y: f32 = 180.0
+    /// How far its lower end hangs to the right, in its pixels, and how much the blood in it leans.
+    pub swing: f32 = 0.0
+    pub lean: f32 = 0.0
+}
+/// How far to the right it hangs at a height, as it swings from the top of the page.
+pub fn Hang.aside(h: Hang, y: f32) -> f32 { h.swing * y / POUCH_END }
+
+/// What a cell of the bag at rest is.
+priv const NOTHING: u8 = 0
+priv const PAPER: u8 = 1
+priv const RED: u8 = 2
+priv const FILM: u8 = 3
+
+pub struct Bag {
+    /// So many of its pixels are one cell, and so many cells it is wide and high.
+    priv step: f32
+    priv w: u64
+    priv h: u64
+    priv what: Vec<u8>
+    priv dry: Vec<u8>
+    priv wet: Vec<u8>
+    priv out: Vec<u8>
+    /// How high the blood stands in each column of this picture.
+    priv rim: Vec<f32>
+}
+pub fn Bag.new() -> Bag { Bag { step: 0.0, w: 0, h: 0, what: [], dry: [], wet: [], out: [], rim: [] } }
+
+@overflow(wrap)
+priv fn chance(x: u32, y: u32) -> f32 {
+    let n = x * 374761393 + y * 668265263
+    n = (n ^ (n >> 13)) * 1274126177
+    (n ^ (n >> 16)).to_f32() / 4294967296.0
+}
+priv fn smooth(t: f32) -> f32 { let c = std.f32.clamp(t, 0.0, 1.0); c * c * (3.0 - 2.0 * c) }
+/// Slow noise, for folds. Only for places that are not below 0.
+priv fn noise(x: f32, y: f32) -> f32 {
+    let (i, j) = (std.f32.floor(x), std.f32.floor(y))
+    let (a, b) = (smooth(x - i), smooth(y - j))
+    let (i, j) = (i.to_u32(), j.to_u32())
+    let (p, q, r, s) = (chance(i, j), chance(i + 1, j), chance(i, j + 1), chance(i + 1, j + 1))
+    (p + (q - p) * a) * (1.0 - b) + (r + (s - r) * a) * b
+}
+priv fn bell(x: f32) -> f32 { std.f32.exp(-x * x) }
+
+/// How many pixels a place lies inside of the pouch; below 0 outside.
+priv fn inside(x: f32, y: f32) -> f32 {
+    let (u, v) = (x - POUCH_MID, y - POUCH_Y - POUCH_HIGH / 2.0)
+    let half = POUCH_WIDE / 2.0 + 5.0 * std.f32.sin(ramp(y, POUCH_Y, POUCH_END) * std.f32.PI) - 2.0
+    let (qx, qy) = (std.f32.abs(u) - (half - 26.0), std.f32.abs(v) - (POUCH_HIGH / 2.0 - 26.0))
+    26.0 - std.f32.hypot(std.f32.max(qx, 0.0), std.f32.max(qy, 0.0)) - std.f32.min(std.f32.max(qx, qy), 0.0)
+}
+/// How far the cushion stands out of the paper there.
+priv fn puff(x: f32, y: f32) -> f32 { let d = 1.0 - ramp(inside(x, y), 9.0, 49.0); 26.0 * std.f32.sqrt(1.0 - d * d) }
+
+/// What a place is: its kind, its ink when dry and when wet.
+priv fn bag_at(x: f32, y: f32) -> (u8, f32, f32) {
+    let u = x - POUCH_MID
+    // The cord, from the top of the page.
+    if y < POUCH_Y + 2.0 && std.f32.abs(u) < 1.5 { return (PAPER, 0.5, 0.0) }
+    let d = inside(x, y)
+    if d > 0.0 {
+        let hole = std.f32.hypot(u, (y - POUCH_Y - 14.0) * 1.2)
+        if hole < 7.0 { return if hole > 5.4 { (PAPER, 0.7, 0.0) } else { (NOTHING, 0.0, 0.0) } }
+        // Welded at the rim.
+        if d < 9.0 {
+            let hatch = (x + y) - 5.0 * std.f32.floor((x + y) / 5.0)
+            return (PAPER, (if hatch < 1.6 { 0.42 } else { 0.12 }) + (if d < 1.6 { 0.5 } else { 0.0 }), 0.0)
+        }
+        let (gx, gy) = ((puff(x + 1.5, y) - puff(x - 1.5, y)) / 3.0, (puff(x, y + 1.5) - puff(x, y - 1.5)) / 3.0)
+        let sun = std.f32.max(0.0, press.v3(-gx, -gy, 1.0).unit().dot(press.v3(-0.55, -0.6, 0.6).unit()))
+        let fold = noise(x / 34.0 + 3.0, y / 90.0) * 0.5 + noise(x / 11.0, y / 40.0) * 0.25
+        let glint = bell((x - POUCH_X - 21.0) / 3.2) * smooth((y - POUCH_Y - 26.0) / 34.0) * smooth((POUCH_END - 26.0 - y) / 44.0)
+        return (FILM, 0.03 + 0.3 * std.f32.pow(sun, 2.2) * (0.4 + fold * 1.3) + 0.55 * glint, 0.12 + 0.62 * std.f32.pow(sun, 1.3) * (0.7 + fold) + 0.75 * glint)
+    }
+    // Three ports, and out of the middle one the line.
+    let below = y - POUCH_END
+    let ports: [(f32, f32, f32); 3] = [(0.0, 6.5, 20.0), (-34.0, 4.5, 13.0), (34.0, 4.5, 13.0)]
+    if below > -3.0 {
+        for (at, half, long) in ports {
+            let w = u - at
+            if std.f32.abs(w) >= half || below >= long { continue }
+            if at == 0.0 && std.f32.abs(w) < 2.6 { return (RED, 0.0, 0.85) }
+            return (PAPER, 0.22 + 0.5 * std.f32.clamp((half * 0.2 - w) / half + 0.3, 0.0, 1.0), 0.0)
+        }
+    }
+    (NOTHING, 0.0, 0.0)
+}
+
+/// Works out the bag at rest: so many of its pixels are one cell.
+priv fn Bag.lay(mut b: Bag, step: f32) {
+    b.step = step
+    b.w = (BAG_WIDE / step).to_u64(); b.h = (BAG_HIGH / step).to_u64()
+    let all = b.w * b.h
+    b.what = Vec.filled<u8>(all, 0); b.dry = Vec.filled<u8>(all, 0); b.wet = Vec.filled<u8>(all, 0)
+    b.out = Vec.filled<u8>(all * 4, 0); b.rim = Vec.filled<f32>(b.w, 0.0)
+    for r in 0..b.h {
+        for c in 0..b.w {
+            let (what, dry, wet) = bag_at((c.to_f32() + (r % 2).to_f32() * 0.5) * step, r.to_f32() * step)
+            let i = r * b.w + c
+            b.what[i] = what; b.dry[i] = (ramp(dry, 0.0, 1.0) * 255.0).to_u8(); b.wet[i] = (ramp(wet, 0.0, 1.0) * 255.0).to_u8()
+        }
+    }
+}
+
+/// The bag as it hangs, four bytes a cell.
+priv fn Bag.print(mut b: Bag, a: Hang) {
+    let (w, g, step) = (b.w, a.give, b.step)
+    // Squeezed, it is narrower, so the blood in it stands higher.
+    let top = POUCH_Y + 34.0 + (POUCH_HIGH - 74.0) * (1.0 - a.full) - 15.0 * g
+    for c in 0..w { let x = c.to_f32() * step; b.rim[c] = top + 1.6 * std.f32.sin(x / 19.0 + a.lean * 0.6) + a.lean * (x - POUCH_MID) * 0.12 }
+    for r in 0..b.h {
+        let (y, odd) = (r.to_f32() * step, (r % 2).to_f32() * 0.5)
+        // How much narrower this row is, and how the light on it changes: below the finger the pouch leans to the light, above it away.
+        let (thin, light, far) = (1.0f32, 1.0f32, (y - a.y) / 48.0)
+        let pressed = y > POUCH_Y && y < POUCH_END && g > 0.001
+        if pressed {
+            let dent = bell(far)
+            thin = 1.0 - g * (0.27 * dent - 0.05 * (1.0 - dent)) * smooth((y - POUCH_Y) / 44.0) * smooth((POUCH_END - y) / 44.0)
+            light = 1.0 + g * (0.95 * far * dent - 0.16 * dent)
+        }
+        let aside = a.aside(y)
+        let finger = pressed && std.f32.abs(y - a.y) < 32.0
+        for c in 0..w {
+            let o = (r * w + c) * 4
+            let x = (c.to_f32() + odd) * step
+            let from = (POUCH_MID + (x - POUCH_MID - aside) / thin) / step - odd + 0.5
+            b.out[o] = 0
+            if from < 0.0 || from >= w.to_f32() { continue }
+            let i = r * w + from.to_u64()
+            let what = b.what[i]
+            if what == NOTHING { continue }
+            let (ink, red) = (b.dry[i].to_f32(), what == RED)
+            if red { ink = b.wet[i].to_f32() }
+            if what == FILM {
+                let rim = b.rim[from.to_u64()]
+                red = y > rim
+                ink = if red { b.wet[i].to_f32() * light + (if y < rim + 4.0 { 90.0 } else { 0.0 }) } else { ink * light }
+                if finger {
+                    let d = std.f32.hypot(x - a.x, y - a.y)
+                    ink = ink * (1.0 - 0.8 * g * bell(d / 12.0)) + 70.0 * g * bell((d - 21.0) / 5.0)
+                }
+            }
+            b.out[o] = std.f32.clamp(ink, 0.0, 255.0).to_u8()
+            b.out[o + 1] = if red { 255 } else { 0 }
+        }
+    }
+}
+
+/// How large the bag is in the picture of the name: its pouch is so many bricks high; and so far above the stud of its brick it ends.
+priv fn bag_size(narrow: bool) -> (f32, f32) { if narrow { (0.72, 0.16) } else { (1.4, 0.34) } }
+/// One pixel of the bag, in widths of a brick.
+pub fn bag_pixel(narrow: bool) -> f32 { bag_size(narrow).0 / POUCH_HIGH }
+/// The column of the brick into which the bag runs, on a desk and on a phone: there is room above it.
+pub fn plug(narrow: bool) -> f32 { if narrow { 5.0 } else { 8.0 } }
+
+/// Hangs the bag over its brick and leads its line into the stud, which is lifted by `up`. After `draw`.
+pub fn Wall.hang(mut s: Wall, mut bag: Bag, a: Hang, narrow: bool, up: f32) {
+    let (one, x) = (1.0 / s.dot, plug(narrow) + 0.5)
+    let size = bag_pixel(narrow) * one
+    if bag.step != 1.0 / size { bag.lay(1.0 / size) }
+    bag.print(a)
+    let end = s.foot - (HIGH + STUD_HIGH + 0.18 + bag_size(narrow).1) * one
+    // Its rows must stay the rows of the picture, because every other one is shifted.
+    let top = (std.f32.floor((end - POUCH_END * size) / 2.0) * 2.0).to_i64()
+    s.over(bag, (std.f32.round(x * one - POUCH_MID * size)).to_i64(), top)
+    // The stud is half a brick behind the fronts, and goes along with the eye.
+    let back = EYE_FAR / (EYE_FAR + DEEP * 0.5)
+    let (to_x, to_y) = ((s.gaze.x + (x - s.gaze.x) * back) * one, s.foot - (s.gaze.y + (HIGH + STUD_HIGH + up - s.gaze.y) * back) * one)
+    s.tube((x * one) + a.aside(BAG_HIGH - 4.0) * size, top.to_f32() + (BAG_HIGH - 4.0) * size, to_x, to_y, one)
+}
+
+/// Lays the bag over the picture, where it has ink; its first cell comes to lie at `left` and `top`.
+priv fn Wall.over(mut s: Wall, b: Bag, left: i64, top: i64) {
+    for r in 0..b.h {
+        let y = top + r.to_i64()
+        if y < 0 || y >= s.h.to_i64() { continue }
+        for c in 0..b.w {
+            let (x, i) = (left + c.to_i64(), (r * b.w + c) * 4)
+            if b.out[i] == 0 || x < 0 || x >= s.w.to_i64() { continue }
+            let o = (y.to_u64() * s.w + x.to_u64()) * 4
+            s.out[o] = b.out[i]
+            s.out[o + 1] = b.out[i + 1]
+            s.out[o + 3] = 255
+        }
+    }
+}
+
+/// A line with blood in it, from one cell to another, which ends in a white plug; `one` is how wide a brick is.
+priv fn Wall.tube(mut s: Wall, x0: f32, y0: f32, x1: f32, y1: f32, one: f32) {
+    let (thick, slack) = (std.f32.max(1.6, one * 0.034), one * 0.16)
+    let ways: Vec<(f32, f32)> = []
+    for i in 0u32..13 {
+        let t = i.to_f32() / 12.0
+        let (a, b, c, d) = ((1.0 - t) * (1.0 - t) * (1.0 - t), 3.0 * t * (1.0 - t) * (1.0 - t), 3.0 * t * t * (1.0 - t), t * t * t)
+        ways.push(((a + b) * x0 + (c + d) * x1, a * y0 + b * (y0 + slack) + c * (y1 - slack) + d * y1))
+    }
+    let (plug_wide, plug_high) = (one * 0.085, one * 0.09)
+    let (c0, c1) = (cell(std.f32.min(x0, x1) - plug_wide - 2.0, s.w), cell(std.f32.max(x0, x1) + plug_wide + 2.0, s.w))
+    for r in cell(y0, s.h)..cell(y1 + 1.0, s.h) {
+        for c in c0..c1 {
+            let (x, y) = (c.to_f32() + (r % 2).to_f32() * 0.5, r.to_f32())
+            let o = (r * s.w + c) * 4
+            if y > y1 - plug_high && std.f32.abs(x - x1) < plug_wide {
+                s.out[o] = (200.0 - 130.0 * (x - x1) / plug_wide * (if x > x1 { 1.0 } else { -0.4 })).to_u8()
+                s.out[o + 1] = 0; s.out[o + 3] = 255
+                continue
+            }
+            let (near, side) = (999.0f32, 0.0f32)
+            for i in 1..ways.len() {
+                let (p, q) = (ways[i - 1], ways[i])
+                let (ex, ey) = (q.0 - p.0, q.1 - p.1)
+                let t = std.f32.clamp(((x - p.0) * ex + (y - p.1) * ey) / std.f32.max(0.01, ex * ex + ey * ey), 0.0, 1.0)
+                let (dx, dy) = (x - p.0 - ex * t, y - p.1 - ey * t)
+                let d = std.f32.sqrt(dx * dx + dy * dy)
+                if d < near { near = d; side = dx }
+            }
+            if near > thick { continue }
+            let red = near < thick * 0.62
+            let glint = std.f32.abs(side + thick * 0.25) < 0.5
+            s.out[o] = if glint { 235 } else if red { 215 } else { 90 }
+            s.out[o + 1] = if red && !glint { 255 } else { 0 }
+            s.out[o + 3] = 255
+        }
+    }
+}

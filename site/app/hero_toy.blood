@@ -5,11 +5,8 @@ namespace site
 /// How fast a brick falls, and how fast one goes up that was pressed: bricks a second.
 priv const TOY_FALLS: f32 = 30.0
 priv const TOY_HOPS: f32 = 3.9
-/// Blood that a letter keeps, and how long the wave takes from one brick to the next.
-priv const TOY_REST: f32 = 0.12
+/// How long the wave takes from one brick to the next.
 priv const TOY_NEXT: f32 = 0.05
-/// The brick into which the bag runs, counted from the left, on a desk and on a phone; and from which the line goes on.
-priv const TOY_PLUG: (f32, f32) = (8.0, 5.0)
 
 @derive(Copy)
 priv struct ToyBrick {
@@ -23,6 +20,7 @@ priv struct ToyBrick {
 
 pub struct Toy {
     wall: bricks.Wall
+    priv bag: bricks.Bag
     all: Vec<ToyBrick>
     pub narrow: bool
     /// How wide a brick is and how high the picture, in pixels.
@@ -39,7 +37,7 @@ pub struct Toy {
 }
 
 pub fn Toy.new() -> Toy {
-    Toy { wall: bricks.Wall.new(), all: [], narrow: false, size: 0.0, high: 0.0, cells: (0, 0), wave: 99.0, over: .None, aim: (0.5, 0.5), look: (Spring { x: 0.5 }, Spring { x: 0.5 }), begun: false }
+    Toy { wall: bricks.Wall.new(), bag: bricks.Bag.new(), all: [], narrow: false, size: 0.0, high: 0.0, cells: (0, 0), wave: 99.0, over: .None, aim: (0.5, 0.5), look: (Spring { x: 0.5 }, Spring { x: 0.5 }), begun: false }
 }
 
 /// Puts the bricks where a picture of so many pixels, `cols` times `rows` cells, has room for them.
@@ -48,15 +46,15 @@ pub fn Toy.lay(mut t: Toy, w: f32, h: f32, cols: u64, rows: u64) {
     t.cells = (cols, rows)
     let narrow = w < 1.8 * h
     t.high = h
-    t.size = w / (if narrow { 6.0f32 } else { 11.0f32 })
+    t.size = w / bricks.across(narrow)
     t.narrow = narrow
     t.all.clear()
-    let plug = t.plug()
+    let plug = bricks.plug(narrow)
     t.wall.lay(cols, rows, cols.to_f32() * PITCH / t.size, bricks.name(narrow))
-    for b in bricks.name(narrow) { t.all.push(ToyBrick { b: bricks.Brick { level: TOY_REST, ..b }, far: std.f32.abs(b.col - plug) + b.row * 1.5 }) }
+    for b in bricks.name(narrow) { t.all.push(ToyBrick { b: bricks.Brick { level: bricks.REST, ..b }, far: std.f32.abs(b.col - plug) + b.row * 1.5 }) }
 }
-/// The column of the brick into which the bag runs.
-pub fn Toy.plug(t: Toy) -> f32 { if t.narrow { TOY_PLUG.1 } else { TOY_PLUG.0 } }
+/// How large a pixel of the bag is on the page.
+pub fn Toy.bag_pixel(t: Toy) -> f32 { bricks.bag_pixel(t.narrow) * t.size }
 
 /// All of them hop once, one after the other: so the name begins.
 pub fn Toy.begin(mut t: Toy) {
@@ -73,7 +71,7 @@ pub fn Toy.at(t: Toy, x: f32, y: f32) -> Option<u64> {
     for i in 0..t.all.len() { let b = t.all[i].b; if col >= b.col && col < b.col + 1.0 && row >= b.row && row < b.row + 1.0 { return .Some(i) } }
     .None
 }
-pub fn Toy.point(mut t: Toy, x: f32, y: f32) { t.over = t.at(x, y); t.aim = (x / (t.size * (if t.narrow { 6.0f32 } else { 11.0f32 })), y / t.high) }
+pub fn Toy.point(mut t: Toy, x: f32, y: f32) { t.over = t.at(x, y); t.aim = (x / (t.size * bricks.across(t.narrow)), y / t.high) }
 pub fn Toy.leave(mut t: Toy) { t.over = .None; t.aim = (0.5, 0.5) }
 pub fn Toy.poke(mut t: Toy, x: f32, y: f32) {
     if t.at(x, y) is .Some(i) { t.all[i].v = TOY_HOPS; t.all[i].roll.v += if x / t.size - t.all[i].b.col < 0.5 { 1.6 } else { -1.6 } }
@@ -118,7 +116,7 @@ pub fn Toy.step(mut t: Toy, dt: f32) -> bool {
         let since = t.wave - t.all[i].far * TOY_NEXT
         let pulse = smooth(since / 0.13) * (1.0 - smooth((since - 0.22) / 0.55))
         t.all[i].b.hot = pulse
-        t.all[i].b.level = TOY_REST + (1.0 - TOY_REST) * pulse
+        t.all[i].b.level = bricks.REST + (1.0 - bricks.REST) * pulse
     }
     if t.look.0.step(t.aim.0, 0.5, dt) { moves = true }
     if t.look.1.step(t.aim.1, 0.5, dt) { moves = true }
@@ -126,16 +124,15 @@ pub fn Toy.step(mut t: Toy, dt: f32) -> bool {
 }
 /// For whoever wants nothing to move: all of it where it ends.
 pub fn Toy.rest(mut t: Toy) {
-    for i in 0..t.all.len() { let q = t.all[i]; t.all[i] = ToyBrick { b: bricks.Brick { letter: q.b.letter, col: q.b.col, row: q.b.row, level: TOY_REST }, far: q.far } }
+    for i in 0..t.all.len() { let q = t.all[i]; t.all[i] = ToyBrick { b: bricks.Brick { letter: q.b.letter, col: q.b.col, row: q.b.row, level: bricks.REST }, far: q.far } }
     t.look = (Spring { x: 0.5 }, Spring { x: 0.5 })
     t.wave = 99.0
 }
 
-/// Where the stud of the brick is into which the bag runs, in pixels: the middle of its upper side.
-pub fn Toy.stud(t: Toy) -> (f32, f32) { ((t.plug() + 0.5) * t.size, t.high - t.size * bricks.FOOT - 1.8 * t.size) }
-
-pub fn Toy.print(mut t: Toy) {
-    let (x, y) = (t.look.0.x - 0.5, t.look.1.x - 0.5)
-    let gaze = if t.narrow { bricks.Gaze { x: 4.2 + x * 2.0, y: 7.6 - y * 1.6, shine: x * 0.3 } } else { bricks.Gaze { x: 7.4 + x * 3.4, y: 6.6 - y * 1.8, shine: x * 0.35 } }
-    t.wall.draw([q.b for q in t.all], gaze)
+/// Draws the bricks, and the bag over them as it hangs.
+pub fn Toy.print(mut t: Toy, hang: bricks.Hang) {
+    t.wall.draw([q.b for q in t.all], bricks.gaze(t.narrow, t.look.0.x - 0.5, t.look.1.x - 0.5))
+    let up: f32 = 0.0
+    for q in t.all { if q.b.col == bricks.plug(t.narrow) && q.b.row == 0.0 { up = q.b.up } }
+    t.wall.hang(mut t.bag, hang, t.narrow, up)
 }

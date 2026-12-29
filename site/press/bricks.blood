@@ -33,7 +33,7 @@ pub struct Brick {
 /// Where one looks from, in bricks: right of the left edge, and above the lowest edge. The fronts of the bricks stay where they are when it
 /// moves: only what lies behind them goes along. `shine` is where the long light is mirrored.
 @derive(Copy)
-pub struct Gaze { pub x: f32 = 7.4, pub y: f32 = 6.6, pub shine: f32 = 0.0 }
+pub struct Gaze { pub x: f32 = 0.0, pub y: f32 = 0.0, pub shine: f32 = 0.0 }
 
 pub struct Wall {
     priv fields: Vec<Field>
@@ -275,11 +275,11 @@ priv fn plastic(f: Field, far: f32, u: f32, v: f32, lamp: f32) -> Hit {
 /// next. This is how far a look is from the middle of the wide one, and between which two numbers there is anything of them.
 @inline(always)
 priv fn band(kx: f32, ky: f32, g: Gaze) -> f32 { kx * 0.86 + ky * 0.5 + 0.44 + g.shine }
-priv const BAND: (f32, f32) = (-0.042, 0.075)
+priv const BAND: (f32, f32) = (-0.034, 0.05)
 @inline(always)
 priv fn mirrored(ink: f32, at: f32, v: f32) -> Hit {
-    let wide = 1.0 - ramp(std.f32.abs(at), 0.03, 0.042)
-    Hit { ink: ink + 0.4 * (if at > 0.058 { 1.0 } else { wide }), white: wide * (0.2 + 0.4 * v / HIGH) }
+    let wide = 1.0 - ramp(std.f32.abs(at), 0.024, 0.032)
+    Hit { ink: ink + (0.12 + 0.2 * v / HIGH) * wide, white: if at > 0.043 && at < 0.047 && v > HIGH * 0.45 { 1.0 } else { 0.0 } }
 }
 
 /// Into the letter: along the look to its back, to a wall, or into the blood that stands in it.
@@ -306,7 +306,7 @@ priv fn into(f: Field, b: Brick, lamp: f32, u: f32, v: f32, kx: f32, ky: f32, do
     } else { d = CUT }
     // The blood's upper side, seen from above.
     let to = (stands - v) / ky
-    if to < d && to < CUT { return Hit { ink: 0.72 - to * 0.9 + 0.3 * b.hot, white: if u < 0.5 && std.f32.abs(to - 0.14) < 0.05 { 0.55 } else { 0.0 } } }
+    if to < d && to < CUT { return Hit { ink: 0.74 - to * 0.9 + 0.3 * b.hot } }
     if d >= CUT { return Hit { ink: 0.03 + 0.12 * b.hot } }
     let lit = std.f32.max(0.0, f.lit(u + kx * d, v + ky * d))
     let dark = 1.0 - d / CUT
@@ -385,63 +385,18 @@ priv fn Wall.mirror(mut s: Wall) {
     }
 }
 
+/// How many bricks lie side by side, and from where one looks at them; `x` and `y` say how far the pointer is from the middle, -0.5 to 0.5.
+pub fn across(narrow: bool) -> f32 { if narrow { 6.0 } else { 11.0 } }
+pub fn gaze(narrow: bool, x: f32, y: f32) -> Gaze {
+    if narrow { Gaze { x: 4.2 + x * 2.0, y: 7.6 - y * 1.6, shine: -0.19 + x * 0.3 } } else { Gaze { x: 7.4 + x * 3.4, y: 6.6 - y * 1.8, shine: x * 0.35 } }
+}
+/// So much blood stands in a letter while nothing runs.
+pub const REST: f32 = 0.12
+
 /// The bricks of the name at rest: two rows, or on a narrow screen three.
 pub fn name(narrow: bool) -> Vec<Brick> {
     let rows: Vec<str> = if narrow { ["FUSION", "TRANS", "ROBLOX"] } else { ["TRANSFUSION", "ROBLOX"] }
     let out: Vec<Brick> = []
     for r in 0..rows.len() { for i in 0..rows[r].len() { out.push(Brick { letter: rows[r].byte(i), col: i.to_f32(), row: r.to_f32() }) } }
     out
-}
-
-/// Lays a picture of four bytes a cell over this one, where it has ink; `left` and `top` are where its first cell comes to lie.
-pub fn Wall.over(mut s: Wall, cells: [u8], w: u64, h: u64, left: i64, top: i64) {
-    for r in 0..h {
-        let y = top + r.to_i64()
-        if y < 0 || y >= s.h.to_i64() { continue }
-        for c in 0..w {
-            let x = left + c.to_i64()
-            let i = (r * w + c) * 4
-            if cells[i] == 0 || x < 0 || x >= s.w.to_i64() { continue }
-            let o = (y.to_u64() * s.w + x.to_u64()) * 4
-            s.out[o] = cells[i]
-            s.out[o + 1] = cells[i + 1]
-            s.out[o + 3] = 255
-        }
-    }
-}
-
-/// A line with blood in it, from one cell to another; it hangs through by `slack` cells, and is `thick` cells wide.
-pub fn Wall.tube(mut s: Wall, x0: f32, y0: f32, x1: f32, y1: f32, slack: f32, thick: f32) {
-    let ways: Vec<(f32, f32)> = []
-    for i in 0u32..13 {
-        let t = i.to_f32() / 12.0
-        let (a, b, c, d) = ((1.0 - t) * (1.0 - t) * (1.0 - t), 3.0 * t * (1.0 - t) * (1.0 - t), 3.0 * t * t * (1.0 - t), t * t * t)
-        let low = y0 + slack
-        let high = y1 - slack
-        ways.push((a * x0 + b * x0 + c * x1 + d * x1, a * y0 + b * low + c * high + d * y1))
-    }
-    let (west, east) = (std.f32.min(x0, x1) - thick - 2.0, std.f32.max(x0, x1) + thick + 2.0)
-    let (c0, c1) = (std.f32.max(0.0, west).to_u64(), std.num.min(s.w, std.f32.max(0.0, east).to_u64()))
-    let (r0, r1) = (std.f32.max(0.0, y0).to_u64(), std.num.min(s.h, std.f32.max(0.0, y1 + 1.0).to_u64()))
-    for r in r0..r1 {
-        for c in c0..c1 {
-            let (x, y) = (c.to_f32() + (r % 2).to_f32() * 0.5, r.to_f32())
-            let (near, side) = (999.0f32, 0.0f32)
-            for i in 1..ways.len() {
-                let (p, q) = (ways[i - 1], ways[i])
-                let (ex, ey) = (q.0 - p.0, q.1 - p.1)
-                let t = std.f32.clamp(((x - p.0) * ex + (y - p.1) * ey) / std.f32.max(0.01, ex * ex + ey * ey), 0.0, 1.0)
-                let (dx, dy) = (x - p.0 - ex * t, y - p.1 - ey * t)
-                let d = std.f32.sqrt(dx * dx + dy * dy)
-                if d < near { near = d; side = dx }
-            }
-            if near > thick { continue }
-            let o = (r * s.w + c) * 4
-            let red = near < thick * 0.62
-            let glint = std.f32.abs(side + thick * 0.25) < 0.5
-            s.out[o] = if glint { 235 } else if red { 215 } else { 90 }
-            s.out[o + 1] = if red && !glint { 255 } else { 0 }
-            s.out[o + 3] = 255
-        }
-    }
 }
