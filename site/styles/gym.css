@@ -5,7 +5,8 @@
 #gym .band .body { display:grid; gap:1em } #gym .band p { max-width:68ch; color:var(--ink-2); text-wrap:pretty }
 #gym .stage { width:100vw; height:var(--high); margin-inline:calc(50% - 50vw); container-type:size }
 #gym .stage .floor { cursor:pointer; outline-offset:-3px }
-#gym.plays .stage .floor { cursor:crosshair; outline:none }
+#gym.plays .stage .floor { cursor:crosshair }
+#gym:is(.plays,.over) .stage .floor { outline:none }
 
 /* the line of blood ends here: on the cap of the column, before the first picture says exactly where */
 #gym .inlet { position:absolute; left:0; top:0; width:0; height:0; translate:29cqw 18cqh }
