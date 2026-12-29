@@ -134,6 +134,8 @@ its quotes, for the middle of an expression.
 - **The first `blood run` takes about a minute**, one after an edit less, and one without an edit starts at once.
 - **The number of pictures a second says little.** Without a window and beside other work a page draws 40 where it draws 60 for a visitor.
   `b.script_ms()`, the script for one picture, is what a look can judge.
+- **Beside much other work the page is slow, and your clicks come late.** What has to happen within half a second belongs into one piece of
+  JavaScript that the page runs by itself: in `lamp.blood` it gives the second press, the one that comes too soon.
 
 The kit is in `kit/`: `serve.blood` gives the page out, `chrome.blood` starts and ends Chrome and opens a page, `page.blood` speaks with it,
 `verbs.blood` is what stands above. `blood test -k "every verb"` tries all of them in Chrome, on a page of its own.
