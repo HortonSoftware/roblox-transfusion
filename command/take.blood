@@ -155,8 +155,11 @@ priv fn number(files: Map<str, Vec<u8>>) -> str {
 priv fn need_committed(home: str, name: str) needs { sys.Here } fails { sys.Stop } {
     let words: Vec<str> = ["status", "--porcelain", "--"]
     for part in in_lib(name) { words.push("lib/$part") }
-    if fetch.git(words, home)?.trim() == "" { return }
-    fail sys.Stop { why: "you have changed $name in lib, and git does not have that yet. Commit it first, then nothing of it can get lost" }
+    // `?? lib/doors/leaf.blood`
+    let open = [l[3..].clone() for l in fetch.git(words, home)?.split("\n") if l.len() > 3]
+    if open.is_empty() { return }
+    let files = std.text.join(open.slice(0, std.num.min(open.len(), 5)), ", ")
+    fail sys.Stop { why: "you have changed $name here, and git does not have that yet: $files. Commit it first, then nothing of it can get lost" }
 }
 
 /// The files that the new version has otherwise than the old one, or no more.
