@@ -197,7 +197,8 @@ priv fn LampLight.block(mut l: LampLight, e: LampEye, see: LampSee, b: press.Blo
             let (t, out) = lamp_meets(from, to, half)
             if t <= 0.0 { if lamp_meets(from, to, ring).0 > 0.0 { l.tone[n] *= 1.0 - 0.75 * here }; continue }
             let tone = lamp_on_skin(press.v3(d.x * t, e.y + d.y * t, e.z + d.z * t), b.turn.of(out), see)
-            if red { tone = tone * 1.3 + 0.1 }
+            // The visor is black glass.
+            if b.shade < 0.1 { tone = tone * 0.12 } else if red { tone = tone * 1.3 + 0.1 }
             l.tone[n] = mix(l.tone[n], tone, here)
             l.red[n] = red && (here > 0.5 || l.red[n])
         }
