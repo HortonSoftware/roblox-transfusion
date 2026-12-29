@@ -118,8 +118,9 @@ pub fn run(words: [str]) -> u8 needs { sys.Here } {
 }
 /// Starts the command of a version in the folder `at`, and answers its exit code. The first time on this computer it is built.
 pub fn start(f: From, words: [str], at: str) -> u8 needs { sys.Here } fails { sys.Stop } {
-    let program = "${have(f)?}/command.exe"
-    if !sys.is_there(program) { build(program)? }
+    let root = have(f)?
+    let program = "$root/command.exe"
+    if !sys.is_there(program) { build(root)? }
     let cmd = std.sys.command(program)
     for w in words { std.sys.arg(mut cmd, w) }
     std.sys.in_dir(mut cmd, at)
@@ -133,13 +134,16 @@ pub fn is_this(f: From) -> bool needs { sys.Here } {
     let program = try { std.sys.Process.self_path()? } catch { _ => return false }
     sys.slash(program).starts_with("${folder_of(f)}/")
 }
-/// Into the folder of its sources, by the Blood that the framework brought to this computer, else by the one that runs this.
-priv fn build(program: str) needs { sys.Here } fails { sys.Stop } {
+/// In the folder of its sources, by the Blood that the framework brought to this computer, else by the one that runs this.
+priv fn build(root: str) needs { sys.Here } fails { sys.Stop } {
+    // of two starts at the same moment the second waits here, and then finds it done
+    let lock = std.sys.Fs.lock_path("$root/building") catch { _ => fail sys.Stop { why: "cannot lock $root/building" } }
+    defer std.sys.Fs.Lock.release(move lock)
+    if sys.is_there("$root/command.exe") { return }
     sys.say("building the command of this version, once for this computer")
     let own = "${sys.shared()}/tools/blood-0.0.25/bin/blood.exe"
-    let making = program.replace("command.exe", "making${std.sys.Process.pid()}.exe")
-    let words: Vec<str> = [if sys.is_there(own) { own } else { "blood" }, "build", "start.main", "--dev", "-o", sys.win(making)]
-    let r = sys.run(sys.Call { words, at: std.path.parent(program) ?? ".", env: [] })?
+    let words: Vec<str> = [if sys.is_there(own) { own } else { "blood" }, "build", "start.main", "--dev", "-o", "making.exe"]
+    let r = sys.run(sys.Call { words, at: root.clone(), env: [] })?
     if !r.ok { fail sys.Stop { why: "the command does not build:\n${r.out.trim()}" } }
-    if (try std.sys.Fs.rename(making, program)).is_err() && !sys.is_there(program) { fail sys.Stop { why: "cannot write $program" } }
+    try { std.sys.Fs.rename("$root/making.exe", "$root/command.exe")? } catch { _ => sys.stop<()>("cannot write $root/command.exe")? }
 }

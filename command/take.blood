@@ -23,12 +23,19 @@ pub fn run(w: parts.Where, words: [str]) -> u8 needs { sys.Here } fails { sys.St
         open.append_move(laid(w.home, c)?)
         rows.retain { r => r.name != c.f.name }
         rows.push(fetch.From { laid: number(c.new), ..c.f.clone() })
-        sys.say("lib/${c.f.name}: ${if c.was == "" { "" } else { "${c.was} -> " }}${c.f.tag}, ${c.new.len()} files")
+        sys.say(said_of(c))
     }
     fetch.write(w.home, rows)?
     if name != "framework" { sys.say(named_in_game(w, name)?) }
     for one in open { sys.say(one) }
     if open.is_empty() { 0 } else { 1 }
+}
+/// `doors: v0.1.0 -> v0.2.0, 1 file is another now`.
+priv fn said_of(c: Change) -> str {
+    let n = changed(c).len()
+    let files = if n == 1 { "1 file" } else { "$n files" }
+    if c.was == "" { "${c.f.name}: ${c.f.tag}, $files" }
+        else { "${c.f.name}: ${c.was} -> ${c.f.tag}, ${if n == 0 { "and nothing in it is different" } else { "$files changed" }}" }
 }
 priv fn need_repo_of_game(w: parts.Where) fails { sys.Stop } {
     if w.root == w.home { fail sys.Stop { why: "`take` and `drop` work in a repo that a game has for itself; `blood run -- begin ../harbour` makes one" } }
@@ -139,14 +146,18 @@ priv fn need_committed(home: str, name: str) needs { sys.Here } fails { sys.Stop
     fail sys.Stop { why: "you have changed $name in lib, and git does not have that yet. Commit it first, then nothing of it can get lost" }
 }
 
+/// The files that the new version has otherwise than the old one, or no more.
+priv fn changed(c: Change) -> Vec<str> {
+    let all = [p.clone() for p in c.new.keys_view() if c.old.lookup(p) != c.new.lookup(p)]
+    for p in c.old.keys_view() { if !c.new.contains(p) { all.push(p.clone()) } }
+    all
+}
 /// Writes a version into lib, together with what was changed here. Answers what is left to be settled by hand, a line each.
 priv fn laid(home: str, c: Change) -> Vec<str> needs { sys.Here } fails { sys.Stop } {
     let open: Vec<str> = []
-    let paths = c.new.keys()
-    for p in c.old.keys_view() { if !c.new.contains(p) { paths.push(p.clone()) } }
-    for p in paths {
+    for p in changed(c) {
         let (old, here, new) = (c.old.lookup(p), c.here.lookup(p), c.new.lookup(p))
-        if new == old || new == here { continue }
+        if new == here { continue }
         if here == old {
             // nobody has touched this one here
             if new is .Some(bytes) { put("$home/lib/$p", bytes)? } else { sys.remove("$home/lib/$p")? }
