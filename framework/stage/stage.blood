@@ -456,6 +456,13 @@ priv fn Device.receive<G: Place + Game>(
             if is_own(kinds, n.rec, d.who) {
                 if k == then.len() { mine.push(n.rec.same()); wrong = true; continue }
                 let said = if n.parts.len() == 0 { n.rec.same() } else { joined(then[k], n, keys) }
+                // What a player keeps is never guessed. The guess for that step may be older than the last news of it.
+                if n.parts.len() > 0 && !n.parts.contains("kept") {
+                    let has: Vec<Rec> = []
+                    Place.rows(d.place, .At(n.rec.path.clone()), mut has)
+                    let h = place_among(has, n.rec)
+                    if h < has.len() { said = with_kept(said, has[h], kinds) }
+                }
                 if !(with_kept(then[k], said, kinds).equals(said)) { wrong = true }
                 mine.push(move said)
                 continue

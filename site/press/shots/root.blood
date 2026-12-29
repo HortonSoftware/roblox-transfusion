@@ -98,6 +98,23 @@ fn Models.print(m: Models, mut p: press.Print, which: u32, t: f32) {
             p.hall_floor()
             m.gym.put(mut p)
         }
+        // A chosen part.
+        8 => {
+            p.begin(press.Eye { at: press.v3(-17.0 + sway, 13.0, -42.0), look: press.v3(0.0, 7.0, -21.0), fov: 40.0 })
+            p.spot_floor(press.v3(0.0, 0.0, -20.0), 24.0)
+            m.mech.put(mut p, press.MECH_HOME, press.MechMove {})
+            p.tint(.Red)
+            m.mech.put_part(mut p, .Fists, press.MECH_HOME)
+            p.tint(.Paper)
+        }
+        // Half full of blood.
+        9 => {
+            p.begin(press.Eye { at: press.v3(13.0 + sway, 9.0, -44.0), look: press.v3(0.0, 7.2, -20.0), fov: 40.0 })
+            p.spot_floor(press.v3(0.0, 0.0, -20.0), 24.0)
+            p.fill_to(7.0 + std.f32.sin(t))
+            m.mech.put(mut p, press.MECH_HOME, press.MechMove {})
+            p.fill_off()
+        }
         // Everything at once, to measure.
         _ => {
             p.begin(press.Eye { at: press.v3(-30.0 + sway, 20.0, 30.0), look: press.v3(4.0, 3.0, -45.0), fov: 60.0, clear: 70.0, dark: 240.0 })

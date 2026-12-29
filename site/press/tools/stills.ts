@@ -5,6 +5,7 @@ const [file, out, ...only] = process.argv.slice(2)
 export const STILLS: [string, number, number, number, number, number][] = [
 	["mech", 0, 1200, 660, 120, 70], ["kaiju", 1, 1200, 660, 120, 70], ["hall", 2, 1200, 660, 120, 70], ["fight", 3, 1200, 660, 120, 70],
 	["above", 4, 1200, 660, 120, 70], ["door", 5, 1200, 660, 120, 70], ["shop", 6, 1200, 660, 120, 70], ["briefing", 7, 1200, 660, 120, 70],
+	["part", 8, 1200, 660, 120, 70], ["blood", 9, 1200, 660, 120, 70],
 	["phone-mech", 0, 390, 340, 30, 30], ["phone-above", 4, 390, 340, 30, 30], ["phone-fight", 3, 390, 340, 30, 30], ["all", 99, 1200, 660, 120, 70],
 ]
 export const PITCH = 1.5

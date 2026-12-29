@@ -21,10 +21,13 @@ pub fn Print.finish(mut p: Print) -> [u8] {
         p.near[last_row + x + wide] = p.near[last_row + x]
         p.what[last_row + x + wide] = p.what[last_row + x]
     }
+    // How fast a look through a row climbs: with how far it goes that gives the height of what it meets.
+    let small = 1.0 / (p.sharp * p.sharp)
     for y in 0..h {
+        let climb = p.ahead.y + (y.to_f32() + 0.5 - p.my) * p.down_way.y * small
         let x: u64 = 0
         while x < w {
-            let tones = four(p, row(p, y) + x)
+            let tones = four(p, row(p, y) + x, climb)
             std.simd.u32x4.store(tones, mut p.rgba, (y * w + x) * 4)
             x += 4
             if x < w && x + 4 > w { x = w - 4 }
@@ -35,7 +38,7 @@ pub fn Print.finish(mut p: Print) -> [u8] {
 
 /// The tones of four cells beside each other.
 @inline(always) @overflow(wrap)
-priv fn four(p: Print, i: u64) -> simd<u32, 4> {
+priv fn four(p: Print, i: u64, climb: f32) -> simd<u32, 4> {
     let near = std.simd.f32x4.load_slice(p.near, i)
     let what = std.simd.u32x4.load_slice(p.what, i)
     let (up_is, down_is, west_is, east_is) = (std.simd.u32x4.load_slice(p.what, i - p.wide), std.simd.u32x4.load_slice(p.what, i + p.wide), std.simd.u32x4.load_slice(p.what, i - 1), std.simd.u32x4.load_slice(p.what, i + 1))
@@ -57,11 +60,22 @@ priv fn four(p: Print, i: u64) -> simd<u32, 4> {
         let edge = ((up < least) & (up_not > other)) | ((down < least) & (down_not > other)) | ((west < least) & (west_not > other)) | ((east < least) & (east_not > other))
         sharp = edge & ((what & flat) == none) & (fade > std.simd.f32x4.splat(0.34))
     }
+    let rim = std.simd.boolx4.splat(false)
+    if p.filled {
+        // Lower than the level is: climb / near < level - eye. The rim is a tenth of a stud thick, and never less than two cells.
+        let (up, top) = (std.simd.f32x4.splat(climb), std.simd.f32x4.splat(p.level - p.eye.y) * near)
+        let full = (what & std.simd.u32x4.splat(FILL)) != none
+        let below = full & (up < top)
+        rim = below & (up > top - std.simd.f32x4.max(near * std.simd.f32x4.splat(0.1), std.simd.f32x4.splat(2.0 / p.sharp)))
+        light = std.simd.f32x4.select(full & (up >= top), light * std.simd.f32x4.splat(0.45), light)
+        what = what | std.simd.u32x4.select(below, std.simd.u32x4.splat(RED), none)
+    }
+    let paper = (what & std.simd.u32x4.splat(RED)) == none
     // Ink grows a little slower than light: light ^ 1.12 * 1.06, near enough without a power.
     let tone = light * (std.simd.f32x4.splat(0.7738) + light * (std.simd.f32x4.splat(0.477) - light * std.simd.f32x4.splat(0.1908)))
     // An edge is only a little lighter than its face.
     tone = std.simd.f32x4.select(sharp, tone * std.simd.f32x4.splat(1.5) + fade * std.simd.f32x4.splat(0.16), tone)
-    let paper = (what & std.simd.u32x4.splat(RED)) == none
+    tone = std.simd.f32x4.select(rim, one, tone)
     tone = std.simd.f32x4.select(paper, tone, tone * std.simd.f32x4.splat(1.25) + fade * std.simd.f32x4.splat(0.1))
     let done = std.simd.f32x4.to_u32(std.simd.f32x4.min(one, tone) * std.simd.f32x4.splat(255.0)) | std.simd.u32x4.select(paper, none, std.simd.u32x4.splat(IS_RED)) | std.simd.u32x4.select(sharp, std.simd.u32x4.splat(IS_EDGE), none) | std.simd.u32x4.splat(OPAQUE)
     if !p.haunted { return done }

@@ -35,8 +35,9 @@ priv fn face(mut p: Print, mut s: Corners, m: V3, u: V3, v: V3, tone: u32) {
     let d = n.dot(m)
     if std.f32.abs(d) < 0.000_001 { return }
     // 1 / distance is a plane over the picture: a * x + b * y + c.
-    let (a, b) = (n.x / d, n.y / d)
-    let c = n.z / d - a * p.mx - b * p.my
+    let by = p.lift / d
+    let (a, b) = (n.x * by, n.y * by)
+    let c = n.z * by - a * p.mx - b * p.my
     let (r0, r1) = placed(mut p, mut s)
     if p.ghostly { fill_veil(mut p, r0, r1, a, b, c) } else { fill_face(mut p, r0, r1, a, b, c, tone) }
 }
@@ -119,7 +120,7 @@ priv fn span(mut near: [f32], mut what: [u32], from: f32, step: f32, mark: u32) 
 /// Fills the rows that `edges` found: 1 / distance is a * x + b * y + c.
 priv fn fill_face(mut p: Print, r0: u64, r1: u64, a: f32, b: f32, c: f32, tone: u32) {
     p.face += 1
-    let mark = tone | ((p.face & 0xFFFF) << 16)
+    let mark = tone | p.marks | ((p.face & 0xFFFF) << 16)
     let w = p.w.to_f32()
     for r in r0..r1 {
         let (x0, x1) = (first(p.left[r], w), first(p.right[r], w))
@@ -182,7 +183,7 @@ priv fn ball(mut p: Print, b: Block, c: V3, turn: Turn, half: V3) {
     let (sun, fill) = (v3(turn.x.dot(p.sun), turn.y.dot(p.sun), turn.z.dot(p.sun)), v3(turn.x.dot(p.fill), turn.y.dot(p.fill), turn.z.dot(p.fill)))
     let paint = painted(p, b) * 255.0
     p.face += 1
-    let mark = (if red(p, b.ink) { RED } else { 0 }) | ((p.face & 0xFFFF) << 16)
+    let mark = (if red(p, b.ink) { RED } else { 0 }) | p.marks | ((p.face & 0xFFFF) << 16)
     let (w, h) = (p.w.to_f32(), p.h.to_f32())
     let round = std.f32.max(half.x, std.f32.max(half.y, half.z)) * p.sharp
     let q = seen_from(p, c)
@@ -208,7 +209,7 @@ priv fn ball(mut p: Print, b: Block, c: V3, turn: Turn, half: V3) {
         let (f0, f1, f2) = (o.dot(fill), d0.dot(fill), dx.dot(fill))
         for i in 0..near.len() {
             let g = std.f32.max(0.0, g0 + x * (2.0 * g1 + x * g2))
-            let z = (std.f32.sqrt(g) - e - x * f) / out
+            let z = (std.f32.sqrt(g) - e - x * f) / out * p.lift
             if z > near[i] {
                 near[i] = z
                 let far = 1.0 / z

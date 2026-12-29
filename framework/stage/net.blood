@@ -2,7 +2,7 @@
 /// late once more, and how many of a hundred changed instances wait for a later step. Roblox promises no order there.
 @derive(Copy) pub struct Net { delay: u32 = 1, jitter: u32 = 0, loss: u32 = 0, apart: u32 = 0 }
 pub fn Net.good() -> Net { Net {} }
-/// About 150 ms there and back, uneven, and every tenth packet has to be sent again.
+/// A tenth to a fifth of a second one way at 20 steps a second, uneven, and every tenth packet has to be sent again.
 pub fn Net.bad() -> Net { Net { delay: 2, jitter: 2, loss: 10, apart: 20 } }
 /// Dice that fall the same way for the same seed, also in Luau: no number in it goes past 2^53.
 pub struct Dice { state: u64 }

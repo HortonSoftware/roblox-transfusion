@@ -125,8 +125,9 @@ export const need_linker = async (more: string[] = []) => {
   if (!zig || !vc) throw new Stop(`the compiler from Blood to Luau is built on your computer, once, and this is missing for it:\n${lacks.map(l => `  ${l}`).join("\n")}\nThen open a new terminal and run the same command again.`)
   const zig_env = { ZIG_GLOBAL_CACHE_DIR: win(`${cache}/zig`), ZIG_LOCAL_CACHE_DIR: win(`${cache}/zig`) }
   mkdirSync(to, { recursive: true })
-  for (const tool of ["clang", "lld-link", ...more]) {
-    if (existsSync(`${to}/${tool}.exe`)) continue
+  const wanted = ["clang", "lld-link", ...more].filter(tool => !existsSync(`${to}/${tool}.exe`))
+  if (wanted.length) console.error("zig gets ready for this checkout, once: that takes a minute or more")
+  for (const tool of wanted) {
     const r = await run([zig, "cc", "-O2", "-s", `-DTOOL=L"${tool}"`, `-DZIG_EXE=L"${win(zig).replace(/\\/g, "\\\\")}"`, `${here}/shim/forward.c`, "-o", `${to}/${tool}.exe`], cache, zig_env)
     if (r.code !== 0) throw new Stop(`cannot build the shim for ${tool} with ${zig} (zig 0.17 is what it is made for): ${r.text.slice(0, 1500)}`)
   }

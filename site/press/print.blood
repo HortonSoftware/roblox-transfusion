@@ -66,6 +66,13 @@ pub struct Print {
     priv face: u32
     /// Whether the models' own red paint is printed in red.
     priv painted: bool
+    /// What goes into the word of every face that is put now, and how much nearer than it is it counts: what is tinted lies over
+    /// itself.
+    priv marks: u32
+    priv lift: f32
+    /// How high the blood stands in this picture, and whether there is any.
+    priv level: f32
+    priv filled: bool
     /// Whether what is put now is a ghost, and whether there was one in this picture.
     priv ghostly: bool
     priv haunted: bool
@@ -79,6 +86,8 @@ priv const RED: u32 = 256
 priv const FLAT: u32 = 512
 /// The floor itself: a shadow can fall on it.
 priv const BARE: u32 = 1024
+/// Blood rises in it: below the level it is red.
+priv const FILL: u32 = 2048
 /// Nothing nearer than this is printed.
 priv const NEAR: f32 = 0.6
 
@@ -91,7 +100,7 @@ pub fn Print.new(w: u32, h: u32) -> Print {
         w, h, wide: w + 8, near: Vec.filled<f32>(n, 0.0), what: Vec.filled<u32>(n, 0), veil: Vec.filled<f32>(n, 0.0), over: Vec.filled<u32>(n, 0), rgba: Vec.filled<u8>(w * h * 4, 255),
         left: Vec.filled<f32>(h, 0.0), right: Vec.filled<f32>(h, 0.0), lit: Vec.filled<f32>(w, 0.0),
         eye: V3 {}, right_way: V3 {}, down_way: V3 {}, ahead: V3 {}, sharp: 1.0, mx: w.to_f32() / 2.0, my: h.to_f32() / 2.0, sun: V3 {}, fill: V3 {}, clear: 0.0, dark: 0.0,
-        face: 1, painted: false, ghostly: false, haunted: false, seen: [w, 0, h, 0],
+        face: 1, painted: false, marks: 0, lift: 1.0, level: 0.0, filled: false, ghostly: false, haunted: false, seen: [w, 0, h, 0],
     }
 }
 
@@ -99,7 +108,7 @@ pub fn Print.new(w: u32, h: u32) -> Print {
 @inline
 priv fn row(p: Print, y: u64) -> u64 { (y + 1) * p.wide + 4 }
 
-/// A new picture, black, seen from `eye`. The light always comes over the left shoulder of whoever looks, so that the top,
+/// A new picture, black, seen from `eye`. It begins without tint, blood and ghosts. The light always comes over the left shoulder of whoever looks, so that the top,
 /// the left and the right of a block are never equally light.
 pub fn Print.begin(mut p: Print, eye: Eye) {
     let ahead = eye.look.sub(eye.at).unit()
@@ -119,6 +128,9 @@ pub fn Print.begin(mut p: Print, eye: Eye) {
     p.face = 1
     p.ghostly = false
     p.haunted = false
+    p.marks = 0
+    p.lift = 1.0
+    p.filled = false
     let near = p.near.view_of_mut()
     near.fill(0.0)
     let what = p.what.view_of_mut()
@@ -129,6 +141,32 @@ pub fn Print.begin(mut p: Print, eye: Eye) {
 
 /// Whether the models' own red paint is red from now on. It is not after `new`.
 pub fn Print.paint(mut p: Print, on: bool) { p.painted = on }
+
+/// Whatever is put from now on is printed in this ink, with its own light: `.Red` for what was chosen or struck, `.Paper` ends it.
+/// A part that is put once more in red lies over itself.
+pub fn Print.tint(mut p: Print, ink: Ink) {
+    p.marks = if ink == .Red { p.marks | RED } else { p.marks & (FILL) }
+    p.lift = if ink == .Red { 1.004 } else { 1.0 }
+}
+
+/// Whatever is put from now on until `fill_off` is full of blood up to this height over the floor: red below, dark above, and a bright
+/// rim where the blood stands. One height for a picture; the last one counts.
+pub fn Print.fill_to(mut p: Print, height: f32) {
+    p.level = height
+    p.filled = true
+    p.marks = p.marks | FILL
+}
+pub fn Print.fill_off(mut p: Print) { p.marks = p.marks & RED }
+
+/// Which place on the floor one sees in a cell, for somebody who clicks there; `.None` above the horizon. The inverse of `cell`: what
+/// stands in between does not count.
+pub fn Print.floor_under(p: Print, x: f32, y: f32) -> Option<V3> {
+    let small = 1.0 / (p.sharp * p.sharp)
+    let way = p.ahead.add(p.right_way.mul((x - p.mx) * small)).add(p.down_way.mul((y - p.my) * small))
+    if way.y * p.eye.y >= -0.000_01 { return .None }
+    let at = p.eye.add(way.mul(-p.eye.y / way.y))
+    .Some(v3(at.x, 0.0, at.z))
+}
 
 /// Where a point of the world is printed; `.None` behind the eye. It may lie outside of the picture.
 pub fn Print.cell(p: Print, at: V3) -> Option<Cell> {

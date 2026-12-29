@@ -104,3 +104,48 @@ test "a whole picture allocates nothing" {
     let p = Print.new(203, 101)
     whole_picture(mut p, Gym.new(), Mech.new(), Kaiju.new())
 }
+
+test "what is tinted is red with its own light, also when it is put over itself" {
+    let p = small()
+    let (whole, part) = (lamp(v3(0.0, 5.0, 2.0), 6.0, .Paper), lamp(v3(0.0, 5.0, 2.0), 6.0, .Paper))
+    p.put(whole, Pose {})
+    p.tint(.Red)
+    p.put(part, Pose {})
+    p.tint(.Paper)
+    assert ink_at(mut p, 60, 40) == 2
+    p.begin(Eye { at: v3(0.0, 5.0, 10.0), look: v3(0.0, 5.0, 0.0), fov: 90.0 })
+    p.put(whole, Pose {})
+    assert ink_at(mut p, 60, 40) == 1
+}
+
+test "blood fills only what is put meanwhile, up to its level" {
+    let p = small()
+    p.put(lamp(v3(-12.0, 5.0, -4.0), 8.0, .Paper), Pose {})
+    p.fill_to(5.0)
+    p.put(lamp(v3(0.0, 5.0, 2.0), 6.0, .Paper), Pose {})
+    p.fill_off()
+    // The level is as high as the eye: the middle of the picture.
+    assert ink_at(mut p, 60, 30) == 0 || p.finish()[(30 * 120 + 60) * 4 + 1] == 0
+    assert ink_at(mut p, 60, 50) == 2 && ink_at(mut p, 60, 41) == 2 && ink_at(mut p, 28, 50) == 1
+    assert p.finish()[(30 * 120 + 60) * 4] < 130 && p.finish()[(50 * 120 + 60) * 4] > 200
+}
+
+test "a cell on the floor and a place on the floor belong together" {
+    let p = small()
+    for at in [v3(3.0, 0.0, -2.0), v3(-6.0, 0.0, -20.0)] {
+        let c = p.cell(at) ?? Cell {}
+        let back = p.floor_under(c.x, c.y) ?? V3 {}
+        assert back.sub(at).length() < 0.02
+    }
+    assert p.floor_under(60.0, 20.0).is_none()
+}
+
+test "a wire ends on the side of a part that one sees" {
+    let p = Print.new(120, 80)
+    let mech = Mech.new()
+    p.begin(Eye { at: v3(0.0, 13.65, -60.0), look: v3(0.0, 13.65, -20.0) })
+    let front = mech.point(p, .Lamp, MECH_HOME)
+    p.begin(Eye { at: v3(0.0, 13.65, 60.0), look: v3(0.0, 13.65, -20.0) })
+    let back = mech.point(p, .Lamp, MECH_HOME)
+    assert std.f32.abs(front.z + 19.6) < 0.05 && std.f32.abs(back.z + 18.4) < 0.05 && std.f32.abs(front.y - 13.65) < 0.05
+}
