@@ -1,7 +1,127 @@
-/// Not written in Blood yet: what it has to try stands in site/looks/hero.ts.
+/// Reads the words, takes both commands, squeezes the bag with a finger and with the keyboard, and reads on until the level falls.
 namespace look.hero
 
+const BAG: str = ".x-hero .squeeze"
+/// How large the label on the bag is: less than 1 while the bag is squeezed.
+const SCALE: str = "new DOMMatrix(getComputedStyle(document.querySelector('.x-hero .label')).transform).a"
+/// The command that shows, in one line.
+const SHOWN: str = "document.querySelector('.x-hero .one-of > :not(.away)').innerText.replace(/\\s+/g, ' ')"
+
 pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
-    p.picture("", "#hero")?
-    p.wrong.push("this look is not written in Blood yet; site/looks/hero.ts has it")
+    p.scroll(0.0)?
+    p.until("getComputedStyle(document.querySelector('.x-hero .still')).display === 'none'")?
+    eyes.rest(900)
+    p.picture()?
+    let name: str = p.eval("[...document.querySelectorAll('h1 > :not(:has([aria-hidden]))')].map(e => e.textContent).join('|')")?
+    p.equal(name, "Roblox Transfusion", "the name")
+    commands(mut p)?
+    gives_way(mut p)?
+    runs_empty(mut p)?
+    if p.kind != .Calm { costs(mut p)? }
+}
+
+/// The two commands: the box and what is below it stay where they are.
+priv fn commands(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let keys = "document.querySelector('.x-hero .keys').getBoundingClientRect().top + scrollY"
+    p.run("navigator.clipboard.writeText = async t => { window.__copied = t }")?
+    let before: f64 = p.eval(keys)?
+    p.click("#start-tab-1")?
+    let clone = "git clone https://github.com/StephenSHorton/roblox-transfusion"
+    p.until("$SHOWN.includes('$clone cd roblox-transfusion blood run -- new harbour')", 2000)?
+    p.equal(p.eval<f64>(keys)?, before, "the place of the keys")
+    p.click(".x-hero .one-of > :not(.away) .box")?
+    p.until("document.querySelector('.x-hero .one-of > :not(.away) .copied').checkVisibility({ visibilityProperty: true })", 1000)?
+    p.equal(p.eval<str>("window.__copied ?? 'nothing'")?, "$clone\ncd roblox-transfusion\nblood run -- new harbour", "what was copied")
+    eyes.rest(330)
+    p.picture("copied", ".x-hero .start")?
+    p.run("document.querySelector('#start-tab-1').focus()")?
+    p.key("ArrowLeft")?
+    p.until("$SHOWN.includes('and read its guide.')", 2000)?
+    p.until("!document.querySelector('[data-copied]')", 4000)?
+}
+
+/// The bag gives way for as long as it is pressed.
+priv fn gives_way(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("document.querySelector('$BAG').scrollIntoView({ block: 'center', behavior: 'instant' })")?
+    eyes.rest(500)
+    let free = seen(mut p, 1.0)?
+    let at = p.spot(BAG, 0.2, 0.55)?
+    p.press(at)?
+    // The sentence stands there for a second and a half, and a picture may take as long.
+    p.until("document.querySelector('.x-hero').innerText.includes('a pulse runs down the line.')", 1000)?
+    eyes.rest(420)
+    let pressed = seen(mut p, 1.0)?
+    p.picture("pressed", ".x-hero .bag", 60.0)?
+    if !(pressed.wide < free.wide - 0.08) {
+        let (now, before) = (std.text.fmt_f64_fixed(pressed.wide, 2), std.text.fmt_f64_fixed(free.wide, 2))
+        p.wrong.push("pressed, the bag is $now wide, and at rest $before")
+    }
+    p.let_go(at)?
+    p.until("$SCALE > 0.97", 3000)?
+    p.run("document.querySelector('$BAG').focus({ preventScroll: true })")?
+    p.down(" ")?
+    p.until("$SCALE < 0.92", 2000)?
+    p.up(" ")?
+    p.until("$SCALE > 0.97", 3000)?
+}
+
+/// It runs empty while one reads, and is full again at the top.
+priv fn runs_empty(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let top: f64 = p.eval("scrollY")?
+    let above = std.f64.max(0.0, top - 200.0)
+    let below = above + (if top > 0.0 { 350.0 } else { 60.0 })
+    let full = level(mut p, above)?
+    let less = level(mut p, below)?
+    let again = level(mut p, above)?
+    let (was, low, back) = (std.text.fmt_f64_fixed(full, 3), std.text.fmt_f64_fixed(less, 3), std.text.fmt_f64_fixed(again, 3))
+    if !(less < full - 0.014) { p.wrong.push("the level does not fall: $was of it is red, and further down $low") }
+    if (again - full).abs() > 0.012 { p.wrong.push("the level does not come back: $was, then $back") }
+    p.scroll(top)?
+}
+/// How red the upper half of the bag is, `y` pixels below the top of the page.
+priv fn level(mut p: eyes.Page, y: f64) -> f64 needs { eyes.Here } fails { eyes.Stop } {
+    p.scroll(y)?
+    eyes.rest(1500)
+    seen(mut p, 0.5)?.red
+}
+
+priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.watch()?
+    for i in 0u64..4 {
+        p.click(BAG, 0.3 + 0.1 * i.to_f64(), 0.5)?
+        eyes.rest(450)
+    }
+    let b = p.busy()?
+    eyes.say("the bag, squeezed: ${b.told()}")
+    if b.script_ms() > 8.0 { p.wrong.push("the bag needs ${std.text.fmt_f64_fixed(b.script_ms(), 1)} ms of script a picture") }
+}
+
+/// What one sees of the bag: how much of it is red, and how wide it is at half its height, both from 0 to 1.
+@derive(Copy, std.Json)
+priv struct Seen { red: f64, wide: f64 }
+/// Takes a picture of the bag from its top down to `part` of its height, and lets the page count in it.
+priv fn seen(mut p: eyes.Page, part: f64) -> Seen needs { eyes.Here } fails { eyes.Stop } {
+    let clip: std.json.Value = p.eval("""
+        (() => {
+            const r = document.querySelector("$BAG").getBoundingClientRect()
+            return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height * $part, scale: 1 }
+        })()
+        """)?
+    let shot = p.send("Page.captureScreenshot", "{\"format\":\"png\",\"clip\":${clip.encode()}}")?
+    p.eval("""
+        (async () => {
+            const i = await createImageBitmap(await (await fetch("data:image/png;base64,${eyes.words(shot, "data")}")).blob())
+            const x = new OffscreenCanvas(i.width, i.height).getContext("2d")
+            x.drawImage(i, 0, 0)
+            const d = x.getImageData(0, 0, i.width, i.height).data
+            let red = 0, wide = 0
+            for (let k = 0; k < d.length; k += 4) if (d[k] > 90 && d[k] > 2 * d[k + 1]) red++
+            for (let c = 0; c < i.width; c++) {
+                let lit = 0
+                for (let r = -8; r < 8; r++) lit = Math.max(lit, d[((i.height >> 1) + r) * i.width * 4 + c * 4])
+                if (lit > 60) wide++
+            }
+            return { red: red / (i.width * i.height), wide: wide / i.width }
+        })()
+        """)?
 }
