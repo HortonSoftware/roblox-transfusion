@@ -1,0 +1,66 @@
+-- `blood run -- build GAME` plays this once in plain Luau: it asks the printed game what the engine's side has to know, and says it as JSON.
+-- The build puts in front of it all printed files as one, with `need`, a `Vector3`, which plain Luau has not, and `NAME`, the game's name.
+local code, places = need("border"), need("game_places")
+
+-- A number as short as it can be. JSON has no NaN and nothing without an end.
+local function number(v)
+	if v ~= v or math.abs(v) == math.huge then return "null" end
+	-- `+ 0`, for -0 is 0
+	return (string.gsub(tostring(v + 0), "e([+-])0", "e%1"))
+end
+-- A `Vector3` has places for nine digits, and shows more of them that say nothing.
+local function digits(v) return number(tonumber(string.format("%.9g", v))) end
+local function json(v)
+	local t = type(v)
+	if t == "string" then return '"' .. string.gsub(v, '[%c"\\]', function(c) return string.format("\\u%04x", string.byte(c)) end) .. '"'
+	elseif t == "number" then return number(v)
+	elseif t == "boolean" then return tostring(v)
+	elseif t == "vector" then return `\{"vector":[{digits(v.x)},{digits(v.y)},{digits(v.z)}]}`
+	elseif t ~= "table" then return "null" end
+	local out = {}
+	if #v > 0 or next(v) == nil then
+		for i, x in v do out[i] = json(x) end
+		return "[" .. table.concat(out, ",") .. "]"
+	end
+	for k, x in v do table.insert(out, json(tostring(k)) .. ":" .. json(x)) end
+	return "{" .. table.concat(out, ",") .. "}"
+end
+
+-- One of each kind as it is when nobody has said anything about it.
+local kinds, world = code.kinds(), code.new_place()
+for i, k in kinds do
+	code.load(world, { tag = k.tag, id = i, path = k.tag, vals = k.blank, of = 0 }, true)
+	k.row = if k.one then world[k.field] else world[k.field].its[1]
+end
+
+-- What a nest in the place grows, for the builder of the plain one.
+local function grows(k, n)
+	local vals = table.clone(k.blank)
+	for i, key in k.keys do
+		if key.name == ":Position" then vals[i] = { tag = "Spot", value = n.at } end
+		for _, v in n.vals do if v[1] == key.name then vals[i] = v[2] end end
+	end
+	local all, out = {}, {}
+	code.grow({ tag = k.tag, id = 1, path = n.path, vals = vals, of = 0 }, all)
+	for i, rec in all do
+		local one = { tag = rec.tag, here = true }
+		for _, kind in kinds do
+			if kind.tag ~= rec.tag then continue end
+			for j, key in kind.keys do
+				if key.name == ":Position" then one.at = rec.vals[j].value elseif key.name == "Here" then one.here = rec.vals[j].value end
+			end
+		end
+		out[i] = one
+	end
+	return out
+end
+local text = places[NAME]()
+local grown = {}
+for _, n in code.nodes(text) do
+	for _, k in kinds do
+		if n.tags[1] ~= k.tag then continue end
+		local out = grows(k, n)
+		if #out > 0 then grown[n.path] = out end
+	end
+end
+print("@@" .. json({ kinds = kinds, nodes = code.nodes(text), misfits = code.misfit(text), grown = if next(grown) then grown else nil }))

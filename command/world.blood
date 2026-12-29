@@ -1,0 +1,249 @@
+/// The place as gate and Studio take it. What stands in ReplicatedStorage and StarterGui becomes one model file for each instance directly below the
+/// service: the one that somebody made, games/GAME/models/NAME.model.json, or a plain one from the place's text. Of the Workspace there is only a plain
+/// one to try the game in, as a script for Studio's Edit mode; the real one is world units, and no code stands on the same path.
+namespace world
+
+/// An instance of the place's text. Each of `vals` is a name and `{ value, tag }`; `:Name` is a property, `Name` an attribute.
+@derive(std.Json) pub struct Node { at: std.json.Value, path: str, name: str, tags: Vec<str>, class: str, vals: Vec<Vec<std.json.Value>> }
+/// An instance of a model file.
+@derive(std.Json)
+pub struct Model {
+    @std.Json(omit_empty) name: str = ""
+    @std.Json(rename: "className") class: str
+    @std.Json(omit_empty) properties: Option<Map<str, std.json.Value>>
+    @std.Json(omit_empty) attributes: Option<Map<str, std.json.Value>>
+    @std.Json(omit_empty) children: Option<Vec<Model>>
+}
+/// What the Workspace of the plain place is built from. `grown` is what its nests have grown, by their paths.
+@derive(std.Json) priv struct Plain { nodes: Vec<Node>, grown: std.json.Value }
+
+/// What becomes of the place: the files for .out, what the project file has to map, what does not fit the code, and the paths of the plain ones.
+pub struct Made { files: Map<str, str>, tree: Map<str, Map<str, std.json.Value>>, wrong: Vec<str>, plain: Vec<str> }
+
+pub fn files(roblox: api.Classes, root: str, game: str, nodes: Vec<Node>, grown: std.json.Value) -> Made needs { std.sys.Fs } fails { sys.Stop } {
+    let made = Made { files: [], tree: [], wrong: [], plain: [] }
+    map(mut made.tree, "Workspace", "$$properties", one("AuthorityMode", "Server"))
+    map(mut made.tree, "ReplicatedStorage", "Blood", one("$$path", ".out/Blood"))
+    for service in nodes {
+        if service.path.contains(".") || service.name == "Workspace" { continue }
+        if !service.vals.is_empty() { map(mut made.tree, service.name, "$$attributes", attributes(service)) }
+        for n in below(nodes, service.path) {
+            let file = "${n.name}.model.json"
+            let own = "$game/models/$file"
+            map(mut made.tree, service.name, n.name, one("$$path", ".out/$file"))
+            if sys.is_there(own) {
+                let text = sys.read(own)?
+                for w in wrong_in(roblox, nodes, n, text) { made.wrong.push("models/$file$w") }
+                made.files.insert(file, text)
+            } else {
+                made.plain.push(n.path.clone())
+                made.files.insert(file, with_tabs(plain_model(nodes, n, "", 0)))
+            }
+        }
+    }
+    let inside = [n.clone() for n in nodes if n.path.starts_with("Workspace.")]
+    let given = std.json.encode(Plain { nodes: inside, grown: grown.clone() })
+    let builder = sys.read("$root/framework/tools/plain.luau")?
+    made.files.insert("plain.luau", "$builder\nreturn build(game:GetService(\"HttpService\"):JSONDecode([==[$given]==]))\n")
+    made
+}
+/// Has the project file map something below a service.
+priv fn map(mut tree: Map<str, Map<str, std.json.Value>>, service: str, name: str, what: std.json.Value) {
+    let i = tree.ensure(service.clone(), [])
+    tree.with_value_mut(i) { mut s =>
+        if s.is_empty() { s.insert("$$className", .Str(service.clone())) }
+        s.insert(name.clone(), what.clone())
+    }
+}
+priv fn one(key: str, text: str) -> std.json.Value {
+    let o = std.json.object()
+    o.push(key, .Str(text.clone()))
+    o.finish()
+}
+priv fn below(nodes: Vec<Node>, path: str) -> Vec<Node> {
+    let inside = "$path."
+    [n.clone() for n in nodes if n.path.starts_with(inside) && !n.path[inside.len()..n.path.len()].contains(".")]
+}
+/// The name of a value, and the value as a model file has it: a number, a text, `true`, or the three numbers of a `Vector3`.
+priv fn named(pair: Vec<std.json.Value>) -> (str, std.json.Value) {
+    let name = pair[0].as_str() ?? ""
+    let .Some(v) = pair[1].get_view("value") else { return (name, .Null) }
+    let three = v.get_view("vector") ?? v
+    (name, three.to_owned())
+}
+priv fn attributes(n: Node) -> std.json.Value {
+    let o = std.json.object()
+    for pair in n.vals {
+        let (name, value) = named(pair)
+        if !name.starts_with(":") { o.push(name, value) }
+    }
+    o.finish()
+}
+
+/// How a plain one looks: nothing pretty, but everything can be read and pressed. `i` counts what stands in the same parent, from 0.
+priv fn look(n: Node, parent: str, i: u64) -> Map<str, std.json.Value> {
+    let button = n.class == "TextButton"
+    let on_screen = parent == "ScreenGui"
+    let says: Vec<(str, str)> = match n.class {
+        "ScreenGui" => [("ResetOnSpawn", "false")]
+        "TextLabel" | "TextButton" => [
+            ("TextScaled", "true")
+            ("TextWrapped", "true")
+            ("BackgroundTransparency", "0.3")
+            ("BackgroundColor3", if button { "[0.15, 0.35, 0.6]" } else { "[0.1, 0.1, 0.12]" })
+            ("TextColor3", "[1, 1, 1]")
+            ("Text", if button { std.json.encode(n.name) } else { "\"\"" })
+            ("Position", if on_screen { "[[0, 20], [0, ${60 + i * 34}]]" } else { "[[${thirds(i)}, 0], [0, 0]]" })
+            ("Size", if on_screen { "[[0, 260], [0, 30]]" } else { "[[${thirds(1)}, -4], [1, 0]]" })
+        ]
+        "ScrollingFrame" => [
+            ("Position", "[[0.5, -200], [0.3, 0]]")
+            ("Size", "[[0, 400], [0, 220]]")
+            ("BackgroundTransparency", "0.5")
+            ("CanvasSize", "[[0, 0], [0, 0]]")
+            ("AutomaticCanvasSize", "\"Y\"")
+        ]
+        "Frame" => [("Size", "[[1, -10], [0, 60]]"), ("BackgroundTransparency", "0.5")]
+        "InputAction" => [("Type", "\"Bool\"")]
+        "ModuleScript" => [("Source", "\"return function(_thing: Instance, _text: string) end\\n\"")]
+        _ => []
+    }
+    let all: Map<str, std.json.Value> = []
+    for (name, json) in says { all.insert(name.clone(), std.json.Value.parse(json) ?? .Null) }
+    all
+}
+priv fn thirds(i: u64) -> str {
+    let out = ""
+    std.text.push_f64_shortest_compact(mut out, i.to_f64() / 3.0)
+    out
+}
+/// An instance of the place's text as a model, with all that stands in it.
+priv fn plain_model(nodes: Vec<Node>, n: Node, parent: str, i: u64) -> Model {
+    let properties = look(n, parent, i)
+    let own: Map<str, std.json.Value> = []
+    for pair in n.vals {
+        let (name, value) = named(pair)
+        if name.starts_with(":") { properties.insert(name[1..name.len()].clone(), value) } else { own.insert(name, value) }
+    }
+    if !n.tags.is_empty() { properties.insert("Tags", std.json.Value.parse(std.json.encode(n.tags)) ?? .Null) }
+    let children: Vec<Model> = []
+    let inside = below(nodes, n.path)
+    for k in 0..inside.len() { children.push(Model { name: inside[k].name.clone(), ..plain_model(nodes, inside[k], n.class, k) }) }
+    // the cards of a list stand under one another
+    if n.class == "ScrollingFrame" {
+        let under: Map<str, std.json.Value> = []
+        under.insert("SortOrder", .Str("LayoutOrder"))
+        under.insert("Padding", std.json.Value.parse("[0, 6]") ?? .Null)
+        children.push(Model { name: "Under", class: "UIListLayout", properties: .Some(under), attributes: .None, children: .None })
+    }
+    Model { class: n.class.clone(), properties: .Some(properties), attributes: .Some(own), children: .Some(children) }
+}
+/// With a tab for each step inwards, so that a plain one can be copied to models/ and worked on by hand.
+priv fn with_tabs(m: Model) -> str {
+    let out = ""
+    for line in std.json.encode_pretty_with(m, std.json.PrettyOptions { indent: 1 }).split("\n") {
+        let text = line.trim_start_view()
+        out.push("\t".repeat(line.len() - text.len()))
+        out.push(text)
+        out.push("\n")
+    }
+    out
+}
+
+/// What is wrong with a model that somebody made; each begins behind the name of its file.
+priv fn wrong_in(roblox: api.Classes, nodes: Vec<Node>, n: Node, text: str) -> Vec<str> {
+    let m = try { std.json.decode<Model>(text)? } catch { bad => return [" is no JSON of a model: ${bad.format_in(std.bytes.of_str(text))}"] }
+    let out: Vec<str> = []
+    lacks(nodes, n, m, mut out)
+    odd(roblox, m, ": ${n.name}", mut out)
+    out
+}
+/// What the text names and this model lacks. A child may stand deeper than in the text.
+priv fn lacks(nodes: Vec<Node>, n: Node, m: Model, mut out: Vec<str>) {
+    for pair in n.vals {
+        let (name, value) = named(pair)
+        if name.starts_with(":") { continue }
+        if m.attributes is .Some(all) { if all.get_view(name) is .Some(has) { if same(has, value) { continue } } }
+        out.push(": `${n.name}` has no attribute $name=${std.json.encode(value)}")
+    }
+    for c in below(nodes, n.path) {
+        if find(m, c.name, c.class) is .Some(there) {
+            lacks(nodes, c, there, mut out)
+            continue
+        }
+        let other = if find(m, c.name, "") is .Some(o) { ", but a ${o.class} with that name" } else { "" }
+        out.push(": `${n.name}` has no ${c.class} `${c.name}` in it$other")
+    }
+}
+/// The first one inside with this name, and of this class when one is named.
+priv fn find(m: Model, name: str, class: str) -> Option<view Model> {
+    let .Some(children) = m.children else { return .None }
+    for i in 0..children.len() {
+        if children[i].name == name && (class == "" || children[i].class == class) { return .Some(children[i]) }
+        if find(children[i], name, class) is .Some(deeper) { return .Some(deeper) }
+    }
+    .None
+}
+/// Properties that do not exist, and those with the wrong kind of value: gate would refuse the whole push.
+priv fn odd(roblox: api.Classes, m: Model, at: str, mut out: Vec<str>) {
+    if !roblox.has(m.class) {
+        out.push("$at: there is no class ${m.class}")
+        return
+    }
+    if m.properties is .Some(all) { all.for_each { name, v => if misfit(roblox, m.class, name, v) is .Some(why) { out.push("$at$why") } } }
+    if m.children is .Some(all) { for c in all { odd(roblox, c, "$at.${c.name}", mut out) } }
+}
+priv fn misfit(roblox: api.Classes, class: str, name: str, v: std.json.Value) -> Option<str> {
+    if name == "Tags" { return if v.is_array() { .None } else { .Some(".Tags has to be a list of names") } }
+    if name == "Source" { return if v.is_str() { .None } else { .Some(".Source has to be a text") } }
+    let .Some(p) = roblox.prop(class, name) else { return .Some(": a $class has no $name") }
+    let (fits, kind) = match p.holds {
+        "string" | "ProtectedString" => (v.is_str(), "string")
+        "bool" => (v.is_bool(), "boolean")
+        "float" | "double" | "int" | "int64" => (v.is_number(), "number")
+        // an enum, a colour, a size: those have more than one way to be written
+        _ => (true, "")
+    }
+    if fits { .None } else { .Some(".$name has to be a $kind, and it is ${std.json.encode(v)}") }
+}
+/// Whether two values are the same, however their numbers are written: `5` is `5.0`.
+priv fn same(a: std.json.Value, b: std.json.Value) -> bool {
+    if a.as_f64() is .Some(x) { return if b.as_f64() is .Some(y) { x == y } else { false } }
+    if !a.is_array() || !b.is_array() { return a == b }
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a.at_view(i) is .Some(x) { if b.at_view(i) is .Some(y) { if !same(x, y) { return false } } }
+    }
+    true
+}
+
+/// The project file of a game says to gate what goes where. When there is none yet it is made; else this answers what it has to say and does not.
+pub fn unmapped(game: str, name: str, tree: Map<str, Map<str, std.json.Value>>) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } {
+    let file = "$game/default.project.json"
+    let services = std.json.encode(tree)
+    let want = "{\"$$className\":\"DataModel\",${services[1..services.len()]}"
+    if !sys.is_there(file) {
+        let gate = "{\"world\":\"world\",\"land\":{\"build\":\"cd ../.. && blood run -- build $name\"}}"
+        let all = "{\"name\":\"$name\",\"servePlaceIds\":[0],\"gate\":$gate,\"tree\":$want}"
+        let _ = sys.write(file, "${std.json.format_pretty(all) ?? all}\n")?
+    }
+    let text = sys.read(file)?
+    let has = try { std.json.Value.parse(text)? } catch {
+        bad => return sys.stop<Vec<str>>("games/$name/default.project.json is no JSON: ${bad.format_in(std.bytes.of_str(text))}")?
+    }
+    let out: Vec<str> = []
+    unsaid(std.json.Value.parse(want) ?? .Null, has.get_view("tree"), "", mut out)
+    out
+}
+priv fn unsaid(want: std.json.Value, has: Option<view std.json.Value>, at: str, mut out: Vec<str>) {
+    let .Object { keys, values } = want else { return }
+    for i in 0..keys.len() {
+        let there: Option<view std.json.Value> = if has is .Some(h) { h.get_view(keys[i]) } else { .None }
+        if values[i].is_object() {
+            unsaid(values[i], there, if at == "" { keys[i].clone() } else { "$at.${keys[i]}" }, mut out)
+            continue
+        }
+        if there is .Some(t) { if same(t, values[i]) { continue } }
+        out.push("$at: \"${keys[i]}\": ${std.json.encode(values[i])}")
+    }
+}

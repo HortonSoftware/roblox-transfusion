@@ -1,0 +1,102 @@
+/// Writes `rows.luau`: for each kind of thing of a game the few functions that go straight from its fields to its instance. In every step they look at
+/// every value, so they are written out for each type instead of asking a list of keys.
+namespace sides
+
+/// A value of a thing and where it stands, as the printed game says it: framework/place/cell.blood explains each of them.
+@derive(std.Json) pub struct Key { name: str, zero: Zero, class: str, saved: u32, field: str, long: bool }
+/// The type of a value: `Num`, `Text`, `Flag` or `Spot`.
+@derive(std.Json) pub struct Zero { tag: str }
+/// A kind of thing. `row` is one of them as it is when nobody has said anything about it.
+@derive(std.Json) pub struct Kind { tag: str, keys: Vec<Key>, row: Option<std.json.Value> }
+
+pub fn rows(roblox: api.Classes, kinds: Vec<Kind>) -> str {
+    let all = [row(roblox, k) for k in kinds]
+    """
+    --!strict
+    --!optimize 2
+    -- Written by the build from the types of this game: how each kind of thing gets from its fields to its instance.
+    local rows: { [string]: any } = {}
+
+    ${std.text.join(all, "\n")}
+    return rows
+
+    """
+}
+
+/// Keys are counted from 1, as in Luau; 0 is none.
+priv fn row(roblox: api.Classes, kind: Kind) -> str {
+    let place = 0u64
+    let body = ""
+    let seats: Vec<str> = []
+    for i in 0..kind.keys.len() {
+        let key = kind.keys[i]
+        if place == 0 && key.name == ":Position" {
+            place = i + 1
+            body = key.field.split(".")[0].clone()
+        }
+        if key.name.ends_with(":Occupant") { seats.push(seat(key, i + 1)) }
+    }
+    let now: Vec<str> = []
+    let store: Vec<str> = []
+    let plain = true
+    for i in 0..kind.keys.len() {
+        let key = kind.keys[i]
+        // where a thing stands, and that it is there, are four keys in a row with a way of their own
+        if key.name == ":UserId" || place > 0 && i + 1 >= place && i + 1 <= place + 3 { continue }
+        let at_once = by_a_step(roblox, key)
+        if at_once { now.push("[${i + 1}] = true") }
+        store.push(stored(key, i + 1, at_once, kind.tag == "Player"))
+        plain = plain && straight(kind.row, key)
+    }
+    let on = if kind.tag == "Player" { (", on", ", row.on") } else { ("", "") }
+    let how = if !plain { "" } else {
+        "\tstore = function(it: any, row: any, side: any)\n\t\tlocal raw${on.0}, v: any = row.raw${on.1}, nil\n${std.text.join(store, "\n")}\n\tend,\n"
+    }
+    let here = if place > 0 { place + 3 } else { 0 }
+    let what = "at = $place, here = $here, body = \"$body\", seats = { ${std.text.join(seats, ", ")} }, now = { ${std.text.join(now, ", ")} }"
+    "rows.${kind.tag} = {\n\t$what :: { [number]: boolean },\n$how}\n"
+}
+
+/// `Prompt:Enabled` is a property of a child: the child, and the property.
+priv fn child_of(key: Key) -> (str, str) {
+    let .Ok(two) = try key.name.split_once(":") else { return ("", "") }
+    (two.before.clone(), two.after.clone())
+}
+/// Whether a step of the simulation may write this property of a child. What it may not write waits until the step is over.
+priv fn by_a_step(roblox: api.Classes, key: Key) -> bool {
+    let (child, prop) = child_of(key)
+    if child == "" || prop == "Occupant" { return false }
+    if roblox.prop(key.class, prop) is .Some(p) { p.step } else { false }
+}
+/// The lines that bring one value from the thing to its instance when it has changed.
+priv fn stored(key: Key, i: u64, at_once: bool, player: bool) -> str {
+    let (child, _) = child_of(key)
+    let write = if key.long || at_once { "row.kind.access[$i].write(row, v, $i)" }
+        else if child != "" { "side:wait(row, $i, v)" }
+        else if player && key.saved == 0 { "if on then on:SetAttribute(\"${key.name}\", v) end" }
+        else { "row.inst:SetAttribute(\"${key.name}\", v)" }
+    // NaN is never the same as before, and would be written in every step
+    let number = if key.zero.tag == "Num" || key.zero.tag == "Spot" { " and v == v" } else { "" }
+    // what a player keeps stands on the Player, which never goes back after a wrong guess: only the server writes it
+    let server = if key.saved > 0 { " and side.server" } else { "" }
+    "\t\tv = it.${key.field}\n\t\tif v ~= raw[$i]$number$server then raw[$i] = v; side.writes += 1; $write end"
+}
+/// Whether the value of this key stands in the blank row as it stands on the instance. A list of players does not.
+priv fn straight(row: Option<std.json.Value>, key: Key) -> bool {
+    let .Some(it) = row else { return false }
+    let at: view std.json.Value = it
+    for part in key.field.split(".") { at = at.get_view(part) ?? return false }
+    match key.zero.tag {
+        "Spot" => at.get_view("vector").is_some()
+        "Flag" => at.is_bool()
+        "Num" => at.is_number()
+        "Text" => at.is_str()
+        _ => false
+    }
+}
+/// How the engine's side reads and says who sits in a seat, by the UserId.
+priv fn seat(key: Key, i: u64) -> str {
+    let .Ok(two) = try key.field.rsplit_once(".") else { return "" }
+    let (who, user) = (two.before, two.after)
+    "{ k = $i, get = function(it: any): number return it.${key.field} end, set = function(it: any, user: number) it.$who = { $user = user } end }"
+}
