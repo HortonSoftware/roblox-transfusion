@@ -56,6 +56,15 @@ test "weave: a function around each function hands it what its head asks for" {
         assert says.len() == 1 && says[0].text == "It is lit" && says[0].at == "lamp.blood:11"
     }
 }
+test "weave: until a player has a figure, their humanoid is as Roblox makes one" {
+    provide { std.sys.MemFs } {
+        folder("pub fn legs(mut p: Person, _: Step) { p.humanoid.walk_speed = if p.humanoid.health > 0.0 { 9.0 } else { 0.0 } }\n")?
+        let _ = sys.write("root/framework/tools/api.txt", "${CLASSES}Humanoid < Instance: WalkSpeed float*, Health float\n")?
+        let _ = sys.write("game/player.blood", PLAYER.replace("body: Body,", "body: Body, humanoid: Humanoid,"))?
+        let _ = weave("root", "game")?
+        assert sys.read("game/build.blood")?.contains("pub struct Humanoid { health: f64 = 100.0, walk_speed: f64 = 16.0 }")
+    }
+}
 test "weave: a new rule goes to the end of the order, and a line says what it shares with the others" {
     provide { std.sys.MemFs } {
         folder("pub fn dim(mut lamps: Things<Lamp>, step: Step) {}\n")?
