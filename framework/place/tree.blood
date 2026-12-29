@@ -1,6 +1,7 @@
 /// One instance of the place, as a line of its text: `MechA Model #Mech @0,3,0 Model="Scout"`, two spaces
-/// deeper than its parent. `Name=value` is an attribute, `:Name=value` a property. A place in this form is
-/// what the build writes from the place's file, so a change to the world can be read in git.
+/// deeper than its parent. `Name=value` is an attribute, `:Name=value` a property; a name with more in it than
+/// letters, digits, `_` and `-` stands in quotes. gate writes the place's units in this form
+/// (`gate world tree`), so a change to the world can be read in git.
 pub struct Node {
     path: str
     name: str
@@ -54,6 +55,14 @@ priv fn plain(t: str) -> str {
     out
 }
 
+/// The name of an instance, out of its quotes.
+priv fn called(word: str) -> str { if word.starts_with("\"") && word.len() >= 2 { plain(word[1..word.len() - 1].clone()) } else { word.clone() } }
+/// Where something looks to that is turned by so many degrees about x, y and z, as Studio shows it.
+pub fn look_of(turn: Vector3) -> Vector3 {
+    let (up, round) = (turn.x.to_f64() * std.f64.PI / 180.0, turn.y.to_f64() * std.f64.PI / 180.0)
+    Vector3.new(0.0 - std.f64.cos(up) * std.f64.sin(round), std.f64.sin(up), 0.0 - std.f64.cos(up) * std.f64.cos(round))
+}
+
 /// Reads a place's text.
 pub fn nodes_of(text: str) -> Vec<Node> {
     let out: Vec<Node> = []
@@ -65,13 +74,14 @@ pub fn nodes_of(text: str) -> Vec<Node> {
         while depth * 2 < line.len() && line.byte(depth * 2) == 32 { depth += 1 }
         while above.len() > depth { let _ = try above.pop() }
         let w = words(bare)
-        let path = if above.len() == 0 { w[0].clone() } else { "${above[above.len() - 1]}.${w[0]}" }
+        let name = called(w[0])
+        let path = if above.len() == 0 { name.clone() } else { "${above[above.len() - 1]}.$name" }
         // A service such as `Workspace` is its own class.
-        let has_class = w.len() > 1 && !w[1].contains("=")
+        let has_class = w.len() > 1 && !(w[1].contains("=") || w[1].starts_with("#") || w[1].starts_with("@"))
         let node = Node {
             path: path.clone()
-            name: w[0].clone()
-            class: if has_class { w[1].clone() } else { w[0].clone() }
+            name: name.clone()
+            class: if has_class { w[1].clone() } else { name.clone() }
         }
         for i in (if has_class { 2u64 } else { 1u64 })..w.len() {
             let one = w[i]
@@ -80,6 +90,10 @@ pub fn nodes_of(text: str) -> Vec<Node> {
             else if (try one.find("=")) is .Ok(eq) {
                 node.vals.push((one[0..eq].clone(), value(one[eq + 1..one.len()])))
             }
+        }
+        // gate says how a thing is turned, and the code asks where it looks to
+        if node.get(":Orientation") is .Spot(turn) {
+            if node.get(":LookVector") is .Unset { node.vals.push((":LookVector", .Spot(look_of(turn)))) }
         }
         above.push(path)
         out.push(move node)

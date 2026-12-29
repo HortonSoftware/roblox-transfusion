@@ -60,6 +60,20 @@ test "what Blood says of its tests is read without what it says about itself" {
     assert r.out == "failed it rains\nrefused it (never) snows: 3 rows require VM execution" && only_by_steps(r.out) == ["it (never) snows"]
     assert with_short_numbers("7.5000000000000000e+01 != -1.0000000000000001e-01, 1e3")? == "75 != -0.1, 1e3"
 }
+test "gate reads what came of each test where it asked for it" {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
+        report([Came { name: "it rains", status: "passed", ms: 12, message: "" }])?
+        assert !sys.is_there("report.json")
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("GATE_TEST_REPORT", "report.json")?) } {
+            none_played()?
+            assert sys.read("report.json")? == "{\"tests\":[]}"
+            report([Came { name: "it rains", status: "passed", ms: 12, message: "" }, Came { name: "it snows", status: "failed", ms: 3, message: "no\nsnow" }])?
+        }
+        let rains = r#"{"name":"it rains","status":"passed","durationMs":12}"#
+        let snows = r#"{"name":"it snows","status":"failed","durationMs":3,"message":"no\nsnow"}"#
+        assert sys.read("report.json")? == "{\"tests\":[$rains,$snows]}"
+    }
+}
 test "a failure keeps those of its lines that begin with a number" {
     let (said, at) = sentence_and_callers(["played.luau:812: the chest holds", "7 coins, and not", "", "3", "played.luau:900 function run_test", "[C] in ?"])
     assert said == "the chest holds\n7 coins, and not\n3" && at == [812, 900]

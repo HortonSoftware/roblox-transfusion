@@ -26,7 +26,7 @@ local function plain(v)
 	return v.value
 end
 local function root(model, tag, at)
-	local r = part("Part", "Root", SIZE[tag] or Vector3.new(2, 6, 2), CFrame.lookAlong(at, -Vector3.zAxis), model)
+	local r = part("Part", "Root", SIZE[tag] or Vector3.new(2, 6, 2), at, model)
 	r.CustomPhysicalProperties, r.RootPriority, r.Color = SMOOTH, 100, COLOR[tag] or r.Color
 	if tag == "Exhibit" or tag == "Nest" then r.CanCollide, r.CanQuery, r.Transparency = false, false, 1 end
 	model.PrimaryPart = r
@@ -46,6 +46,7 @@ local function build(given)
 	for _, n in given.nodes do
 		local above = at_path[string.match(n.path, "^(.*)%.[^.]+$")]
 		local at, tag = Vector3.new(table.unpack(n.at.vector)), n.tags[1] or ""
+		local facing, turn = -Vector3.zAxis, nil
 		local class = if n.class == "ProceduralModel" then "Model" else n.class
 		local inst = Instance.new(class)
 		inst.Name = n.name
@@ -53,14 +54,17 @@ local function build(given)
 		local sized = false
 		for _, pair in n.vals do
 			local k, v = pair[1], plain(pair[2])
-			if string.sub(k, 1, 1) == ":" then inst[string.sub(k, 2)] = v; sized = sized or k == ":Size" else inst:SetAttribute(k, v) end
+			if k == ":LookVector" then facing = v
+			elseif k == ":Orientation" then turn = v
+			elseif string.sub(k, 1, 1) == ":" then inst[string.sub(k, 2)] = v; sized = sized or k == ":Size" else inst:SetAttribute(k, v) end
 		end
+		local stands = if turn then CFrame.new(at) * CFrame.fromOrientation(math.rad(turn.X), math.rad(turn.Y), math.rad(turn.Z)) else CFrame.lookAlong(at, facing)
 		if inst:IsA("SpawnLocation") then inst.Anchored, inst.Size, inst.Position = true, Vector3.new(12, 1, 12), at - Vector3.new(0, 2.5, 0)
 		elseif inst:IsA("BasePart") and not inst:IsA("Seat") then
-			inst.Anchored, inst.CFrame = true, CFrame.lookAlong(at, -Vector3.zAxis)
+			inst.Anchored, inst.CFrame = true, stands
 			-- a part without a size only marks a place, except on a model that is a thing
 			if not sized then inst.CanCollide, inst.CanQuery, inst.Transparency = false, false, 1 end
-		elseif inst:IsA("Model") then root(inst, tag, at); things[#things + 1] = { inst, tag }
+		elseif inst:IsA("Model") then root(inst, tag, stands); things[#things + 1] = { inst, tag }
 		elseif inst:IsA("Light") then inst.Brightness = 6; if not inst:IsA("SurfaceLight") then inst.Range = 24 end
 		elseif inst:IsA("SurfaceGui") then inst.SizingMode, inst.PixelsPerStud = Enum.SurfaceGuiSizingMode.PixelsPerStud, 40
 		elseif inst:IsA("TextLabel") then inst.Size, inst.TextScaled, inst.Text = UDim2.fromScale(1, 1), true, "" end
@@ -92,7 +96,7 @@ local function build(given)
 		for i, one in all do
 			local m = Instance.new("Model")
 			m.Name = `{one.tag}{i}`
-			root(m, one.tag, Vector3.new(table.unpack(one.at.vector)))
+			root(m, one.tag, CFrame.new(table.unpack(one.at.vector)))
 			m:SetAttribute("Here", one.here)
 			m.Parent = at_path[path]
 			m:AddTag(one.tag)
