@@ -52,7 +52,7 @@ priv fn wished(name: str, words: [str], was: Option<fetch.From>) -> fetch.From n
         sys.stop<str>("lib/from.txt has no $name yet: blood run -- take $name ADDRESS [TAG]. ADDRESS is a git repo that has it in lib/$name")?
     }
     // a folder of this computer
-    if !address.contains(":") { address = sys.full(address)? }
+    if address.contains("\\") || !address.contains(":") { address = sys.full(address)? }
     let f = fetch.version(name, address, tag)?
     // `v0.5.0-3-g1a2b3c4` is what git calls the third commit behind v0.5.0; so what is here may be newer than the newest tag
     if was is .Some(r) { if tag == "" && r.address == f.address && r.tag.starts_with("${f.tag}-") { return r.clone() } }
@@ -76,6 +76,8 @@ priv fn with_needs(home: str, f: fetch.From, rows: Vec<fetch.From>) -> Vec<str> 
         }
         for n in parts.needs_of(folder) {
             if all.contains(n) { continue }
+            // a name from a foreign repo must not lead out of lib
+            if starter.unfit(n) != "" { fail sys.Stop { why: "${all[i]} needs \"$n\", and that can be no name of a tool" } }
             let is_other = sys.is_there("$home/lib/$n") && !(rows.any { r => r.name == n && r.address == f.address })
             if is_other { sys.say("${all[i]} needs $n; the one in lib/$n stays as it is, for it is not from this repo") } else { all.push(n.clone()) }
         }

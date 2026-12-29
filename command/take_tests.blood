@@ -57,6 +57,11 @@ test "a tool is taken with what it needs, changed here, joined with a newer vers
             assert sys.read("$home/$FILE")?.contains(both)
             commit(home, [], "")?
 
+            // nothing leads out of lib, whatever a foreign repo names
+            commit(box, [("lib/bad/package.blood", parts.package("bad", ["place", "../../box"]))], "v0.12.0")?
+            let bad = try run(w, ["take", "bad", "file:///$box"])
+            assert bad is .Err(e) && e.why.contains("can be no name of a tool") && !sys.is_there("$home/lib/bad")
+
             assert (try drop(w, "words")) == .Err(sys.Stop { why: "lib/doors needs words; drop doors first" })
             assert drop(w, "doors")? == 0 && !sys.is_there("$home/lib/doors") && sys.read("$home/games/harbour/package.blood")? == bare
         }
