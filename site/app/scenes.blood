@@ -361,7 +361,7 @@ priv fn scenes_eye(l: arena.Look, face: press.V3) -> press.Eye {
 priv fn scenes_view(mut p: press.Print, cast: Cast, l: arena.Look, eye: press.Eye) {
     p.begin(eye)
     p.hall_floor()
-    if l.shot == "" { cast.hall(mut p, l) } else { cast.nave(mut p) }
+    if l.shot == "Eye" { cast.nave(mut p) } else { cast.hall(mut p, l) }
     cast.put(mut p, l)
 }
 /// Lays a screen into the picture and lets it run out at its borders.
