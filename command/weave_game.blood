@@ -41,6 +41,10 @@ fn Kinds.ways(k: Kinds, name: str, part: str) -> Vec<str> {
     }
     out
 }
+/// The kinds of things that have all of these parts.
+fn Kinds.having(k: Kinds, parts: Vec<str>) -> Vec<str> {
+    [t.name.clone() for t in k.types if t.derives.contains("Thing") && parts.all({ p => !k.ways(t.name, p).is_empty() })]
+}
 /// `lamp: SpotLight` in the body of a struct. `more`: behind the type stands a `<`.
 struct Field { name: str, ty: str, more: bool }
 fn fields_in(body: str) -> Vec<Field> {
@@ -120,12 +124,11 @@ fn is_alone(f: Func, i: u64, k: Kinds) -> bool {
 }
 /// The kinds that have every part a rule or a law takes: it looks at each thing of them.
 fn having_of(f: Func, k: Kinds) -> Vec<str> {
-    let parts = parts_of(f, k)
-    if parts.is_empty() || !(f.role is .Some(.Rule) | .Some(.Law)) { return [] }
-    [t.name.clone() for t in k.types if t.derives.contains("Thing") && parts.all({ p => !k.ways(t.name, p.ty).is_empty() })]
+    let parts: Vec<str> = [p.ty.clone() for p in parts_of(f, k)]
+    if parts.is_empty() || !(f.role is .Some(.Rule) | .Some(.Law)) { [] } else { k.having(parts) }
 }
 fn list_of(f: Func, k: Kinds) -> Option<str> { if f.params.find({ p => k.is(p.ty, "Word") }) is .Some(p) { .Some(p.ty.clone()) } else { .None } }
-/// The parts that a function takes: in an ask those of who asks, in a screen those of who looks, in a rule and a law those of each thing that has all.
+/// The parts that a function takes: in an ask those of who asks, in a screen those of who looks, in a rule or a law those of each thing with all.
 fn parts_of(f: Func, k: Kinds) -> Vec<Param> { [f.params[i].clone() for i in 0..f.params.len() if takes_part(f, i, k)] }
 fn takes_part(f: Func, i: u64, k: Kinds) -> bool {
     let ty = f.params[i].ty.clone()
@@ -194,6 +197,7 @@ struct Game {
     prompts: Vec<str>      // what the prompts there ask for
     order: Order
     classes: Vec<Class>
+    calls: Vec<Func>       // what a tool has for the code of a game to call
     strangers: Vec<Child>  // fields of tools with a class of Roblox that nobody writes for them
 }
 /// All functions of one role, in the order of the files.
@@ -226,7 +230,8 @@ fn read_game(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs
         order: order_of(order, all)
         classes: classes_of(pages, kinds, classes)
         strangers: children(kinds, classes, true)
-        fns: [f.clone() for f in all if f.public && (!f.generic || f.role.is_some())]
+        fns: [f.clone() for f in all if f.public && (f.role.is_some() || (!f.generic && tool_of(f.file).is_none()))]
+        calls: [f.clone() for f in all if f.public && f.role.is_none() && tool_of(f.file).is_some()]
         pages
         kinds
     }

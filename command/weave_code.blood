@@ -8,6 +8,7 @@ fn Kinds.field(k: Kinds, kind: str) -> str { if k.lone(kind) { snake(short(kind)
 fn Kinds.handed(k: Kinds, kind: str) -> str { "${if k.lone(kind) { "the" } else { "all" }}_${k.field(kind)}" }
 /// All that have a part, as a parameter: `every_noise`, and `every_doors_keys` for `Every<doors.Keys>`.
 fn every_name(part: str) -> str { "every_${snake(part.replace(".", "_"))}" }
+fn all_with(part: str) -> str { "all_with_${snake(part.replace(".", "_"))}" }
 /// What an instance in the place says that is one of the kind.
 fn Kinds.tag(k: Kinds, kind: str) -> str { if k.find(kind) is .Some(t) { t.tag.clone() } else { kind.clone() } }
 fn mut_if(changes: bool) -> str { if changes { "mut " } else { "" } }
@@ -169,7 +170,7 @@ fn write_screen(f: Func, k: Kinds) -> str {
         let p = f.params[i].clone()
         all.push(if p.ty == k.player { "row" }
             else if p.ty == "Step" { "step" }
-            else if every(p.ty) is .Some(part) { "all_with_${every_name(part)}(w)" }
+            else if every(p.ty) is .Some(part) { "${all_with(part)}(w)" }
             else if takes_part(f, i, k) { given(f, i, Whose { name: "row", kind: k.player.clone() }, k) }
             else { "w.${k.field(p.kind())}" })
     }
@@ -200,7 +201,7 @@ fn write_every(part: str, k: Kinds) -> str {
     """
 
     /// Every `$part` there is, with the body of the thing that has it.
-    fn all_with_${every_name(part)}(w: World) -> Every<$part> {
+    fn ${all_with(part)}(w: World) -> Every<$part> {
         let rows: Vec<One<$part>> = []
     ${std.text.join(rows, "")}    Every { rows }
     }
@@ -314,7 +315,7 @@ fn on_world(f: Func, k: Kinds, what: str, more: str) -> str {
     }
     "$before${what}_${f.ns}_${f.name}($args$more)$after"
 }
-fn let_every(part: str) -> str { "let ${every_name(part)} = all_with_${every_name(part)}(w); " }
+fn let_every(part: str) -> str { "let ${every_name(part)} = ${all_with(part)}(w); " }
 fn on_copies(f: Func, k: Kinds) -> str {
     let (copies, args) = ("", "")
     for n in needs_of(f, k) {

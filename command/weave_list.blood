@@ -31,8 +31,10 @@ fn write_list(g: Game) -> str fails { sys.Stop } {
     for f in laws { out.push("  ${pad(f.full(), wide + broad)}${f.doc}") }
     out.push("screens")
     for f in g.of(.Screen) { out.push("  ${pad(f.params[0].ty, broad)}${f.ns}.show") }
-    let calls: Vec<str> = [f.full() for f in g.fns if f.role.is_none()]
-    if !calls.is_empty() { out.push("of the tools, for your code to call\n  ${commas(calls)}") }
+    if !g.calls.is_empty() {
+        out.push("of the tools, for the code of a game to call")
+        for f in g.calls { out.push("  ${pad(f.full(), wide + broad)}${f.doc}") }
+    }
     lines(out)
 }
 /// A kind in a sentence: `door` for `doors.Door`.

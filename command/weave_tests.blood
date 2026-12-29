@@ -89,6 +89,103 @@ test "weave: what a beat writes into must live longer than the beat" {
         assert said[2].starts_with("lamp.blood:16: no place has an instance `Convoy`")
     }
 }
+/// A tool as it stands in `lib`, by itself in its file.
+const DOORS: str = """
+namespace doors
+
+@derive(Thing) pub struct Door { body: Body, open: bool, creak: Creak }
+@derive(Cell) pub struct Creak { when: Moment }
+@derive(Cell) pub struct Keys { tried: u32 }
+@derive(Screen) pub struct Panel { tried: Word }
+@derive(Cell) pub struct Word { text: str }
+
+/// Whether one can walk through.
+pub fn Door.is_open(d: Door) -> bool { d.open }
+
+/// Open.
+pub fn open(by: Body, mut keys: Keys, mut door: Door) fails { No } {
+    if door.is_open() { fail because("It is open") }
+    keys.tried += 1
+    door.open = true
+}
+pub fn listen(mut keys: Keys, all: Every<Creak>, step: Step) { if all.rows.is_empty() { keys.tried = 0 } }
+pub fn few(keys: Keys) -> Law { must(keys.tried < 9, "too many") }
+pub fn show(mut panel: Panel, me: Keys) { panel.tried.text = if me.tried > 0 { "tried" } else { "" } }
+/// Somebody knocks.
+pub fn knock<W>(mut s: Story<W>, step: Step) fails { Later } { s.say("Hello?", 1.0)? }
+"""
+const HAS_KEYS: str = """
+@derive(Thing) @Thing(tag: "Player")
+pub struct Person { @Thing(at: ":UserId") who: Who, body: Body, kept: Kept }
+@derive(Cell) @Cell(saved: 1) pub struct Kept { keys: doors.Keys }
+"""
+/// A game that takes this tool. `more` stands behind the lamp's file.
+fn takes(tool: str, player: str, more: str) -> Game needs { std.sys.Fs } fails { sys.Stop } {
+    folder(more)?
+    let _ = sys.write("game/player.blood", player)?
+    let _ = sys.write("lib/doors/doors.blood", tool)?
+    let _ = sys.write("game/places_tests.blood", "    Knock Configuration #Scene\n")?
+    weave("root", "game", ["lib/doors"])?
+}
+/// What the build says to such a game: the refusal, or "".
+fn refused_with(tool: str, player: str, more: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    try {
+        let _ = takes(tool, player, more)?
+        ""
+    } catch { sys.Stop { why } => why }
+}
+
+test "weave: a tool counts as the game's own, and asks for parts of the player" {
+    provide { std.sys.MemFs } {
+        let g = takes(DOORS, HAS_KEYS, "")?
+        let code = sys.read("game/build.blood")?
+        assert code.contains("    /// Open.\n    DoorsOpen\n") && code.contains("    doors: Things<doors.Door>\n")
+        assert code.contains("{ mut by => all_doors.about(hand) { mut it => doors.open(by.body, mut by.kept.keys, mut it)? }? }?")
+        assert code.contains("all_persons.run_each { mut it => doors.listen(mut it.kept.keys, every_doors_creak, step) }")
+        assert code.contains("for it in w.doors.all() { rows.push(One { body: Thing.body(it), part: it.creak.clone() }) }")
+        assert code.contains("for it in all_persons.all() { if doors.few(it.kept.keys) is .Broken(why)")
+        assert code.contains("let it = new_screen<doors.Panel>()\n    if w.persons.of(me) is .Some(row) { doors.show(mut it, row.kept.keys) }")
+        assert code.contains("{ mut s => try doors.knock(mut s, step) }")
+        assert g.of(.Ask)[1].place() == "lib/doors/doors.blood:13" && g.calls.is_empty()
+    }
+}
+test "weave: what a tool wants and a game lacks is said with the line to write" {
+    provide { std.sys.MemFs } {
+        let lacks = refused_with(DOORS, PLAYER, "")?
+        assert lacks.starts_with("player.blood:2: `Person` has no `doors.Keys`, which a player needs for `doors.open` and `doors.show`;")
+        assert lacks.ends_with("; write the field `keys: doors.Keys` into it") && !lacks.contains("\n")
+        let twice = refused_with(DOORS, HAS_KEYS.replace("kept: Kept", "kept: Kept, spare: doors.Keys"), "")?
+        assert twice.starts_with("player.blood:2: `Person` has 2 fields of the type `doors.Keys` (spare, kept.keys), and nothing says which one")
+        assert twice.ends_with("keep one, or give the other a type of its own") && !twice.contains("\n")
+        let beside = refused_with(DOORS, HAS_KEYS, "pub fn lock(by: Person, keys: doors.Keys) fails { No } {}\n")?
+        assert beside == "lamp.blood:16: `keys: doors.Keys` is a part of `by`; leave it out and write `by.kept.keys`"
+        let light = refused_with(DOORS.replace("open: bool,", "open: bool, light: PointLight,"), HAS_KEYS, "")?
+        assert light.starts_with("lib/doors/doors.blood:3: `PointLight` is a class of Roblox, and the build writes those for a game, not for a tool.")
+        let nobody = refused_with(DOORS, HAS_KEYS, "@derive(Cell) pub struct Hum { on: bool }\npub fn hum(mut hum: Hum, step: Step) {}\n")?
+        assert nobody.ends_with("and nothing has; write `hum: lamp.Hum` into whatever should have it")
+        let copies = refused_with(DOORS.replace("all: Every<Creak>", "mut all: Every<Creak>"), HAS_KEYS, "")?
+        assert copies.starts_with("lib/doors/doors.blood:18: what `doors.listen` changes in copies goes nowhere")
+    }
+}
+test "weave: one name for two things is refused where the game can give another" {
+    provide { std.sys.MemFs } {
+        let has = "$HAS_KEYS\n@derive(Thing)"
+        let tag = refused_with(DOORS, "$has pub struct Door { body: Body }\n", "")?
+        assert tag.starts_with("player.blood:4: `Door` and `doors.Door` (lib/doors/doors.blood:3) both have the tag Door")
+        let many = refused_with(DOORS, "$has @Thing(tag: \"Plank\") pub struct Door { body: Body }\n", "")?
+        assert many.ends_with("are both called `doors` in the world; say it otherwise for this one: `@Thing(many: \"..\")`")
+        assert refused_with(DOORS, "$has @Thing(tag: \"Plank\", many: \"planks\") pub struct Door { body: Body }\n", "")? == ""
+        let ask = refused_with(DOORS, HAS_KEYS, "pub fn doors_open(by: Person) fails { No } {}\n")?
+        assert ask.starts_with("lamp.blood:16: `lamp.doors_open` and `doors.open` (lib/doors/doors.blood:13) would both be the ask `DoorsOpen`")
+        let own = "$HAS_KEYS\n@derive(Screen) pub struct Panel { a: doors.Word }\n"
+        let panel = refused_with(DOORS, own, "pub fn show(mut p: Panel, me: Person) {}\n")?
+        assert panel.contains("(lib/doors/doors.blood:6) would both fill in the screen `Panel`")
+        let root = refused_with("@derive(Cell) pub struct Lamp { lit: bool }\n$DOORS", HAS_KEYS, "")?
+        assert root.starts_with("lamp.blood:3: `Lamp` stands in the tool `doors` too (lib/doors/doors.blood:1)")
+        let ns = refused_with(DOORS.replace("namespace doors", "namespace door"), HAS_KEYS, "")?
+        assert ns.starts_with("lib/doors/doors.blood:1: everything in a tool stands in one namespace, which has the tool's name:")
+    }
+}
 test "weave: brackets, commas and names" {
     assert closes("f(a, \")\", [b]) // )", 1) == 13 && closes("{ // }", 0) == 6
     assert split("a: Set<X, Y>, b: (c, d), ") == ["a: Set<X, Y>", "b: (c, d)"]
