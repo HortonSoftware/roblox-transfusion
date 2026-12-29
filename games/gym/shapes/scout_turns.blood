@@ -38,3 +38,16 @@ test "a turn and its bend are the same" {
     let v = at(1.0, 2.0, 3.0)
     assert Turned.of_bend(b).back().of(Turned.of_bend(b).of(v)).sub(v).length() < 0.000_1
 }
+/// The shortest turn that brings the way `from` onto the way `to`.
+pub fn Turned.between(from: At, to: At) -> Turned {
+    let (a, b) = (from.mul(1.0 / std.f32.max(from.length(), 0.000_1)), to.mul(1.0 / std.f32.max(to.length(), 0.000_1)))
+    let (v, c) = (a.cross(b), a.dot(b))
+    if c < -0.999 { return Turned {} }
+    let k = 1.0 / (1.0 + c)
+    Turned { x: at(c + k * v.x * v.x, k * v.x * v.y + v.z, k * v.x * v.z - v.y), y: at(k * v.x * v.y - v.z, c + k * v.y * v.y, k * v.y * v.z + v.x), z: at(k * v.x * v.z + v.y, k * v.y * v.z - v.x, c + k * v.z * v.z) }
+}
+test "the shortest turn from one way to another" {
+    let (a, b) = (at(1.0, 2.0, -0.5), at(-0.3, 1.0, 2.0))
+    let c = Turned.between(a, b).of(a.mul(1.0 / a.length()))
+    assert c.sub(b.mul(1.0 / b.length())).length() < 0.000_1
+}
