@@ -1,0 +1,80 @@
+namespace pairs
+
+@derive(Copy, Eq, Show, std.Name, std.FromName, std.Variants, std.BitFlags) pub enum Right { Build, Jobs, Rules }
+pub struct Team { pub name: str, pub rights: std.Flags<Right> }
+
+fn rights(a: Right) -> std.Flags<Right> { let f: std.Flags<Right> = std.Flags.empty(); let _ = f.insert(a); f }
+
+/// A pair in a map, looked at through a view; its second part is a set of flags.
+fn may_pair(teams: Map<str, (str, std.Flags<Right>)>, team: str, right: Right) -> bool { teams.get_view(team) is .Some(found) && found.1.contains(right) }
+pub fn a1_flags_in_a_pair() -> str {
+    let teams: Map<str, (str, std.Flags<Right>)> = []
+    teams.insert("red", ("Red", rights(.Jobs)))
+    "${may_pair(teams, "red", .Jobs)} ${may_pair(teams, "red", .Build)} ${may_pair(teams, "blue", .Jobs)}"
+}
+fn count_pair(teams: Map<str, (str, u32)>, team: str) -> bool { teams.get_view(team) is .Some(found) && found.1 > 2 }
+pub fn a2_number_in_a_pair() -> str {
+    let teams: Map<str, (str, u32)> = []
+    teams.insert("red", ("Red", 3))
+    "${count_pair(teams, "red")} ${count_pair(teams, "blue")}"
+}
+fn may_struct(teams: Map<str, Team>, team: str, right: Right) -> bool { teams.get_view(team) is .Some(found) && found.rights.contains(right) }
+pub fn a3_flags_in_a_struct() -> str {
+    let teams: Map<str, Team> = []
+    teams.insert("red", Team { name: "Red", rights: rights(.Jobs) })
+    "${may_struct(teams, "red", .Jobs)} ${may_struct(teams, "red", .Build)}"
+}
+fn list_pair(teams: Map<str, (str, Vec<u32>)>, team: str) -> bool { teams.get_view(team) is .Some(found) && found.1.contains(2) }
+pub fn a4_list_in_a_pair() -> str {
+    let teams: Map<str, (str, Vec<u32>)> = []
+    teams.insert("red", ("Red", [1, 2]))
+    "${list_pair(teams, "red")} ${list_pair(teams, "blue")}"
+}
+fn text_pair(teams: Map<str, (str, str)>, team: str) -> bool { teams.get_view(team) is .Some(found) && found.1.contains("x") }
+pub fn a5_text_in_a_pair() -> str {
+    let teams: Map<str, (str, str)> = []
+    teams.insert("red", ("Red", "axe"))
+    "${text_pair(teams, "red")} ${text_pair(teams, "blue")}"
+}
+fn bound(teams: Map<str, (str, std.Flags<Right>)>, team: str, right: Right) -> bool { if teams.get_view(team) is .Some(found) { let r = found.1; r.contains(right) } else { false } }
+pub fn a6_flags_taken_out() -> str {
+    let teams: Map<str, (str, std.Flags<Right>)> = []
+    teams.insert("red", ("Red", rights(.Rules)))
+    "${bound(teams, "red", .Rules)} ${bound(teams, "red", .Jobs)}"
+}
+
+/// A pair in a pair, and the first part of it.
+pub fn a7_pair_in_a_pair() -> str {
+    let teams: Map<str, (u32, (str, Vec<u32>))> = []
+    teams.insert("red", (7, ("Red", [1, 2, 3])))
+    let last = if teams.get_view("red") is .Some(found) { found.1.1.get(2) ?? 0 } else { 0 }
+    let name = if teams.get_view("red") is .Some(found) { found.1.0.len() } else { 0 }
+    "$last $name ${teams.get_view("red") is .Some(found) && found.1.1.contains(3) && found.1.0.starts_with("R")}"
+}
+/// A struct in a pair, and a list in the struct.
+pub fn a8_struct_in_a_pair() -> str {
+    let teams: Map<str, (Team, Vec<str>)> = []
+    teams.insert("red", (Team { name: "Red", rights: rights(.Build) }, ["ann", "bob"]))
+    "${teams.get_view("red") is .Some(found) && found.0.rights.contains(.Build)} ${teams.get_view("red") is .Some(found) && found.0.name.contains("e") && found.1.contains("bob")}"
+}
+/// A pair in a list, by its place and by a search.
+pub fn a9_pair_in_a_list() -> str {
+    let teams: Vec<(str, Vec<u32>)> = [("Red", [1, 2]), ("Blue", [3])]
+    let has = teams[1].1.contains(3)
+    "$has ${teams[0].1.contains(3)} ${teams.any({ team => team.1.contains(2) && team.0.contains("d") })} ${teams.find({ team => team.1.len() == 1 }) is .Some(found) && found.0.contains("lu")}"
+}
+/// The two parts have the same type: the right one has to be read.
+pub fn b1_parts_alike() -> str {
+    let ways: Map<u32, (Vec<u32>, Vec<u32>)> = []
+    ways.insert(4, ([1], [2]))
+    "${ways.get_view(4) is .Some(w) && w.0.contains(1)} ${ways.get_view(4) is .Some(w) && w.1.contains(1)} ${ways.get_view(4) is .Some(w) && w.0.contains(2)} ${ways.get_view(4) is .Some(w) && w.1.contains(2)}"
+}
+/// A part changed in place, and looked at afterwards.
+pub fn b2_changed_in_place() -> str {
+    let teams: Map<str, (str, Vec<u32>)> = []
+    teams.insert("red", ("Red", []))
+    let there = teams.modify("red", { mut found => { found.1.push(5); found.0 = "RED" } })
+    "$there ${teams.get_view("red") is .Some(found) && found.1.contains(5) && found.0.contains("RED")} ${teams.modify("blue", { mut found => found.1.push(1) })}"
+}
+
+test "all" { assert "${a1_flags_in_a_pair()}; ${a2_number_in_a_pair()}; ${a3_flags_in_a_struct()}; ${a4_list_in_a_pair()}; ${a5_text_in_a_pair()}; ${a6_flags_taken_out()}; ${a7_pair_in_a_pair()}; ${a8_struct_in_a_pair()}; ${a9_pair_in_a_list()}; ${b1_parts_alike()}; ${b2_changed_in_place()}" == "true false false; true false; true false; true false; true false; true false; 3 3 true; true true; true false true true; true false false true; true true false" }

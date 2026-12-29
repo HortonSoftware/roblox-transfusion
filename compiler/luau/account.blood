@@ -727,10 +727,7 @@ fn Books.seen_through(b: Books, p: tree.Program, d: tree.Def, n: u32, spot: tree
         if above == NOWHERE { return .None }
         match (d.exprs[above.to_u64()].node, spot.steps[k]) {
             (.Field { base, name }, .Field { index }) => {
-                if base != at { return .None }
-                let .Named { def, .. } = p.types[d.exprs[at.to_u64()].ty.to_u64()] else { return .None }
-                let .Struct { fields, .. } = p.defs[def.to_u64()].item else { return .None }
-                if index.to_u64() >= fields.len() || fields[index.to_u64()].name != name { return .None }
+                if base != at || !(field_at(p, d, at, name) is .Some(mine) && mine == index) { return .None }
             }
             (.Item { base, .. }, .Element) => { if base != at { return .None } }
             _ => return .None

@@ -1151,14 +1151,31 @@ function rt.fixed(x: number, digits: number): string
 	return sign .. string.format("%.0f", whole) .. "." .. table.concat(out)
 end
 
+-- The digits that count: without the sign and the zeros before them.
+local function digits_of(good: string): string
+	return string.match(good, "0*(%d*)$") :: string
+end
+
 function rt.parse_whole(text: string, low: number, high: number): (number, any)
 	local good = string.match(text, if low < 0 then "^[+-]?%d*" else "^%+?%d*") :: string
+	if #good >= 20 then
+		-- Blood reads from the left: a number that no 64 bits hold is too big, whatever comes after it.
+		local digits = digits_of(good)
+		if #digits > 20 or #digits == 20 and digits > "18446744073709551615" then
+			return nil :: any, OVERFLOW
+		end
+	end
 	if #good < #text or not string.find(good, "%d") then
 		return nil :: any, { tag = "Malformed", at = #good }
 	end
 	-- There is no -0 among whole numbers.
 	local x = (tonumber(good) :: number) + 0
 	if x < low or x > high then
+		-- A u64 or an i64 that Blood still reads: it stops here, as every whole number past 2^53 does.
+		local digits, most = digits_of(good), if x < 0 then "9223372036854775808" else "9223372036854775807"
+		if high == 0x1FFFFFFFFFFFFF and (low == 0 or #digits < 19 or #digits == 19 and digits <= most) then
+			return misfit(x), nil
+		end
 		return nil :: any, OVERFLOW
 	end
 	return x, nil

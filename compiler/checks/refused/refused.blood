@@ -160,5 +160,8 @@ pub fn names(x: u32) -> u32 {
     t
 }
 
+/// Numbers that Blood still reads from text, and Luau has not: this prints, and stops when it runs.
+pub fn reads_wide(t: str) -> str { let n = std.num.parse_i64(t) catch { std.Overflow {} => return "over", std.Malformed { .. } => return "bad" }; "$n" }
+
 /// The step to the left of the first field, in a number that goes round where Luau has none.
 pub fn goes_round(x: u64) -> u64 { x.wrapping_sub(1) }
