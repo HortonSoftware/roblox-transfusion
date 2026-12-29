@@ -75,8 +75,9 @@ priv fn with_needs(home: str, f: fetch.From, rows: Vec<fetch.From>) -> Vec<str> 
             fail sys.Stop { why: "$needed${f.address} has no lib/${all[i]} in ${f.tag}; its tools are: ${std.text.join(has, ", ")}" }
         }
         for n in parts.needs_of(folder) {
+            if all.contains(n) { continue }
             let is_other = sys.is_there("$home/lib/$n") && !(rows.any { r => r.name == n && r.address == f.address })
-            if !all.contains(n) && !is_other { all.push(n.clone()) }
+            if is_other { sys.say("${all[i]} needs $n; the one in lib/$n stays as it is, for it is not from this repo") } else { all.push(n.clone()) }
         }
         i += 1
     }
