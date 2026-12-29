@@ -13,7 +13,8 @@ export default async (p: Page) => {
   // On the whole page the exhibit lies further down, and its clock stands still until somebody sees it.
   await p.eval(`scrollTo(0, document.querySelector("#thing").getBoundingClientRect().top + scrollY)`)
   await p.until(`document.querySelector(".x-thing .plate canvas").width > 100 && document.querySelector(".x-thing .ring").hasAttribute("transform")`)
-  await p.until(`parseFloat(document.querySelector(".x-thing .wire").getAttribute("stroke-dasharray")) === 1`, 3000)
+  // The ring is open once the wire has arrived; on a phone there is no wire.
+  await p.until(`document.querySelector(".x-thing .ring").getAttribute("transform").endsWith("scale(1.00)")`, 3000)
   p.equal(await p.text(".x-thing .name"), "Mech.HeadLamp.Lamp", "the name beside the first ring")
   await p.picture("", "#thing")
   const all = await high()

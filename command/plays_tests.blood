@@ -4,11 +4,12 @@ test "a test becomes a function on the same line, and nothing else changes" {
     let tests: Vec<Test> = []
     assert as_function("test \"it rains\" (seed: u64) { let s = 1", mut tests) == "fn test_1(seed: u64) needs { std.test.Asserts } { let s = 1"
     assert as_function("test \"5$ {\" {", mut tests) == "fn test_2(_seed: u64) needs { std.test.Asserts } {"
+    assert as_function("test \"she says \\\"no\\\"\" {", mut tests) == "fn test_3(_seed: u64) needs { std.test.Asserts } {"
     for l in ["  test \"further in\" {", "test \"\" {", "test \"it takes more\" (n: u32) {", "// test \"x\" {"] {
         assert as_function(l, mut tests) == l
     }
     let all = all_played(tests)
-    assert tests.len() == 2 && all.contains("\n        2 => test_2(seed)\n") && all.contains("[\"8 seeds: it rains\", \"5$ {\"]")
+    assert tests.len() == 3 && all.contains("\n        2 => test_2(seed)\n") && all.contains("[\"8 seeds: it rains\", \"5$ {\", \"she says \\\"no\\\"\"]")
 }
 
 namespace plays

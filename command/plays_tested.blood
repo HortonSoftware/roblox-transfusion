@@ -64,12 +64,14 @@ priv fn play_in(part: str) -> Play {
     let number = [std.num.parse_u64(n) ?? 0 for n in head[0..3]]
     let p = Play { which: number[0], seed: number[1], ms: number[2], ok: head[3] == "ok", name: head[4].strip_prefix("8 seeds: ") ?? head[4].clone() }
     for l in lines[1..lines.len()] {
+        // what the play that follows has seen
+        if l.starts_with("%% ") { continue }
         // an answer has lines of its own, and goes on until the next one
         if l.starts_with("?? ") { p.whys.push(l[3..l.len()].clone()) }
         else if !p.whys.is_empty() { let last = p.whys.len() - 1; p.whys[last].push("\n$l") }
         else if l.starts_with("!! ") && p.err.is_empty() { p.err.push(l[3..l.len()].clone()) }
         else if l.starts_with("~~ ") { p.stand.push(l[3..l.len()].clone()) }
-        else if !l.starts_with("%% ") {
+        else {
             if !p.err.is_empty() { p.err.push(l.clone()) }
             if l.starts_with("## ") && p.told.is_none() { p.told = told_in(l) }
             if is_number(l[0..l.find("\t") ?? 0]) { p.lines.push(l.clone()) }
@@ -136,14 +138,19 @@ priv fn explain(g: Game, s: Side, p: Play, seeds: bool) needs { sys.Here } fails
         if is_number(number) { at.push(std.num.parse_u64(number) ?? 0) } else if l != "" && !l.starts_with("[C]") { more.push(l) }
     }
     if said == "trap: assertion_failed" || said == "assertion failed!" { said = "this did not hold" }
-    let place = if at.is_empty() { "" } else { blame(g, s, at[0])? }
+    // the line itself, and which lines of the game called it
+    let places: Vec<str> = []
+    for n in at {
+        let place = blame(g, s, n)?
+        if places.is_empty() || (place.starts_with("${g.at}/") && !places.contains(place)) { places.push(place) }
+    }
     let lines: Vec<str> = ["${if seeds { "seed ${p.seed}: " } else { "" }}$said"]
     lines.append_move(move more)
-    lines.push(place.clone())
+    lines.push(std.text.join(places, "\ncalled from "))
     lines.append_cloned(p.stand)
     below(std.text.join(lines, "\n"))
     // the same play once more, and it says why those values are what they are
-    let asks = spoken_of(place)?
+    let asks = spoken_of(std.text.join(places, "\n"))?
     if asks.is_empty() { return }
     for again in play(g, s, p.name, false, asks)?.plays {
         if again.seed == p.seed && again.name == p.name { for w in again.whys { below(w) } }

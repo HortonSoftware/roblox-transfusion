@@ -14,7 +14,13 @@ pub fn copy(root: str, home: str, name: str, to: str, only_copy: bool) -> u32 ne
             same("$home/games/$name/$f", "$to/game/$f")?
             continue
         }
-        let lines = [as_function(l, mut tests) for l in sys.read("$home/games/$name/$f")?.split("\n")]
+        let lines: Vec<str> = []
+        for l in sys.read("$home/games/$name/$f")?.split("\n") {
+            lines.push(as_function(l, mut tests))
+            if lines[lines.len() - 1].starts_with(BEGIN) {
+                sys.stop<()>("games/$name/$f:${lines.len()}: nobody would play this test; it begins `test \"a name\" {` or `test \"a name\" (seed: u64) {`, in one line")?
+            }
+        }
         let _ = sys.write("$to/game/${f.replace("_tests.", "_played.")}", std.text.join(lines, "\n"))?
     }
     if only_copy { return 0 }
@@ -39,10 +45,11 @@ const BEGIN: str = "test \""
 priv fn as_function(line: str, mut tests: Vec<Test>) -> str {
     if !line.starts_with(BEGIN) { return line.clone() }
     let end = line.find_from("\"", BEGIN.len()) ?? return line.clone()
+    while line[0..end].ends_with("\\") { end = line.find_from("\"", end + 1) ?? return line.clone() }
     let rest = line[end + 1..line.len()].clone()
     let seeds = rest.starts_with(" (seed: u64) {")
     if end == BEGIN.len() || !(seeds || rest.starts_with(" {")) { return line.clone() }
-    tests.push(Test { name: line[BEGIN.len()..end].clone(), seeds })
+    tests.push(Test { name: line[BEGIN.len()..end].clone().replace("\\\"", "\""), seeds })
     let body = rest[(rest.find("{") ?? 0) + 1..rest.len()].clone()
     "fn test_${tests.len()}(${if seeds { "seed" } else { "_seed" }}: u64) needs { std.test.Asserts } {$body"
 }

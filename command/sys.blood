@@ -48,7 +48,8 @@ pub fn names(dir: str) -> Vec<str> needs { std.sys.Fs } {
 pub fn write(path: str, text: str) -> bool needs { std.sys.Fs } fails { Stop } {
     let same = try { std.sys.Fs.read_text(path)? == text } catch { _ => false }
     if same { return false }
-    folder(std.path.parent(path) ?? ".")?
+    let into = std.path.parent(slash(path)) ?? ""
+    if into != "" { folder(into)? }
     try { std.sys.write_text(path, text)? } catch { _ => stop<()>("cannot write $path")? }
     true
 }
