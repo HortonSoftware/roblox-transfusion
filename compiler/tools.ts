@@ -59,7 +59,7 @@ const unpack = async (url: string, sha: string | undefined, to: string, ...only:
   mkdirSync(to, { recursive: true })
   const packed = `${to}.${url.endsWith(".zip") ? "zip" : "tar.gz"}`
   writeFileSync(packed, bytes)
-  const r = await run([TAR, "-xf", win(packed), "-C", win(to), ...only], cache)
+  const r = await run([TAR, "-xf", win(packed), "-C", win(to), ...only], to)
   rmSync(packed)
   if (r.code !== 0) throw new Stop(`cannot unpack ${url}: ${r.text.slice(0, 500)}`)
 }
@@ -169,6 +169,7 @@ export const keep_build = (from: string) => {
 
 /** Sees to it that compiler/bin is the build of the sources beside it: as it is, else from this computer's finished builds, else built now. */
 export const need_compiler = async () => {
+  mkdirSync(cache, { recursive: true })
   await need_tools()
   const say = sources_say(), kept = `${builds}/${say}`
   if (is_built(bin, say)) return
