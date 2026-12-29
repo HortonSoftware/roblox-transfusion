@@ -5,10 +5,10 @@
     "world": "world",
     "land": { "build": "cd ../.. && blood run -- build gym" },
     "builds": {
-      "hall": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
-      "mechspot": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "hall": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**", "games/gym/shapes/**"] },
+      "mechspot": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**", "games/gym/shapes/**"] },
       "doorspot": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
-      "shopspot": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "shopspot": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**", "games/gym/shapes/**"] },
       "briefingspot": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
       "shots": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
       "spawn": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
