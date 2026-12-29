@@ -415,6 +415,8 @@ fn Page.builtin_call(mut o: Page, p: tree.Program, mut s: Shop, ret: u32, name: 
             _ => {}
         }
     }
+    // In a game's own code it is meant to go round; the library has it where it never does.
+    if refused(name) is .Some(why) && !p.defs[o.frame.def.to_u64()].name.starts_with("std.") { s.gap(why); return plain(atom("nil")) }
     if raw(name) is .Some(w) { return o.swapped(p, mut s, w, args) }
     if swap(name) is .Some(w) { return o.swapped(p, mut s, w, args) }
     if builtin(row) is .Some(w) { return o.swapped(p, mut s, w, args) }

@@ -159,3 +159,6 @@ pub fn names(x: u32) -> u32 {
     t += a108 + b108; t += a109 + b109
     t
 }
+
+/// The step to the left of the first field, in a number that goes round where Luau has none.
+pub fn goes_round(x: u64) -> u64 { x.wrapping_sub(1) }

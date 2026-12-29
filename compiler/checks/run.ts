@@ -59,7 +59,7 @@ for (const [what, units] of [
   ["changes of an engine value", ["engine"]],
   ["lists whose places can be empty", ["slots", "places", "mixed"]],
   ["queues, and maps and sets that are equal", ["marks"]],
-  ["bit functions of small numbers", ["bits"]],
+  ["bit functions of small numbers, and a division that can fail", ["bits"]],
   ["types that are shown, equal or in order in their own way", ["shares", "ways"]],
 ] as [string, string[]][]) {
   const rows = (await Promise.all(units.map(u => judge(`${checks}/${u}`, tools)))).flat()
@@ -72,9 +72,10 @@ const to = `${cache}/checks/refused`, faults: string[] = []
 rmSync(to, { recursive: true, force: true })
 const command = async (...more: string[]) => { const r = await run(["bun", `${here}/blood2luau.ts`, `${checks}/refused`, to, "--tools", tools, ...more], cache); return { ...r, wrote: existsSync(to) ? readdirSync(to).sort().join(" ") : "" } }
 const expect = (what: string, ok: boolean, r: { code: number; text: string; wrote: string }) => { if (!ok) faults.push(`    ${what}: exit code ${r.code}, in OUT ${r.wrote || "nothing"}\n        ${r.text.trim().split("\n").slice(0, 12).join("\n        ")}`) }
-const [no, long, nobody] = await Promise.all([command("refused.bits", "refused.holes", "refused.big", "refused.queue", "refused.fine"), command("refused.names"), command("refused.not_there")]), away = await command("refused.given_away")
+const [no, long, nobody] = await Promise.all([command("refused.bits", "refused.holes", "refused.big", "refused.queue", "refused.fine"), command("refused.names"), command("refused.not_there")]), away = await command("refused.given_away"), round = await command("refused.goes_round")
 expect("four things that cannot be printed", no.code === 1 && !no.wrote && [6, 10, 14, 19].every(n => no.text.includes(`refused.blood:${n}: `)) && no.text.split("\n    Instead: ").length === 5, no)
 expect("an `Option` that has another form outside", away.code === 1 && !away.wrote && away.text.includes("refused.blood:25: ") && away.text.includes("nobody outside knows that"), away)
+expect("a u64 that goes round", round.code === 1 && !round.wrote && round.text.includes("refused.blood:164: ") && round.text.includes("checked_sub"), round)
 expect("a function that Luau cannot load", long.code === 1 && !long.wrote && /^refused\.blood:\d+: Luau cannot load what this becomes/m.test(long.text) && long.text.includes("200 names"), long)
 expect("a root that is not there", nobody.code === 2 && !nobody.wrote, nobody)
 const some = await command("refused.bits", "refused.fine", "--allow-gaps")
@@ -91,6 +92,6 @@ if (gave.code === 0) writeFileSync(`${named}/run.luau`, `local names = require("
 const said = gave.code === 0 ? (await run([luau, "run.luau"], named)).text : gave.text
 expect("--names", said.trim() === "Mech { hp: 10, name: m } Mech { hp: 10, name: m }", { code: gave.code, text: said, wrote: "" })
 bad += faults.length
-console.log(`8 calls of the command: ${8 - faults.length} do what README.md says${faults.length ? `\n${faults.join("\n")}` : ""}`)
+console.log(`9 calls of the command: ${9 - faults.length} do what README.md says${faults.length ? `\n${faults.join("\n")}` : ""}`)
 console.log(`${bad ? `${bad} wrong` : "nothing wrong but what is known"} (${((performance.now() - from) / 1000).toFixed(0)} s)`)
 process.exit(bad ? 1 : 0)

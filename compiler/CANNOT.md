@@ -8,6 +8,8 @@ With it, the rest is printed, and such a function stops with `not printed from B
 - A root that `needs` a service nobody provides and that has no default layer. Write a small function that says `provide { .. }` and print that one.
 - Whole numbers past 9007199254740992 (2^53), as a literal, a constant (`1 << 62`, `std.u64.MAX`) or a result. Use u32, two u32, or f64.
   For "none" use an `Option`, or the highest u32. Count time in f64 seconds or u32 milliseconds, not in nanoseconds since 1970.
+- `wrapping_add`, `wrapping_sub` and `wrapping_mul` on u64: they go round at 2^64. For the step left of the first field write `x.checked_sub(1)`,
+  for a hash work in u32.
 - `|`, `&`, `^`, `~` and shifts on i64, and `~` on u64. Use u32 for sets of bits.
 - `to_bits` and `from_bits` of an f64. Those of an f32 work.
 - A list of `()`. Count instead.
@@ -45,7 +47,7 @@ With it, the rest is printed, and such a function stops with `not printed from B
 
 ## Stops when it runs
 
-- A negative number turned into a u64, or a u64 that would go round. Luau has no such number.
+- A negative number turned into a u64. Luau has no such number.
 - What stops in Blood stops here with the same word: `trap: integer_overflow`, `trap: bounds_check`, `trap: requires_violation` ..
   `--fast` leaves out the checks of whole numbers and of places in a list. A program that would have stopped then goes on with a wrong value.
 

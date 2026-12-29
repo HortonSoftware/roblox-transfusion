@@ -54,7 +54,7 @@ pub fn Page.value(mut o: Page, p: tree.Program, mut s: Shop, e: u32) -> Text {
             .None => { s.gap("a local with no name in ${d.name}"); atom("nil") }
         }
         .Ref { def } => {
-            if constant(p.defs[def.to_u64()].name) is .Some(word) { return Text { text: word, tight: if word.starts_with("-") { UNARY } else { LITERAL }, fixed: true } }
+            if constant(p.defs[def.to_u64()].name, d.name) is .Some(word) { return Text { text: word, tight: if word.starts_with("-") { UNARY } else { LITERAL }, fixed: true } }
             let needs: Vec<u32> = if p.defs[def.to_u64()].item is .Fn { func } { func.needs.clone() } else { [] }
             let wires = s.wires_for(p, o.frame.wires, needs)
             Text { text: mark(s.job(Job { def, wires })), tight: ATOM, fixed: true }

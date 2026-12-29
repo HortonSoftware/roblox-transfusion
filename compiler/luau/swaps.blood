@@ -393,6 +393,7 @@ pub fn refused(name: str) -> Option<str> {
     match name {
         "std.Vec.sort_unstable_by" | "std.slice.sort_unstable_by" => .Some("`sort_unstable_by`, which does not say how equal items end up: write `sort_by`")
         "std.Box.set" | "std.Box.take" => .Some("a `Box` changed in place: put the value in a struct, and change that")
+        "std.u64.wrapping_add" | "std.u64.wrapping_sub" | "std.u64.wrapping_mul" => .Some("`${name}`, which goes round at 2^64, where Luau has no whole numbers: write `checked_sub` or `checked_add`, or work in u32")
         _ => .None
     }
 }
@@ -417,7 +418,8 @@ pub fn raw(name: str) -> Option<Swap> {
 }
 
 /// A constant that Luau has a word for, or that only its bits spell in Blood.
-pub fn constant(name: str) -> Option<str> {
+/// `inside` is the function that asks for it.
+pub fn constant(name: str, inside: str) -> Option<str> {
     match name {
         "std.f64.INFINITY" | "std.f32.INFINITY" => .Some("math.huge")
         "std.f64.NEG_INFINITY" | "std.f32.NEG_INFINITY" => .Some("-math.huge")
@@ -431,6 +433,8 @@ pub fn constant(name: str) -> Option<str> {
         // other only says that a map has no such key.
         "std.VD_MAX_CAP" => .Some("9223372036854775808")
         "std.NO_ENTRY" => .Some("math.huge")
+        // The library asks whether `MIN / -1` would go past the end. No whole number here is ever so small, so the answer is no.
+        "std.i64.MIN" if inside == "std.i64.checked_div" || inside == "std.i64.checked_rem" => .Some("-9223372036854775808")
         "std.u64.MAX" | "std.i64.MAX" | "std.i64.MIN" => .None
         _ => .None
     }
