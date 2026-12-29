@@ -1,0 +1,45 @@
+namespace checks
+
+test "the last test of a file gives the functions and what Blood answers" {
+    let src = """
+    pub fn a1_one() -> str { "1" }
+    pub fn b2_two() -> str { helper() }
+
+    test "all" { assert "$${a1_one()}; $${b2_two()}" == "say \\"hi\\"; $$$$name costs $$5\\n" }
+    """
+    let a = judge.asked("two", src)?
+    assert a.names == ["a1_one", "b2_two"] && a.answers == ["say \"hi\"", "$$name costs $$5\n"]
+    let named = judge.asked("two", "test \"say\" { assert line([(\"a1_one\", a1_one()), (\"b2_two\", b2_two())]) == \"a1_one: 1; b2_two: 2; \"\n}")?
+    assert named.answers == ["1", "2"]
+    assert (try judge.asked("two", "pub fn a1_one() -> str { \"1\" }\n")).is_err()
+    assert (try judge.asked("two", "test \"all\" { assert \"$${a1_one()}\" == \"1; 2\" }\n")).is_err()
+}
+test "a check is called by a letter, a digit, an underscore and words" {
+    let names: Vec<str> = ["a1_words", "a1_", "aa_words", "a1words", "A1_words", "a1_two words", ""]
+    assert names.filter({ n => judge.is_check(n) }) == ["a1_words"]
+    let body = "pub fn a1_one() -> str { \"\" }\nfn a2_two() -> str { \"\" }\npub fn a3_three(n: u32) -> str { \"\" }\npub fn help() -> str { \"\" }"
+    assert answers.checks_of(body) == ["a1_one"]
+}
+test "what Blood says to a test that cannot pass is the answer" {
+    let said = answers.heard("""
+    said.say a1_one (depth 0, Direct) vm
+      fail cases=1: assertion_failed: "say \\"hi\\"" != "\\u0001"
+      rerun: blood test 'said.say a1_one' --engine vm
+    said.say a2_stops (depth 0, Direct) vm
+      fail cases=1: bounds_check
+    said.say a3_long (depth 0, Direct) vm
+      fail cases=1: assertion_failed: "very"… != "\\u0001"
+    said.say a4_two (depth 0, Direct) vm
+      fail cases=1: assertion_failed: "one; two" != "\\u0001"
+    """)?
+    assert said.len() == 4
+    assert said.get("a1_one")? is .Answer("say \"hi\"") && said.get("a2_stops")? is .Nothing("STOPS: cases=1: bounds_check")
+    assert said.get("a3_long")? is .Nothing("TOO LONG") && said.get("a4_two")? is .Nothing("one; two")
+}
+test "a text is written in quotes so that Blood reads the same, dollars too" {
+    assert answers.in_quotes("$$name, $${x}, $$5, $$") == "\"$$$$name, $$$${x}, $$5, $$\""
+    assert answers.in_quotes("$$$$") == "\"$$$$$$\""
+    assert text_of(quoted("\"say \\\"hi\\\" \\\\\" } more \""))? == "say \"hi\" \\"
+}
+test "the first letters of a text, however many bytes they have" { assert cut("é☕ab", 3) == "é☕a" && cut("ab", 9) == "ab" }
+test "a group goes by its name and by its folder's" { assert is_in("hard/odd", "hard") && is_in("hard/odd", "hard/odd") && !is_in("hard/odd", "har") && !is_in("lent", "lost") }
