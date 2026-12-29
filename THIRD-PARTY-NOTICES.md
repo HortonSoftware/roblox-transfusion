@@ -7,8 +7,8 @@ is not in this repo and comes with its own licenses.
 ## Blood and blood-web: MIT License
 
 The page in `docs/` is written in Blood and built with blood-web. `docs/assets` therefore holds blood-web's scripts and programs made
-by Blood, with parts of its library. Copyright (c) 2026 Anomaly. The full text, and the notices of what Blood itself takes from others,
-are in `docs/licences.txt`. Sources: <https://github.com/anomalyco/blood>.
+by Blood, with parts of its library. Copyright (c) 2026 Anomaly. The full text is in `docs/licences.txt`, the notices of what Blood
+itself takes from others in `docs/licences-of-blood.txt`. Sources: <https://github.com/anomalyco/blood>.
 
 ## OpenMono and Anton: SIL Open Font License 1.1
 
