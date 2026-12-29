@@ -69,8 +69,8 @@ priv fn limb_pose(b: press.Body, name: str) -> press.Pose {
 
 /// Whether a picture is a strip, eight moments, four over four.
 fn is_strip(name: str) -> bool { name == "scout-all" || name == "scout-wreck" || scout_film(name).is_some() }
-/// The movement that a strip shows. Its name can end with -game, seen as in the game, from behind, or with -low, from the floor: there shows what
-/// hangs over it or is in it.
+/// The movement that a strip shows. Its name can end with -game, seen as in the game, from behind, or with -low, from the floor and close by: there
+/// shows what hangs over it or is in it.
 priv fn scout_film(name: str) -> Option<str> {
     let film = std.text.replace(std.text.replace(name, "-game", ""), "-low", "")
     if film == "scout" || scout_scene(film, 0.0).is_none() { .None } else { .Some(film) }
@@ -83,9 +83,9 @@ priv fn scout_when(film: str) -> (f32, f32, press.V3) {
         "scout-aside" => (1.4, 0.075, press.v3(6.0, 9.0, -30.0))
         "scout-turn" => (0.98, 0.06, press.v3(14.0, 11.0, -28.0))
         "scout-left" => (0.98, 0.055, press.v3(-26.0, 9.0, -22.0))
-        "scout-right-fist" => (1.0, 0.065, press.v3(27.0, 9.0, -22.0))
-        "scout-heavy" => (1.02, 0.085, press.v3(33.0, 9.0, -14.0))
-        "scout-blows" => (1.12, 0.155, press.v3(22.0, 9.0, -27.0))
+        "scout-right-fist" => (1.0, 0.065, press.v3(31.0, 9.0, -25.0))
+        "scout-heavy" => (1.02, 0.085, press.v3(35.0, 9.0, -15.0))
+        "scout-blows" => (1.12, 0.155, press.v3(26.0, 10.0, -32.0))
         "scout-boost" => (0.98, 0.065, press.v3(30.0, 8.0, 4.0))
         "scout-wakes" => (1.0, 0.11, press.v3(-15.0, 10.0, -27.0))
         "scout-falls" => (1.05, 0.17, press.v3(23.0, 9.0, -21.0))
@@ -154,7 +154,8 @@ priv fn scout_filmed(mut p: press.Print, mut body: press.Body, name: str, film: 
     }
     let pose = scout_pose(seen)
     body.bend(pose, moves.bends())
-    p.begin(press.Eye { at: pose.at.add(from), look: pose.at.add(press.v3(0.0, 6.4, -3.4)), fov: 42.0, clear: 70.0, dark: 200.0 })
+    let (to, fov): (press.V3, f32) = if name.ends_with("-low") { (press.v3(0.0, 4.6, -4.6), 30.0) } else { (press.v3(0.0, 6.4, -3.4), 42.0) }
+    p.begin(press.Eye { at: pose.at.add(from), look: pose.at.add(to), fov, clear: 70.0, dark: 200.0 })
     p.paint(true)
     let pool: [press.Pool; 1] = [press.Pool { x: pose.at.x, z: pose.at.z, wide: 24.0, light: 0.42 }]
     // The lines go along with the mech, by whole steps of four.

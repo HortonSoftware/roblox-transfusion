@@ -79,7 +79,7 @@ test "scout: no foot slides while it carries or goes under the floor, and every 
     }
 }
 
-test "scout: a wreck stays on its knee, and nothing of it is under the floor" {
+test "scout: a wreck is still, and nothing of it is under the floor" {
     let limbs = scout()
     let m = ScoutMoves.new()
     for i in 0u32..200 { m.see(ScoutSeen { manned: i < 20, health: if i < 20 { 0.3 } else { 0.0 } }, 0.02) }
@@ -90,11 +90,12 @@ test "scout: a wreck stays on its knee, and nothing of it is under the floor" {
     let moved = 0.0f32
     let under = ""
     for i in 0..after.len() {
-        moved = std.f32.max(moved, std.f32.abs(after[i].nod - before[i].nod) + after[i].shift.sub(before[i].shift).length())
+        let (a, b) = (after[i], before[i])
+        moved = std.f32.max(moved, at(a.nod - b.nod, a.spin - b.spin, a.lean - b.lean).length() + a.shift.sub(b.shift).length())
         let low = scout_lowest(limbs[i], now[i])
         if low < -0.12 { under.push("${limbs[i].name} $low ") }
     }
-    assert moved < 0.12 && under == ""
+    assert moved < 0.02 && under == ""
 }
 
 test "scout: the same game is the same picture" {
