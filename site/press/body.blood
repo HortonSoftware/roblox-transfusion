@@ -18,7 +18,7 @@ pub struct Body {
 pub fn Body.new(limbs: [shapes.Limb]) -> Body {
     let names: Vec<str> = [l.name.clone() for l in limbs]
     let blocks = [[block_of(q) for q in l.pieces] for l in limbs]
-    for some in mut blocks { some.sort_by_key { q => -q.size.dot(q.size) } }
+    for some in mut blocks { some.sort_by_key { q => -matters(q) } }
     Body {
         blocks
         on: [index_in(names, l.on) for l in limbs]
@@ -38,14 +38,15 @@ pub fn Body.bend(mut b: Body, pose: Pose, bends: [shapes.Bend]) {
     }
 }
 
-/// So many dots a piece must measure from corner to corner. From far away a body is only its large shapes: one sees them better, and they take
-/// less time.
+/// So many dots a piece must measure from corner to corner. From far away a body is only its large shapes and its blood: one sees them better,
+/// and they take less time.
 priv const PIECE: f32 = 6.0
+priv fn matters(q: Block) -> f32 { if q.glow && q.ink is .Red { 9999.0 } else { q.size.dot(q.size) } }
 pub fn Body.put(b: Body, mut p: Print, shadow: bool = true) {
     let least = PIECE * b.poses[0].at.sub(p.eye).length() / p.cells.sharp
     for i in 0..b.blocks.len() {
         let n = 0u64
-        while n < b.blocks[i].len() && b.blocks[i][n].size.dot(b.blocks[i][n].size) > least * least { n += 1 }
+        while n < b.blocks[i].len() && matters(b.blocks[i][n]) > least * least { n += 1 }
         p.put(b.blocks[i][..n], b.poses[i], shadow)
     }
 }
