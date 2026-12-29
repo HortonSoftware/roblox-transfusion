@@ -1,0 +1,10 @@
+.x-shop .bay { height:400px }
+.x-shop .counter { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 3ch; margin:1.2em 0 1.8em }
+.x-shop .counter p { color:var(--try) }
+.x-shop .counter strong { display:block; font-weight:400; color:#fff }
+.x-shop .counter .buy { margin-top:.35em }
+.x-shop .buy[aria-disabled=true] { color:var(--hot) }
+@media (max-width:640px) {
+  .x-shop .bay { height:300px }
+  .x-shop .counter { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1em 2ch } .x-shop .counter > :first-child { grid-column:1/-1; display:flex; gap:1ch }
+}

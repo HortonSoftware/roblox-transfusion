@@ -1,0 +1,156 @@
+/// Asks that say no. The visitor walks Ada about the shop of the gym and buys; every no comes out of one line of the function, and that
+/// line lights up. What plays is the gym's own code in the stand-in for Roblox, with a server and a line between.
+namespace site
+
+pub fn shop_rail(mut v: web.View<web.NoMsg>) {
+    words(mut v, "asks that say no", ["an ask is what a player wants. it can say no, in words.", "the button shows the words. the server runs the same function before anything changes."])
+    source(mut v, "games/gym/shop.blood", 18)
+}
+
+@derive(Copy, Eq, Show)
+pub enum ShopMsg { Tab(u32), Key, Walk, Near, Buy(u32), Mission }
+
+pub struct ShopState {
+    pub sheet: Sheet
+    cast: Cast
+    a: arena.Arena
+    /// Steps that the page's clock owes the game.
+    owed: f32
+    pub at: u32
+    /// Which of the two goods the visitor looks at, and what the two buttons say; "" when it can be bought.
+    item: u32
+    why: [str; 2]
+    credits: str
+    /// A mission is on.
+    fight: bool
+    /// How many seconds ago something was bought, or a cheat was turned away.
+    bought: f32
+    cheated: str
+}
+
+/// The shop's terminal in the gym, and where one has to stand to buy.
+const TERMINAL: press.V3 = press.V3 { x: -100.0, z: -30.0 }
+const GOODS: [str; 2] = ["Power", "Coolant"]
+const GOODS_AS: [str; 2] = ["Power fists, 150", "Coolant, 80"]
+
+pub fn shop_new(_init: str) -> ShopState {
+    let s = ShopState {
+        sheet: Sheet.new(".x-shop .bay"), cast: Cast.new(), a: shop_hall(), owed: 0.0, at: 0, item: 0, why: ["", ""], credits: "", fight: false, bought: 99.0, cheated: ""
+    }
+    shop_begin(mut s)
+    s
+}
+/// The gym as the builder left it, and a mission in it, which is off.
+priv fn shop_hall() -> arena.Arena {
+    let head = "Workspace :AuthorityMode=\"Server\"\n"
+    arena.open_as(.Gym, play.gym().replace(head, "$head  Mission Configuration #Mission Reward=100\n"), 1, 7)
+}
+/// The visitor stands a few steps from the terminal and has 200 credits.
+priv fn shop_begin(mut s: ShopState) {
+    s.a = shop_hall()
+    s.fight = false; s.bought = 99.0; s.cheated = ""
+    for _ in 0u32..30u32 { s.a.step() }
+    s.a.go(0, -82.0, -18.0)
+    for _ in 0u32..500u32 { s.a.step() }
+    let _ = s.a.type_in("Players.You", "Credits", .Num(200.0))
+    for _ in 0u32..10u32 { s.a.step() }
+    let _ = shop_read(mut s)
+}
+/// Looks at what the buttons say now; true when that is something else than before.
+priv fn shop_read(mut s: ShopState) -> bool {
+    let now: [str; 2] = [s.a.why_not(0, "BuyPower"), s.a.why_not(0, "BuyCoolant")]
+    let credits = ""
+    for (key, val) in s.a.safe(0).here { if key == "Credits" && val is .Num(n) { credits = "${n.to_u32()}" } }
+    if now[0] == s.why[0] && now[1] == s.why[1] && credits == s.credits { return false }
+    s.why = move now
+    s.credits = move credits
+    true
+}
+
+/// The line of the function that speaks: the one with the words of the no, or the two that take the credits.
+priv fn shop_line(s: ShopState, line: str, why: str) -> bool {
+    if why == "" { return s.bought < 2.0 && (line.contains("credits -=") || line.contains("owns.add")) }
+    line.contains(if why.starts_with("You need") { "You need" } else { "\"$why\"" })
+}
+
+pub fn shop_draw(s: ShopState, mut v: web.View<ShopMsg>) {
+    let why = s.why[s.item.to_u64()].clone()
+    v.div { v =>
+        v.class("top")
+        tabs(mut v, "shop", "The shop", ["shop", "a cheat"], s.at, { i => ShopMsg.Tab(i) }, .Key)
+        act(mut v, if s.fight { "end the mission" } else { "start a mission" }, .Mission)
+    }
+    panel(mut v, "shop", s.at) { v =>
+        one_of(mut v, s.at, 2) { v, i =>
+            if i == 0 { try_line(mut v, "you are the red one, with 200 credits. the ring is as far as the terminal reaches.", "press the floor, then buy.") }
+            else { try_line(mut v, "a changed game sends the ask from anywhere. only its name can be sent.", "send it anyway.") }
+        }
+        sheet_with(mut v, "bay", "The shop of the gym from above, and you in it") { v => v.button { v => v.type_attr("button"); v.class("floor"); v.aria_label("Walk to the terminal"); v.on_pointer_down(.Walk); v.on_keydown(.Near) } }
+        v.div { v =>
+            v.class("counter"); v.aria("live", "polite")
+            v.p { v => v.text("credits"); v.strong { v => v.text(s.credits) } }
+            for i in 0u32..2u32 {
+                let (no, name) = (s.why[i.to_u64()].clone(), GOODS_AS[i.to_u64()].clone())
+                v.p { v =>
+                    v.text(name)
+                    v.strong { v => v.button { v =>
+                        v.type_attr("button")
+                        v.class(if s.at == 0 && no != "" { "buy" } else { "buy stamp" })
+                        if s.at == 0 && no != "" { v.aria("disabled", "true") }
+                        v.on_click(ShopMsg.Buy(i))
+                        v.text(if s.at == 1 { "send it" } else if no == "" { "buy" } else { no })
+                    } }
+                }
+            }
+        }
+        code(mut v, SHOP_BUY, .Blood, "No") { i => shop_line(s, SHOP_BUY.split("\n")[i.to_u64()], if s.at == 1 { s.cheated.clone() } else { why.clone() }) }
+    }
+}
+
+pub fn shop_init(mut s: ShopState, mut cmds: web.Cmds<ShopMsg>) { s.sheet.begin(mut cmds) }
+
+pub fn shop_on(mut s: ShopState, move msg: ShopMsg, ev: web.Event, mut cmds: web.Cmds<ShopMsg>) -> bool {
+    match msg {
+        .Tab(i) => { if i == s.at { return false }; s.at = i; s.cheated = "" }
+        .Key => { let to = tab_key("shop", ev, s.at, 2, mut cmds); if to == s.at { return false }; s.at = to; s.cheated = "" }
+        .Walk => {
+            if s.sheet.floor(ev) is .Some(p) { s.a.go(0, p.x.to_f64(), p.z.to_f64()) }
+            if !s.sheet.calm() { return false }
+        }
+        // By keyboard: to the terminal.
+        .Near => match web.KeyEvent.parse(ev.value).key { "Enter" | " " => { cmds.prevent_default(); s.a.go(0, -96.0, -22.0) }, _ => return false }
+        .Buy(i) => {
+            s.item = i
+            if s.at == 1 {
+                // The ask goes to the server from wherever she stands. What the function says there is what the button would have said.
+                s.cheated = s.why[i.to_u64()].clone()
+                s.a.forge(0, "Buy${GOODS[i.to_u64()]}")
+                if s.cheated == "" { s.bought = 0.0 }
+            } else if s.a.click(0, "Buy${GOODS[i.to_u64()]}") == "" { s.bought = 0.0 }
+        }
+        .Mission => { s.fight = !s.fight; let _ = s.a.type_in("Workspace.Mission", "Act", .Text(if s.fight { "Fight" } else { "Calm" })) }
+    }
+    // Whoever wants no motion sees how it ends.
+    if s.sheet.calm() { for _ in 0u32..400u32 { s.a.step() }; let _ = shop_read(mut s) }
+    s.sheet.wake(mut cmds)
+    true
+}
+
+pub fn shop_notify(mut s: ShopState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<ShopMsg>) -> bool {
+    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return false }
+    s.owed += dt * 60.0
+    while s.owed >= 1.0 { s.a.step(); s.owed -= 1.0 }
+    let was = s.bought < 2.0
+    s.bought += dt
+    let l = s.a.look(0)
+    s.cast.walk(l, dt)
+    let eye = s.sheet.fit(press.Eye { at: press.v3(-64.0, 30.0, 14.0), look: press.v3(-92.0, 1.0, -21.0), fov: 40.0, clear: 60.0, dark: 190.0 }, 46.0)
+    s.sheet.ink.begin(eye)
+    s.sheet.ink.hall_floor()
+    // The ring turns red as soon as she stands in it.
+    s.sheet.ink.ring(TERMINAL, 12.0, 0.3, if on_floor(l.at).sub(TERMINAL).length() < 12.0 { .Red } else { .Paper })
+    s.cast.hall(mut s.sheet.ink, l, false)
+    s.cast.put(mut s.sheet.ink, l)
+    s.sheet.show(mut cmds)
+    shop_read(mut s) || was != (s.bought < 2.0)
+}

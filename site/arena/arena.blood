@@ -26,8 +26,10 @@ pub struct Arena {
 const NAMES: str = "You Ben Cleo Dora"
 
 /// Opens a place, with so many players on their way into it. `hz`: steps a second; Roblox does 60, the framework's tests 20.
-pub fn open(hall: Hall, players: u32, seed: u64, hz: u32 = 60) -> Arena {
-    let stage = Stage.open<World>(hall.text(), Net {}, seed)
+pub fn open(hall: Hall, players: u32, seed: u64, hz: u32 = 60) -> Arena { open_as(hall, hall.text(), players, seed, hz) }
+/// The same with a place that somebody has changed a little: `text` is what `hall.text()` gives, with a line more or less.
+pub fn open_as(hall: Hall, text: str, players: u32, seed: u64, hz: u32 = 60) -> Arena {
+    let stage = Stage.open<World>(text, Net {}, seed)
     stage.hz = if hz == 0 { 60 } else { hz }
     let a = Arena { stage, hall, players: [] }
     let names = NAMES.split(" ")
@@ -102,6 +104,10 @@ pub fn Arena.click(mut a: Arena, who: u64, ask: str) -> str {
     let why = a.stage.refuses(p, 0, ask)
     if why == "" { a.stage.devices[p].wish.new.push(ask.clone()) }
     why
+}
+/// Why nothing would come of an ask now, "" when something would, whether or not a screen offers it at the moment: `BuyPower`, `Boost`.
+pub fn Arena.why_not(a: Arena, who: u64, ask: str) -> str {
+    if a.device(who) is .Some(p) { a.stage.refuses(p, 0, ask) } else { "You are not in the place yet" }
 }
 /// Uses the prompt on a thing, by the thing's number. The answer is what the player reads instead when it cannot be used.
 pub fn Arena.use(mut a: Arena, who: u64, thing: u64) -> str {

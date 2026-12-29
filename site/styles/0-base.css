@@ -91,6 +91,7 @@ main { padding-top:22px }
 .stamp::before, .code mark::before { --i:var(--red); content:""; position:absolute; z-index:-1; border-radius:2px; background:linear-gradient(var(--i),var(--i)) 0 3px/100% calc(100% - 3px) no-repeat border-box, linear-gradient(90deg,transparent 20%,var(--i) 20% 80%,transparent 80%) 0 0/calc(1ch + .04em) 5px repeat-x content-box content-box }
 .stamp::before { inset:-4px 0 -1px; padding:0 .5ch; filter:url(#stamp-1) }
 .stamp:nth-of-type(4n+2)::before { filter:url(#stamp-2) } .stamp:nth-of-type(4n+3)::before { filter:url(#stamp-3) } .stamp:nth-of-type(4n+4)::before { filter:url(#stamp-4) }
+button.stamp::after, .act::after { content:""; position:absolute; inset:-8px } .act { position:relative } /* as large as a finger wants it */
 :is(a,button).stamp:hover::before { --i:var(--red-lit) } :is(a,button).stamp:active { translate:0 2px } :is(a,button).stamp:active::before { --i:var(--red-deep) }
 
 /* ---------- code: no box, the page's own size, one stamp a block. Lines that are not lit step back while one is ---------- */
@@ -105,6 +106,7 @@ main { padding-top:22px }
 /* ---------- a picture in three inks: the box says how big it is ---------- */
 .sheet-of { position:relative; overflow:hidden }
 .sheet-of canvas { position:absolute; inset:0; width:100%; height:100% }
+.sheet-of .floor { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; touch-action:manipulation }
 .pin { position:absolute; left:0; top:0; translate:-999px -999px; transform:translate(-50%,-100%); white-space:nowrap; pointer-events:none }
 
 /* ---------- all states in one place: the tallest makes the room ---------- */

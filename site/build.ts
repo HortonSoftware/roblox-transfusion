@@ -20,7 +20,7 @@ const only = given("--only")?.split(","), dev = args.includes("--dev"), checking
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 const read = (f: string) => readFileSync(f, "utf8").replace(/\r/g, "")
 /** A text of Blood. */
-export const text = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "\\$").replace(/\t/g, "\\t").replace(/\n/g, "\\n")}"`
+export const text = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\$/g, "$$$$").replace(/\t/g, "\\t").replace(/\n/g, "\\n")}"`
 
 /** Writes only what differs, so that Blood sees at once what is new. */
 const put = (file: string, now: string | Uint8Array) => {
@@ -217,7 +217,7 @@ async function main() {
       ...(mine.length ? { "slots.blood": register(mine.map(i => i.name)) } : {}),
       "samples.blood": `/// Written by build.ts: code of this repo that the page shows, cut out of the files it stands in, and what lies in data/.\nnamespace site\n\n${Object.entries(cut).map(([n, s]) => `/// ${s.file}:${s.line}\npub const ${n.toUpperCase()}: str = ${text(s.text)}`).join("\n")}\n\n${data.map(([n, s]) => `pub const DATA_${n.toUpperCase()}: str = ${text(s)}`).join("\n")}\n`,
       "package.blood": `Package {\n    name: "site", src: ".", entry: "site.root", caps: [], test_caps: []\n    deps: [${[dep("web", ""), dep("place"), dep("stage"), dep(game), dep("press"), ...(arena ? [dep("arena")] : [])].join(", ")}]\n    ffi: Ffi { symbols: ["bw_*"] }\n}\n`,
-    }, f => { const n = f.replace(/(_\w+)?\.blood$/, ""); return !all.has(n) || names.includes(n) })
+    }, f => { const n = f.replace(/(_\w+)?\.blood$/, ""); return f === "cast.blood" ? !!arena : !all.has(n) || names.includes(n) })
     same("", `${ws}/bands`, {
       "main.blood": writer(here, mine),
       "package.blood": `Package {\n    name: "bands", src: ".", entry: "bands.main", caps: [.Fs, .Stdio, .Env], test_caps: []\n    deps: [${[dep("web", ""), dep("site", "")].join(", ")}]\n}\n`,
