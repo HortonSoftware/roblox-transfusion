@@ -33,7 +33,10 @@ priv fn NameWall.print(mut n: NameWall, name: str) {
         let wave = if name == "name-wave" { std.f32.exp(-(far - 3.0) * (far - 3.0) / 3.0) } else { 0.0 }
         let hops = if name == "name-hop" { std.f32.max(0.0, 1.0 - std.f32.abs(b.col + b.row * 1.5 - 4.5) * 0.4) } else { 0.0 }
         let near = name == "name-hop" && b.row == 0.0 && b.col == 9.0
-        now.push(bricks.Brick { up: 0.27 * hops, roll: 0.045 * hops * (if b.col % 2.0 == 0.0 { 1.0 } else { -1.0 }), out: if near { 0.32 } else { 0.0 }, level: if name == "name-empty" { 0.0 } else { bricks.REST + (1.0 - bricks.REST) * wave }, hot: wave, ..b })
+        let (roll, level) = (if b.col % 2.0 == 0.0 { 0.045f32 } else { -0.045 }, if name == "name-empty" { 0.0 } else { bricks.REST })
+        now.push(bricks.Brick {
+            up: 0.27 * hops, roll: roll * hops, out: if near { 0.32 } else { 0.0 }, level: level + (1.0 - level) * wave, hot: wave, ..b
+        })
     }
     n.wall.draw(now, bricks.gaze(n.phone, 0.0, 0.0))
     n.wall.hang(mut n.bag, bricks.Hang {}, n.phone, 0.0)

@@ -93,7 +93,8 @@ priv fn bag_at(x: f32, y: f32) -> (u8, f32, f32) {
         let sun = std.f32.max(0.0, press.v3(-gx, -gy, 1.0).unit().dot(press.v3(-0.55, -0.6, 0.6).unit()))
         let fold = noise(x / 34.0 + 3.0, y / 90.0) * 0.5 + noise(x / 11.0, y / 40.0) * 0.25
         let glint = bell((x - POUCH_X - 21.0) / 3.2) * smooth((y - POUCH_Y - 26.0) / 34.0) * smooth((POUCH_END - 26.0 - y) / 44.0)
-        return (FILM, 0.03 + 0.3 * std.f32.pow(sun, 2.2) * (0.4 + fold * 1.3) + 0.55 * glint, 0.12 + 0.62 * std.f32.pow(sun, 1.3) * (0.7 + fold) + 0.75 * glint)
+        let (dry, wet) = (0.3 * std.f32.pow(sun, 2.2) * (0.4 + fold * 1.3), 0.62 * std.f32.pow(sun, 1.3) * (0.7 + fold))
+        return (FILM, 0.03 + dry + 0.55 * glint, 0.12 + wet + 0.75 * glint)
     }
     // Three ports, and out of the middle one the line.
     let below = y - POUCH_END

@@ -162,7 +162,10 @@ priv fn Wall.put_still(mut s: Wall, b: Brick) {
         s.out.copy_from_slice(from * 4, s.plain, from * 4, many * 4)
         let far = s.far.view_of()[from..from + many]
         if b.hot > 0.0 {
-            for n in from..from + many { s.out[n * 4] = std.num.min(255u32, (s.plain[n * 4].to_u32() * dim + s.near[n].to_u32() * glow) >> 8).to_u8() }
+            for n in from..from + many {
+                let ink = (s.plain[n * 4].to_u32() * dim + s.near[n].to_u32() * glow) >> 8
+                s.out[n * 4] = std.num.min(255u32, ink).to_u8()
+            }
         }
         // The long lamps cross this row only here.
         let first = band(kx + tilt.0, ky + tilt.1, g)
@@ -175,7 +178,8 @@ priv fn Wall.put_still(mut s: Wall, b: Brick) {
         for n in 0..many {
             if far[n] <= 0.0 { continue }
             let along = n.to_f32()
-            print(mut s.out, (from + n) * 4, r, c0 + n, into(s.fields[i], b, lamp, x + along * s.dot - b.col, v, kx + along * step, ky, s.dot, far[n]))
+            let hit = into(s.fields[i], b, lamp, x + along * s.dot - b.col, v, kx + along * step, ky, s.dot, far[n])
+            print(mut s.out, (from + n) * 4, r, c0 + n, hit)
         }
     }
 }
@@ -303,7 +307,8 @@ priv fn into(f: Field, b: Brick, lamp: f32, u: f32, v: f32, kx: f32, ky: f32, do
         if deep < dot * 1.2 { return Hit { ink: 1.0, white: if b.hot > 0.3 || (u > 0.3 && u < 0.46) { 1.0 } else { 0.0 } } }
         let round = ramp(far, 0.0, 0.07)
         let still = 0.3 + 0.22 * round
-        return Hit { ink: still + (0.86 + 0.4 * round - still) * b.hot, white: if b.hot > 0.4 && round > 0.8 { ramp(0.3 - deep, 0.0, 0.3) * 0.8 } else { 0.0 } }
+        let white = if b.hot > 0.4 && round > 0.8 { ramp(0.3 - deep, 0.0, 0.3) * 0.8 } else { 0.0 }
+        return Hit { ink: still + (0.86 + 0.4 * round - still) * b.hot, white }
     }
     let short = 1.0 / std.f32.sqrt(kx * kx + ky * ky)
     let d = far * short
@@ -350,7 +355,8 @@ priv fn behind(lamp: f32, free: Free, u: f32, v: f32, kx: f32, ky: f32, dot: f32
                 let (x, z) = ((u + kx * to - 0.5) / STUD, (to - half) / STUD)
                 let round = x * x + z * z
                 // The lid is flat, and mirrors the light in an arc along its rim.
-                if to > 0.0 && round < 1.0 { return .Some(Hit { ink: (0.88 - 0.16 * x - 0.1 * z) * lamp, white: if round > 0.55 && round < 0.76 && x * 0.8 + z * 0.6 < -0.6 { 1.0 } else { 0.0 } }) }
+                let arc = round > 0.55 && round < 0.76 && x * 0.8 + z * 0.6 < -0.6
+                if to > 0.0 && round < 1.0 { return .Some(Hit { ink: (0.88 - 0.16 * x - 0.1 * z) * lamp, white: if arc { 1.0 } else { 0.0 } }) }
             }
         }
         let d = (HIGH - v) / ky
@@ -400,7 +406,8 @@ priv fn Wall.mirror(mut s: Wall) {
 /// How many bricks lie side by side, and from where one looks at them; `x` and `y` say how far the pointer is from the middle, -0.5 to 0.5.
 pub fn across(narrow: bool) -> f32 { if narrow { 6.0 } else { 11.0 } }
 pub fn gaze(narrow: bool, x: f32, y: f32) -> Gaze {
-    if narrow { Gaze { x: 4.2 + x * 2.0, y: 7.6 - y * 1.6, shine: -0.19 + x * 0.3 } } else { Gaze { x: 7.4 + x * 3.4, y: 6.6 - y * 1.8, shine: x * 0.35 } }
+    if narrow { return Gaze { x: 4.2 + x * 2.0, y: 7.6 - y * 1.6, shine: -0.19 + x * 0.3 } }
+    Gaze { x: 7.4 + x * 3.4, y: 6.6 - y * 1.8, shine: x * 0.35 }
 }
 /// So much blood stands in a letter while nothing runs.
 pub const REST: f32 = 0.12

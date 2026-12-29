@@ -40,7 +40,10 @@ pub struct Toy {
 }
 
 pub fn Toy.new() -> Toy {
-    Toy { wall: bricks.Wall.new(), bag: bricks.Bag.new(), all: [], narrow: false, size: 0.0, high: 0.0, cells: (0, 0), wave: 99.0, over: .None, aim: (0.5, 0.5), look: (Spring { x: 0.5 }, Spring { x: 0.5 }), begun: false }
+    Toy {
+        wall: bricks.Wall.new(), bag: bricks.Bag.new(), all: [], narrow: false, size: 0.0, high: 0.0, cells: (0, 0)
+        wave: 99.0, over: .None, aim: (0.5, 0.5), look: (Spring { x: 0.5 }, Spring { x: 0.5 }), begun: false
+    }
 }
 
 /// Puts the bricks where a picture of so many pixels, `cols` times `rows` cells, has room for them.
@@ -54,7 +57,9 @@ pub fn Toy.lay(mut t: Toy, w: f32, h: f32, cols: u64, rows: u64) {
     t.all.clear()
     let plug = bricks.plug(narrow)
     t.wall.lay(cols, rows, cols.to_f32() * PITCH / t.size, bricks.name(narrow))
-    for b in bricks.name(narrow) { t.all.push(ToyBrick { b: bricks.Brick { level: bricks.REST, ..b }, far: std.f32.abs(b.col - plug) + b.row * 1.5 }) }
+    for b in bricks.name(narrow) {
+        t.all.push(ToyBrick { b: bricks.Brick { level: bricks.REST, ..b }, far: std.f32.abs(b.col - plug) + b.row * 1.5 })
+    }
 }
 /// How large a pixel of the bag is on the page.
 pub fn Toy.bag_pixel(t: Toy) -> f32 { bricks.bag_pixel(t.narrow) * t.size }
@@ -131,7 +136,10 @@ pub fn Toy.step(mut t: Toy, dt: f32) -> bool {
 }
 /// For whoever wants nothing to move: all of it where it ends.
 pub fn Toy.rest(mut t: Toy) {
-    for i in 0..t.all.len() { let q = t.all[i]; t.all[i] = ToyBrick { b: bricks.Brick { letter: q.b.letter, col: q.b.col, row: q.b.row, level: bricks.REST }, far: q.far } }
+    for i in 0..t.all.len() {
+        let q = t.all[i]
+        t.all[i] = ToyBrick { b: bricks.Brick { letter: q.b.letter, col: q.b.col, row: q.b.row, level: bricks.REST }, far: q.far }
+    }
     t.look = (Spring { x: 0.5 }, Spring { x: 0.5 })
     t.wave = 99.0
 }

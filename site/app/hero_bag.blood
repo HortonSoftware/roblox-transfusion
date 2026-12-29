@@ -17,7 +17,10 @@ pub struct Bag {
     priv swing: Spring
     priv lean: Spring
 }
-pub fn Bag.new() -> Bag { Bag { hang: bricks.Hang {}, held: false, near: false, took: 0.0, pull: 0.0, still_held: 0.0, give: Spring {}, swing: Spring {}, lean: Spring {} } }
+pub fn Bag.new() -> Bag {
+    let still = Spring {}
+    Bag { hang: bricks.Hang {}, held: false, near: false, took: 0.0, pull: 0.0, still_held: 0.0, give: still, swing: still, lean: still }
+}
 
 /// The pointer brushes it, from the left or from the right.
 pub fn Bag.brush(mut b: Bag, x: f32) { b.near = true; b.swing.v += if x < bricks.POUCH_MID { 26.0 } else { -26.0 } }

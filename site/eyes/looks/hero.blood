@@ -1,4 +1,5 @@
-/// Reads the name, looks at the top in windows of many sizes, takes both commands, presses the bricks and the bag, and reads on until the level falls.
+/// Reads the name, looks at the top in windows of many sizes, takes both commands, presses the bricks and the bag, and reads on until the
+/// level falls.
 namespace look.hero
 
 const BAG: str = ".x-hero .squeeze"
@@ -31,9 +32,14 @@ priv fn fits(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
                 const bad = [], all = s => [...document.querySelectorAll(".x-hero " + s)], box = e => e.getBoundingClientRect()
                 const parts = [".bricks", ".about", ".start"].map(s => [s, box(all(s)[0])])
                 for (const [s, r] of parts) if (r.left < 0 || r.right > innerWidth) bad.push(s + " is cut off")
-                for (const [s, a] of parts) for (const [u, b] of parts) if (s < u && a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1) bad.push(s + " and " + u + " overlap")
-                for (const e of all(":is(.squeeze, .key, .keys .red, .box, [role=tab])")) if (Math.min(box(e).width, box(e).height) < 40 && e.checkVisibility({ visibilityProperty: true })) bad.push(e.className + e.id + " is only " + Math.round(box(e).width) + " x " + Math.round(box(e).height))
-                if (innerWidth >= 1366 && box(all(".keys")[0]).bottom + scrollY > innerHeight) bad.push("the keys end at " + Math.round(box(all(".keys")[0]).bottom + scrollY))
+                const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1
+                for (const [s, a] of parts) for (const [u, b] of parts) if (s < u && meet(a, b)) bad.push(s + " and " + u + " overlap")
+                for (const e of all(":is(.squeeze, .key, .keys .red, .box, [role=tab])")) {
+                    const { width, height } = box(e)
+                    if (Math.min(width, height) < 40 && e.checkVisibility({ visibilityProperty: true })) bad.push(e.className + e.id + " is only " + width + " x " + height)
+                }
+                const end = box(all(".keys")[0]).bottom + scrollY
+                if (innerWidth >= 1366 && end > innerHeight) bad.push("the keys end at " + end)
                 if (document.documentElement.scrollWidth > innerWidth) bad.push("the page is wider than the window")
                 return bad
             })()
