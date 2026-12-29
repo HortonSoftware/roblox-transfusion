@@ -6,9 +6,9 @@ framework, before anything is built on it. `src/ground/init.luau` is the trial, 
 `bun save.ts NAME` takes the newest run out of the session's log and prints it as a table.
 
 All runs: 29 December 2026, real Roblox (a hidden copy of the place "Blood Proof"), `AuthorityMode = Server`, the step at 60 Hz,
-one player in one Studio process, on a busy PC. The slow lines are Studio's own imitation, with Roblox's presets: "4G" is 100 ms
-there and back with up to 50 ms jitter and half a percent lost, "3G" is 330 ms with up to 160 ms jitter. **Not tried here: two
-players, a real phone, a real server.**
+one player in one Studio process (two in the last part), on a busy PC. The slow lines are Studio's own imitation, with Roblox's presets: "4G" is 100 ms
+there and back with up to 50 ms jitter and half a percent lost, "3G" is 330 ms with up to 160 ms jitter. **Not tried here: a real
+phone, a real server.**
 
 ## What was asked, and what came out
 
@@ -62,7 +62,25 @@ assume that what it does not guess arrives whole.
 
 **Health, seat and place after a wreck** come back in the same or the next few frames (0.56 s on 4G, 0.86 to 0.91 s on 3G after the order was sent).
 
+**Two players on one server, who run at each other** (two machines with a pilot each, 11 s a run, the worse of the two devices):
+
+| | Put back | Steps played again | Farthest | Over 1 stud |
+|---|---|---|---|---|
+| no delay, they bump, Roblox guesses the other one | 123 | 530 | 3.3 | 13 |
+| 4G, they bump, Roblox guesses the other one | 203 | 2,348 | 6.8 | 18 |
+| 4G, they bump, the other one is only shown | 72 | 838 | 3.0 | 6 |
+| 4G, they go through each other, Roblox guesses the other one | 187 | 2,162 | 0.2 (once 3.0, when the PC stood still for 98 ms) | 0 (1) |
+| **4G, they go through each other, the other one is only shown** | 12 | 138 | 0.4 | 0 |
+
+What one player alone does not show: Roblox guesses every loose part near a player by itself, also the machine of another player,
+whose keys it does not know. That costs a device fifteen times the steps and is wrong more often. So everything that a device does not
+run ahead with its rule gets `PredictionMode.Off`. It has to be set on the parts: on the `Model` alone it changes nothing for the part
+that carries the rest (the seat stayed `Predicted`).
+
+Moving many parts at once with `workspace:BulkMoveTo` works inside a step, on the server and on a device, for fast and for loose parts.
+
 ## Verdict
 
 The ground holds, on three conditions that the framework must keep by itself, so that nobody who writes a game has to know them: the two
-rules above, and that guessed things only bump into guessed things.
+rules above; that a device guesses only what it runs ahead with its rule; and that what it guesses only bumps into what it guesses too. Two
+players' machines therefore go through each other. Open: a real phone.

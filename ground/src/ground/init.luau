@@ -231,7 +231,10 @@ local function serve()
 			if arg.crowd and #crowd == 0 then hatch(workspace.World, 200) end
 			local g = if arg.bump == false then "Crowd" else "Guessed"
 			workspace.World.Mech2.Body.CollisionGroup, workspace.World.Mech2.Seat.CollisionGroup = g, g
-			if not arg.ram then workspace.World.Mech2.Body.AssemblyLinearVelocity = Vector3.zero; workspace.World.Mech2.Body.CFrame = CFrame.new(HOME[2]) end
+			-- With two pilots the second one sits on it and must pass through the first one as well.
+			local second = workspace.World.Mech2.Seat.Occupant
+			if second then for _, p in second.Parent:GetDescendants() do if p:IsA("BasePart") then p.CollisionGroup = g end end end
+			if not arg.ram and not arg.pair then workspace.World.Mech2.Body.AssemblyLinearVelocity = Vector3.zero; workspace.World.Mech2.Body.CFrame = CFrame.new(HOME[2]) end
 			PhysicsService:CollisionGroupSetCollidable("Crowd", "Crowd", rules.bump)
 			PhysicsService:CollisionGroupSetCollidable("Crowd", "Guessed", rules.bump)
 		elseif what == "home" then wreck = nil; put(i); if not m.Seat.Occupant then m.Seat:Sit(player.Character.Humanoid) end
@@ -369,6 +372,27 @@ local function device()
 		results[#results + 1] = { name = "honest", set = set, seen = seen(), server = tell:InvokeServer("cost"), kaiju = RunService:GetPredictionStatus(w.Mech2.Body.AssemblyRootPart).Name }
 		rules.ram = false
 	end
+	-- Two players on one server: each runs at the other half of the time, and each device looks at its own machine.
+	local function pair(seconds, set)
+		set.touch, set.second, set.pair = set.touch or "model", set.second ~= false, true
+		tell:InvokeServer("set", set); tell:InvokeServer("home"); task.wait(1.1)
+		tell:InvokeServer("cost"); fresh()
+		local other = if model.Name == "Mech1" then w.Mech2.Body else w.Mech1.Body
+		local random, from, turn, boosted, nearest, met = Random.new(if model.Name == "Mech1" then 7 else 8), os.clock(), 0, 0, math.huge, 0
+		while os.clock() - from < seconds do
+			local t, d = os.clock() - from, other.Position - mine.Position
+			if t >= turn then
+				turn = t + random:NextNumber(0.3, 0.9)
+				local a, at = random:NextNumber(0, 2 * math.pi), Vector2.new(d.X, -d.Z)
+				stick:Fire(if random:NextNumber() < 0.6 and at.Magnitude > 0.1 then at.Unit else Vector2.new(math.cos(a), math.sin(a)))
+			end
+			if t >= boosted + 3.4 then boosted = t; task.spawn(tap) end
+			nearest = math.min(nearest, d.Magnitude); if d.Magnitude < 7 then met += 1 end
+			task.wait()
+		end
+		stick:Fire(Vector2.zero)
+		results[#results + 1] = { name = "pair", set = set, seen = seen(), server = tell:InvokeServer("cost"), nearest = nearest, frames_near = met, mine = model.Name, statuses = M.statuses() }
+	end
 	-- The other zero: Roblox's own character walks the same turns, without anything of ours.
 	local function walk(seconds, set)
 		tell:InvokeServer("set", set); tell:InvokeServer("stand"); task.wait(1.1)
@@ -406,6 +430,7 @@ local function device()
 						if one.kind == "honest" then honest(one.seconds, one.set or {})
 						elseif one.kind == "still" then still(one.seconds, one.set or {})
 						elseif one.kind == "walk" then walk(one.seconds, one.set or {})
+						elseif one.kind == "pair" then pair(one.seconds, one.set or {})
 						else
 							local a, set = acts[one.kind], {}
 							for k, v in a[1] do set[k] = v end
