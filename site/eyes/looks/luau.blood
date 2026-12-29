@@ -21,56 +21,63 @@ priv fn line_at(at: str) -> str needs { std.sys.Fs } fails { eyes.Stop } {
     lines[n - 1].trim()
 }
 
+/// A tab, where its lines came from, and the statement that is lit in its picture.
+priv struct Tab { name: str, from: Vec<Row>, best: u64 }
+
 pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     let told: Told = eyes.data("site/data/luau.json")?
+    let boost = rows(told.boost)?
+    boost.append_move(rows(told.drive)?)
+    let tabs = [
+        Tab { name: "buy", from: rows(told.buy)?, best: 5 }, Tab { name: "boost", from: boost, best: 2 }
+        Tab { name: "hunt", from: rows(told.hunt)?, best: 6 }
+    ]
     p.until("(document.querySelector('.x-luau .now .thread path').getAttribute('d') ?? '').length > 20")?
     p.picture("", "#luau")?
     let high = p.height("#luau")?
-    let boost = rows(told.boost)?
-    boost.append_move(rows(told.drive)?)
-    tab(mut p, 0, "buy", rows(told.buy)?, 5)?
-    p.equal(p.height("#luau")?, high, "the height of buy")
-    tab(mut p, 1, "boost", boost, 2)?
-    p.equal(p.height("#luau")?, high, "the height of boost")
-    tab(mut p, 2, "hunt", rows(told.hunt)?, 6)?
-    p.equal(p.height("#luau")?, high, "the height of hunt")
+    for i in 0..tabs.len() {
+        if i > 0 { p.click("#luau-tab-$i")? }
+        p.until("document.querySelector('#luau-tab-$i').getAttribute('aria-selected') === 'true'", 2000)?
+        lights_all(mut p, tabs[i])?
+        p.equal(p.height("#luau")?, high, "the height of ${tabs[i].name}")
+        p.run("${pairs("blood")}[${tabs[i].best}].click()")?
+        eyes.rest(250)
+        p.picture(tabs[i].name, "#luau")?
+    }
     goes_on(mut p)?
     if p.kind == .Desktop { points(mut p)? }
 }
-
+priv fn pairs(side: str) -> str { "document.querySelectorAll('.x-luau .now .$side .pair')" }
 /// What is lit on one side, `blood` or `luau`.
 priv fn lit(mut p: eyes.Page, side: str) -> Vec<str> needs { eyes.Here } fails { eyes.Stop } {
     p.eval("[...document.querySelectorAll('.x-luau .now .$side .ln.on')].map(l => l.textContent.trim())")?
 }
-priv fn pairs(side: str) -> str { "document.querySelectorAll('.x-luau .now .$side .pair')" }
 
-/// Lights every statement of the tab, from either side in turn, and holds what is lit against `from`. Statement `best` is for the picture.
-priv fn tab(mut p: eyes.Page, t: u64, name: str, from: Vec<Row>, best: u64) needs { eyes.Here } fails { eyes.Stop } {
-    if t > 0 { p.click("#luau-tab-$t")? }
-    p.until("document.querySelector('#luau-tab-$t').getAttribute('aria-selected') === 'true'", 2000)?
+/// Lights every statement of a tab, from either side in turn.
+priv fn lights_all(mut p: eyes.Page, tab: Tab) needs { eyes.Here } fails { eyes.Stop } {
     let many: u64 = p.eval("${pairs("blood")}.length")?
-    p.equal(p.eval<u64>("${pairs("luau")}.length")?, many, "statements of $name on both sides")
+    p.equal(p.eval<u64>("${pairs("luau")}.length")?, many, "statements of ${tab.name} on both sides")
     for i in 0..many {
         p.run("${pairs(if i % 2 == 0 { "blood" } else { "luau" })}[$i].click()")?
         eyes.rest(30)
         let blood = lit(mut p, "blood")?
         let luau = lit(mut p, "luau")?
-        p.equal(!blood.is_empty() && !luau.is_empty(), true, "something lit on both sides of $name $i")
-        for row in luau { belongs(mut p, name, row, blood, from) }
+        p.equal(!blood.is_empty() && !luau.is_empty(), true, "something lit on both sides of ${tab.name} $i")
+        for row in luau { belongs(mut p, tab, row, blood) }
     }
-    p.run("${pairs("blood")}[$best].click()")?
-    eyes.rest(250)
-    p.picture(name, "#luau")?
 }
 /// Notes a line of Luau that is lit beside other Blood than it came from.
-priv fn belongs(mut p: eyes.Page, name: str, row: str, blood: Vec<str>, from: Vec<Row>) {
+priv fn belongs(mut p: eyes.Page, tab: Tab, row: str, blood: Vec<str>) {
     let came: Vec<str> = []
-    for r in from { if r.luau == row { came.push(r.blood.clone()) } }
-    if came.is_empty() { p.wrong.push("$name: \"$row\" is not in luau.json") } else if !stands_apart(row) && !came.any({ c => blood.contains(c) }) {
-        p.wrong.push("$name: \"$row\" came from \"${came[0]}\", but \"${std.text.join(blood, " / ")}\" is lit")
+    for r in tab.from { if r.luau == row { came.push(r.blood.clone()) } }
+    if came.is_empty() {
+        p.wrong.push("${tab.name}: \"$row\" is not in luau.json")
+        return
     }
+    if may_differ(row) || came.any({ c => blood.contains(c) }) { return }
+    p.wrong.push("${tab.name}: \"$row\" came from \"${came[0]}\", but \"${std.text.join(blood, " / ")}\" is lit")
 }
-priv fn stands_apart(row: str) -> bool {
+priv fn may_differ(row: str) -> bool {
     for start in ["elseif", "end", "--- ", "local function", "function own"] { if row.starts_with(start) { return true } }
     row == "else"
 }

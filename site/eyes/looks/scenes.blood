@@ -100,7 +100,7 @@ priv struct Moment { line: str, words: Vec<str>, film: Vec<bool> }
 /// Both read the same; only Ada stands where the film is shown.
 priv fn both(line: str, film: bool = false) -> Moment { Moment { line: line.clone(), words: [line.clone(), line.clone()], film: [film, false] } }
 
-/// site/pages/content.md, exhibit 5, has the same table from the framework's own stand-in.
+/// Every line that it waited at, in its order, as the page wrote it down.
 priv fn went_so(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.until("__went.at(-1).line.includes('somebody begins it') && __went.at(-1).words[0] === ''")?
     let went: Vec<Moment> = p.eval("""

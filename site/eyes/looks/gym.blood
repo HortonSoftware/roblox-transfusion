@@ -39,7 +39,7 @@ priv fn fills(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     if alone { p.until("$LINE.includes('of the blood is in')")? }
     p.run("document.body.style.paddingBottom = '1800px'")?
     eyes.rest(1700)
-    let above = if p.kind == .Phone { "0" } else { "0.25" }
+    let above: f64 = if p.kind == .Phone { 0.0 } else { 0.25 }
     let top: f64 = p.eval("document.querySelector('#gym').getBoundingClientRect().top + scrollY - innerHeight * $above")?
     p.scroll(if alone { 30.0 } else { top })?
     eyes.rest(1600)
@@ -53,7 +53,9 @@ priv fn fills(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
             return [(a.x - b.x) / b.width, (a.y - b.y) / b.height]
         })()
         """)?
-    if inlet[0] <= 0.1 || inlet[0] >= 0.9 || inlet[1] <= 0.2 || inlet[1] >= 0.8 { p.wrong.push("the inlet stands at ${inlet[0]}, ${inlet[1]} of the picture") }
+    if inlet[0] <= 0.1 || inlet[0] >= 0.9 || inlet[1] <= 0.2 || inlet[1] >= 0.8 {
+        p.wrong.push("the inlet stands at ${inlet[0]}, ${inlet[1]} of the picture")
+    }
 }
 /// All of it.
 priv fn is_full(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {

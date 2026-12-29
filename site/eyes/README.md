@@ -53,6 +53,7 @@ wrong as well: a click on something that is not there, JavaScript that throws. T
 | `let l: Line = p.eval("({ stops: 4, off: 0 })")?` | several values at once: `priv struct Line { stops: u64, off: u64 }` with `@derive(std.Json)` above it. What it does not name is left out |
 | `p.run("document.querySelector('.floor').focus()")?` | JavaScript for what it does |
 | `p.text(".x-shop .said")?` | the text of an element, as one sees it |
+| `let high = p.height("#shop")?` | how high it stands, in whole pixels: an exhibit neither grows nor shrinks while one plays with it |
 | `p.spot(".squeeze", 0.2, 0.5)?` | where in the window it is, `x` and `y`; the numbers say where in it, from 0 to 1. It is scrolled into the window first |
 | `let told: Story = eyes.data("site/data/story.json")?` | a JSON file of the repo, into a struct with `@derive(std.Json)` |
 | `eyes.file("games/gym/shop.blood")?` | any other file of the repo, as text |

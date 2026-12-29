@@ -67,15 +67,15 @@ priv fn is_recorded(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     let changes: str = p.eval("(${run.changes}).toLocaleString('en-US')")?
     p.equal(count(mut p, CHANGES)?, changes, "changes in this run and in the recording")
     p.equal(count(mut p, LAW)?, "checked 600 times", "the law")
-    let told: Vec<str> = p.eval("[...document.querySelectorAll('.x-wild .log li')].map(l => l.innerText.replace(/\\s+/g, ''))")?
+    let told: Vec<str> = p.eval("[...document.querySelectorAll('.x-wild .log li')].map(l => l.innerText.replace(/\\s+/g, ' ').trim())")?
     for i in run.said.len() - 6..run.said.len() {
         let at = std.text.fmt_f64_fixed((run.said[i][0].as_f64() ?? 0.0) + 0.05, 2)
-        let line = "$at${(run.said[i][1].as_str() ?? "").replace(" ", "")}"
+        let line = "$at${run.said[i][1].as_str() ?? ""}"
         if !told.contains(line) { p.wrong.push("what happened last is ${std.text.join(told, " | ")}, without $line") }
     }
 }
 
-/// The same test with a cheat: the law holds for whoever asks a hundred times.
+/// The test with a cheat: a changed device asks for anything, from anywhere, and the same law is checked.
 priv fn cheats(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     eyes.say(count(mut p, CHANGES)?)
     p.click(".x-wild .keys .stamp")?

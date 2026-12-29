@@ -44,10 +44,8 @@ priv fn settles(kind: eyes.Kind, ms: u64) needs { std.sys.Clock } { eyes.rest(if
 priv fn plays_again(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.watch()?
     p.click(".x-why .next .stamp")?
-    if p.kind != .Calm {
-        eyes.rest(2800)
-        eyes.say(p.busy()?.told())
-    }
+    settles(p.kind, 2800)
+    eyes.say(p.busy()?.told())
     p.until("$ON === 0", 9000)?
     settles(p.kind, 1600)
     p.picture("played", "#why")?
