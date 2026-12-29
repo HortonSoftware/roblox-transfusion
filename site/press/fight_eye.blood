@@ -104,8 +104,8 @@ priv fn Fight.wants_eye(f: Fight, far: f32) -> Eye {
             // When it rears up one looks up at it.
             if beast.temper == .Roaring || beast.stomped > -0.6 && beast.stomped < 0.0 { low += 3.4; away += 3.0 }
             if tall { away *= 1.28; high *= 2.1 }
-            let (at, fov) = (m.add(Turn.spin(f.yaw).of(v3(sin * away, high, cos * away))), if tall { 54.0f32 } else { 46.0 })
-            Eye { at: inside(at), look: between(at, m, k, f.sees(fov), 26.0, low), fov, clear, dark, sun }
+            let (at, fov) = (inside(m.add(Turn.spin(f.yaw).of(v3(sin * away, high, cos * away)))), if tall { 54.0f32 } else { 46.0 })
+            Eye { at, look: between(at, m, k, f.sees(fov), 26.0, low), fov, clear, dark, sun }
         }
         .Film => {
             // In a narrow picture whoever stands behind the kaiju sees nothing but the kaiju.
@@ -122,8 +122,8 @@ priv fn Fight.wants_eye(f: Fight, far: f32) -> Eye {
                 back += 2.0
             }
             let way = Turn.spin(f.yaw).of(v3(sin * back, if tall { s.high * 1.6 } else { s.high }, if beast { -cos * back } else { cos * back }))
-            let at = (if beast { k } else { m }).add(way)
-            Eye { at: inside(at), look: between(at, m, k, sees, back, 6.8), fov, clear, dark, sun }
+            let at = inside((if beast { k } else { m }).add(way))
+            Eye { at, look: between(at, m, k, sees, back, 6.8), fov, clear, dark, sun }
         }
     }
 }
@@ -134,7 +134,7 @@ priv fn Fight.sees(f: Fight, fov: f32) -> f32 { 2.0 * std.f32.atan2(std.f32.tan(
 priv fn between(at: V3, m: V3, k: V3, sees: f32, away: f32, high: f32) -> V3 {
     let (mech, kaiju) = (std.f32.atan2(at.x - m.x, at.z - m.z), std.f32.atan2(at.x - k.x, at.z - k.z))
     let off = turned_part(0.0, mech - kaiju, 1.0)
-    let most = std.f32.min(sees * 0.34, std.f32.PI - std.f32.abs(off))
+    let most = std.f32.min(sees * 0.3, std.f32.PI - std.f32.abs(off))
     let (sin, cos) = std.f32.sin_cos(kaiju + std.f32.clamp(off * 0.5, -most, most))
     v3(at.x - sin * away, high, at.z - cos * away)
 }

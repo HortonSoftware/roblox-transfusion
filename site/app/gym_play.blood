@@ -45,7 +45,7 @@ const GYM_ENDS: f32 = 2.7
 
 pub fn gym_new(_init: str) -> GymState {
     let sheet = Sheet.new("#gym .stage")
-    sheet.most = 330_000.0
+    sheet.most = 220_000.0
     sheet.fade = (0.0, GYM_DARK)
     GymState {
         sheet, fight: press.Fight.new(), door: press.Door.new(), seen: press.FightSeen { seat: .Waits, blood: 0.0, lit: -1.0 }, a: gym_open()
@@ -451,7 +451,7 @@ priv fn GymState.over_near(s: GymState, l: arena.Look) -> press.V3 {
 /// When pictures come too late for half a second the dots grow a little.
 priv fn GymState.eases(mut s: GymState, dt: f32) {
     s.late = if dt > 0.024 { s.late + dt } else { std.f32.max(0.0, s.late - dt) }
-    if s.late < 0.5 || s.sheet.most < 150_000.0 { return }
+    if s.late < 0.5 || s.sheet.most < 130_000.0 { return }
     s.late = 0.0
     s.sheet.most *= 0.85
     s.sheet.cut()

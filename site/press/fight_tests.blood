@@ -49,18 +49,17 @@ test "the two never stand in each other, though the game lets them" {
 test "the eye stays in the hall and never loses the kaiju" {
     for (x, z) in [(0.0f32, 45.0f32), (88.0, -120.0), (-110.0, 40.0), (0.0, -125.0)] {
         for wide in [1.9f32, 0.55] {
-            let f = Fight.new()
+            let (f, p) = (Fight.new(), Print.new((40.0 * wide).to_u32(), 40))
             // The kaiju runs around the mech.
-            played(mut f, 0.0, 6.0, { t =>
-                let (sin, cos) = std.f32.sin_cos(t * 0.8)
+            for n in 0u32..600 {
+                let (sin, cos) = std.f32.sin_cos(n.to_f32() / 120.0)
                 let kaiju = shapes.BeastSeen { at: shapes.at(x + 34.0 * sin, 0.0, z - 34.0 * cos) }
-                FightSeen { wide, mech: shapes.ScoutSeen { at: shapes.at(x, 0.0, z), manned: true }, kaiju }
-            }) { f, _ =>
-                let e = f.eye
-                assert e.at.x > -150.0 && e.at.x < 98.0 && e.at.z > -134.0 && e.at.z < 55.0 && e.at.y > 2.0 && e.at.y < 37.0
-                let (ahead, there) = (e.look.sub(e.at).unit(), v3(f.now.kaiju.at.x, 8.0, f.now.kaiju.at.z).sub(e.at).unit())
-                let half = std.f32.atan2(std.f32.tan(e.fov * std.f32.PI / 360.0) * wide, 1.0)
-                assert ahead.dot(there) > std.f32.sin_cos(half + 0.1).1
+                f.see(FightSeen { wide, mech: shapes.ScoutSeen { at: shapes.at(x, 0.0, z), manned: true }, kaiju }, 1.0 / 60.0)
+                let at = f.eye.at
+                assert at.x > -150.0 && at.x < 98.0 && at.z > -134.0 && at.z < 55.0 && at.y > 2.0 && at.y < 37.0
+                p.begin(f.eye)
+                let c = p.cell(v3(f.now.kaiju.at.x, 8.0, f.now.kaiju.at.z)) ?? Cell { x: -1.0 }
+                assert c.x > 0.0 && c.x < p.w.to_f32() && c.y > 0.0 && c.y < 40.0
             }
         }
     }
