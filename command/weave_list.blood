@@ -3,16 +3,16 @@ namespace weave
 
 fn write_list(g: Game) -> str fails { sys.Stop } {
     let k = g.kinds
-    let (asks, rules, laws) = (g.of(.Ask), g.of(.Rule), g.of(.Law))
     // two columns: the name for the place, and the name in the code
-    let (wide, broad): (u64, u64) = (0, 0)
-    for f in g.fns { wide = std.num.max(wide, f.full().len() + 2) }
-    for f in asks { broad = std.num.max(broad, f.verb.len() + 8) }
+    let broad = widest([f.verb.clone() for f in g.of(.Ask)]) + 8
+    let wide = widest([f.full() for f in g.fns]) + 2
     let out: Vec<str> = ["asks: a player wants it; refused, it says why"]
-    for f in asks {
+    for f in g.of(.Ask) {
         out.push("  ${pad(f.verb_with(), broad)}${pad(f.full(), wide)}${whose(f, k)}changes ${changes(f, k)}; ${when_felt(f, g)?}")
     }
-    for c in g.story.choices { out.push("  ${pad("${c.list}(${c.list})", broad)}${pad("a scene asks", wide)}\"${c.said}\"; after the server") }
+    for c in g.story.choices {
+        out.push("  ${pad("${c.list}(${c.list})", broad)}${pad("a scene asks", wide)}\"${c.said}\"; after the server")
+    }
     if g.story.films { out.push("  ${pad("Skip", broad)}${pad("a film is on", wide)}for those who look on; after the server") }
     out.push("rules: in every step, in this order (order.txt)")
     for n in g.order.now {
@@ -20,24 +20,30 @@ fn write_list(g: Game) -> str fails { sys.Stop } {
         let each = if f.one() is .Some(one) { "for each ${one.lower()}; " } else { "" }
         if !f.having.is_empty() {
             let parts = std.text.join([p.ty.clone() for p in parts_of(f, k)], " and ")
-            each = "for each ${std.text.join([h.lower() for h in f.having], ", ")}: whatever has $parts; "
+            each = "for each ${commas([h.lower() for h in f.having])}: whatever has $parts; "
         }
         out.push("  ${pad(n, wide + broad)}${each}changes ${changes(f, k)}")
     }
     out.push("scenes: an instance with the tag Scene and this name plays it")
     for f in g.of(.Scene) { out.push("  ${pad(pascal(f.name), broad)}${f.full()}") }
+    let laws = g.of(.Law)
     if !laws.is_empty() { out.push("laws: asked after every step of every test") }
     for f in laws { out.push("  ${pad(f.full(), wide + broad)}${f.doc}") }
     out.push("screens")
     for f in g.of(.Screen) { out.push("  ${pad(f.params[0].ty, broad)}${f.ns}.show") }
-    std.text.join(out, "\n")
+    lines(out)
+}
+fn widest(all: Vec<str>) -> u64 {
+    let most: u64 = 0
+    for s in all { most = std.num.max(most, s.len()) }
+    most
 }
 fn pad(s: str, to: u64) -> str { if s.len() < to { "$s${" ".repeat(to - s.len())}" } else { s.clone() } }
 
 fn changed(f: Func, k: Kinds) -> Vec<str> { [n.kind.clone() for n in needs_of(f, k) if n.changes] }
 fn changes(f: Func, k: Kinds) -> str {
     let all = [c.lower() for c in changed(f, k)]
-    if all.is_empty() { "nothing" } else { std.text.join(all, ", ") }
+    if all.is_empty() { "nothing" } else { commas(all) }
 }
 /// Which one of a kind an ask is about.
 fn whose(f: Func, k: Kinds) -> str {
@@ -46,8 +52,8 @@ fn whose(f: Func, k: Kinds) -> str {
 }
 fn has_seat(kind: str, k: Kinds) -> bool { !k.fields(kind, "Seat").is_empty() }
 
-/// When the one who asks sees it. A prompt is decided on the server; else their device works out ahead their own fields, but for the saved ones, and
-/// what they sit in.
+/// When the one who asks sees it. A prompt is decided on the server; else their device works out ahead their own fields, but for the saved ones,
+/// and what they sit in.
 fn when_felt(f: Func, g: Game) -> str fails { sys.Stop } {
     let k = g.kinds
     if g.prompts.any({ p => p == f.verb || (f.list.is_some() && p.starts_with(f.verb)) }) { return "after the server" }
@@ -63,19 +69,16 @@ fn when_felt(f: Func, g: Game) -> str fails { sys.Stop } {
     }
     if later.is_empty() { return "felt at once" }
     if now.is_empty() { return "after the server" }
-    "felt at once: ${std.text.join(now, ", ")}; after the server: ${std.text.join(later, ", ")}"
+    "felt at once: ${commas(now)}; after the server: ${commas(later)}"
 }
 /// The fields of `by` that an ask writes into: `by.kept.coins += 1`, `by.kept.flare.again(..)`.
 fn written_by(f: Func, g: Game) -> Vec<str> fails { sys.Stop } {
     let .Some(p) = page_of(g.pages, f.file) else { return [] }
-    let text: str = p.text[f.at..p.text.find_from("\n}", f.at) ?? p.text.len()].clone()
-    let mine: str = text[0..text.find("\npub fn ") ?? text.len()].clone()
     let writes = pattern(r"\bby\.(\w+)(?:\.\w+)*?(?:\s*[-+*/]?=(?!=)|\.(?:go|mark|again|add|remove)\()")?
-    [w.all[1].clone() for w in find_all(writes, mine)]
+    [w.all[1].clone() for w in find_all(writes, p.text[f.at..f.end(p.text)])]
 }
 /// The field of the player holds something that is saved.
 fn Kinds.saves(k: Kinds, field: str) -> bool {
     let .Some(player) = k.find(k.player) else { return false }
-    for f in player.fields { if f.name == field && k.find(f.ty) is .Some(t) { if t.marks.contains("saved:") { return true } } }
-    false
+    player.fields.any { f => f.name == field && k.find(f.ty) is .Some(t) && t.marks.contains("saved:") }
 }

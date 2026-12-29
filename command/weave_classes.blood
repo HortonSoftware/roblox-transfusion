@@ -1,5 +1,5 @@
-/// Any class of Roblox can be the type of a field, `lamp: SpotLight`: the child with the field's name. The build writes a struct for each that a game
-/// uses, with the properties that it touches.
+/// Any class of Roblox can be the type of a field, `lamp: SpotLight`: the child with the field's name. The build writes a struct for each that a
+/// game uses, with the properties that it touches.
 namespace weave
 
 struct Prop { name: str, ty: str }
@@ -62,36 +62,43 @@ fn is_ambiguous(c: Child, k: Kinds) -> bool {
     k.types.any({ t => t.fields.any({ f => f.name == c.field && f.ty != c.class }) }) || k.all.any({ kind => k.field(kind) == c.field })
 }
 
-/// A class that the game uses, and the properties of it that its code names, each with the place where it does so first.
-struct Used { class: str, touched: Vec<Touch> }
+/// A class that the game uses, with a field for each property of it that the code names, `angle: f64 = 0.0`; and the names that are none, or none
+/// that a game can use.
+struct Class { name: str, fields: Vec<str>, unknown: Vec<Touch> }
+/// A property, and where the code names it first.
 struct Touch { prop: str, at: str }
-fn used_classes(pages: Vec<Page>, k: Kinds, c: Classes) -> Vec<Used> {
+
+fn classes_of(pages: Vec<Page>, k: Kinds, c: Classes) -> Vec<Class> {
     let all = children(k, c)
-    let classes: Vec<str> = []
-    for x in all { if !classes.contains(x.class) { classes.push(x.class.clone()) } }
-    classes.sort()
-    let out: Vec<Used> = []
-    for class in classes {
-        // a name that two structs give to two classes means the later one
-        let mine: Vec<Child> = [x.clone() for x in all if x.class == class && meant(all, x.field) == class]
-        let touched: Vec<Touch> = []
-        for p in pages {
-            for n in names_behind(p.text, mine, k, c.props(class)) {
-                if !touched.any({ x => x.prop == n.name }) { touched.push(Touch { at: p.place(n.at), prop: n.name.clone() }) }
-            }
+    let names: Vec<str> = []
+    for x in all { if !names.contains(x.class) { names.push(x.class.clone()) } }
+    names.sort()
+    [class_of(n, all, pages, k, c.props(n)) for n in names]
+}
+fn class_of(name: str, all: Vec<Child>, pages: Vec<Page>, k: Kinds, props: Vec<Prop>) -> Class {
+    let mine: Vec<Child> = [x.clone() for x in all if x.class == name && meant(all, x.field) == name]
+    let touched: Vec<Touch> = []
+    for p in pages {
+        for n in names_behind(p.text, mine, k, props) {
+            if !touched.any({ t => t.prop == n.name }) { touched.push(Touch { prop: n.name.clone(), at: p.place(n.at) }) }
         }
-        touched.sort_by { a, b => a.prop.cmp(b.prop) }
-        out.push(Used { class: class.clone(), touched })
+    }
+    touched.sort_by { a, b => a.prop.cmp(b.prop) }
+    let out = Class { name: name.clone(), fields: [], unknown: [] }
+    for t in touched {
+        let ty: Option<str> = if props.find({ p => snake(p.name) == t.prop }) is .Some(p) { in_blood(p.ty) } else { .None }
+        if ty is .Some(blood) { out.fields.push("${t.prop}: $blood") } else { out.unknown.push(t.clone()) }
     }
     out
 }
+/// The class of a field. When two structs give one name to two classes, it means the later one.
 fn meant(all: Vec<Child>, field: str) -> str {
     let class = ""
     for x in all { if x.field == field { class = x.class.clone() } }
     class
 }
-/// The words behind `.lamp.` for all these fields, as they stand in the text. When the name of the field may mean something else, only those that are
-/// properties of its class.
+/// The words behind `.lamp.` for all these fields, as they stand in the text. When the name of the field may mean something else, only those
+/// that are properties of its class.
 fn names_behind(t: str, fields: Vec<Child>, k: Kinds, props: Vec<Prop>) -> Vec<Named> {
     let out: Vec<Named> = []
     for f in fields {
@@ -107,19 +114,12 @@ fn names_behind(t: str, fields: Vec<Child>, k: Kinds, props: Vec<Prop>) -> Vec<N
     out.sort_by { a, b => a.at.cmp(b.at) }
     out
 }
-/// The struct for a class, and a sentence for every property that a game cannot use.
-fn write_class(u: Used, c: Classes, mut wrong: Vec<str>) -> str {
-    let props = c.props(u.class)
-    let fields: Vec<str> = []
-    for t in u.touched {
-        let ty: Option<str> = if props.find({ p => snake(p.name) == t.prop }) is .Some(p) { in_blood(p.ty) } else { .None }
-        if ty is .Some(blood) { fields.push("${t.prop}: $blood") } else { wrong.push("${t.at}: a ${u.class} has no `${t.prop}` that a game can use here") }
-    }
-    let copy = if fields.any({ f => f.contains("str") }) { "" } else { "Copy, " }
+fn write_class(c: Class) -> str {
+    let copy = if c.fields.any({ f => f.contains("str") }) { "" } else { "Copy, " }
     """
 
-    /// Roblox's `${u.class}`: the child with the name of the field. It holds what this game touches of it.
-    @derive(${copy}Cell) @Cell(class: "${u.class}") pub struct ${u.class} { ${std.text.join(fields, ", ")} }
+    /// Roblox's `${c.name}`: the child with the name of the field. It holds what this game touches of it.
+    @derive(${copy}Cell) @Cell(class: "${c.name}") pub struct ${c.name} { ${std.text.join(c.fields, ", ")} }
 
     """
 }

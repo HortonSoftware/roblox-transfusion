@@ -1,0 +1,97 @@
+namespace weave
+
+const PLAYER: str = """
+@derive(Thing) @Thing(tag: "Player")
+pub struct Person { @Thing(at: ":UserId") who: Who, body: Body, coins: u32 }
+"""
+const LAMP: str = """
+/// A lamp with a button.
+@derive(Thing)
+pub struct Lamp { body: Body, bulb: PointLight, lit: bool }
+@derive(Copy, Word) pub enum Colour { Red, Green }
+
+namespace lamp
+
+/// On or off.
+/// The bulb follows.
+pub fn switch(by: Person, mut lamp: Lamp, colour: Colour) fails { No } {
+    if lamp.lit { fail because("It is lit") }
+    lamp.lit = true
+}
+
+pub fn shine(mut lamp: Lamp, _: Step) { lamp.bulb.enabled = lamp.lit }
+"""
+const CLASSES: str = "Light < Instance: Brightness float, Enabled bool*\nPointLight < Light: Range float\n"
+
+/// A game with a player and a lamp, and `more` behind the lamp's file.
+fn folder(more: str) needs { std.sys.Fs } fails { sys.Stop } {
+    let _ = sys.write("root/framework/tools/api.txt", CLASSES)?
+    let _ = sys.write("game/player.blood", PLAYER)?
+    let _ = sys.write("game/lamp.blood", "$LAMP\n$more")?
+}
+/// What the build says to a game with `more` in it: the refusal, or "".
+fn refused(more: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    folder(more)?
+    try {
+        let _ = weave("root", "game")?
+        ""
+    } catch { sys.Stop { why } => why }
+}
+
+test "weave: a function around each function hands it what its head asks for" {
+    provide { std.sys.MemFs } {
+        folder("")?
+        let g = weave("root", "game")?
+        let code = sys.read("game/build.blood")?
+        assert code.contains("    /// On or off.\n    Switch(Colour)\n")
+        assert code.contains("    lamps: Things<Lamp>\n    persons: Things<Person>\n    scenes: Things<Scene>\n    exhibits: Things<Exhibit>\n}")
+        assert code.contains("pub struct PointLight { enabled: bool = false }")
+        assert code.contains("(mut all_lamps: Things<Lamp>, step: Step) {\n    all_lamps.run_each { mut it => lamp.shine(mut it, step) }\n}")
+        assert code.contains("{ if ask == name_of(Ask.Switch(with)) { let _ = try ask_lamp_switch(w.persons, mut w.lamps, with, hand, step) } }")
+        assert sys.read("game/order.txt")?.ends_with("\nlamp.shine\n")
+        let says = open_of(g).asks[0].says.clone()
+        assert says.len() == 1 && says[0].text == "It is lit" && says[0].at == "lamp.blood:11"
+    }
+}
+test "weave: a new rule goes to the end of the order, and a line says what it shares with the others" {
+    provide { std.sys.MemFs } {
+        folder("pub fn dim(mut lamps: Things<Lamp>, step: Step) {}\n")?
+        let _ = sys.write("game/order.txt", "# a note\nlamp.shine\nlamp.gone\n")?
+        let g = weave("root", "game")?
+        assert g.order.now == ["lamp.shine", "lamp.dim"]
+        assert hints(g.order, g.fns, g.kinds)[0].starts_with("new: `lamp.dim` runs after `lamp.shine` (lamps); they touch the same things.")
+    }
+}
+test "weave: a refusal names the place, and then nothing is written" {
+    provide { std.sys.MemFs } {
+        assert refused("fn dim() {}\n")?.starts_with("lamp.blood:16: nothing calls `dim`.")
+        assert refused("pub fn dim(x: u32) {}\n")?.starts_with("lamp.blood:16: `lamp.dim` is `pub`, but nothing says when it runs.")
+        assert refused("pub fn dim(by: Person, x: u32) fails { No } {}\n")?.starts_with("lamp.blood:16: `x: u32` would come from a player's device;")
+        let angle = refused("pub fn dim(mut lamp: Lamp, step: Step) { lamp.bulb.angle = 1.0 }\n")?
+        assert angle == "lamp.blood:16: a PointLight has no `angle` that a game can use here"
+        assert !sys.is_there("game/build.blood") && !sys.is_there("game/order.txt")
+    }
+}
+test "weave: what a beat writes into must live longer than the beat" {
+    provide { std.sys.MemFs } {
+        let scene = """
+        pub fn convoy(mut s: Story<World>, step: Step) fails { Later } {
+            let left = 3
+            s.once("they come") { mut w => let on = true; w.lamps.each { mut l => l.lit = on }; left -= 1 }
+            s.wait("a while", step.now)?
+        }
+        //    Convoy Configuration #Scene
+
+        """
+        let said = refused(scene)?.split("\n")
+        assert said.len() == 3 && said[0].starts_with("lamp.blood:18: this beat writes into `left`")
+        assert said[1].starts_with("lamp.blood:19: outside of a beat `step` is another one")
+        assert said[2].starts_with("lamp.blood:16: no place has an instance `Convoy`")
+    }
+}
+test "weave: brackets, commas and names" {
+    assert closes("f(a, \")\", [b]) // )", 1) == 13 && closes("{ // }", 0) == 6
+    assert split("a: Set<X, Y>, b: (c, d), ") == ["a: Set<X, Y>", "b: (c, d)"]
+    assert snake("LandingSite2Go") == "landing_site2_go" && pascal("go_home") == "GoHome"
+    assert names_in_arm(".Closed | .Open if age > 1.0 => {}") == ["Closed", "Open"] && names_in_arm(".Some(x) => x").is_empty()
+}

@@ -61,7 +61,8 @@ fn kinds_of(move types: Vec<Type>) -> Kinds fails { sys.Stop } {
     if players.is_empty() {
         sys.stop<()>("no struct has the tag Player: write `@derive(Thing) @Thing(tag: \"Player\")` in front of the one that says what a player is")?
     }
-    if players.len() > 1 { sys.stop<()>("${std.text.join(["`$p`" for p in players], " and ")} both have the tag Player; there is one kind of player")? }
+    let all_players = std.text.join(["`$p`" for p in players], " and ")
+    if players.len() > 1 { sys.stop<()>("$all_players both have the tag Player; there is one kind of player")? }
     let ours: Vec<str> = ["Scene", "Exhibit"]
     for o in ours { if !all.contains(o) { all.push(o.clone()) } }
     let parts: Vec<str> = ["Body", "Seat", "Hinge", "Sign", "Prompt"]
@@ -149,13 +150,47 @@ fn stills_of(f: Func) -> Vec<str> {
 
 /// A game as its files say it.
 struct Game {
-    pages: Vec<Page>
     kinds: Kinds
-    fns: Vec<Func>       // those that the build runs
+    pages: Vec<Page>
+    fns: Vec<Func>         // those that the build runs
     story: Told
+    placed: Vec<Placed>    // the scenes in its places
+    prompts: Vec<str>      // what the prompts there ask for
     order: Order
-    prompts: Vec<str>    // what the prompts in its places ask for
+    classes: Vec<Class>
 }
 /// All functions of one role, in the order of the files.
 fn those(fns: [Func], role: Role) -> Vec<Func> { [f.clone() for f in fns if f.role == .Some(role)] }
 fn Game.of(g: Game, role: Role) -> Vec<Func> { those(g.fns, role) }
+
+fn read_game(root: str, folder: str) -> Game needs { std.sys.Fs } fails { sys.Stop } {
+    let pages = pages_of(folder)?
+    // the places stand in the tests, as text
+    let placed = scenes_placed(pages)
+    let prompts = prompts_in(pages)
+    pages.retain { p => p.is_game() }
+    let types: Vec<Type> = []
+    let heads: Vec<Func> = []
+    for p in pages {
+        for t in types_in(p) { add_type(mut types, t.clone()) }
+        heads.append_move(fns_in(p))
+    }
+    let kinds = kinds_of(move types)?
+    let all = understand(move heads, kinds)
+    let order = if sys.is_there("$folder/order.txt") { sys.read("$folder/order.txt")? } else { "" }
+    let classes = classes_in(sys.read("$root/framework/tools/api.txt")?)
+    Game {
+        story: read_scenes(pages, all, kinds)?
+        placed
+        prompts
+        order: order_of(order, all)
+        classes: classes_of(pages, kinds, classes)
+        fns: [f.clone() for f in all if f.public]
+        pages
+        kinds
+    }
+}
+/// Two types with one name Blood refuses, and says so better; until then the later one counts.
+fn add_type(mut types: Vec<Type>, move t: Type) {
+    if types.find_index({ x => x.name == t.name }) is .Some(i) { types[i] = t } else { types.push(t) }
+}
