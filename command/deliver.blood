@@ -57,7 +57,8 @@ priv fn made_of(w: parts.Where, name: str, with_checks: bool) -> Delivery needs 
     if !unmapped.is_empty() { return refuse("games/$name/default.project.json has to say:", unmapped)? }
     for path in files.keys_view()[0..printed].to_vec() {
         let name = (std.path.file_name(path) ?? "").replace(".luau", "")
-        files.insert("$MAPS$path.map", sys.read("$dir/printed/$name.map")?)
+        // The runtime was Luau from the beginning.
+        files.insert("$MAPS$path.map", if name == "rt" { "" } else { sys.read("$dir/printed/$name.map")? })
     }
     Delivery { files, printed, plain: place.plain }
 }
