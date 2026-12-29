@@ -29,7 +29,7 @@ pub fn write(b: checks.Bench, folder: str) -> bool needs { sys.Here } fails { sy
     let calls = std.text.join(["$${$n()}" for n in names], "; ")
     let _ = sys.write("$dir/$name.blood", "${body}test \"all\" { assert \"$calls\" == ${in_quotes(std.text.join(answers, "; "))} }\n")?
     let again = blood(b, dir, ["test", "--engine", "vm"])?
-    for i in 0..names.len() { sys.say("${names[i]}: ${answers[i]}") }
+    sys.say(std.text.join(["${names[i]}: ${answers[i]}" for i in 0..names.len()], "\n"))
     if again.ok { sys.say("${names.len()} functions, all answers written, and the test passes in Blood") }
     else { sys.say("the written test does not pass:\n${checks.cut(again.out, 1500)}") }
     again.ok

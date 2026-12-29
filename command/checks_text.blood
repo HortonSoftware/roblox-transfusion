@@ -29,7 +29,7 @@ pub fn quoted(text: str) -> str {
     while at < text.len() && text.byte(at) != '"' { at += if text.byte(at) == '\\' { 2 } else { 1 } }
     text[0..std.num.min(at + 1, text.len())].clone()
 }
-/// What a text in quotes means. A dollar that could be read as the beginning of a name stands twice in Blood's source.
+/// What a text in quotes means.
 pub fn text_of(quoted: str) -> str fails { sys.Stop } {
-    try { std.json.decode<str>(quoted)?.replace("$$$$", "$$") } catch { _ => sys.stop<str>("this is no text in quotes: ${cut(quoted, 160)}")? }
+    try { std.json.decode<str>(quoted)? } catch { _ => sys.stop<str>("this is no text in quotes: ${cut(quoted, 160)}")? }
 }

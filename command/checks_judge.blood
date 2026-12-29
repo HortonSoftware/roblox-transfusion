@@ -45,7 +45,8 @@ pub fn asked(unit: str, src: str) -> Asked fails { sys.Stop } {
     if expects < from { return sys.stop<Asked>("$unit.blood has no test with Blood's answers: `blood run checks.main -- answers FOLDER` writes it")? }
     let calls = src[from..expects].clone()
     let names = [checks.word_at_end(before) for before in calls.split("()") if is_check(checks.word_at_end(before))]
-    let line = checks.text_of(checks.quoted(src[expects + 3..src.len()]))?
+    // two dollars in Blood's source are one
+    let line = checks.text_of(checks.quoted(src[expects + 3..src.len()]))?.replace("$$$$", "$$")
     // the answers stand in one text: `3 0; got 8`, or with their names, `t1_take: 3 0; t3_and: got 8; `
     let answers = (line.strip_suffix("; ") ?? line.clone()).split("; ")
     if names.len() != answers.len() { return sys.stop<Asked>("$unit: ${names.len()} functions and ${answers.len()} answers")? }
