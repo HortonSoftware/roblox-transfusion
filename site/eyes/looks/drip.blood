@@ -1,0 +1,8 @@
+/// Reads the page from top to bottom.
+namespace look.drip
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.scroll(0.0)?
+    let _ = p.until("document.querySelectorAll('.x-drip .stop').length > 0")?
+    p.picture("first")?
+}

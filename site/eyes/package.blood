@@ -1,0 +1,6 @@
+/// `blood run -- NAME`: a visitor who tries the finished page in Chrome. The kit is in kit/, one look for each exhibit in looks/.
+Package {
+    name: "eyes"
+    entry: "eyes.main"
+    deps: [Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }]
+}

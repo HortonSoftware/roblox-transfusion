@@ -1,0 +1,98 @@
+/// One page in Chrome, and the verbs to act on it like a visitor.
+namespace eyes
+
+/// The look ends here, and `why` says what kept it from going on.
+@derive(Eq)
+pub struct Stop { pub why: str }
+pub fn stop<T: ?Discard>(why: str) -> T fails { Stop } { fail Stop { why: why.clone() } }
+
+/// What a look needs of the computer.
+pub bundle Here = { std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Random, std.sys.Fs, std.sys.Stdio }
+
+@derive(Copy, Eq)
+pub enum Kind { Desktop, Phone, Calm }
+pub fn Kind.word(k: Kind) -> str { match k { .Desktop => "desktop", .Phone => "phone", .Calm => "calm" } }
+
+pub struct Page {
+    /// Which look plays, and for whom.
+    pub name: str = ""
+    pub kind: Kind = .Desktop
+    /// What a look found to be otherwise than it said.
+    pub wrong: Vec<str> = []
+    /// What went wrong in the page by itself: exceptions, errors and warnings of the console, files that did not come.
+    pub log: Vec<str> = []
+    /// The folder for its pictures.
+    pub pictures: str
+    priv wire: http.WsConn
+    /// Chrome's name for the tab that hears the commands; none is Chrome itself.
+    priv tab: str = ""
+    priv asked: u64 = 0
+    priv loaded: bool = false
+}
+
+/// So long Chrome has for one answer.
+const ANSWER_NS: u64 = 30_000_000_000
+
+/// One command of Chrome's DevTools protocol, and its answer. What Chrome tells in between is heard on the way.
+pub fn Page.send(mut p: Page, method: str, params: str = "{}") -> std.json.Value needs { Here } fails { Stop } {
+    p.asked += 1
+    let id = p.asked
+    let tab = if p.tab == "" { "" } else { ",\"sessionId\":\"${p.tab}\"" }
+    let end = std.sys.Clock.now() + ANSWER_NS
+    try {
+        p.wire.send_text("{\"id\":$id,\"method\":\"$method\",\"params\":$params$tab}", end)?
+        while p.wire.next_event(end)? is .Some(e) {
+            let .Message(.Text(said)) = e else { continue }
+            let v = std.json.Value.parse(said)?
+            if dig(v, "id").as_u64() != .Some(id) {
+                p.hear(v)
+                continue
+            }
+            if v.get_view("error") is .Some(no) { stop<()>("Chrome refuses $method: ${no.encode()}")? }
+            return dig(v, "result")
+        }
+        stop("Chrome went away at $method")?
+    } catch {
+        http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => stop("Chrome does not answer to $method")?
+        std.json.Bad { .. } => stop("Chrome's answer to $method is no JSON")?
+        Stop { why } => stop(why)?
+    }
+}
+/// `a.b.c` in a JSON value; null when there is no such place.
+priv fn dig(v: std.json.Value, way: str) -> std.json.Value {
+    let at = v.clone()
+    for key in way.split(".") { at = at.get(key) ?? .Null }
+    at
+}
+priv fn words(v: std.json.Value, way: str) -> str { dig(v, way).as_str() ?? "" }
+
+/// What Chrome tells by itself about this tab.
+priv fn Page.hear(mut p: Page, v: std.json.Value) {
+    if words(v, "sessionId") != p.tab { return }
+    match words(v, "method") {
+        "Page.loadEventFired" => p.loaded = true
+        "Runtime.exceptionThrown" => {
+            let e = dig(v, "params.exceptionDetails")
+            p.log.push("exception: ${dig(e, "exception.description").as_str() ?? words(e, "text")}")
+        }
+        "Runtime.consoleAPICalled" => {
+            let of = words(v, "params.type")
+            if of == "error" || of == "warning" { p.log.push("$of: ${arguments(dig(v, "params.args"))}") }
+        }
+        "Log.entryAdded" => {
+            let e = dig(v, "params.entry")
+            let of = words(e, "level")
+            if of == "error" || of == "warning" { p.log.push("$of: ${words(e, "text")} ${words(e, "url")}") }
+        }
+        _ => {}
+    }
+}
+priv fn arguments(args: std.json.Value) -> str {
+    let all: Vec<str> = []
+    for i in 0..args.len() {
+        let a = args.at(i) ?? .Null
+        let value = dig(a, "value")
+        all.push(value.as_str() ?? (if value.is_null() { words(a, "description") } else { value.encode() }))
+    }
+    std.text.join(all, " ")
+}

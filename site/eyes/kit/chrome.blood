@@ -1,0 +1,96 @@
+/// Chrome without a window, with a profile of its own, and one tab after the other.
+namespace eyes
+
+/// The one that `CHROME` names, or where Windows has it.
+priv fn chrome_here() -> str needs { std.sys.Env, std.sys.Fs } fails { Stop } {
+    let known = [
+        std.sys.Env.var("CHROME") ?? "", "C:/Program Files/Google/Chrome/Application/chrome.exe"
+        "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+    ]
+    for f in known { if f != "" && (std.sys.Fs.exists(f) ?? false) { return f.clone() } }
+    stop("there is no Chrome here; CHROME names another one")?
+}
+const SWITCHES: [str; 14] = [
+    "--headless=new", "--mute-audio", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--no-first-run", "--no-default-browser-check"
+    "--disable-sync", "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-default-apps"
+    "--hide-scrollbars", "--force-color-profile=srgb", "about:blank"
+]
+/// Starts it; its profile is a new folder that belongs to this run alone.
+priv fn start_chrome(profile: str) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { Stop } {
+    let cmd = std.sys.command(chrome_here()?)
+    std.sys.arg(mut cmd, "--user-data-dir=$profile")
+    for s in SWITCHES { std.sys.arg(mut cmd, s) }
+    let quiet = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }
+    try {
+        std.sys.Fs.make_dir_all(profile)?
+        std.sys.spawn_io(cmd, quiet)?
+    } catch { _ => stop("cannot start ${cmd.program}")? }
+}
+/// Chrome writes the port it listens on into its profile, and the address behind it.
+priv fn connect(profile: str, pictures: str) -> Page needs { Here } fails { Stop } {
+    let told = ""
+    for _ in 0..200 {
+        told = std.sys.Fs.read_text("$profile/DevToolsActivePort") ?? ""
+        if told.contains("\n") { break }
+        rest(100)
+    }
+    if !told.contains("\n") { stop<()>("Chrome did not open its port")? }
+    let how = http.WsDialConfig {
+        allow_insecure: true, allow_private_ips: true, client: http.WsClientConfig { max_frame_bytes: 99_000_000, max_message_bytes: 99_000_000 }
+    }
+    let at = "ws://127.0.0.1:${told.trim().replace("\r", "").replace("\n", "")}"
+    let wire = try {
+        provide { http.LiteralLookup, std.sys.TlsRoots.Live } { http.WsConn.connect(at, [], .None, how)? }
+    } catch { http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => stop("Chrome does not talk")? }
+    Page { pictures: pictures.clone(), wire }
+}
+
+/// So large the window is, and whether it is a phone's.
+priv fn window_of(k: Kind) -> str {
+    if k == .Phone { "{\"width\":390,\"height\":844,\"deviceScaleFactor\":2,\"mobile\":true}" } else {
+        "{\"width\":1440,\"height\":900,\"deviceScaleFactor\":1,\"mobile\":false}"
+    }
+}
+/// A new tab for one look: it shows the page, scrolled to the exhibit `name`, and has nothing noted yet.
+fn Page.open(mut p: Page, url: str, name: str, kind: Kind) needs { Here } fails { Stop } {
+    p.name = name.clone()
+    p.kind = kind
+    p.wrong.clear()
+    p.log.clear()
+    p.loaded = false
+    p.tab = ""
+    let target = words(p.send("Target.createTarget", "{\"url\":\"about:blank\"}")?, "targetId")
+    p.tab = words(p.send("Target.attachToTarget", "{\"targetId\":${js(target)},\"flatten\":true}")?, "sessionId")
+    for part in ["Page", "Runtime", "Network", "Log"] { let _ = p.send("$part.enable")? }
+    let _ = p.send("Emulation.setDeviceMetricsOverride", window_of(kind))?
+    if kind == .Phone { let _ = p.send("Emulation.setTouchEmulationEnabled", "{\"enabled\":true}")? }
+    if kind == .Calm {
+        let _ = p.send("Emulation.setEmulatedMedia", "{\"features\":[{\"name\":\"prefers-reduced-motion\",\"value\":\"reduce\"}]}")?
+    }
+    let _ = p.send("Page.navigate", "{\"url\":${js(url)}}")?
+    // What Chrome tells is heard while it answers something.
+    for _ in 0..500 {
+        if p.loaded { break }
+        rest(40)
+        p.run("1")?
+    }
+    p.run("document.fonts.ready.then(() => 1)")?
+    p.run("document.querySelector(${js("#$name")})?.scrollIntoView({ block: \"start\", behavior: \"instant\" })")?
+    rest(700)
+}
+/// Closes the tab.
+fn Page.shut(mut p: Page) needs { Here } fails { Stop } { let _ = p.send("Page.close")? }
+
+/// Ends this Chrome and no other, and takes its profile away.
+priv fn end_chrome(move chrome: std.sys.IoChild, profile: str) needs { Here, std.sys.Process } {
+    let _ = chrome.wait_within(3_000_000_000) ?? .None
+    std.sys.IoChild.abort(move chrome)
+    rest(300)
+    std.sys.Fs.remove_tree(profile) ?? ()
+}
+/// Tells Chrome to end, and hangs up.
+fn Page.leave(move p: Page) needs { Here } {
+    p.tab = ""
+    let _ = p.send("Browser.close") ?? .Null
+    http.WsConn.close(move p.wire, .NoStatus, 1000)
+}
