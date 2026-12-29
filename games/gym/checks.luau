@@ -101,6 +101,42 @@ function Do.say(_, text)
 	scene:SetAttribute("SaidAt", time())
 	return nil
 end
+--- What the place of the second mission has and this hall has not. The training kaiju stays out of the place from now on.
+function Do.mission()
+	local at, old = one("Mech").PrimaryPart.Position, one("Kaiju")
+	local new = old:Clone()
+	old.Parent = nil
+	new.Name = "KaijuTwo"
+	for name, v in { Here = false, Health = 300, Full = 300 } do new:SetAttribute(name, v) end
+	-- It was put away, held fast far below.
+	new.PrimaryPart.Anchored = false
+	new:PivotTo(CFrame.new(at + Vector3.new(0, 0, -30)))
+	new.Parent = workspace
+	for name, off in { Left = Vector3.new(-6, 0, 0), Right = Vector3.new(6, 0, 0), Back = Vector3.new(0, 0, 6) } do
+		local p, weld = Instance.new("Part"), Instance.new("WeldConstraint")
+		p.Name, p.Size, p.CanCollide, p.Massless = `Plate{name}`, Vector3.new(2, 2, 2), false, true
+		p.CFrame = new.PrimaryPart.CFrame * CFrame.new(off)
+		weld.Part0, weld.Part1, weld.Parent = new.PrimaryPart, p, p
+		p.Parent = new
+		p:AddTag("Plate")
+	end
+	for stand, off in { Bridge = Vector3.new(0, 0, -30), Docks = Vector3.new(30, 0, -30) } do
+		local p = Instance.new("Part")
+		p.Name, p.Anchored, p.CanCollide, p.CanQuery, p.Transparency, p.CFrame = `{stand}Spot`, true, false, false, 1, CFrame.new(at + off)
+		p:SetAttribute("Stand", stand)
+		p.Parent = workspace
+		p:AddTag("Spot")
+	end
+	local shots, mission, scene = Instance.new("Folder"), Instance.new("Configuration"), Instance.new("Configuration")
+	shots.Name = "Shots"
+	shots:SetAttribute("Harbour", CFrame.lookAt(at + Vector3.new(30, 14, 30), at))
+	shots:SetAttribute("Eye", CFrame.lookAt(at + Vector3.new(0, 10, -60), at))
+	shots.Parent = workspace
+	mission.Name, scene.Name, scene.Parent = "Mission", "Harbour", mission
+	mission:AddTag("Mission")
+	scene:AddTag("Scene")
+	mission.Parent = workspace
+end
 function Do.troubles() return troubles() end
 
 -- ------------------------------------------------------------ the checks, on the device
@@ -468,6 +504,52 @@ local function play()
 		must(me:GetAttribute("Credits") == 270, `they have {me:GetAttribute("Credits")} credits`)
 		return shelf
 	end, 80)
+	check("the second mission: a film, a vote, two chapters, the reward", function()
+		if #Players:GetPlayers() > 1 then return "left out, it is played by one" end
+		local hud, camera, had, from = me.PlayerGui.Hud, workspace.CurrentCamera, me:GetAttribute("Credits"), os.clock()
+		local function button(name)
+			for _, d in hud:GetDescendants() do if d:IsA("GuiButton") and d:GetAttribute("Asks") == name then return d end end
+			return nil
+		end
+		local function hears(line, seconds) must(until_true(function() return hud.Radio.Text == line end, seconds), `the radio says "{hud.Radio.Text}" and not "{line}"`) end
+		local function stands_at(shot)
+			local to = workspace.Shots:GetAttribute(shot).Position
+			must(until_true(function() return (camera.CFrame.Position - to).Magnitude < 0.1 end, 5), `the camera does not stand at "{shot}"`)
+		end
+		--- Beside the kaiju, with a blow whenever one is ready, until it is so.
+		local function fight(so, seconds)
+			return until_true(function()
+				if so() then return true end
+				local kaiju, mech = ask("spot", "Kaiju"), ask("spot", "Mech")
+				if flat(kaiju - mech).Magnitude > 11 then ask("move", "Mech", kaiju + Vector3.new(0, 0, 9)) end
+				tap("Punch")
+				task.wait(0.35)
+				return nil
+			end, seconds)
+		end
+		must(not button("Skip").Visible and not button("StandBridge").Visible, "there are buttons for a film and a vote before there is one")
+		ask("mission")
+		must(use(one("Mech"), Vector3.new(6, 0, 0)), "the prompt was not triggered")
+		hears("Harbour control to all pilots: radar is dead.", 8)
+		stands_at("Harbour")
+		hears("Something is standing in the water.", 5)
+		must(button("Skip").Visible, "there is no button to skip it")
+		stands_at("Eye")
+		Blood.Ask:FireServer("Skip")
+		hears("Bridge or docks? Where do we stand?", 1)
+		must(until_true(function() return camera.CameraType == Enum.CameraType.Custom end, 1), "the camera does not come back to them")
+		must(until_true(function() return button("StandBridge").Visible and button("StandDocks").Visible end, 2), "there are no buttons to vote with")
+		Blood.Ask:FireServer("StandBridge")
+		hears("Hold the bridge. Break its plates.", 1)
+		must(until_true(function() return not button("StandBridge").Visible and not button("Skip").Visible end, 2), "the buttons stay after the vote")
+		must(fight(function() return hud.Radio.Text == "It is bleeding. It runs for the docks!" end, 20), `the radio says "{hud.Radio.Text}"`)
+		hears("Now. Hit the heart!", 4)
+		must(fight(function() return hud.Radio.Text == "The harbour stands." end, 30), `the radio says "{hud.Radio.Text}", the kaiju has {ask("attr", "Kaiju", "Health")}`)
+		must(until_true(function() return hud.Result.Text == "Won" end, 1), `the screen says "{hud.Result.Text}"`)
+		must(until_true(function() return me:GetAttribute("Credits") == had + 300 end, 1), `they have {me:GetAttribute("Credits")} credits and had {had}`)
+		must(until_true(function() return ask("attr", "Mission", "Act") == "Calm" and not ask("sits") end, 12), `it is still {ask("attr", "Mission", "Act")}`)
+		return `{math.round(os.clock() - from)} s, {had} credits to {me:GetAttribute("Credits")}`
+	end, 90)
 	check("nothing was said against the game", function()
 		local here, there = troubles(), ask("troubles")
 		must(#here + #there == 0, `on the device:\n  {table.concat(here, "\n  ")}\non the server:\n  {table.concat(there, "\n  ")}`)
