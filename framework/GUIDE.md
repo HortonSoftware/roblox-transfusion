@@ -186,7 +186,7 @@ A test plays like a person, by the names in the place.
 
 ## Into Roblox
 
-gate delivers a game like any other of your places. Once for a new game, here `harbour`:
+[gate](https://github.com/StephenSHorton/gate) delivers a game like any other of your places; its README says how to get it. Once for a new game, here `harbour`:
 
 1. **A place.** In Studio: Baseplate, then File, Save to Roblox. On Workspace set `AuthorityMode` to `Server` by hand, no tool may. The number of the place goes into `games/harbour/default.project.json`, at `servePlaceIds`.
 2. **gate.** `bun blood.ts build harbour`, then `gate serve add games/harbour/default.project.json`.

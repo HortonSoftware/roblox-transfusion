@@ -4,8 +4,8 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
 
 1. **Before you write a line of a game, read `framework/GUIDE.md` to its end.** It is short, and "Blood, where it surprises" at its
    end is what new writers get wrong. `games/hello` is the smallest whole game, `games/gym` has one of everything.
-2. For the language itself: `../roblox-blood-research/tools/blood/share/blood/skill/SKILL.md`, and what the library has: `std.sig`
-   beside it (search it, it is long).
+2. For the language itself: `~/.cache/roblox-blood/tools/blood-0.0.25/share/blood/skill/SKILL.md`, there since the first `bun blood.ts`
+   on this computer, and what the library has: `std.sig` beside it (search it, it is long).
 
 | While you work | |
 |---|---|
