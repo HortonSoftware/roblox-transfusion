@@ -80,8 +80,7 @@ priv fn nowhere(g: Game, s: Side, tree: str) -> str needs { sys.Here } fails { s
     let call = sys.Call { words: ["${tools.bin(g.w.root)}/print.exe", sys.win(tree), "--lost"], at: g.w.root.clone(), env: parts.env_for(g.cache)? }
     let said = sys.run(call)?.out
     if !said.contains("names changed in place") {
-        let from = if said.len() > 300 { said.floor_char_boundary(said.len() - 300) } else { 0 }
-        fail Over { said: "the look for lost changes said nothing: ${said[from..said.len()]}" }
+        fail Over { said: "the look for lost changes said nothing: ${tail(said, 300)}" }
     }
     let out: Vec<str> = []
     for l in said.split("\n") {

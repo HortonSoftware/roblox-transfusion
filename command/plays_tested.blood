@@ -19,7 +19,7 @@ priv struct Play {
 }
 /// Why was this value of this thing what it was, after so many steps?
 priv struct Ask { thing: str, key: str, steps: u64 }
-/// All plays in the order of the tests, and what they have seen of the game: `rule TAB lamp.shine`.
+/// All plays in the order of the tests, and what they have seen of the game, for `unproven`.
 priv struct Played { plays: Vec<Play>, seen: Vec<str> }
 
 /// Plays the tests with `words` in their name. `record`: they write down everything that changes.
@@ -46,18 +46,16 @@ priv fn told_by(s: Side, ran: [sys.Ran]) -> Played fails { Over } {
     plays.sort_by { a, b => if a.which == b.which { a.seed.cmp(b.seed) } else { a.which.cmp(b.which) } }
     Played { plays: move plays, seen: move seen }
 }
-/// The end of a text, so many bytes of it or a few less.
+/// The end of a text, so many bytes of it or a few more.
 priv fn tail(text: str, bytes: u64) -> str {
-    let from = if text.len() > bytes { text.len() - bytes } else { 0 }
-    while !text.is_char_boundary(from) { from += 1 }
-    text[from..text.len()].clone()
+    if text.len() <= bytes { return text.clone() }
+    text[text.floor_char_boundary(text.len() - bytes)..text.len()].clone()
 }
 
 /// `@@ 12 0 35 ok it rains` begins a play, and what the test left to say stands in the lines behind it.
 priv fn plays_in(out: str) -> Vec<Play> {
-    let all: Vec<Play> = []
-    for part in "\n$out".split("\n@@ ").slice(1, "\n$out".split("\n@@ ").len()) { all.push(play_in(part)) }
-    all
+    let parts = "\n$out".split("\n@@ ")
+    [play_in(p) for p in parts[1..parts.len()]]
 }
 priv fn play_in(part: str) -> Play {
     let lines = part.split("\n")
@@ -65,15 +63,14 @@ priv fn play_in(part: str) -> Play {
     let number = [std.num.parse_u64(n) ?? 0 for n in head[0..3]]
     let p = Play { which: number[0], seed: number[1], ms: number[2], ok: head[3] == "ok", name: head[4].strip_prefix("8 seeds: ") ?? head[4].clone() }
     for l in lines[1..lines.len()] {
-        let what = if l.len() > 2 && l[2..3] == " " { l[0..2].clone() } else { "" }
         // an answer has lines of its own, and goes on until the next one
-        if what == "??" { p.whys.push(l[3..l.len()].clone()) }
+        if l.starts_with("?? ") { p.whys.push(l[3..l.len()].clone()) }
         else if !p.whys.is_empty() { let last = p.whys.len() - 1; p.whys[last].push("\n$l") }
-        else if what == "!!" && p.err.is_empty() { p.err.push(l[3..l.len()].clone()) }
-        else {
-            if !p.err.is_empty() && what != "~~" && what != "%%" { p.err.push(l.clone()) }
-            if what == "~~" { p.stand.push(l[3..l.len()].clone()) }
-            if what == "##" && p.told.is_none() { p.told = told_in(l) }
+        else if l.starts_with("!! ") && p.err.is_empty() { p.err.push(l[3..l.len()].clone()) }
+        else if l.starts_with("~~ ") { p.stand.push(l[3..l.len()].clone()) }
+        else if !l.starts_with("%% ") {
+            if !p.err.is_empty() { p.err.push(l.clone()) }
+            if l.starts_with("## ") && p.told.is_none() { p.told = told_in(l) }
             if is_number(l[0..l.find("\t") ?? 0]) { p.lines.push(l.clone()) }
         }
     }
