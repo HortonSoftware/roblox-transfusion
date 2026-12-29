@@ -53,6 +53,15 @@ export async function to_luau(project: string, out: string, tree: string, roots:
   return { ok: r.ok, said: r.out }
 }
 
+/// All printed files of `dir` as the beginning of one Luau file, in which `need("door")` gives what door.luau gives. One file, because
+/// Luau's own `require` finds nothing in a folder whose path has a letter past ASCII. `do -- door` stands in front of the first line of
+/// a module, so that a line of this file leads back to one of door.luau.
+export function in_one(dir: string): string[] {
+  const out = ["local make, made = {}, {}", "local function need(name: string) if made[name] == nil then made[name] = make[name]() end return made[name] end"]
+  for (const n of readdirSync(dir).filter(f => f.endsWith(".luau")).map(f => f.slice(0, -5)).sort()) out.push(`make[${JSON.stringify(n)}] = function()`, `do -- ${n}`, read(`${dir}/${n}.luau`).replace(/^--!.*$/gm, "").replace(/^export type/gm, "type").replace(/require\("\.\/(\w+)"\)/g, (_, m) => `need("${m}")`), "end end")
+  return out
+}
+
 /// The same for Roblox: `Vector3` is the engine's own.
 export async function print_game(project: string, out: string, roots: string[]): Promise<{ ok: boolean; said: string }> {
   const r = await run(["bun", `${root}/compiler/blood2luau.ts`, project, out, "--native", "Vector3=Vector3", ...roots], root)

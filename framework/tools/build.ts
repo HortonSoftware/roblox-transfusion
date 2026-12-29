@@ -3,7 +3,7 @@
 // something would not load in Roblox or does not fit the place.
 import { dirname } from "node:path"
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs"
-import { here, luau, print_game, read, root, run, slash, win } from "./parts"
+import { here, in_one, luau, print_game, read, root, run, slash } from "./parts"
 import { luau_compile } from "../../compiler/tools"
 import { sides } from "./sides"
 import { place_files, type Node } from "./world"
@@ -36,13 +36,13 @@ async function copy_of(name: string, copy: string): Promise<string> {
   return ""
 }
 
-/// Loads the printed game in plain Luau, once, and asks it what the engine's side has to know. Plain Luau has no `Vector3`, so
-/// every file of this one copy gets one.
+/// Loads the printed game in plain Luau, once, and asks it what the engine's side has to know. Plain Luau has no `Vector3`, so this
+/// one copy gets one.
 async function ask(dir: string, name: string): Promise<Told | string> {
   empty(`${dir}/plain`)
-  for (const f of luaus(`${dir}/printed`)) writeFileSync(`${dir}/plain/${f}`, `local Vector3 = { new = vector.create, zero = vector.zero } ${read(`${dir}/printed/${f}`)}`)
-  writeFileSync(`${dir}/plain/ask.luau`, `
-local code, places = require("./border"), require("./game_places")
+  writeFileSync(`${dir}/plain/ask.luau`, `local Vector3 = { new = vector.create, zero = vector.zero }
+${in_one(`${dir}/printed`).join("\n")}
+local code, places = need("border"), need("game_places")
 local function json(v)
 	local t = type(v)
 	if t == "string" then return '"' .. string.gsub(v, '[%c"\\\\\\128-\\255]', function(c) return string.format("\\\\u%04x", string.byte(c)) end) .. '"'
@@ -85,7 +85,8 @@ for _, n in code.nodes(text) do
 end
 print("@@" .. json({ kinds = kinds, screens = code.screen_kinds(), nodes = code.nodes(text), misfits = code.misfit(text), rules = code.rules(), asks = code.asks(), grown = if next(grown) then grown else nil }))
 `)
-  const r = await run([luau, "-O2", win(`${dir}/plain/ask.luau`)], `${dir}/plain`), at = r.out.indexOf("@@")
+  // Beside the file and by its name only: Luau opens no path with a letter past ASCII
+  const r = await run([luau, "-O2", "ask.luau"], `${dir}/plain`), at = r.out.indexOf("@@")
   return r.ok && at >= 0 ? JSON.parse(r.out.slice(at + 2)) as Told : `the printed game does not load:\n${r.out.trim().slice(0, 1500)}`
 }
 
@@ -132,7 +133,7 @@ export async function build(name: string, cache: string, with_checks: boolean): 
   for (const [f, t] of files) if (f.endsWith(".luau") && t.length > LETTERS) return no(`${f} would have ${t.length} letters, and Studio takes ${LETTERS}`)
   empty(`${dir}/out`)
   for (const [f, t] of files) { mkdirSync(dirname(`${dir}/out/${f}`), { recursive: true }); writeFileSync(`${dir}/out/${f}`, t) }
-  const wrong = await run([luau_compile, "--null", ...[...files.keys()].filter(f => f.endsWith(".luau")).map(f => win(`${dir}/out/${f}`))], dir); if (!wrong.ok) return no(`not every file is Luau:\n${wrong.out.trim().slice(0, 1500)}`)
+  const wrong = await run([luau_compile, "--null", ...[...files.keys()].filter(f => f.endsWith(".luau"))], `${dir}/out`); if (!wrong.ok) return no(`not every file is Luau:\n${wrong.out.trim().slice(0, 1500)}`)
 
   const project = `${game}/default.project.json`
   if (!existsSync(project)) writeFileSync(project, JSON.stringify({ name, servePlaceIds: [0], gate: { world: "world", land: { build: `bun ../../blood.ts build ${name}` } }, tree: place.tree }, null, 2) + "\n")

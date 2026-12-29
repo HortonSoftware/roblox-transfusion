@@ -23,7 +23,7 @@ if (!KNOWN.includes(what) || !(games().includes(name) || itself)) { console.erro
 const cache = `${root}/.cache/games/${name}`, at = itself ? "framework/place" : `games/${name}`, game = `${root}/${at}`
 const env = env_for(cache), run = (cmd: string[], cwd = root, with_env = env) => start(cmd, cwd, with_env)
 const from = performance.now(), done = (code: number): never => { console.log(`(${((performance.now() - from) / 1000).toFixed(1)} s)`); process.exit(code) }
-const need = async (cmd: string[], said = "") => { const r = await run(cmd); if (!r.ok) { console.log(said + r.out.trim()); done(1) } return r.out.trim() }
+const need = async (cmd: string[], said = "", cwd = root) => { const r = await run(cmd, cwd); if (!r.ok) { console.log(said + r.out.trim()); done(1) } return r.out.trim() }
 const weave = (g: string, extra: string[] = []) => need(["bun", `${here}/weave.ts`, g, ...extra], "the build stops here; nothing was written\n")
 const check = (from = root, dir = cache) => run([blood, "check", "--all-errors"], workspace_of(name, dir, from))
 
@@ -58,8 +58,10 @@ async function lost(s: Side, tree: string): Promise<string> {
   return out.join("\n")
 }
 type Play = { which: number; seed: number; ms: number; ok: boolean; name: string; err: string; stand: string[]; lines: string[]; told?: string[]; whys: string[] }
+// Luau opens no file whose path has a letter past ASCII, and a user's name may have one: so it starts beside the file
+const played = (s: Side, ...args: string[]) => need([luau, "-O2", "played.luau", "-a", ...args], "", s.dir)
 async function play(s: Side, words = "", record = false, asks: string[][] = []) {
-  const parts = await Promise.all(Array.from({ length: JOBS }, (_, i) => run([luau, "-O2", `${s.dir}/played.luau`, "-a", `${i}`, `${JOBS}`, words, record ? "record" : "-", ...asks.flat()])))
+  const parts = await Promise.all(Array.from({ length: JOBS }, (_, i) => run([luau, "-O2", "played.luau", "-a", `${i}`, `${JOBS}`, words, record ? "record" : "-", ...asks.flat()], s.dir)))
   const all: Play[] = []
   for (const r of parts) if (!r.ok) { console.log(`the plays of ${s.game} stopped: ${r.out.slice(-900)}`); done(1) }
   for (const r of parts) for (const part of r.out.split(/^@@ /m).slice(1)) { const [head, ...rest] = part.split("\n"), m = /^(\d+) (\d+) (\d+) (ok|FAIL) (.*)$/.exec(head)!, body = rest.join("\n"), cut = body.search(/^\?\? /m), before = cut < 0 ? body : body.slice(0, cut)
@@ -104,14 +106,14 @@ if (what === "quick") {
   const else_fine = r.ok || left.length > 0 && r.out.includes(" failed=0 ") && r.out.includes(` refused=${left.length}`)
   done(else_fine && rest.every(one => one.ok) ? 0 : 1)
 }
-if (what === "fields") { const s = { name: "", root, game, dir: `${cache}/now` }; await copy(s); await print(s); console.log("Everybody who plays can read all of this, also what somebody keeps in their save.\n" + await need([luau, "-O2", `${s.dir}/played.luau`, "-a", "fields"])); done(0) }
+if (what === "fields") { const s = { name: "", root, game, dir: `${cache}/now` }; await copy(s); await print(s); console.log("Everybody who plays can read all of this, also what somebody keeps in their save.\n" + await played(s, "fields")); done(0) }
 const lock = `${game}/saves.lock`, released = existsSync(lock) ? readFileSync(lock, "utf8").replace(/\r/g, "").split("\n").filter(l => l && !l.startsWith("#")).join("; ") : ""
 if (what === "release") { const s = { name: "", root, game, dir: `${cache}/now` }; await copy(s); await print(s)
-  if (released) { const gone = await need([luau, `${s.dir}/played.luau`, "-a", "lost", released]); if (gone) { console.log(`not released; players would lose something:\n${gone}`); done(1) } }
-  const shape = await need([luau, `${s.dir}/played.luau`, "-a", "shape"]); writeFileSync(lock, `# What the saves of players look like. Written by \`release\`; a test run refuses what would lose any of it.\n${shape.replace(/; /g, "\n")}\n`); console.log(shape); done(0) }
+  if (released) { const gone = await played(s, "lost", released); if (gone) { console.log(`not released; players would lose something:\n${gone}`); done(1) } }
+  const shape = await played(s, "shape"); writeFileSync(lock, `# What the saves of players look like. Written by \`release\`; a test run refuses what would lose any of it.\n${shape.replace(/; /g, "\n")}\n`); console.log(shape); done(0) }
 if (what === "test") {
   const s = { name: "", root, game, dir: `${cache}/now` }; await copy(s)
-  const nowhere = await print(s), gone = released ? await need([luau, `${s.dir}/played.luau`, "-a", "lost", released]) : ""; if (gone) { console.log(`${at}/saves.lock: players would lose something:\n  ${gone.split("\n").join("\n  ")}`); done(1) }
+  const nowhere = await print(s), gone = released ? await played(s, "lost", released) : ""; if (gone) { console.log(`${at}/saves.lock: players would lose something:\n  ${gone.split("\n").join("\n  ")}`); done(1) }
   if (nowhere) { console.log(nowhere); done(1) }
   const all = await play(s, words), blame = blamer(s), byName = Map.groupBy(all, p => p.name); let bad = 0
   for (const [name, runs] of byName) { const f = runs.find(p => !p.ok); console.log(`${`${Math.round(runs.reduce((n, p) => n + p.ms, 0))}`.padStart(6)} ms  ${f ? "FAIL" : "pass"}  ${name}${runs.length > 1 ? ` (${runs.length} seeds)` : ""}`); if (!f) continue

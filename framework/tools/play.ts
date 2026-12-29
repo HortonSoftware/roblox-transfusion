@@ -2,16 +2,14 @@
 // made from the Blood in COPY.
 // luau.exe -O2 OUT_FILE -a PART PARTS WORDS [record] [THING KEY STEPS]..: plays the tests with these words in their name, one part of
 // the seeds in each process. It prints `@@ number seed ms ok|FAIL name`, and what a test left to say behind it.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { in_one } from "./parts"
 const [printed, out, copy] = Bun.argv.slice(2)
-const modules = readdirSync(printed).filter(f => f.endsWith(".luau")).map(f => f.slice(0, -5)).sort()
-if (!modules.includes("names")) { console.error(`play.ts: ${printed} has no names.luau; print it with --names`); process.exit(1) }
+if (!existsSync(`${printed}/names.luau`)) { console.error(`play.ts: ${printed} has no names.luau; print it with --names`); process.exit(1) }
 // what the player of tests listens to. A game that never uses one of them does not have it printed; one that the framework has no more is a mistake here
 const source = ["place", "stage"].flatMap(d => readdirSync(`${copy}/${d}`).filter(f => f.endsWith(".blood")).map(f => readFileSync(`${copy}/${d}/${f}`, "utf8"))).join("\n")
 for (const n of ["Stage.tick", "Stage.open", "Stage.resume", "mistake_in", "catches", "act", "rows_of", "came_to"]) if (!new RegExp(`\\bfn ${n.replace(".", "\\.")}\\b`).test(source)) { console.error(`play.ts listens to ${n}, and the framework has no such function`); process.exit(1) }
-// `do -- door` stands in front of the first line of a module, so that a line of this file leads back to one of door.luau
-const parts = ["--!nocheck", "--!optimize 2", "local ARGS = { ... }", "local make, made = {}, {}", "local function need(name: string) if made[name] == nil then made[name] = make[name]() end return made[name] end"]
-for (const n of modules) parts.push(`make[${JSON.stringify(n)}] = function()`, `do -- ${n}`, readFileSync(`${printed}/${n}.luau`, "utf8").replace(/\r/g, "").replace(/^--!.*$/gm, "").replace(/^export type/gm, "type").replace(/require\("\.\/(\w+)"\)/g, (_, m) => `need("${m}")`), "end end")
+const parts = ["--!nocheck", "--!optimize 2", "local ARGS = { ... }", ...in_one(printed)]
 parts.push(`local names = need("names")
 -- every place of the function with this Blood name, or with the only name that ends like this
 local function places(name: string)
