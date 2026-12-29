@@ -1,0 +1,38 @@
+{
+  "className": "Folder",
+  "children": [
+    {
+      "name": "Drive",
+      "className": "InputContext",
+      "children": [
+        {
+          "name": "Boost",
+          "className": "InputAction",
+          "properties": { "Type": "Bool", "DisplayName": "Boost" },
+          "children": [
+            { "name": "Key", "className": "InputBinding", "properties": { "KeyCode": "Q" } },
+            { "name": "Pad", "className": "InputBinding", "properties": { "KeyCode": "ButtonB" } }
+          ]
+        },
+        {
+          "name": "Flare",
+          "className": "InputAction",
+          "properties": { "Type": "Bool", "DisplayName": "Flare" },
+          "children": [
+            { "name": "Key", "className": "InputBinding", "properties": { "KeyCode": "F" } },
+            { "name": "Pad", "className": "InputBinding", "properties": { "KeyCode": "ButtonY" } }
+          ]
+        },
+        {
+          "name": "Punch",
+          "className": "InputAction",
+          "properties": { "Type": "Bool", "DisplayName": "Punch" },
+          "children": [
+            { "name": "Key", "className": "InputBinding", "properties": { "KeyCode": "MouseLeftButton" } },
+            { "name": "Pad", "className": "InputBinding", "properties": { "KeyCode": "ButtonR2" } }
+          ]
+        }
+      ]
+    }
+  ]
+}
