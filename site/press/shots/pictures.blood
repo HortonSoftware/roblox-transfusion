@@ -59,12 +59,7 @@ fn Models.print(mut m: Models, mut p: press.Print, name: str, t: f32) {
         // Everything at once, to measure.
         _ => {
             p.begin(press.Eye { at: press.v3(-30.0 + sway, 20.0, 30.0), look: press.v3(4.0, 3.0, -45.0), fov: 60.0, clear: 70.0, dark: 240.0 })
-            p.hall_floor()
-            m.gym.put(mut p)
-            m.mech_at(1.2) { t => shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -20.0 - 20.0 * (t - 1.2)), swung: if t < 1.0 { 1000.0 } else { t - 1.0 }, manned: true } }
-            m.beast_at(1.4) { t => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -70.0), faces: std.f32.PI, temper: .Roaring, since: t } }
-            m.put_mech(mut p)
-            m.kaiju.put(mut p)
+            m.both_in_the_hall(mut p, t, -20.0, -70.0)
             for i in 0u32..12 {
                 let a = i.to_f32() * 0.52 + t
                 p.put(m.crawler, press.Pose.facing(press.v3(std.f32.cos(a) * 16.0, 0.0, -20.0 + std.f32.sin(a) * 16.0), press.v3(0.0, 0.0, -20.0)))

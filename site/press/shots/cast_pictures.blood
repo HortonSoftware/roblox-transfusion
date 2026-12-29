@@ -48,6 +48,24 @@ fn thing_eye(round: f32, high: f32, mid: press.V3, sees: f32, right: f32, near: 
     press.Eye { at: look.add(press.v3(sin * level, up, -cos * level).mul(far)), look, fov: 24.0, clear: far * 1.5, dark: far * 4.0, sun: .Some(sun) }
 }
 
+/// Seconds since `at`; long ago as long as it is still to come.
+priv fn since(t: f32, at: f32) -> f32 { if t < at { 1000.0 } else { t - at } }
+/// A kaiju that is in one temper, and from the second `at` on in another.
+priv fn turned(t: f32, at: f32, first: shapes.Temper, then: shapes.Temper) -> shapes.BeastSeen {
+    if t < at { shapes.BeastSeen { temper: first, since: t } } else { shapes.BeastSeen { temper: then, since: t - at } }
+}
+
+/// The mech on the plate of `thing`, with one of its limbs in red.
+priv fn Models.on_plate(m: Models, mut p: press.Print, eye: press.Eye, red: str, manned: bool = true) {
+    p.begin(eye)
+    p.plate_floor(press.v3(0.0, 0.0, -0.6), 9.5, 9.0)
+    if manned { m.put_mech(mut p) } else { m.mech.put(mut p) }
+    if red == "" { return }
+    p.tint(.Red)
+    m.mech.put_limb(mut p, m.mech.limb(red), 0.34)
+    p.tint(.Paper)
+}
+
 /// Says no to a name that is not one of these.
 fn Models.cast_picture(mut m: Models, mut p: press.Print, name: str, t: f32) -> bool {
     let ahead = shapes.ScoutSeen { manned: true, prey: .Some(shapes.at(-2.6, 9.0, -60.0)) }
@@ -64,99 +82,85 @@ fn Models.cast_picture(mut m: Models, mut p: press.Print, name: str, t: f32) -> 
         // The hall from the film's camera.
         "hall" => {
             p.begin(press.Eye { at: press.v3(-38.0 + sway, 27.0, 44.0), look: press.v3(4.0, 4.0, -48.0), fov: 46.0, clear: 80.0, dark: 260.0 })
-            p.hall_floor()
-            m.gym.put(mut p)
-            m.mech_at(2.0) { _ => shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -20.0), prey: .Some(shapes.at(0.0, 8.0, -70.0)), ..ahead } }
-            m.beast_at(1.5) { _ => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -70.0), faces: std.f32.PI, prey: .Some(shapes.at(0.0, 8.0, -20.0)) } }
-            m.put_mech(mut p)
-            m.kaiju.put(mut p)
-            m.beam_of(mut p, t)
+            m.both_in_the_hall(mut p, t, -20.0, -70.0)
         }
         // Mech against kaiju: a blow of the right fist.
         "fight" => {
-            let sun = press.v3(0.35, 0.65, 0.67)
-            p.begin(press.Eye { at: press.v3(22.0 + sway, 6.0, -6.0), look: press.v3(0.0, 9.2, -37.0), fov: 46.0, clear: 60.0, dark: 160.0, sun: .Some(sun) })
-            p.hall_floor()
-            m.gym.put(mut p)
-            m.mech_at(1.12) { t => shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -28.0), swung: if t < 1.0 { 1000.0 } else { t - 1.0 }, swing: 1, prey: .Some(shapes.at(0.0, 9.0, -46.0)), ..ahead } }
-            m.beast_at(1.7) { t => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -46.0), faces: std.f32.PI, temper: if t < 1.0 { .Walking } else { .Roaring }, since: if t < 1.0 { t } else { t - 1.0 }, prey: .Some(shapes.at(0.0, 8.0, -28.0)) } }
-            m.put_mech(mut p)
-            m.kaiju.put(mut p)
-            m.beam_of(mut p, t)
+            let (at, look, sun) = (press.v3(22.0 + sway, 6.0, -6.0), press.v3(0.0, 9.2, -37.0), press.v3(0.35, 0.65, 0.67))
+            p.begin(press.Eye { at, look, fov: 46.0, clear: 60.0, dark: 160.0, sun: .Some(sun) })
+            m.both_in_the_hall(mut p, t, -28.0, -46.0)
         }
         // From above, as one plays: with a reach, a line and players.
-        "above" => {
-            p.begin(press.Eye { at: press.v3(sway, 46.0, 6.0), look: press.v3(0.0, 0.0, -30.0), fov: 46.0, clear: 90.0, dark: 260.0 })
-            p.hall_floor()
-            m.gym.put(mut p, 0.0, false)
-            let at = press.v3(-6.0, 0.0, -34.0)
-            m.mech_at(1.5) { t => shapes.ScoutSeen { at: shapes.at(-6.0 - 20.0 * (1.5 - t), 0.0, -34.0 + 12.3 * (1.5 - t)), faces: -1.02, swung: if t < 1.32 { 1000.0 } else { t - 1.32 }, prey: .Some(shapes.at(20.0, 8.0, -50.0)), ..ahead } }
-            m.put_mech(mut p)
-            for i in 0u32..6 {
-                let a = i.to_f32() * 0.9 + 0.3
-                p.put(m.crawler, press.Pose.facing(press.v3(-6.0 + std.f32.cos(a) * 14.0, 0.0, -34.0 + std.f32.sin(a) * 12.0), at))
-            }
-            for i in 0u32..3 { p.put(m.peg, press.Pose { at: press.v3(-20.0 + i.to_f32() * 5.0, 0.0, -14.0) }) }
-            p.put(m.plate, press.Pose { at: press.v3(16.0, 0.0, -18.0) })
-            p.put(m.flare, press.Pose { at: press.v3(-6.0, 22.0, -34.0) })
-            p.ring(at, 14.0, 0.35, .Red)
-            p.line(at, press.v3(20.0, 0.0, -50.0), 0.35, .Red)
-            p.mark(press.v3(20.0, 0.0, -34.0), 5.0, .Paper)
-        }
+        "above" => m.from_above(mut p, sway)
         // On a plate, with the lamp on and chosen.
         "plate" => {
-            p.begin(thing_eye(-1.15, 0.24, mid, 18.6, 6.4))
-            p.plate_floor(press.v3(0.0, 0.0, -0.6), 9.5, 9.0)
             m.mech_at(2.0, { _ => ahead }, "Lamp", shapes.at(0.0, 0.0, -1.5))
-            m.put_mech(mut p)
-            p.tint(.Red)
-            m.mech.put_limb(mut p, m.mech.limb("Lamp"))
-            p.tint(.Paper)
-            let lamp = m.mech.limb("Lamp")
-            p.beam(m.mech.spot(lamp, shapes.at(-2.72, 12.45, -0.9)), m.mech.spot(lamp, shapes.at(-2.72, 11.0, -18.0)), 4.6, t)
+            m.on_plate(mut p, thing_eye(-1.15, 0.24, mid, 18.6, 6.4), "Lamp")
+            m.beam_of(mut p, t)
         }
         "part" => {
-            p.begin(thing_eye(-2.4, 0.36, mid, 18.6, 6.4))
-            p.plate_floor(press.v3(0.0, 0.0, -0.6), 9.5, 9.0)
             m.mech_at(2.0, { _ => ahead }, "Motor", shapes.at(0.0, 0.0, 2.6))
-            m.put_mech(mut p)
-            p.tint(.Red)
-            m.mech.put_limb(mut p, m.mech.limb("Motor"))
-            p.tint(.Paper)
+            m.on_plate(mut p, thing_eye(-2.4, 0.36, mid, 18.6, 6.4), "Motor")
         }
         "seat" => {
-            p.begin(thing_eye(-0.62, 0.42, press.v3(0.0, 8.4, -0.6), 21.6, 7.4))
-            p.plate_floor(press.v3(0.0, 0.0, -0.6), 9.5, 9.0)
             m.mech_at(2.0, { _ => ahead }, "Seat", shapes.at(0.0, 4.6, -0.6))
-            m.mech.put(mut p)
-            p.tint(.Red)
-            m.mech.put_limb(mut p, m.mech.limb("Seat"), 0.34)
-            p.tint(.Paper)
+            m.on_plate(mut p, thing_eye(-0.62, 0.42, press.v3(0.0, 8.4, -0.6), 21.6, 7.4), "Seat", false)
         }
         "fist" => {
-            p.begin(thing_eye(-0.86, 0.3, mid, 18.6, 6.4))
-            p.plate_floor(press.v3(0.0, 0.0, -0.6), 9.5, 9.0)
-            m.mech_at(1.18) { t => shapes.ScoutSeen { swung: if t < 1.0 { 1000.0 } else { t - 1.0 }, swing: 1, ..ahead } }
-            m.put_mech(mut p)
-            p.tint(.Red)
-            m.mech.put_limb(mut p, m.mech.limb("RightFist"), 0.34)
-            p.tint(.Paper)
+            m.mech_at(1.18) { t => shapes.ScoutSeen { swung: since(t, 1.0), swing: 1, ..ahead } }
+            m.on_plate(mut p, thing_eye(-0.86, 0.3, mid, 18.6, 6.4), "RightFist")
         }
         // Its health at less than a half: so much blood is left in the glass on its back.
         "blood" => {
-            p.begin(thing_eye(-2.5, 0.4, mid, 18.6, 6.4))
-            p.plate_floor(press.v3(0.0, 0.0, -0.6), 9.5, 9.0)
             m.mech_at(3.0) { t => shapes.ScoutSeen { health: if t < 1.0 { 1.0 } else { 0.45 }, ..ahead } }
-            m.put_mech(mut p)
+            m.on_plate(mut p, thing_eye(-2.5, 0.4, mid, 18.6, 6.4), "")
         }
         // On the run.
         "kaiju" => {
             p.begin(thing_eye(-0.95, 0.2, press.v3(0.0, 8.4, 2.0), 27.0, 8.6, 0.45))
             p.plate_floor(press.v3(0.0, 0.0, 2.0), 15.0, 21.0)
-            m.beast_at(2.2) { t => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -20.0 * std.f32.max(0.0, t - 1.9)), temper: if t < 1.9 { .Roaring } else { .Charging }, since: if t < 1.9 { t } else { t - 1.9 } } }
+            m.beast_at(2.2) { t => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -20.0 * std.f32.max(0.0, t - 1.9)), ..turned(t, 1.9, .Roaring, .Charging) } }
             m.kaiju.put(mut p)
         }
         _ => return false
     }
     true
+}
+
+/// The mech strikes and the kaiju roars at it, so many studs down the hall.
+fn Models.both_in_the_hall(mut m: Models, mut p: press.Print, t: f32, mech: f32, kaiju: f32) {
+    p.hall_floor()
+    m.gym.put(mut p)
+    let (to_kaiju, to_mech) = (shapes.at(0.0, 9.0, kaiju), shapes.at(0.0, 8.0, mech))
+    m.mech_at(1.12) { t =>
+        shapes.ScoutSeen { at: shapes.at(0.0, 0.0, mech), manned: true, swung: since(t, 1.0), swing: 1, prey: .Some(to_kaiju) }
+    }
+    m.beast_at(1.7) { t =>
+        shapes.BeastSeen { at: shapes.at(0.0, 0.0, kaiju), faces: std.f32.PI, prey: .Some(to_mech), ..turned(t, 1.0, .Walking, .Roaring) }
+    }
+    m.put_mech(mut p)
+    m.kaiju.put(mut p)
+    m.beam_of(mut p, t)
+}
+
+priv fn Models.from_above(mut m: Models, mut p: press.Print, sway: f32) {
+    p.begin(press.Eye { at: press.v3(sway, 46.0, 6.0), look: press.v3(0.0, 0.0, -30.0), fov: 46.0, clear: 90.0, dark: 260.0 })
+    p.hall_floor()
+    m.gym.put(mut p, 0.0, false)
+    let at = press.v3(-6.0, 0.0, -34.0)
+    m.mech_at(1.5) { t =>
+        let on = shapes.at(-6.0 - 20.0 * (1.5 - t), 0.0, -34.0 + 12.3 * (1.5 - t))
+        shapes.ScoutSeen { at: on, faces: -1.02, manned: true, swung: since(t, 1.32), prey: .Some(shapes.at(20.0, 8.0, -50.0)) }
+    }
+    m.put_mech(mut p)
+    for i in 0u32..6 {
+        let a = i.to_f32() * 0.9 + 0.3
+        p.put(m.crawler, press.Pose.facing(press.v3(-6.0 + std.f32.cos(a) * 14.0, 0.0, -34.0 + std.f32.sin(a) * 12.0), at))
+    }
+    for i in 0u32..3 { p.put(m.peg, press.Pose { at: press.v3(-20.0 + i.to_f32() * 5.0, 0.0, -14.0) }) }
+    p.put(m.plate, press.Pose { at: press.v3(16.0, 0.0, -18.0) })
+    p.put(m.flare, press.Pose { at: press.v3(-6.0, 22.0, -34.0) })
+    p.ring(at, 14.0, 0.35, .Red)
+    p.line(at, press.v3(20.0, 0.0, -50.0), 0.35, .Red)
+    p.mark(press.v3(20.0, 0.0, -34.0), 5.0, .Paper)
 }
