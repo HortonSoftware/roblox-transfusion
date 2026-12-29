@@ -1,0 +1,30 @@
+//! How the bodies move on a device. Whether it looks right one sees; these say that they move, and by what.
+namespace play
+
+/// How far this joint gets from where it is now, in one second of pictures.
+fn most(mut s: Stage<World>, p: u64, thing: str, joint: str) -> f64 needs { std.test.Asserts } {
+    let (from, far) = (s.joint(p, thing, joint).nod, 0.0f64)
+    for _ in 0..20 { s.draw(p, 0.05); far = far.max((s.joint(p, thing, joint).nod - from).abs()) }
+    far
+}
+
+test "a mech lifts its head for its pilot, and bends its legs as it walks" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ben = s.join("Ben")
+    s.run(0.5); s.draw(ben, 1.0)
+    let asleep = s.joint(ben, "Mech", "Head").nod
+    let ada = piloting(mut s, "Ada", "Mech")
+    s.draw(ada, 1.5)
+    assert s.joint(ada, "Mech", "Head").nod > asleep + 0.2
+    s.push(ada, Vector3.new(0.0, 0.0, 1.0))
+    assert most(mut s, ada, "Mech", "LeftThigh") > 0.2
+}
+
+test "a kaiju that has enough rears up before it strikes the floor" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ada = facing(mut s, 50.0)
+    begins(mut s, "Kaiju", "Walking"); s.draw(ada, 0.5)
+    let walks = most(mut s, ada, "Kaiju", "Chest")
+    begins(mut s, "Kaiju", "Walking"); s.set("Kaiju", "Blows", .Num(6.0))
+    assert most(mut s, ada, "Kaiju", "Chest") > walks + 0.2
+}

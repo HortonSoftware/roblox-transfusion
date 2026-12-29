@@ -1,0 +1,64 @@
+//! How the bodies of the mech and the kaiju move. The game says what happens, the moves in `shapes` make bends of that as they do on the page, and
+//! the joints that the builder made take them. Only for the eye: no other rule knows of it.
+
+/// What a device remembers of a mech from one picture to the next. `names` are its joints, in the order of the bends.
+pub struct ScoutLook { names: Vec<str>, moves: shapes.ScoutMoves }
+pub fn ScoutLook.new() -> ScoutLook { ScoutLook { names: [l.name.clone() for l in shapes.scout()], moves: shapes.ScoutMoves.new() } }
+
+/// The same of a kaiju. The game does not say when it was hit; its health does, when it falls.
+pub struct BeastLook { names: Vec<str>, moves: shapes.BeastMoves, health: f64, hurt: Moment }
+pub fn BeastLook.new() -> BeastLook {
+    BeastLook { names: [l.name.clone() for l in shapes.beast()], moves: shapes.BeastMoves.new(), health: 0.0, hurt: Moment {} }
+}
+
+namespace looks
+
+/// The head of a mech follows a kaiju that is so near.
+const SEES: f64 = 90.0
+
+pub fn scout(mech: Mech, kaiju: Things<Kaiju>, mut joints: Joints, mut look: ScoutLook, frame: Frame) {
+    look.moves.see(shapes.ScoutSeen {
+        at: floor(mech.body)
+        faces: turned(mech.body)
+        manned: mech.seat.who.is_some()
+        health: (mech.health / 100.0).to_f32()
+        boosted: since(mech.boosted, frame)
+        swung: since(mech.swung, frame)
+        hurt: since(mech.hurt, frame)
+        flared: since(mech.flared, frame)
+        swing: mech.swing
+        prey: if kaiju.nearest(mech.body.at, { k => k.body.near(mech.body.at, SEES) }) is .Some(k) { .Some(floor(k.body)) } else { .None }
+    }, frame.dt.to_f32())
+    bend(mut joints, look.names, look.moves.bends())
+}
+
+pub fn beast(k: Kaiju, mechs: Things<Mech>, mut joints: Joints, mut look: BeastLook, frame: Frame) {
+    if k.health < look.health { look.hurt.mark(frame.step) }
+    look.health = k.health
+    look.moves.see(shapes.BeastSeen {
+        at: floor(k.body)
+        faces: turned(k.body)
+        temper: match k.mood.now { .Walking => .Walking, .Roaring => .Roaring, .Charging => .Charging, .Stunned => .Stunned, .Dead => .Dead }
+        since: k.mood.age(frame.step).to_f32()
+        hurt: since(look.hurt, frame)
+        health: (k.health / k.full).to_f32()
+        stomped: since(k.stomp.stomped, frame) - stomp.STRIKES.to_f32()
+        prey: if mechs.nearest(k.body.at, { m => m.seat.who.is_some() }) is .Some(m) { .Some(floor(m.body)) } else { .None }
+    }, frame.dt.to_f32())
+    bend(mut joints, look.names, look.moves.bends())
+}
+
+/// A body's middle is three studs above the floor that it stands on.
+fn floor(body: Body) -> shapes.At { shapes.at(body.at.x, body.at.y - 3.0, body.at.z) }
+/// How many radians it is turned to its left from -Z.
+fn turned(body: Body) -> f32 { std.f32.atan2(-body.facing.x, -body.facing.z) }
+fn since(m: Moment, frame: Frame) -> f32 { m.ago(frame.step).to_f32() }
+
+/// One bend for each joint, in the order of their names.
+fn bend(mut joints: Joints, names: [str], bends: [shapes.Bend]) {
+    for i in 0..names.len() {
+        let (b, to) = (bends[i], bends[i].shift)
+        let shift = Vector3 { x: to.x, y: to.y, z: to.z }
+        joints.set(names[i], Joint { nod: b.nod.to_f64(), spin: b.spin.to_f64(), lean: b.lean.to_f64(), shift })
+    }
+}
