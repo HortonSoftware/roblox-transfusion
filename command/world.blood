@@ -231,9 +231,11 @@ pub fn unmapped(game: str, name: str, tree: Map<str, Map<str, std.json.Value>>) 
     let services = std.json.encode(tree)
     let want = "{\"$$className\":\"DataModel\",${services[1..services.len()]}"
     if !sys.is_there(file) {
-        let gate = "{\"world\":\"world\",\"land\":{\"build\":\"cd ../.. && blood run -- build $name\"}}"
+        let gate = "{\"world\":\"world\",\"requireCopy\":true,\"land\":{\"build\":\"cd ../.. && blood run -- build $name\"}}"
         let all = "{\"name\":\"$name\",\"servePlaceIds\":[0],\"gate\":$gate,\"tree\":$want}"
         let _ = sys.write(file, "${std.json.format_pretty(all) ?? all}\n")?
+        // git keeps no empty folder, and gate wants the one that the file names
+        if !sys.is_there("$game/world/units.json") { let _ = sys.write("$game/world/units.json", "[]\n")? }
     }
     let text = sys.read(file)?
     let has = try { std.json.Value.parse(text)? } catch {
