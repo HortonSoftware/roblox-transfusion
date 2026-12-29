@@ -37,24 +37,31 @@ priv const SCOUT_RAMS: [(str, str); 3] = [("LeftRam", "LeftRod"), ("RightRam", "
 /// The mech as it was built and as it rests: what `scout_moves` works with.
 pub struct ScoutRig {
     names: Vec<str>
-    /// The number of the limb that each hangs on, and its hinge while the mech is upright.
+    /// The number of the limb that each hangs on, its hinge while the mech is upright, and the way there from the hinge of that other one.
     on: Vec<u64>
     hinges: Vec<At>
-    /// Where its hinge is at rest, and how it is turned from upright.
+    ways: Vec<At>
+    /// Where its hinge is at rest, how it is turned from upright, and whether it is not turned at all.
     places: Vec<At>
     turns: Vec<Turned>
+    upright: Vec<bool>
+    rests: Vec<Bend>
+    /// How the three fingers of the claw stand around its wrist.
+    fingers: [Turned; 3]
 }
 /// Bends the limbs into their rest. The feet end flat on the floor.
 priv fn scout_rig(limbs: [Limb]) -> ScoutRig {
     let names: Vec<str> = [l.name.clone() for l in limbs]
     let r = ScoutRig {
         on: [scout_index(names, l.on) for l in limbs], hinges: [l.hinge for l in limbs], places: [limbs[0].hinge], turns: [Turned {}]
-        names
+        ways: [At {}], upright: [], rests: [scout_rest(n) for n in names], names
+        fingers: [Turned {}, Turned.of_bend(Bend { lean: 120.0 / DEGREE }), Turned.of_bend(Bend { lean: 240.0 / DEGREE })]
     }
     for i in 1..limbs.len() {
         let on = r.on[i]
-        r.places.push(r.places[on].add(r.turns[on].of(r.hinges[i].sub(r.hinges[on]))))
-        let own = Turned.of_bend(scout_rest(r.names[i]))
+        r.ways.push(r.hinges[i].sub(r.hinges[on]))
+        r.places.push(r.places[on].add(r.turns[on].of(r.ways[i])))
+        let own = Turned.of_bend(r.rests[i])
         r.turns.push(if r.names[i].ends_with("Foot") { own } else { r.turns[on].with(own) })
     }
     for ram in SCOUT_RAMS {
@@ -63,6 +70,7 @@ priv fn scout_rig(limbs: [Limb]) -> ScoutRig {
         r.turns[a] = turn
         r.turns[b] = turn
     }
+    r.upright = [t.y == At { y: 1.0 } && t.z == At { z: 1.0 } for t in r.turns]
     r
 }
 priv fn scout_rested(limbs: Vec<Limb>) -> Vec<Limb> {

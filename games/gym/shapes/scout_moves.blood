@@ -34,8 +34,9 @@ pub struct ScoutMoves {
     priv now: ScoutSeen = ScoutSeen {}
     priv fresh: bool = true
     priv time: f32 = 0.0
-    /// Studs a second as it goes, smoothed.
+    /// Studs a second as it goes, smoothed, and that from 0, standing, to 1, at a run.
     priv vel: At = At {}
+    priv pace: f32 = 0.0
     /// Where in a stride it is, from 0 to 1: its left foot comes down at 0, its right one at a half.
     priv stride: f32 = 0.0
     priv feet: [ScoutFoot; 2] = [ScoutFoot {}; 2]
@@ -58,6 +59,10 @@ pub struct ScoutMoves {
     /// How much of it is awake, and how high the blood stands.
     priv awake: ScoutSpring = ScoutSpring {}
     priv level: ScoutSpring = ScoutSpring {}
+    /// What more than one limb asks for, worked out once in a picture.
+    priv felt: ScoutFelt = ScoutFelt {}
+    priv hips: ScoutHips = ScoutHips {}
+    priv stands: [ScoutStand; 2] = [ScoutStand {}; 2]
 }
 
 /// Studs a second at a run, and the seconds of a boost.
@@ -87,10 +92,8 @@ priv fn ScoutSole.far(a: ScoutSole, b: ScoutSole) -> f32 { std.f32.hypot(a.at.x 
 
 priv fn smooth_step(t: f32) -> f32 { std.f32.smoothstep(0.0, 1.0, t) }
 /// From the world to the mech's own directions, and back.
-priv fn scout_own(faces: f32, way: At) -> At { let (s, c) = std.f32.sin_cos(faces); at(way.x * c - way.z * s, way.y, way.x * s + way.z * c) }
-priv fn scout_world(faces: f32, way: At) -> At { let (s, c) = std.f32.sin_cos(faces); at(way.x * c + way.z * s, way.y, way.z * c - way.x * s) }
-priv fn turned_by(angle: f32) -> Turned { Turned.of_bend(Bend { spin: angle }) }
-priv fn nodded_by(angle: f32) -> Turned { Turned.of_bend(Bend { nod: angle }) }
+priv fn scout_own(faces: f32, way: At) -> At { Turned.of_spin(faces).undo(way) }
+priv fn scout_world(faces: f32, way: At) -> At { Turned.of_spin(faces).of(way) }
 /// The nearest way from one angle to another.
 priv fn angle_to(from: f32, to: f32) -> f32 { std.f32.rem_euclid(to - from + std.f32.PI, std.f32.TAU) - std.f32.PI }
 /// A number from -1 to 1 that belongs to `n`.
@@ -101,7 +104,11 @@ priv fn chance_of(n: u32) -> f32 {
     (k >> 8).to_f32() / 8_388_608.0 - 1.0
 }
 
-pub fn ScoutMoves.new() -> ScoutMoves { ScoutMoves { rig: scout_rig(scout_upright()) } }
+pub fn ScoutMoves.new() -> ScoutMoves {
+    let m = ScoutMoves { rig: scout_rig(scout_upright()) }
+    m.feel()
+    m
+}
 
 /// One picture later: the mech is where `now` says, `dt` seconds after the last call.
 pub fn ScoutMoves.see(mut m: ScoutMoves, now: ScoutSeen, dt: f32) {
@@ -112,6 +119,7 @@ pub fn ScoutMoves.see(mut m: ScoutMoves, now: ScoutSeen, dt: f32) {
     m.time += dt
     let was = m.vel
     m.vel = was.add(way.mul(1.0 / dt).sub(was).mul(1.0 - std.f32.exp(-24.0 * dt)))
+    m.pace = std.f32.min(1.0, m.vel.length() / SCOUT_RUN)
     // It turns with its head first, then its chest, then its hips, and its feet follow in steps.
     let turned = angle_to(m.now.faces, now.faces)
     m.look.x -= turned
@@ -123,6 +131,7 @@ pub fn ScoutMoves.see(mut m: ScoutMoves, now: ScoutSeen, dt: f32) {
     m.sway(now, m.vel.sub(was).mul(1.0 / dt), turned / dt, dt)
     m.watch(now, dt)
     m.now = now
+    m.feel()
     let over = m.too_high()
     m.crouch += (over - m.crouch) * (1.0 - std.f32.exp(-(if over > m.crouch { 60.0 } else { 9.0 }) * dt))
 }
@@ -133,9 +142,8 @@ priv fn ScoutMoves.begin(mut m: ScoutMoves, now: ScoutSeen) {
     if now.manned { m.awake.x = 1.0 }
     m.level.x = now.health
     for side in 0u64..2 { m.feet[side].now = if m.down > 0.0 { scout_kneeling(now, side) } else { m.home(now, side) } }
+    m.feel()
 }
-/// From 0, standing, to 1, at a run.
-priv fn ScoutMoves.pace(m: ScoutMoves) -> f32 { std.f32.min(1.0, m.vel.length() / SCOUT_RUN) }
 
 /// The body leans into its way, bows when it gathers speed, and sinks when it comes down.
 priv fn ScoutMoves.sway(mut m: ScoutMoves, now: ScoutSeen, gain: At, turning: f32, dt: f32) {
@@ -144,7 +152,7 @@ priv fn ScoutMoves.sway(mut m: ScoutMoves, now: ScoutSeen, gain: At, turning: f3
     m.nod.to(0.13 * std.f32.clamp(go.z, -1.4, 1.0) + 1.1 * std.f32.clamp(more.z, -0.16, 0.16) - 0.42 * boost, quick, 0.42, dt)
     let aside = 0.1 * std.f32.clamp(go.x, -1.0, 1.0) + 0.8 * std.f32.clamp(more.x, -0.16, 0.16)
     m.lean.to(0.035 * std.f32.clamp(-go.z * turning, -3.0, 3.0) - aside, 9.0, 0.42, dt)
-    m.sink.to(1.3 * boost - 0.5 * m.pace() - 0.55 * (1.0 - m.awake.x), 11.0, 0.38, dt)
+    m.sink.to(1.3 * boost - 0.5 * m.pace - 0.55 * (1.0 - m.awake.x), 11.0, 0.38, dt)
     m.yaw.to(scout_hips_into(go), 13.0, 0.75, dt)
     m.twist.to(0.0, 19.0, 0.65, dt)
     m.awake.to(if now.manned && now.health > 0.0 { 1.0 } else { 0.0 }, 5.0, 0.7, dt)
@@ -162,7 +170,7 @@ priv fn scout_hips_into(go: At) -> f32 {
 priv fn ScoutMoves.watch(mut m: ScoutMoves, now: ScoutSeen, dt: f32) {
     let n = std.f32.floor(m.time / 1.9).to_u32()
     let blinks = now.hurt < 0.3 || chance_of(n * 3 + 7) > 0.72 && m.time % 1.9 < 0.16
-    let (look, gaze, lid) = (chance_of(n) * (0.85 - 0.6 * m.pace()), chance_of(n + 71) * 0.2, 0.07f32)
+    let (look, gaze, lid) = (chance_of(n) * (0.85 - 0.6 * m.pace), chance_of(n + 71) * 0.2, 0.07f32)
     if now.prey is .Some(there) {
         // From the lamp to a place eight studs over the feet of its prey.
         let to = scout_own(now.faces, there.sub(now.at)).add(at(2.6, 8.0 - 12.4, 0.0))
@@ -189,7 +197,7 @@ priv fn ScoutMoves.home(m: ScoutMoves, now: ScoutSeen, side: u64) -> ScoutSole {
 
 /// Under way, each foot carries for a part of the stride and is up for the rest.
 priv fn ScoutMoves.walk(mut m: ScoutMoves, now: ScoutSeen, way: f32, dt: f32) {
-    let gait = ScoutGait { carries: 1.7 + 3.9 * m.pace(), part: 0.64 - 0.27 * m.pace() }
+    let gait = ScoutGait { carries: 1.7 + 3.9 * m.pace, part: 0.64 - 0.27 * m.pace }
     m.settle(now, gait)
     let on = way * gait.part / gait.carries
     // What is in the air comes down, also when nobody goes on.
@@ -225,11 +233,11 @@ priv fn ScoutMoves.swing_foot(mut m: ScoutMoves, now: ScoutSeen, side: u64, part
     let there = home.at.add(m.vel.mul((still + 0.5 * gait.carries * std.f32.min(1.0, speed / 4.0)) / std.f32.max(speed, 0.01)))
     if k >= 1.0 {
         m.feet[side] = ScoutFoot { now: ScoutSole { at: At { y: now.at.y, ..there }, faces: home.faces } }
-        m.sink.v -= 0.9 + 1.6 * m.pace()
+        m.sink.v -= 0.9 + 1.6 * m.pace
         return
     }
     let go = smooth_step(k)
-    let high = (0.55 + m.pace()) * std.f32.sin(std.f32.PI * std.f32.pow(k, 0.8))
+    let high = (0.55 + m.pace) * std.f32.sin(std.f32.PI * std.f32.pow(k, 0.8))
     let sole = f.from.to(ScoutSole { at: there, faces: home.faces }, go)
     sole.at.y = now.at.y + std.f32.max(high, (f.from.at.y - now.at.y) * (1.0 - go))
     sole.heel = f.from.heel * (1.0 - smooth_step(k * 1.7)) - 0.16 * k * std.f32.sin(std.f32.PI * k)
@@ -307,7 +315,7 @@ priv fn scout_blow(kind: u64, t: f32) -> ScoutBlow {
     if t < when[1] { let k = (t - when[0]) / (when[1] - when[0]); return back.to(out, k * k * (1.6 - 0.6 * k)) }
     // It bounces off what it has hit, and never goes into it.
     if t < when[2] { let k = (t - when[1]) / (when[2] - when[1]); return rest.to(out, 1.0 - 0.07 * std.f32.abs(std.f32.sin(k * 9.0)) * (1.0 - k)) }
-    out.to(rest, std.f32.smoothstep(when[2], when[3], t))
+    if t < when[3] { out.to(rest, std.f32.smoothstep(when[2], when[3], t)) } else { rest }
 }
 /// Seconds since its last blow, which one that was, and what is left of the pose before it.
 @derive(Copy) priv struct ScoutArm { struck: f32 = 1000.0, kind: u64 = 0, left: ScoutBlow = ScoutBlow {} }
@@ -324,8 +332,6 @@ priv fn ScoutMoves.strikes(mut m: ScoutMoves, now: ScoutSeen, dt: f32) {
         m.arms[side] = a
     }
 }
-/// What both blows together do to the body.
-priv fn ScoutMoves.blow(m: ScoutMoves) -> ScoutBlow { m.arms[0].pose().plus(m.arms[1].pose()) }
 
 /// How far something has fallen that begins at `from` and hits the floor at `to`: slowly, then all at once, and it bounces a little.
 priv fn scout_fallen(t: f32, from: f32, to: f32) -> f32 {
@@ -335,55 +341,74 @@ priv fn scout_fallen(t: f32, from: f32, to: f32) -> f32 {
     let after = t - to
     1.0 - 0.09 * std.f32.exp(-9.0 * after) * std.f32.abs(std.f32.sin(14.0 * after))
 }
-/// How far it is down on its knee, and how far its body has slumped after that.
-priv fn ScoutMoves.fallen(m: ScoutMoves) -> (f32, f32) { (scout_fallen(m.down, 0.12, 0.58), scout_fallen(m.down, 0.42, 1.0)) }
-/// The jolt of a hit, from 1 to nothing: it is thrown back at once, comes forward again, a little too far, and stands.
-priv fn ScoutMoves.jolt(m: ScoutMoves) -> f32 { 1.6 * std.f32.exp(-6.5 * m.now.hurt) * std.f32.sin(17.0 * std.f32.min(m.now.hurt, 10.0)) }
-/// How calm it is, from 0, at a run or asleep, to 1; and its breath, from -1 to 1.
-priv fn ScoutMoves.calm(m: ScoutMoves) -> f32 { (1.0 - m.pace()) * std.f32.clamp(m.awake.x, 0.0, 1.0) }
-priv fn ScoutMoves.breath(m: ScoutMoves) -> f32 { std.f32.sin(m.time * 1.75) * m.calm() }
-/// How far its left leg is ahead, from -1 to 1. The hips turn with that; the chest and the arms turn against it.
-priv fn ScoutMoves.swing(m: ScoutMoves) -> f32 { std.f32.cos(m.stride * std.f32.TAU) * m.pace() * (1.0 - m.fallen().0) }
+@derive(Copy)
+priv struct ScoutFelt {
+    /// How far it is down on its knee, and how far its body has slumped after that.
+    kneel: f32 = 0.0
+    slump: f32 = 0.0
+    /// The jolt of a hit, from 1 to nothing: it is thrown back at once, comes forward again, a little too far, and stands.
+    jolt: f32 = 0.0
+    /// How calm it is, from 0, at a run or asleep, to 1; and its breath, from -1 to 1.
+    calm: f32 = 0.0
+    breath: f32 = 0.0
+    /// How far its left leg is ahead, from -1 to 1. The hips turn with that; the chest and the arms turn against it.
+    swing: f32 = 0.0
+    /// The blow of each arm, and what both together do to the body.
+    arms: [ScoutBlow; 2] = [ScoutBlow {}; 2]
+    blow: ScoutBlow = ScoutBlow {}
+}
+/// Works that out, when all that moves has moved.
+priv fn ScoutMoves.feel(mut m: ScoutMoves) {
+    let (kneel, calm) = (scout_fallen(m.down, 0.12, 0.58), (1.0 - m.pace) * std.f32.clamp(m.awake.x, 0.0, 1.0))
+    let (left, right) = (m.arms[0].pose(), m.arms[1].pose())
+    m.felt = ScoutFelt {
+        kneel, slump: scout_fallen(m.down, 0.42, 1.0), calm, breath: std.f32.sin(m.time * 1.75) * calm
+        jolt: 1.6 * std.f32.exp(-6.5 * m.now.hurt) * std.f32.sin(17.0 * std.f32.min(m.now.hurt, 10.0))
+        swing: std.f32.cos(m.stride * std.f32.TAU) * m.pace * (1.0 - kneel), arms: [left, right], blow: left.plus(right)
+    }
+    m.hips = m.sways()
+    m.stands = [m.stand(0), m.stand(1)]
+}
 
 /// Where the hips want to be, and how they are turned. They go down as a foot comes down, and to the side of the foot that carries.
-priv fn ScoutMoves.hips(m: ScoutMoves) -> (Turned, At) {
-    let (kneel, jolt, blow) = (m.fallen().0, m.jolt(), m.blow())
+@derive(Copy) priv struct ScoutHips { at: At = At {}, turn: Turned = Turned {} }
+priv fn ScoutMoves.sways(m: ScoutMoves) -> ScoutHips {
+    let (kneel, jolt, blow) = (m.felt.kneel, m.felt.jolt, m.felt.blow)
     let (up, round) = (1.0 - kneel, m.stride * std.f32.TAU)
-    let speed = m.pace() * up
+    let speed = m.pace * up
     // Standing, it shifts its weight from one foot to the other.
-    let idle = 0.24 * std.f32.sin(m.time * 0.6) * m.calm()
+    let idle = 0.24 * std.f32.sin(m.time * 0.6) * m.felt.calm
     let turn = Bend {
-        nod: (0.45 * m.nod.x + 0.16 * jolt) * up - 0.12 * kneel, spin: m.yaw.x - 0.15 * m.swing()
+        nod: (0.45 * m.nod.x + 0.16 * jolt) * up - 0.12 * kneel, spin: m.yaw.x - 0.15 * m.felt.swing
         lean: 0.5 * m.lean.x * up - 0.05 * std.f32.sin(round - 0.5) * speed - 0.08 * idle
     }
-    let high = m.sink.x + 0.16 * m.breath() - 0.24 * std.f32.cos(2.0 * round - 1.5) * speed - 0.45 * std.f32.abs(jolt) - blow.down
+    let high = m.sink.x + 0.16 * m.felt.breath - 0.24 * std.f32.cos(2.0 * round - 1.5) * speed - 0.45 * std.f32.abs(jolt) - blow.down
     let shift = at(idle - 0.34 * std.f32.cos(round - 1.3) * speed, high * up - 1.82 * kneel, 1.1 * jolt - blow.ahead * up + 0.35 * kneel)
-    (Turned.of_bend(turn), m.rig.places[0].add(shift))
+    ScoutHips { at: m.rig.places[0].add(shift), turn: Turned.of_bend(turn) }
 }
 /// How far that is too high for the legs that carry.
 priv fn ScoutMoves.too_high(m: ScoutMoves) -> f32 {
-    let (turn, place) = m.hips()
     let over = 0.0f32
     for side in 0u64..2 {
         if m.feet[side].up { continue }
-        let hip = place.add(turn.of(m.rig.hinges[SCOUT_FEET[side] - 2].sub(m.rig.hinges[0])))
-        let d = hip.sub(m.stand(side).ankle)
+        let hip = m.hips.at.add(m.hips.turn.of(m.rig.ways[SCOUT_FEET[side] - 2]))
+        let d = hip.sub(m.stands[side].ankle)
         over = std.f32.max(over, d.y - std.f32.sqrt(std.f32.max(0.5, SCOUT_LEG * SCOUT_LEG - d.x * d.x - d.z * d.z)))
     }
     over
 }
 
 /// Where an ankle is, and how its foot and its toes are turned, seen from the mech.
-@derive(Copy) priv struct ScoutStand { ankle: At, foot: Turned, toes: Turned, faces: f32 }
+@derive(Copy) priv struct ScoutStand { ankle: At = At {}, foot: Turned = Turned {}, toes: Turned = Turned {}, faces: f32 = 0.0 }
 priv fn ScoutMoves.stand(m: ScoutMoves, side: u64) -> ScoutStand {
     let (sole, i) = (m.feet[side].now, SCOUT_FEET[side])
     let faces = m.yaw.x + angle_to(m.now.faces + m.yaw.x, sole.faces)
     let floor = scout_own(m.now.faces, sole.at.sub(m.now.at))
     // The heel goes up about the hinge of the toes; those stay flat on the floor and hang a little in the air.
-    let (flat, toe) = (turned_by(faces), m.rig.hinges[i + 1].sub(m.rig.hinges[i]))
-    let foot = flat.with(nodded_by(-sole.heel))
+    let (flat, toe) = (Turned.of_spin(faces), m.rig.ways[i + 1])
+    let foot = flat.with(Turned.of_nod(-sole.heel))
     let ankle = floor.add(at(0.0, m.rig.places[i].y, 0.0)).add(flat.of(toe)).sub(foot.of(toe))
-    ScoutStand { ankle, foot, toes: flat.with(nodded_by(-0.4 * sole.heel * std.f32.clamp(floor.y * 2.0, 0.0, 1.0))), faces }
+    ScoutStand { ankle, foot, toes: flat.with(Turned.of_nod(-0.4 * sole.heel * std.f32.clamp(floor.y * 2.0, 0.0, 1.0))), faces }
 }
 
 /// The limbs so far, each where it is, seen from the mech.
@@ -393,7 +418,7 @@ priv struct ScoutPose { turns: Vec<Turned>, places: Vec<At> }
 pub fn ScoutMoves.bends(m: ScoutMoves) -> Vec<Bend> {
     let p = ScoutPose { turns: [], places: [] }
     m.put_trunk(mut p)
-    for side in 0u64..2 { p.leg(m.rig, m.stand(side), m.yaw.x) }
+    for side in 0u64..2 { p.leg(m.rig, m.stands[side], m.yaw.x) }
     m.put_claw(mut p)
     m.put_fist(mut p)
     m.put_nozzles(mut p)
@@ -408,76 +433,81 @@ priv fn ScoutMoves.put_nozzles(m: ScoutMoves, mut p: ScoutPose) {
 /// What glows on it, shifted out of the dark or into it: the fire, the eyes, and the blood in its chest and its arm.
 priv fn ScoutMoves.put_lights(m: ScoutMoves, mut p: ScoutPose) {
     let empty = smooth_step(m.down / 0.5)
-    for far in [1.0f32, 1.55] { p.hang(m.rig, Turned {}, SCOUT_JET.mul(far * m.burns())) }
-    p.hang(m.rig, Turned {}, at(0.0, 0.0, 0.34 * (1.0 - std.f32.clamp(m.awake.x, 0.0, 1.0))))
-    p.hang(m.rig, Turned {}, at(0.0, -0.4 * empty, 1.9 * empty))
-    p.hang(m.rig, Turned {}, at(0.0, -0.13 * empty, 0.0))
+    for far in [1.0f32, 1.55] { p.goes_along(m.rig, SCOUT_JET.mul(far * m.burns())) }
+    p.goes_along(m.rig, at(0.0, 0.0, 0.34 * (1.0 - std.f32.clamp(m.awake.x, 0.0, 1.0))))
+    p.goes_along(m.rig, at(0.0, -0.4 * empty, 1.9 * empty))
+    p.goes_along(m.rig, at(0.0, -0.13 * empty, 0.0))
 }
 /// How far the fire of a boost is out of its nozzles. It flickers.
 priv fn ScoutMoves.burns(m: ScoutMoves) -> f32 {
     let t = m.now.boosted
     smooth_step(t / 0.05) * (1.0 - std.f32.smoothstep(SCOUT_BOOST, SCOUT_BOOST + 0.15, t)) * (2.2 + 0.25 * std.f32.sin(m.time * 110.0))
 }
-/// The next limb, turned and shifted by so much more than the one it hangs on.
-priv fn ScoutPose.hang(mut p: ScoutPose, rig: ScoutRig, own: Turned, shift: At = At {}) {
+/// The next limb, turned as the one it hangs on, and shifted by so much.
+priv fn ScoutPose.goes_along(mut p: ScoutPose, rig: ScoutRig, shift: At = At {}) {
     let i = p.turns.len()
     let on = rig.on[i]
-    let place = p.places[on].add(p.turns[on].of(rig.hinges[i].sub(rig.hinges[on]).add(shift)))
-    p.places.push(place)
-    p.turns.push(p.turns[on].with(own))
+    p.places.push(p.places[on].add(p.turns[on].of(rig.ways[i].add(shift))))
+    p.turns.push(p.turns[on])
+}
+/// The next limb, turned by so much more than the one it hangs on.
+priv fn ScoutPose.hang(mut p: ScoutPose, rig: ScoutRig, own: Turned, shift: At = At {}) {
+    p.goes_along(rig, shift)
+    let i = p.turns.len() - 1
+    p.turns[i] = p.turns[i].with(own)
 }
 /// A barrel and the rod in it, each turned to the hinge of the other.
 priv fn ScoutPose.ram(mut p: ScoutPose, rig: ScoutRig) {
     let i = p.turns.len()
-    p.hang(rig, Turned {})
-    p.hang(rig, Turned {})
+    p.goes_along(rig)
+    p.goes_along(rig)
     let turn = Turned.between(rig.hinges[i + 1].sub(rig.hinges[i]), p.places[i + 1].sub(p.places[i]))
     p.turns[i] = turn
     p.turns[i + 1] = turn
 }
 /// The rest of a limb, and more.
 priv fn scout_more(rig: ScoutRig, i: u64, nod: f32 = 0.0, spin: f32 = 0.0, lean: f32 = 0.0) -> Turned {
-    let r = scout_rest(rig.names[i])
+    let r = rig.rests[i]
     Turned.of_bend(Bend { nod: r.nod + nod, spin: r.spin + spin, lean: r.lean + lean })
 }
 
 /// From the hips to the brow.
 priv fn ScoutMoves.put_trunk(m: ScoutMoves, mut p: ScoutPose) {
     let rig = m.rig
-    let (jolt, breath, blow, (kneel, slump)) = (m.jolt(), m.breath(), m.blow(), m.fallen())
-    let (hips, place) = m.hips()
-    p.places.push(at(place.x, place.y - m.crouch, place.z))
-    p.turns.push(hips)
+    let f = m.felt
+    let (jolt, breath, blow, slump) = (f.jolt, f.breath, f.blow, f.slump)
+    p.places.push(m.hips.at.sub(At { y: m.crouch }))
+    p.turns.push(m.hips.turn)
     // The chest turns against the hips and into a blow, and does not follow their nod.
-    let up = 1.0 - kneel
+    let up = 1.0 - f.kneel
     let bow = (m.nod.x + 0.022 * breath + 0.36 * jolt + blow.bow / DEGREE - 0.1 * (1.0 - m.awake.x)) * up
-    let spin = (blow.turn / DEGREE - 0.22 * jolt) * up + m.twist.x + 0.17 * m.swing() + 0.16 * slump
-    p.hang(rig, Turned {})
+    let spin = (blow.turn / DEGREE - 0.22 * jolt) * up + m.twist.x + 0.17 * f.swing + 0.16 * slump
+    p.goes_along(rig)
     p.turns[1] = Turned.of_bend(Bend { nod: bow - 0.34 * slump, spin, lean: m.lean.x * up - 0.12 * slump })
     // The seat gives, the motor trembles while it runs and shakes as it starts, and the blood sinks into it.
-    p.hang(rig, Turned {}, at(0.0, 0.05 * breath - 0.12 * std.f32.abs(jolt), 0.0))
-    let hum = 0.004 * std.f32.clamp(m.awake.x, 0.0, 1.0) * (1.0 + 3.0 * m.pace()) + 0.012 * std.f32.max(0.0, m.awake.v)
+    p.goes_along(rig, at(0.0, 0.05 * breath - 0.12 * std.f32.abs(jolt), 0.0))
+    let hum = 0.004 * std.f32.clamp(m.awake.x, 0.0, 1.0) * (1.0 + 3.0 * m.pace) + 0.012 * std.f32.max(0.0, m.awake.v)
     p.hang(rig, Turned.of_bend(Bend { nod: hum * std.f32.sin(m.time * 71.0), lean: hum * std.f32.cos(m.time * 83.0) }))
-    p.hang(rig, Turned {}, at(0.0, (std.f32.clamp(m.level.x, -0.02, 1.0) - 1.0) * SCOUT_BRICK * 10.0, 0.0))
+    p.goes_along(rig, at(0.0, (std.f32.clamp(m.level.x, -0.02, 1.0) - 1.0) * SCOUT_BRICK * 10.0, 0.0))
     // The head keeps its eye where it looks, whatever the chest does.
-    p.hang(rig, Turned {})
+    p.goes_along(rig)
     p.turns[5] = Turned.of_bend(Bend {
         nod: m.gaze.x + 0.4 * bow - 0.5 * jolt - 0.3 * slump, spin: m.look.x + 0.3 * jolt
-        lean: 0.5 * m.lean.x + 0.14 * m.look.x * m.calm() - 0.25 * slump
+        lean: 0.5 * m.lean.x + 0.14 * m.look.x * f.calm - 0.25 * slump
     })
-    p.hang(rig, Turned {})
-    p.hang(rig, nodded_by(m.lid.x))
+    p.goes_along(rig)
+    p.hang(rig, Turned.of_nod(m.lid.x))
 }
 
 /// A leg from the hips to its foot, with the knee to the front, and its ram.
 priv fn ScoutPose.leg(mut p: ScoutPose, rig: ScoutRig, to: ScoutStand, yaw: f32) {
     let i = p.turns.len()
-    let hip = p.places[0].add(p.turns[0].of(rig.hinges[i].sub(rig.hinges[0])))
-    let (thigh, shin) = (rig.hinges[i + 1].sub(rig.hinges[i]), rig.hinges[i + 2].sub(rig.hinges[i + 1]))
+    let hip = p.places[0].add(p.turns[0].of(rig.ways[i]))
+    let (thigh, shin) = (rig.ways[i + 1], rig.ways[i + 2])
     let (a, b, way) = (thigh.length(), shin.length(), to.ankle.sub(hip))
     let far = std.f32.clamp(way.length(), 1.0, a + b - 0.002)
     let down = way.mul(1.0 / std.f32.max(way.length(), 0.001))
-    let side = down.cross(turned_by((to.faces + yaw) / 2.0).of(at(0.0, 0.0, -1.0)))
+    let side = down.cross(Turned.of_spin((to.faces + yaw) / 2.0).of(at(0.0, 0.0, -1.0)))
     let right = side.mul(1.0 / std.f32.max(side.length(), 0.001))
     let along = (a * a - b * b + far * far) / (2.0 * far)
     let knee = down.mul(along).add(right.cross(down).mul(std.f32.sqrt(std.f32.max(0.0, a * a - along * along))))
@@ -487,7 +517,7 @@ priv fn ScoutPose.leg(mut p: ScoutPose, rig: ScoutRig, to: ScoutStand, yaw: f32)
     p.turns.push(Turned.bone(shin, down.mul(far).sub(knee), right))
     p.places.push(to.ankle)
     p.turns.push(to.foot)
-    p.hang(rig, Turned {})
+    p.goes_along(rig)
     p.turns[i + 3] = to.toes
     p.ram(rig)
 }
@@ -495,50 +525,48 @@ priv fn ScoutPose.leg(mut p: ScoutPose, rig: ScoutRig, to: ScoutStand, yaw: f32)
 /// The left arm. It swings against the left leg and goes up for a flare; its fingers open before a blow and snap at its end.
 priv fn ScoutMoves.put_claw(m: ScoutMoves, mut p: ScoutPose) {
     let rig = m.rig
-    let (i, blow, slack) = (p.turns.len(), m.arms[0].pose(), 1.0 - m.awake.x)
+    let f = m.felt
+    let (i, blow, slack) = (p.turns.len(), f.arms[0], 1.0 - m.awake.x)
     let flare = smooth_step(m.now.flared / 0.16) * (1.0 - std.f32.smoothstep(0.75, 1.35, m.now.flared))
-    let lag = 0.7 * m.jolt() - 0.5 * m.nod.x - 0.03 * m.nod.v + 0.04 * m.breath()
-    let nod = blow.arm / DEGREE - 0.5 * m.swing() + lag + 2.75 * flare + 0.2 * m.fallen().1
-    let fore = blow.fore / DEGREE + 0.25 * std.f32.abs(m.swing()) - 1.35 * flare - 0.55 * slack + 0.05 * m.breath()
+    let lag = 0.7 * f.jolt - 0.5 * m.nod.x - 0.03 * m.nod.v + 0.04 * f.breath
+    let nod = blow.arm / DEGREE - 0.5 * f.swing + lag + 2.75 * flare + 0.2 * f.slump
+    let fore = blow.fore / DEGREE + 0.25 * std.f32.abs(f.swing) - 1.35 * flare - 0.55 * slack + 0.05 * f.breath
     p.hang(rig, Turned.of_bend(Bend { nod: 0.4 * nod, lean: -0.1 * flare }))
     p.hang(rig, scout_more(rig, i + 1, nod, 0.0, blow.wide / DEGREE - 0.1 * slack))
     p.hang(rig, scout_more(rig, i + 2, fore, blow.spin / DEGREE))
-    p.hang(rig, scout_more(rig, i + 3, 0.1 * m.breath(), 0.0, 0.35 * std.f32.sin(m.time * 0.6) * m.calm()))
-    let opens = nodded_by(0.42 * std.f32.min(1.0, m.grip() + flare))
-    for k in 0u32..3 {
-        let round = Turned.of_bend(Bend { lean: k.to_f32() * 120.0 / DEGREE })
-        p.hang(rig, round.with(opens).with(round.back()))
-    }
+    p.hang(rig, scout_more(rig, i + 3, 0.1 * f.breath, 0.0, 0.35 * std.f32.sin(m.time * 0.6) * f.calm))
+    let opens = Turned.of_nod(0.42 * std.f32.min(1.0, m.grip() + flare))
+    for round in rig.fingers { p.hang(rig, round.with(opens).less(round)) }
 }
 /// How far the claw is open: 1 is wide, -1 is shut. At rest it plays a little.
 priv fn ScoutMoves.grip(m: ScoutMoves) -> f32 {
     let t = m.arms[0].struck
     if t < 0.13 { return smooth_step(t / 0.08) }
     if t < 0.5 { return std.f32.smoothstep(0.25, 0.5, t) - 1.0 }
-    0.22 * std.f32.sin(m.time * 1.3) * std.f32.sin(m.time * 0.37) * m.calm()
+    0.22 * std.f32.sin(m.time * 1.3) * std.f32.sin(m.time * 0.37) * m.felt.calm
 }
 /// The right arm: the fist flies out on its piston.
 priv fn ScoutMoves.put_fist(m: ScoutMoves, mut p: ScoutPose) {
     let rig = m.rig
-    let (i, blow, slump) = (p.turns.len(), m.arms[1].pose(), m.fallen().1)
-    let lag = 0.45 * m.jolt() - 0.6 * m.nod.x - 0.05 * m.nod.v + 0.035 * m.breath()
-    let nod = blow.arm / DEGREE + 0.32 * m.swing() + lag + 0.75 * slump
-    p.hang(rig, nodded_by(0.36 * nod))
+    let f = m.felt
+    let (i, blow) = (p.turns.len(), f.arms[1])
+    let lag = 0.45 * f.jolt - 0.6 * m.nod.x - 0.05 * m.nod.v + 0.035 * f.breath
+    let nod = blow.arm / DEGREE + 0.32 * f.swing + lag + 0.75 * f.slump
+    p.hang(rig, Turned.of_nod(0.36 * nod))
     p.hang(rig, scout_more(rig, i + 1, nod, 0.0, blow.wide / DEGREE))
-    p.hang(rig, scout_more(rig, i + 2, blow.fore / DEGREE - 0.12 * (1.0 - m.awake.x) - 0.3 * slump, blow.spin / DEGREE))
+    p.hang(rig, scout_more(rig, i + 2, blow.fore / DEGREE - 0.12 * (1.0 - m.awake.x) - 0.3 * f.slump, blow.spin / DEGREE))
     p.hang(rig, scout_more(rig, i + 3), at(0.0, 0.0, -blow.out))
     p.ram(rig)
 }
 
 /// From where every limb is to how far each is from its rest.
 priv fn ScoutPose.bends(p: ScoutPose, rig: ScoutRig) -> Vec<Bend> {
-    let turns = [p.turns[i].with(rig.turns[i].back()) for i in 0..p.turns.len()]
+    let turns = [if rig.upright[i] { p.turns[i] } else { p.turns[i].less(rig.turns[i]) } for i in 0..p.turns.len()]
     let out: Vec<Bend> = [Bend { shift: p.places[0].sub(rig.places[0]), ..turns[0].bend() }]
     for i in 1..turns.len() {
         let on = rig.on[i]
-        let back = turns[on].back()
-        let shift = back.of(p.places[i].sub(p.places[on])).sub(rig.places[i].sub(rig.places[on]))
-        out.push(Bend { shift, ..back.with(turns[i]).bend() })
+        let shift = turns[on].undo(p.places[i].sub(p.places[on])).sub(rig.places[i].sub(rig.places[on]))
+        out.push(Bend { shift, ..turns[on].bend_to(turns[i]) })
     }
     out
 }
