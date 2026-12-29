@@ -5,8 +5,8 @@ fn scout_names() -> Vec<str> {
     [
         "scout", "scout-front", "scout-side", "scout-right", "scout-back", "scout-game", "scout-below", "scout-cockpit", "scout-fist", "scout-claw"
         "scout-foot", "scout-column", "scout-head", "scout-all", "scout-wreck", "scout-walk", "scout-start", "scout-aside", "scout-left"
-        "scout-right-fist", "scout-heavy", "scout-boost", "scout-falls", "scout-hurt", "scout-rest"
-        "scout-walk-game", "scout-aside-game", "scout-left-game", "scout-right-fist-game", "scout-heavy-game", "scout-boost-game"
+        "scout-right-fist", "scout-heavy", "scout-blows", "scout-boost", "scout-falls", "scout-hurt", "scout-rest"
+        "scout-walk-game", "scout-aside-game", "scout-left-game", "scout-right-fist-game", "scout-heavy-game", "scout-boost-game", "scout-hurt-game"
     ]
 }
 /// Pictures of eight moments, four over four.
@@ -83,6 +83,7 @@ priv fn scout_when(name: str) -> (f32, f32, press.V3) {
         "scout-walk" => (1.4, 0.062, press.v3(30.0, 7.0, 0.0)), "scout-start" => (0.95, 0.17, press.v3(30.0, 7.0, 0.0)), "scout-aside" => (1.4, 0.075, press.v3(6.0, 9.0, -30.0))
         "scout-left" => (0.98, 0.055, press.v3(-26.0, 9.0, -22.0)), "scout-right-fist" => (1.0, 0.065, press.v3(27.0, 9.0, -22.0)), "scout-heavy" => (1.02, 0.085, press.v3(33.0, 9.0, -14.0))
         "scout-boost" => (0.98, 0.065, press.v3(30.0, 8.0, -6.0)), "scout-falls" => (1.05, 0.17, press.v3(23.0, 9.0, -21.0)), "scout-hurt" => (0.98, 0.05, press.v3(25.0, 9.0, -19.0))
+        "scout-blows" => (1.12, 0.155, press.v3(22.0, 9.0, -27.0))
         _ => (1.0, 0.9, press.v3(14.0, 9.0, -28.0))
     }
 }
@@ -97,12 +98,19 @@ priv fn scout_scene(name: str, t: f32) -> Option<shapes.ScoutSeen> {
         "scout-left" => .Some(shapes.ScoutSeen { swung: since, swing: 0, ..s })
         "scout-right-fist" => .Some(shapes.ScoutSeen { swung: since, swing: 1, ..s })
         "scout-heavy" => .Some(shapes.ScoutSeen { swung: since, swing: 2, ..s })
+        "scout-blows" => .Some(blows(t, s))
         "scout-boost" => .Some(shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -24.0 * t - 66.0 * std.f32.clamp(t - 1.0, 0.0, 0.3)), boosted: since, ..s })
         "scout-falls" => .Some(shapes.ScoutSeen { health: if t < 1.0 { 0.2 } else { 0.0 }, manned: t < 1.0, hurt: since, ..s })
         "scout-hurt" => .Some(shapes.ScoutSeen { health: if t < 1.0 { 1.0 } else { 0.75 }, hurt: since, ..s })
         "scout-rest" => .Some(shapes.ScoutSeen { manned: t < 5.3, flared: if t < 4.4 { 1000.0 } else { t - 4.4 }, ..s })
         _ => .None
     }
+}
+/// Three blows, one after the other as fast as they come in the game, at something that stands before it.
+priv fn blows(t: f32, s: shapes.ScoutSeen) -> shapes.ScoutSeen {
+    if t < 1.0 { return s }
+    let n = std.f32.floor((t - 1.0) / 0.4)
+    shapes.ScoutSeen { swung: t - 1.0 - n * 0.4, swing: n.to_u32(), prey: .Some(shapes.at(0.0, 0.0, -14.0)), ..s }
 }
 /// Lines on the floor, four studs apart, to see whether a foot slides.
 priv const SCOUT_LINES: [f32; 9] = [-16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0, 16.0]
