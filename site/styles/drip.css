@@ -1,0 +1,20 @@
+/* The line lies over the page and is never in the way of a finger. */
+.x-drip { position:absolute; inset:0; z-index:2; pointer-events:none }
+.x-drip svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible }
+.x-drip path { fill:none; stroke-linecap:round }
+.x-drip .sheath { stroke:#3b3835; stroke-width:7 }
+.x-drip .bore { stroke:var(--ground); stroke-width:4.6 }
+.x-drip .flow { stroke:var(--red); stroke-width:3.2 }
+.x-drip .flow, .x-drip .beat { visibility:hidden }
+.x-drip .beat { stroke:var(--hot); stroke-width:6 }
+.x-drip .swell { stroke:#4a4642; stroke-width:11 } .x-drip .hollow { stroke:var(--ground); stroke-width:8.6 }
+.x-drip .hole { r:9px; fill:var(--ground) }
+.x-drip .rim { r:6.5px; fill:none; stroke:var(--ink); stroke-width:1.6 }
+.x-drip .in { r:3.4px; fill:#2c2a28; transition:fill .15s }
+.x-drip .full .in { fill:var(--red) }
+.x-drip .full .rim { animation:arrives .5s cubic-bezier(.22,1,.36,1) }
+@keyframes arrives { 0% { r:10px } 100% { r:6.5px } }
+.x-drip .small .hole { r:5.4px }
+.x-drip .small .rim { r:3.9px; animation:none }
+.x-drip .small .in { r:2px }
+@media print { .x-drip { display:none } }

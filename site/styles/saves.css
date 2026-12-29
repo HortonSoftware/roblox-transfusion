@@ -1,0 +1,31 @@
+/* the columns stand under what they speak of: the plate with you before it, the number on it, the cabinet */
+.x-saves .line { height:400px }
+.x-saves .when::after, .x-saves .soon::after, .x-saves .count::after { content:attr(data-t) }
+.x-saves .when { color:var(--ink) }
+.x-saves .when[data-bad="1"] { color:var(--hot) }
+.x-saves .bang { position:absolute; inset:12% 2% 20% 61%; cursor:pointer }
+.x-saves .three { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 2ch; margin:.9em 0 1.6em }
+.x-saves .three > div { display:grid; align-content:start }
+.x-saves .three p { min-height:1lh; color:var(--try) }
+.x-saves .count, .x-saves .soon { height:1lh; overflow:hidden }
+.x-saves .three strong { display:block; font-weight:400; color:#fff }
+.x-saves .three > :first-child strong { min-height:2lh }
+.x-saves .hands { display:grid; grid-template-rows:repeat(3,44px); align-items:center; justify-items:start; margin-top:.5em }
+.x-saves .ways button { position:relative; color:#8c8c8c; transition:color .15s }
+.x-saves .ways button::after { content:""; position:absolute; inset:-9px }
+.x-saves .ways button::before { content:""; display:inline-block; margin:0 .7ch 0 0; border:.27em solid transparent; border-left:.42em solid transparent; border-right:0 }
+.x-saves .ways button:hover { color:#e4e4e4 }
+.x-saves .ways [aria-pressed=true] { color:#fff }
+.x-saves .ways [aria-pressed=true]::before { border-left-color:var(--red) }
+@media (min-width:1180px) { .x-saves .three { grid-template-columns:29ch 26ch minmax(0,1fr) } }
+@media (max-width:640px) {
+  .x-saves .line { height:330px }
+  .x-saves .when { left:0; top:3.4em; width:11ch; white-space:normal; translate:none !important; transform:none }
+  .x-saves .three { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1em 2ch; margin-top:.6em }
+  .x-saves .three > :first-child { grid-column:1/-1 }
+  .x-saves .three > :first-child .hands { grid-template:44px 44px / auto 1fr; gap:0 3ch }
+  .x-saves .three > :first-child .hands > :first-child { grid-column:1/-1 }
+  .x-saves .three strong { min-height:2lh }
+  .x-saves .count, .x-saves .soon { height:2lh }
+  .x-saves .bang { inset:6% 26% 52% 33% }
+}

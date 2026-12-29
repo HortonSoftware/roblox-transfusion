@@ -1,0 +1,55 @@
+/// Not yet: what it cannot do, the numbers that are true, and what it looks like in Roblox Studio.
+namespace site
+
+pub fn yet_rail(mut v: web.View<web.NoMsg>) {
+    words(mut v, "not yet", ["it is young, and so is Blood, which changes often.", "it can be read, tried and taken apart. do not build your main game on it."])
+    source(mut v, "README.md", 1)
+}
+
+const NOT_YET: [str; 8] = [
+    "no phone.", "no live server.", "no real data store.", "no more than two players.", "no purchases with Robux.", "no teleports.", "not on a Mac.", "no game larger than 474 lines.",
+]
+/// A number, and what it is.
+const NUMBERS: [(str, str); 7] = [
+    ("37 lines", "the starter: a lamp, a player, a screen."),
+    ("474 lines", "the gym, without its tests."),
+    ("39 tests, 60 s", "all of the gym's tests as Luau, on a busy PC."),
+    ("24 of 24", "checks of the gym in Roblox Studio, with one player."),
+    ("0.017 s", "from the push to the mech moving, there."),
+    ("0.28 ms, 0.20 ms", "a step on the server, and on the device."),
+    ("155 of 190", "check programs come out right as Luau. 34 are refused, one stops."),
+]
+/// A picture in public/roblox, what it shows, and the same for somebody who cannot see it.
+const SEEN: [(str, str, str); 6] = [
+    ("cockpit", "driving the mech.", "A player in the seat of an orange and green mech, a stone kaiju ahead, and three buttons: Flare, Boost, Punch"),
+    ("mech", "the mech without a screen over it.", "The mech from behind, in a hangar with cranes and a green gate"),
+    ("film", "the film of the briefing.", "The hangar from above, with a line of the film: Pilots, this is your hangar"),
+    ("answer", "the answer, after the vote.", "A player before the board of the briefing, with a line of the film: The docks, then. There is room to fight"),
+    ("shop", "the shop. both buttons say no, in words.", "A player at the shop's terminal, beside a screen with two goods, whose buttons say: You have it"),
+    ("starter", "the starter: a grey box for a lamp, and a count.", "A player before a grey box on an empty floor, and a label that says 1"),
+]
+
+pub fn yet_body(mut v: web.View<web.NoMsg>) {
+    v.p { v =>
+        v.class("try")
+        v.span { v => v.class("early"); v.text("early.") }
+        v.text(" played in Roblox Studio by one and by two players, never on a live server.")
+    }
+    v.ul { v => v.class("nots"); for n in NOT_YET { v.li { v => v.text(n) } } }
+    v.dl { v =>
+        v.class("counts")
+        for n in NUMBERS { v.dt { v => v.text(n.0) }; v.dd { v => v.text(n.1) } }
+    }
+    v.p { v => v.class("try"); v.text("pictures of Roblox Studio, playing the gym. what plays on this page is a small stand-in for it.") }
+    v.div { v =>
+        v.class("seen")
+        for p in SEEN {
+            v.figure { v =>
+                v.a("roblox/${p.0}.webp") { v =>
+                    v.img("roblox/${p.0}.webp", p.2) { v => v.attr("width", "1200"); v.attr("height", "568"); v.attr("loading", "lazy"); v.attr("decoding", "async") }
+                }
+                v.figcaption { v => v.text(p.1) }
+            }
+        }
+    }
+}

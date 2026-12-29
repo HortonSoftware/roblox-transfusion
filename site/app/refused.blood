@@ -1,0 +1,171 @@
+/// No, write this instead. The visitor picks a mistake, reads what comes back, word for word, and puts it right. Nothing is checked on
+/// the page: each mistake was planted in the gym, alone, and data/refusals.json holds every word that came back.
+namespace site
+
+pub fn refused_rail(mut v: web.View<web.NoMsg>) {
+    words(mut v, "no, write this instead", [
+        "what a game would swallow in silence stops here. the message says what to write."
+        "it is strong against a wrong shape and nearly blind to a wrong idea. a reviewer planted 20 new mistakes. 16 of them went through every test of that day in silence."
+    ])
+    source(mut v, "framework/tools/weave.ts", 134)
+}
+
+@derive(Copy, Eq, Show)
+pub enum RefusedMsg { Tab(u32), Key, Fix }
+
+/// What came back for one mistake: from the data.
+@derive(std.Json)
+priv struct RefusedOne { right: str, wrong: str, says: str, seconds: f64 }
+@derive(std.Json)
+priv struct RefusedAll { refusals: Vec<RefusedOne> }
+
+/// One tab: the code as it stands in the game and with the mistake, what is printed as a stamp in each, and who said no.
+priv struct RefusedTab { mistake: str, right: str, wrong: str, bad: u32, bad_lines: u32, good: u32, stamp: str, cure: str, place: str, says: str, by: str }
+
+pub struct RefusedState {
+    all: Vec<RefusedTab>
+    pub at: u32
+    /// The right line stands there.
+    fixed: bool
+    /// How many letters of the message are printed. All of them while nothing moves.
+    typed: f32
+    going: bool
+    calm: bool
+}
+
+const REFUSED_TABS: [str; 7] = ["a price", "a mood", "a typo", "a lost save", "a lost no", "a lost step", "a lost count"]
+const REFUSED_FRAME: u32 = 10
+const REFUSED_CALM: u32 = 11
+
+/// `at`: which of the refusals it is. `from` and `to`: what is right in the code and what stands there instead.
+priv fn refused_tab(all: Vec<RefusedOne>, at: u64, mistake: str, code: str, from: str, to: str, stamp: str, cure: str, by: str) -> RefusedTab {
+    let wrong = code.replace(from, to)
+    // Before the first ": " stands where it is.
+    let says = if at < all.len() { all[at].says.clone() } else { "" }
+    let cut = says.find(": ") catch { NotFound { .. } => 0u64 }
+    let bad = line_of(wrong, to.split("\n")[0])
+    RefusedTab {
+        mistake: mistake.clone(), right: code.clone(), wrong, bad, bad_lines: to.split("\n").len().to_u32(), good: line_of(code, from), stamp: stamp.clone(), cure: cure.clone()
+        place: says[0..cut].clone(), says: says[cut..says.len()].clone(), by: "$by, after ${std.text.fmt_f64_fixed(if at < all.len() { all[at].seconds } else { 0.0 }, 1)} s"
+    }
+}
+
+pub fn refused_new(_init: str) -> RefusedState {
+    let all = (std.json.decode<RefusedAll>(DATA_REFUSALS) catch { _ => RefusedAll { refusals: [] } }).refusals
+    let tabs: Vec<RefusedTab> = []
+    if all.len() == 10 {
+        tabs.push(refused_tab(all, 0, "the ask takes its price from whoever asks.", REFUSED_PRICE, all[0].right, all[0].wrong, "price: u32", "item: Item", "check"))
+        tabs.push(refused_tab(all, 3, "the rule ends with \"whatever else\".", REFUSED_MOOD, all[3].right.trim(), all[3].wrong.trim(), "_ =>", ".Roaring | .Stunned | .Dead", "check"))
+        tabs.push(refused_tab(all, 8, "the door says Stey where the code says Stay.", REFUSED_TYPO, all[8].right, all[8].wrong, "Stey", "Stay=3", "a test run"))
+        tabs.push(refused_tab(all, 9, "credits are called money now.", REFUSED_SAVE, "credits: u32", "money: u32", "money", "credits", "a test run"))
+        tabs.push(refused_tab(all, 1, "the boost is refused, and goes on all the same.", REFUSED_NO, all[1].right, all[1].wrong, "let _ = try", "?", "check"))
+        tabs.push(refused_tab(all, 4, "a rule that nobody can call.", REFUSED_STEP, all[4].right, all[4].wrong, "burn", "step: Step", "check"))
+        tabs.push(refused_tab(all, 5, "a scene that counts into a name of its own.", REFUSED_COUNT, all[5].right.trim(), all[5].wrong.trim(), "late", "s.note", "check"))
+    }
+    RefusedState { all: move tabs, at: 0, fixed: false, typed: 9999.0, going: false, calm: false }
+}
+
+priv fn refused_code(mut v: web.View<RefusedMsg>, t: RefusedTab, fixed: bool) {
+    let lines = (if fixed { t.right.clone() } else { t.wrong.clone() }).split("\n")
+    let (from, many) = if fixed { (t.good, 1u32) } else { (t.bad, t.bad_lines) }
+    let stamp = if fixed { t.cure.clone() } else { t.stamp.clone() }
+    let stamped = false
+    let marks: Vec<(bool, str)> = []
+    for i in 0..lines.len() {
+        let on = i.to_u32() >= from && i.to_u32() < from + many
+        let here = on && !stamped && lines[i].contains(stamp)
+        if here { stamped = true }
+        marks.push((on, if here { stamp.clone() } else { "" }))
+    }
+    v.pre { v =>
+        v.class("code has-lit")
+        v.code { v =>
+            for i in 0..lines.len() {
+                v.span { v => v.class(if marks[i].0 && !fixed { "ln on bad" } else if marks[i].0 { "ln on" } else { "ln" }); v.raw_html(code_html(lines[i], .Blood, marks[i].1)) }
+            }
+        }
+    }
+}
+
+/// What came back: where, and the words. `n`: so many letters of it are there. Who cannot see it hears it once, whole.
+priv fn refused_says(mut v: web.View<RefusedMsg>, t: RefusedTab, n: u64) {
+    v.p { v =>
+        v.class("says"); v.aria_hidden()
+        let whole = t.place.len() + t.says.len()
+        let (a, b) = (std.num.min(n, t.place.len()), if n > t.place.len() { std.num.min(n - t.place.len(), t.says.len()) } else { 0u64 })
+        while !t.place.is_char_boundary(a) { a -= 1 }
+        while !t.says.is_char_boundary(b) { b -= 1 }
+        let (where_, said, rest) = (t.place[0..a].clone(), t.says[0..b].clone(), "${t.place[a..t.place.len()].clone()}${t.says[b..t.says.len()].clone()}")
+        v.span { v => v.class("where"); v.text(where_) }
+        v.text(said)
+        // The rest takes its room already, so that no word jumps to the next line.
+        if n < whole { v.span { v => v.class(if n > 0 { "caret" } else { "" }) }; v.span { v => v.class("rest"); v.text(rest) } }
+    }
+}
+
+pub fn refused_draw(s: RefusedState, mut v: web.View<RefusedMsg>) {
+    tabs(mut v, "refused", "Mistakes", REFUSED_TABS, s.at, { i => RefusedMsg.Tab(i) }, .Key)
+    if s.all.len() == 0 { return }
+    panel(mut v, "refused", s.at) { v =>
+        one_of(mut v, s.at, s.all.len().to_u32()) { v, i =>
+            let t = s.all[i.to_u64()]
+            let now = i == s.at
+            let fixed = s.fixed && now
+            v.div { v =>
+                v.class(if now { "mistake now" } else { "mistake" })
+                try_line(mut v, t.mistake, "read what comes back. write it.")
+                one_of(mut v, if fixed { 1 } else { 0 }, 2) { v, k => refused_code(mut v, t, k == 1) }
+                v.div { v =>
+                    v.class("back")
+                    one_of(mut v, if fixed && s.typed <= 0.0 { 1 } else { 0 }, 2) { v, k =>
+                        if k == 1 { v.p { v => v.class("says nothing"); v.aria_hidden(); v.text("nothing comes back.") } } else { refused_says(mut v, t, if now { s.typed.to_u64() } else { 9999 }) }
+                    }
+                }
+                v.div { v =>
+                    v.class("cure")
+                    v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Fix); v.text(if fixed { "break it again" } else { "write it" }) }
+                    v.span { v => v.class("by"); v.text(if fixed { "" } else { t.by }) }
+                }
+            }
+        }
+        let t = s.all[s.at.to_u64()]
+        v.p { v => v.class("unseen"); v.aria("live", "polite"); v.text(if s.fixed { "nothing comes back." } else { "${t.place}${t.says}" }) }
+    }
+}
+
+pub fn refused_init(mut _s: RefusedState, mut cmds: web.Cmds<RefusedMsg>) { cmds.match_media(REFUSED_CALM, "(prefers-reduced-motion: reduce)") }
+
+/// The message begins anew, or is there at once.
+priv fn refused_begin(mut s: RefusedState, mut cmds: web.Cmds<RefusedMsg>) {
+    if s.calm { s.typed = if s.fixed { 0.0 } else { 9999.0 }; return }
+    if s.fixed { s.typed = refused_letters(s) } else { s.typed = 0.0 }
+    if !s.going { s.going = true; cmds.raf(REFUSED_FRAME) }
+}
+priv fn refused_letters(s: RefusedState) -> f32 { let t = s.at.to_u64(); if t < s.all.len() { (s.all[t].place.len() + s.all[t].says.len()).to_f32() } else { 0.0 } }
+
+pub fn refused_on(mut s: RefusedState, move msg: RefusedMsg, ev: web.Event, mut cmds: web.Cmds<RefusedMsg>) -> bool {
+    match msg {
+        .Tab(i) => { if i == s.at { return false }; s.at = i; s.fixed = false }
+        .Key => { let to = tab_key("refused", ev, s.at, 7, mut cmds); if to == s.at { return false }; s.at = to; s.fixed = false }
+        .Fix => s.fixed = !s.fixed
+    }
+    refused_begin(mut s, mut cmds)
+    true
+}
+
+pub fn refused_notify(mut s: RefusedState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<RefusedMsg>) -> bool {
+    match web.HostEvent.decode(kind, req_id, payload) {
+        .Media(id, on) => { if id == REFUSED_CALM { s.calm = on }; false }
+        .Frame(id, frame) => {
+            if id != REFUSED_FRAME { return false }
+            let dt = std.f32.clamp(frame.dt_ms.to_f32() / 1000.0, 0.0, 0.05)
+            let all = refused_letters(s)
+            // A long message is typed faster, so that it is there in two seconds.
+            if s.fixed { s.typed -= dt * all / 0.25 } else { s.typed += dt * std.f32.max(110.0, all / 2.0) }
+            let more = if s.fixed { s.typed > 0.0 } else { s.typed < all }
+            if more { cmds.raf(REFUSED_FRAME) } else { s.going = false; s.typed = if s.fixed { 0.0 } else { 9999.0 } }
+            true
+        }
+        _ => false
+    }
+}

@@ -1,3 +1,17 @@
 {
-  "mech": { "file": "games/gym/mech.blood", "from": "@derive(Thing)", "to": "}" }
+  "mech": { "file": "games/gym/mech.blood", "from": "@derive(Thing)", "to": "}" },
+  "kaiju": { "file": "games/gym/kaiju.blood", "from": "@derive(Thing)", "to": "pub struct Kaiju" },
+  "door": { "file": "games/gym/door.blood", "from": "@derive(Thing)", "to": "pub struct Door" },
+  "crawler": { "file": "games/gym/crawler.blood", "from": "@derive(Thing)", "to": "pub struct Crawler" },
+  "place": { "file": "games/gym/places_tests.blood", "from": "    Mech Model #Mech @0,3,-20", "to": "      Motor AudioPlayer" },
+  "drive": { "file": "games/gym/mech.blood", "from": "pub fn drive", "to": "}" },
+  "board": { "file": "games/gym/mech.blood", "from": "pub fn board", "to": "}" },
+  "glow": { "file": "games/gym/mech.blood", "from": "pub fn glow", "to": "}" },
+  "flare": { "file": "games/gym/mech.blood", "from": "/// A flare, once", "to": "}" },
+  "punch": { "file": "games/gym/mech.blood", "from": "pub fn punch", "to": "}" },
+  "hunt": { "file": "games/gym/kaiju.blood", "from": "pub fn hunt", "to": "}" },
+  "show": { "file": "games/gym/hud.blood", "from": "pub fn show", "to": "}" },
+  "burn": { "file": "games/gym/fire.blood", "from": "pub fn burn", "to": "}" },
+  "swing": { "file": "games/gym/door.blood", "from": "pub fn swing", "to": "}" },
+  "swarm": { "file": "games/gym/crawler.blood", "from": "pub fn swarm", "to": "}" }
 }

@@ -1,0 +1,391 @@
+/// The line: out of the bag, down the gap beside the titles, with a stop at each of them, and at the end into the mech of the gym. Blood
+/// stands in it as far as one has read, and what is left to read after its end fills the mech.
+namespace site
+
+@derive(Copy, Eq, Show)
+pub enum DripMsg { Nothing }
+
+/// Requests of this island: what is measured, in this order, and the frame.
+priv const DRIP_PAGE: u32 = 20
+priv const DRIP_SPOUT: u32 = 21
+priv const DRIP_HERO: u32 = 22
+priv const DRIP_TITLES: u32 = 23
+priv const DRIP_BODIES: u32 = 24
+priv const DRIP_LAST: u32 = 25
+priv const DRIP_INLET: u32 = 26
+priv const DRIP_WINDOW: u32 = 27
+priv const DRIP_FRAME: u32 = 30
+priv const DRIP_SIZE: u32 = 31
+priv const DRIP_FONTS: u32 = 32
+priv const DRIP_CALM: u32 = 33
+
+/// The eye rests this far down the window, and the blood is where the line passes it.
+priv const DRIP_EYE: f32 = 0.72
+/// How long a pulse is, and how fast it runs, in pixels.
+priv const DRIP_BEAT: f32 = 54.0
+priv const DRIP_FAST: f32 = 1500.0
+
+@derive(Copy)
+pub struct DripBox { x: f32 = 0.0, y: f32 = 0.0, w: f32 = 0.0, h: f32 = 0.0 }
+
+/// A line in the making: what the browser draws, how long it is, and at which length it passes which height.
+pub struct DripTrack { d: str = "", x: f32 = 0.0, y: f32 = 0.0, long: f32 = 0.0, marks: Vec<(f32, f32)> = [] }
+
+priv fn drip_px(x: f32) -> str { std.text.fmt_f32_fixed(x, 1) }
+priv fn DripTrack.from(x: f32, y: f32) -> DripTrack { DripTrack { d: "M${drip_px(x)} ${drip_px(y)}", x, y, marks: [(0.0, y)] } }
+priv fn DripTrack.mark(mut t: DripTrack, x: f32, y: f32) { t.long += std.f32.hypot(x - t.x, y - t.y); t.x = x; t.y = y; t.marks.push((t.long, y)) }
+priv fn DripTrack.straight(mut t: DripTrack, x: f32, y: f32) { t.d = "${t.d}L${drip_px(x)} ${drip_px(y)}"; t.mark(x, y) }
+priv fn DripTrack.bend(mut t: DripTrack, ax: f32, ay: f32, bx: f32, by_: f32, x: f32, y: f32) {
+    t.d = "${t.d}C${drip_px(ax)} ${drip_px(ay)} ${drip_px(bx)} ${drip_px(by_)} ${drip_px(x)} ${drip_px(y)}"
+    let (fx, fy) = (t.x, t.y)
+    for i in 1u32..=32u32 {
+        let k = i.to_f32() / 32.0
+        let n = 1.0 - k
+        let (a, b, c, e) = (n * n * n, 3.0 * n * n * k, 3.0 * n * k * k, k * k * k)
+        t.mark(a * fx + b * ax + c * bx + e * x, a * fy + b * ay + c * by_ + e * y)
+    }
+}
+/// How long the line is where it passes a height. It only ever goes down.
+priv fn DripTrack.down_to(t: DripTrack, y: f32) -> f32 {
+    for i in 1..t.marks.len() {
+        let (a, b) = (t.marks[i - 1], t.marks[i])
+        if b.1 >= y {
+            if y <= a.1 { return a.0 }
+            return a.0 + (b.0 - a.0) * (y - a.1) / std.f32.max(0.01, b.1 - a.1)
+        }
+    }
+    t.long
+}
+
+pub struct DripState {
+    /// Three pieces, so that a step of the blood paints a narrow strip and not the window: out of the bag and round the corner, down past
+    /// the titles, and into the mech. A piece that is not there has no length.
+    out: DripTrack
+    way: DripTrack
+    tail: DripTrack
+    /// Where the titles are, and how many of them the blood has passed.
+    gap: f32
+    small: bool
+    stops: Vec<f32>
+    passed: u32
+    /// What was measured since the last time the line was laid.
+    page: DripBox
+    spout: DripBox
+    hero: DripBox
+    titles: Vec<DripBox>
+    body: DripBox
+    last: DripBox
+    inlet: DripBox
+    /// How far the page is scrolled, how high the window is, and the page.
+    top: f32
+    window: f32
+    all: f32
+    /// How far the blood is in the line, and how far the last piece is drawn back.
+    run: Spring
+    back: Spring
+    playing: bool
+    /// Where the pulses are.
+    beats: Vec<f32>
+    calm: bool
+    asked: bool
+    laid: bool
+    /// The first time it runs slowly out of the bag.
+    starts: bool
+    /// What the mech was told last, in half percents.
+    told: u32
+    /// What the page was told last, so that nothing is painted anew that stayed as it was.
+    was: Vec<str>
+}
+
+pub fn drip_new(_init: str) -> DripState {
+    DripState {
+        out: DripTrack {}, way: DripTrack {}, tail: DripTrack {}, gap: 0.0, small: false, stops: [], passed: 0, page: DripBox {}, spout: DripBox {}, hero: DripBox {}, titles: [], body: DripBox {}, last: DripBox {}, inlet: DripBox {},
+        top: 0.0, window: 900.0, all: 0.0, run: Spring {}, back: Spring {}, playing: false, beats: [], calm: false, asked: false, laid: false, starts: true, told: 999, was: Vec.filled<str>(32, "")
+    }
+}
+
+priv fn drip_ring(mut v: web.View<DripMsg>, class: str, x: f32, y: f32) {
+    v.svg_g { v =>
+        v.class(class); v.attr("transform", "translate(${drip_px(x)} ${drip_px(y)})")
+        v.svg_circle { v => v.class("hole") }; v.svg_circle { v => v.class("rim") }; v.svg_circle { v => v.class("in") }
+    }
+}
+
+/// The three pieces: what each is called, and how much line comes before it.
+priv fn DripState.pieces(s: DripState) -> [(str, f32); 3] { [("out", 0.0), ("way", s.out.long), ("tail", s.out.long + s.way.long)] }
+priv fn DripState.piece(s: DripState, i: u64) -> DripTrack { if i == 0 { s.out.clone() } else if i == 1 { s.way.clone() } else { s.tail.clone() } }
+/// All of the line before the last piece.
+priv fn DripState.long(s: DripState) -> f32 { s.out.long + s.way.long }
+/// How long the line is where it passes a height.
+priv fn DripState.down_to(s: DripState, y: f32) -> f32 { if s.out.long > 0.0 && y < s.out.y { s.out.down_to(y) } else { s.out.long + s.way.down_to(y) } }
+
+pub fn drip_draw(s: DripState, mut v: web.View<DripMsg>) {
+    v.svg_el("svg") { v =>
+        v.aria_hidden(); v.class(if s.small { "small" } else { "wide" })
+        if s.laid {
+            // The tube, what widens it as a pulse comes by, the blood, the pulse.
+            for part in ["sheath", "bore", "beat swell", "beat hollow", "flow", "beat"] {
+                for i in 0..3u64 {
+                    let (name, _) = s.pieces()[i]
+                    let t = s.piece(i)
+                    if t.long > 0.0 { v.svg_path_with(t.d.clone()) { v => v.class("$part $name") } }
+                }
+            }
+            for i in 0..s.stops.len() { drip_ring(mut v, if i.to_u32() < s.passed { "stop full" } else { "stop" }, s.gap, s.stops[i]) }
+            if s.tail.long > 0.0 { drip_ring(mut v, if s.told > 0 && s.told < 999 { "port full" } else { "port" }, s.tail.x, s.tail.y) }
+        }
+    }
+}
+
+// ---------- measuring ----------
+
+priv fn drip_measure(mut cmds: web.Cmds<DripMsg>) {
+    cmds.measure_all(DRIP_PAGE, "doc:.x-drip")
+    cmds.measure_all(DRIP_SPOUT, "doc:.x-hero .spout")
+    cmds.measure_all(DRIP_HERO, "doc:.hero")
+    cmds.measure_all(DRIP_TITLES, "doc:.rail h2")
+    cmds.measure_all(DRIP_BODIES, "doc:.band > .body")
+    cmds.measure_all(DRIP_LAST, "doc:#gym")
+    cmds.measure_all(DRIP_INLET, "doc:#gym .inlet")
+    // The answers come in this order, so this one lays the line.
+    cmds.measure(DRIP_WINDOW, "window")
+}
+/// The boxes in an answer: `left,top,width,height,id` in each line.
+priv fn drip_boxes(said: str) -> Vec<DripBox> {
+    let out: Vec<DripBox> = []
+    for line in said.split("\n") {
+        let p = line.split(",")
+        if p.len() < 4 { continue }
+        let at: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+        for i in 0..4u64 { at[i] = (std.num.parse_f64(p[i]) ?? 0.0).to_f32() }
+        out.push(DripBox { x: at[0], y: at[1], w: at[2], h: at[3] })
+    }
+    out
+}
+priv fn drip_first(boxes: [DripBox]) -> DripBox { if boxes.len() > 0 { boxes[0] } else { DripBox {} } }
+
+/// Lays the line through what was measured. False when it lies there already.
+priv fn DripState.lay(mut s: DripState) -> bool {
+    let (ox, oy) = (s.page.x, s.page.y)
+    if s.titles.len() == 0 { return false }
+    let left = s.titles[0].x - ox
+    s.small = s.body.w == 0.0 || s.body.x < s.titles[0].x + 60.0
+    let gap = if s.small { left - std.f32.clamp(left * 0.62, 10.0, 24.0) } else { s.body.x - ox - 29.0 }
+    let stops: Vec<f32> = []
+    for t in s.titles { if t.h > 0.0 { stops.push(t.y - oy + 13.0) } }
+    if stops.len() == 0 { return false }
+    let end = stops[stops.len() - 1]
+    // Out of the bag, under the words of the hero to the left, and down. Without a bag it comes from the top of the page.
+    let (out, from) = (DripTrack {}, 0.0f32)
+    if s.spout.x != 0.0 || s.spout.y != 0.0 {
+        let (x, y, low) = (s.spout.x - ox, s.spout.y - oy, s.hero.y + s.hero.h - oy)
+        out = DripTrack.from(x, y)
+        if s.small {
+            let turn = std.f32.max(y + 34.0, low - 8.0)
+            out.straight(x, turn - 26.0)
+            out.bend(x, turn, x - 20.0, turn, x - 60.0, turn)
+            out.straight(gap + 30.0, turn)
+            out.bend(gap + 8.0, turn, gap, turn + 8.0, gap, turn + 30.0)
+        } else {
+            let turn = std.f32.max(y + 76.0, low - 34.0)
+            out.straight(x, turn - 76.0)
+            out.bend(x, turn, x - 60.0, turn, x - 170.0, turn)
+            out.straight(gap + 70.0, turn)
+            out.bend(gap + 20.0, turn, gap, turn + 20.0, gap, turn + 60.0)
+        }
+        from = out.y
+    }
+    let way = DripTrack.from(gap, from)
+    if end > from { way.straight(gap, end) }
+    let tail = DripTrack {}
+    if s.inlet.x != 0.0 || s.inlet.y != 0.0 {
+        let (x, y) = (s.inlet.x + s.inlet.w / 2.0 - ox, s.inlet.y + s.inlet.h / 2.0 - oy)
+        tail = DripTrack.from(gap, end)
+        let deep = std.f32.max(end, y)
+        if x - gap > 420.0 {
+            // It sags, and comes to the arm from below.
+            let low = deep + 74.0
+            if low - 160.0 > end { tail.straight(gap, low - 160.0) }
+            tail.bend(gap, low - 10.0, gap + 110.0, low + 36.0, gap + 230.0, low - 8.0)
+            tail.bend(gap + 330.0, low - 46.0, x - 130.0, y - 6.0, x, y)
+        } else {
+            if deep - 20.0 > end { tail.straight(gap, deep - 20.0) }
+            tail.bend(gap, deep + 60.0, x - 70.0, y, x, y)
+        }
+    }
+    if s.laid && out.d == s.out.d && way.d == s.way.d && tail.d == s.tail.d { return false }
+    s.gap = gap
+    s.stops = move stops
+    s.out = move out
+    s.way = move way
+    s.tail = move tail
+    true
+}
+
+// ---------- how far the blood is ----------
+
+/// From which scroll on the last piece fills, when the blood is in the mech, and when all of it is.
+priv fn DripState.ending(s: DripState) -> (f32, f32, f32) {
+    let eye = s.window * DRIP_EYE
+    let last = if s.stops.len() > 0 { s.stops[s.stops.len() - 1] } else { 0.0 }
+    // Full when the last band stands in the middle of the window, and in any case a little before the page ends.
+    let middle = if s.last.h > 0.0 { s.last.y - s.page.y + s.last.h / 2.0 } else { last + 200.0 }
+    let full = std.f32.max(1.0, std.f32.min(middle - s.window / 2.0, s.all - s.window - 60.0))
+    let from = std.f32.max(0.0, std.f32.min(last - eye, full - 260.0))
+    let there = if s.tail.long > 0.0 { std.f32.clamp(s.tail.y - eye, from + 60.0, std.f32.max(from + 60.0, from + (full - from) * 0.5)) } else { from }
+    (from, there, full)
+}
+/// How long the line is full, and how much of the mech.
+priv fn DripState.reads(s: DripState) -> (f32, f32) {
+    let (from, there, full) = s.ending()
+    let last = if s.stops.len() > 0 { s.stops[s.stops.len() - 1] } else { 0.0 }
+    // On a short page the last title comes too early for the eye: then the blood hurries over the last stretch.
+    let late = std.f32.max(0.0, last - s.window * DRIP_EYE - from)
+    let eye = s.top + s.window * DRIP_EYE + late * std.f32.clamp((s.top - from + 700.0) / 700.0, 0.0, 1.0)
+    if s.top < from { return (s.down_to(eye), 0.0) }
+    let into = std.f32.clamp((s.top - from) / std.f32.max(1.0, there - from), 0.0, 1.0)
+    (s.long() + s.tail.long * into, std.f32.clamp((s.top - there) / std.f32.max(1.0, full - there), 0.0, 1.0))
+}
+
+priv fn DripState.wake(mut s: DripState, mut cmds: web.Cmds<DripMsg>) { if s.asked || !s.laid { return }; s.asked = true; cmds.raf(DRIP_FRAME) }
+
+/// Tells the mech how full it is, and counts the stops. True when a stop has changed.
+priv fn DripState.tell(mut s: DripState, mut cmds: web.Cmds<DripMsg>) -> bool {
+    let (_, level) = s.reads()
+    let now = (level * 200.0 + 0.5).to_u32()
+    let changed = false
+    if now != s.told {
+        changed = s.told == 999 || (now == 0) != (s.told == 0)
+        s.told = now
+        cmds.broadcast_sticky("blood", std.text.fmt_f32_fixed(now.to_f32() / 200.0, 3))
+    }
+    let passed: u32 = 0
+    for y in s.stops { if s.down_to(y) <= s.run.x + 1.0 { passed += 1 } }
+    if passed != s.passed { s.passed = passed; changed = true }
+    changed
+}
+
+/// Says something to the page, when it is something new.
+priv fn DripState.set(mut s: DripState, slot: u64, sel: str, prop: str, value: str, mut cmds: web.Cmds<DripMsg>) {
+    if s.was[slot] == value { return }
+    cmds.set_style_sel(sel, prop, value)
+    s.was[slot] = value.clone()
+}
+
+/// Puts the blood where it is now, without drawing anything anew.
+priv fn DripState.show(mut s: DripState, mut cmds: web.Cmds<DripMsg>) {
+    // The pulses as dashes, from the nearest to the farthest, and before them as much nothing as the nearest has run.
+    let (dashes, first_at, at) = ("", 0.0f32, 0.0f32)
+    for i in 0..s.beats.len() {
+        let b = s.beats[s.beats.len() - 1 - i]
+        if i == 0 { first_at = b; at = b; dashes = drip_px(DRIP_BEAT) } else { dashes = "$dashes ${drip_px(std.f32.max(0.0, b - at - DRIP_BEAT))} ${drip_px(DRIP_BEAT)}"; at = std.f32.max(b, at + DRIP_BEAT) }
+    }
+    let out = s.tail.long * (1.0 - s.back.x)
+    for i in 0..3u64 {
+        let (name, start) = s.pieces()[i]
+        let (whole, long) = if i == 0 { (s.out.long, s.out.long) } else if i == 1 { (s.way.long, s.way.long) } else { (s.tail.long, out) }
+        if whole <= 0.0 { continue }
+        let blood = std.f32.clamp(s.run.x - start, 0.0, long)
+        s.set(i * 5, ".x-drip .flow.$name", "stroke-dasharray", "${drip_px(blood)} 99999", mut cmds)
+        // A dash of no length would still be a round dot.
+        s.set(i * 5 + 1, ".x-drip .flow.$name", "visibility", if blood > 0.0 { "visible" } else { "hidden" }, mut cmds)
+        let here = s.beats.len() > 0 && s.beats[0] + DRIP_BEAT > start && first_at < start + long && (i < 2 || s.back.x < 0.02)
+        s.set(i * 5 + 2, "all:.x-drip .beat.$name", "visibility", if here { "visible" } else { "hidden" }, mut cmds)
+        if here {
+            s.set(i * 5 + 3, "all:.x-drip .beat.$name", "stroke-dasharray", "$dashes 99999", mut cmds)
+            s.set(i * 5 + 4, "all:.x-drip .beat.$name", "stroke-dashoffset", drip_px(start - first_at), mut cmds)
+        }
+    }
+    if s.tail.long <= 0.0 { return }
+    for (i, part) in [(20u64, "sheath"), (21u64, "bore")] { s.set(i, ".x-drip .$part.tail", "stroke-dasharray", "${drip_px(out)} 99999", mut cmds) }
+    s.set(22, "all:.x-drip .tail:not(.beat, .flow)", "visibility", if s.back.x > 0.985 { "hidden" } else { "visible" }, mut cmds)
+    s.set(23, ".x-drip .port", "visibility", if s.back.x > 0.02 { "hidden" } else { "visible" }, mut cmds)
+}
+
+pub fn drip_init(mut s: DripState, mut cmds: web.Cmds<DripMsg>) {
+    cmds.match_media(DRIP_CALM, "(prefers-reduced-motion: reduce)")
+    cmds.subscribe(DRIP_WINDOW, "scroll")
+    cmds.subscribe(DRIP_WINDOW, "resize")
+    // The island is as large as the page, so this tells whenever the page changes its height.
+    cmds.observe_resize(DRIP_SIZE, ".x-drip")
+    cmds.fonts_ready(DRIP_FONTS)
+}
+
+pub fn drip_on(mut s: DripState, move msg: DripMsg, _ev: web.Event, mut _cmds: web.Cmds<DripMsg>) -> bool { let _ = (s.laid, msg); false }
+
+pub fn drip_notify(mut s: DripState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<DripMsg>) -> bool {
+    match web.HostEvent.decode(kind, req_id, payload) {
+        .Media(_, calm) => { s.calm = calm; false }
+        .Resize(_, _) | .WindowResize(_) | .FontsReady(_) => { drip_measure(mut cmds); false }
+        .MeasureAll(id, said) => {
+            let boxes = drip_boxes(said)
+            match id {
+                DRIP_PAGE => s.page = drip_first(boxes)
+                DRIP_SPOUT => s.spout = drip_first(boxes)
+                DRIP_HERO => s.hero = drip_first(boxes)
+                DRIP_TITLES => s.titles = move boxes
+                DRIP_BODIES => s.body = drip_first(boxes)
+                DRIP_LAST => s.last = drip_first(boxes)
+                _ => s.inlet = drip_first(boxes)
+            }
+            false
+        }
+        .Measure(_, r) => {
+            // `window` answers with how far it is scrolled, its size, and as the last number how high the page is.
+            s.top = r.top.to_f32(); s.window = r.height.to_f32(); s.all = r.dpr.to_f32()
+            let new = s.lay()
+            if s.stops.len() == 0 { return false }
+            let first_time = !s.laid
+            s.laid = true
+            let (to, _) = s.reads()
+            // Whoever comes in the middle of the page finds it full; at the top one sees it run out of the bag.
+            if first_time && s.top > 40.0 { s.run = Spring { x: to }; s.starts = false }
+            if !new && !first_time { return false }
+            let _ = s.tell(mut cmds)
+            // The paths are drawn anew after this, so in the next frame all of them hear again how far the blood is.
+            s.was = Vec.filled<str>(32, "")
+            s.wake(mut cmds)
+            true
+        }
+        .WindowScroll(e) => {
+            s.top = e.top.to_f32(); s.window = e.client_h.to_f32()
+            s.starts = false
+            // Near its end somebody else's picture decides where the arm of the mech is: look again.
+            if s.tail.long > 0.0 && s.top + s.window * 1.2 > s.stops[s.stops.len() - 1] { drip_measure(mut cmds) }
+            s.wake(mut cmds)
+            false
+        }
+        .Broadcast(b) => {
+            if b.topic == "squeeze" && s.laid && !s.calm && s.beats.len() < 8 { s.beats.push(-DRIP_BEAT); s.wake(mut cmds) }
+            if b.topic == "gym" { s.playing = b.data == "in"; drip_measure(mut cmds); s.wake(mut cmds) }
+            false
+        }
+        .Frame(id, f) => {
+            if id != DRIP_FRAME { return false }
+            s.asked = false
+            let dt = std.f32.clamp(f.dt_ms.to_f32() / 1000.0, 0.0, 0.05)
+            s.top = f.scroll_y.to_f32()
+            let (to, _) = s.reads()
+            let gone = if s.playing { 1.0 } else { 0.0 }
+            let moving = false
+            if s.calm { s.run = Spring { x: to }; s.back = Spring { x: gone } }
+            else {
+                if s.run.step(to, if s.starts { 1.4 } else { 0.45 }, dt) { moving = true } else { s.starts = false }
+                if s.back.step(gone, 0.7, dt) { moving = true }
+                // A pulse that comes to the end of the blood pushes it on a little, and runs on through the empty line, as far as one can see.
+                let (front, push) = (s.run.x, 0.0f32)
+                for at in mut s.beats { let was = at; at += DRIP_FAST * dt; if was < front && at >= front { push = 900.0 } }
+                s.run.v += push
+                let below = s.top + s.window + 80.0
+                let end = if s.stops.len() > 0 && below > s.stops[s.stops.len() - 1] { s.long() + s.tail.long } else { s.down_to(below) }
+                if s.beats.len() > 0 && s.beats[0] > end { let _ = s.beats.remove(0) ?? 0.0 }
+                if s.beats.len() > 0 { moving = true }
+            }
+            let changed = s.tell(mut cmds)
+            s.show(mut cmds)
+            if moving { s.wake(mut cmds) }
+            changed
+        }
+        _ => false
+    }
+}

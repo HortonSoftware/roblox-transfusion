@@ -1,0 +1,380 @@
+/// Scenes, top to bottom. The briefing of the gym: a film for those who stand at the desk, a question to everybody, an answer. Two screens,
+/// each printed as its player's own camera has it; under them the function, with the line at which it waits, or what the scene has written
+/// down of itself.
+namespace site
+
+pub fn scenes_rail(mut v: web.View<web.NoMsg>) {
+    words(mut v, "scenes, top to bottom", ["a film, a question to everybody, an answer. one function, read like a page.", "what a scene looks at, it has to ask in a beat first. the build refuses the rest, and says so."])
+    source(mut v, "games/gym/briefing.blood", 18)
+}
+
+@derive(Copy, Eq, Show)
+pub enum ScenesMsg { Tab(u32), Key, Begin, Again, Code, Skip(u32), Bridge(u32), Docks(u32), Beat(u32), Ben }
+
+/// What one of the two has on the screen.
+priv struct ScenesScreen { line: str = "", shot: str = "", film: bool = false, skipped: bool = false, asks: bool = false, vote: str = "" }
+
+pub struct ScenesState {
+    pub sheet: Sheet
+    pub at: u32
+    a: arena.Arena
+    /// The gym when both are in their places and nothing has begun.
+    rig: arena.Arena
+    desk: u64
+    her: Cast
+    his: Cast
+    hers: press.Print
+    bens: press.Print
+    tones: Vec<u8>
+    owed: f32
+    screens: Vec<ScenesScreen>
+    /// The beat it waits at, since when, and everything that it has written down.
+    waits: str
+    since: f64
+    log: str
+    /// Some of what else stands on it, as Properties shows it: a name and a value each.
+    holds: Vec<(str, str)>
+    /// Whether the prompt of the desk can be pressed.
+    ready: bool
+    /// The line at which it waited when new code came last, "" before that.
+    renewed: str
+    /// Ben looks around in the gym: to which place he goes next, for how many steps he has stood there, and which way he looks. Or he
+    /// has come to the desk.
+    way: u32
+    stood: u32
+    face: press.V3
+    near: bool
+    /// Whether the film is for him too: he is near enough to the desk, or was when it began.
+    both: bool
+}
+
+/// Ben's round, always more than 25 studs from the desk: the film is for those who are nearer. And what he looks at from there.
+const BENS_WAY: [(f64, f64); 4] = [(10.0, 9.0), (12.0, -38.0), (-9.0, -42.0), (-8.0, 12.0)]
+const BEN_LOOKS: [(f32, f32); 4] = [(-1.0, -26.0), (0.0, -70.0), (0.0, -70.0), (0.0, -20.0)]
+
+pub fn scenes_new(_init: str) -> ScenesState {
+    let a = arena.open(.Gym, 2, 1, 60)
+    if a.players.len() > 1 { a.players[1].by_itself = false }
+    for i in 0u32..260u32 {
+        if i % 30 == 20 { a.go(0, 38.0, -15.0); a.go(1, 10.0, 9.0) }
+        a.step()
+    }
+    let desk = 0u64
+    for o in a.prompts(0) { if o.ask == "Begin" { desk = o.id } }
+    let s = ScenesState {
+        sheet: Sheet.new(".x-scenes .two"), at: 0, rig: a.clone(), a: move a, desk, her: Cast.new(), his: Cast.new(), hers: press.Print.new(8, 8), bens: press.Print.new(8, 8), tones: []
+        owed: 0.0, screens: [], waits: "", since: 0.0, log: "", holds: [], ready: true, renewed: "", way: 0, stood: 0, face: press.v3(-0.3, 0.0, -0.95), near: false, both: false
+    }
+    scenes_read(mut s)
+    s
+}
+
+/// What stands on the screens, on the scene and at the desk. Whether anything of it is new.
+priv fn scenes_read(mut s: ScenesState) -> bool {
+    let was = scenes_says(s)
+    s.screens = [scenes_screen(s.a, 0), scenes_screen(s.a, 1)]
+    if s.a.stage.server.scenes.first({ _ => true }) is .Some(x) { s.waits = x.waits.clone() }
+    s.log = ""
+    s.holds = []
+    let rows: Vec<Rec> = []
+    Place.rows(s.a.stage.server, .At("Briefing"), mut rows)
+    for r in rows {
+        if r.tag != "Scene" { continue }
+        let keys = keys_of(s.a.stage.kinds, r.tag)
+        for i in 0..keys.len() {
+            let .Text(t) = r.vals[i] else { continue }
+            match keys[i].name {
+                "Behind" => s.log = t.trim()
+                "Waits" | "Shot" | "Lookers" | "Skips" | "Voices" => s.holds.push((keys[i].name.clone(), t.clone()))
+                _ => {}
+            }
+        }
+    }
+    for l in s.log.split("\n") {
+        if l.starts_with("> ") { let rest = l[2..l.len()].clone(); s.since = std.num.parse_f64(rest[0..(rest.find(" ") ?? 0)]) ?? 0.0 }
+    }
+    // The desk stands at 38, -22, and the function asks for 25 studs.
+    let ben = scenes_at(s.a, 1)
+    let (dx, dz) = (ben.x - 38.0, ben.z + 22.0)
+    s.both = if s.screens[0].film || s.screens[1].film { s.screens[1].film } else { dx * dx + dz * dz < 625.0 }
+    s.ready = false
+    for o in s.a.prompts(0) { if o.id == s.desk && o.why == "" { s.ready = true } }
+    scenes_says(s) != was
+}
+priv fn scenes_says(s: ScenesState) -> str {
+    let out = "${s.waits}|${s.ready}|${s.log}|${s.renewed == s.waits}|${s.near}|${s.both}"
+    for x in s.screens { out.push("|${x.line}|${x.shot}|${x.film}|${x.skipped}|${x.asks}|${x.vote}") }
+    out
+}
+priv fn scenes_screen(a: arena.Arena, who: u64) -> ScenesScreen {
+    let out = ScenesScreen {}
+    let .Some(p) = a.device(who) else { return out }
+    let d = a.stage.devices[p]
+    out.line = d.place.scenes.line()
+    out.shot = d.place.scenes.shot_for(d.who)
+    if d.place.scenes.first({ _ => true }) is .Some(x) {
+        out.film = x.lookers.any({ w => w == d.who })
+        out.skipped = x.skips.any({ w => w == d.who })
+        out.asks = x.question != ""
+        for v in x.voices { if v.who == d.who { out.vote = v.word.clone() } }
+    }
+    out
+}
+/// The line of the function at which it waits. `Waits` is an attribute, so a long line of a film is cut in it.
+priv fn scenes_line(waits: str) -> u32 {
+    if waits == "" { return 2 }
+    let part = if waits.ends_with("..") { waits[0..waits.len() - 2].clone() } else { waits.clone() }
+    let at = line_of(SCENES_PLAY, "\"$part")
+    if at >= line_of(SCENES_PLAY, "s.again()") + 1 { 2 } else { at }
+}
+/// For how many seconds a line of the function waits, 0 when it does not say.
+priv fn scenes_wait(line: str) -> f64 {
+    if !line.ends_with(")?") { return 0.0 }
+    let whole = line[0..line.len() - 2].clone()
+    let bits = whole.split(", ")
+    std.num.parse_f64(bits[bits.len() - 1]) ?? 0.0
+}
+
+pub fn scenes_draw(s: ScenesState, mut v: web.View<ScenesMsg>) {
+    v.div { v =>
+        v.class("top")
+        tabs(mut v, "scenes", "A scene", ["play", "what it knows"], s.at, { i => ScenesMsg.Tab(i) }, .Key)
+        if s.at == 0 { act(mut v, "again", .Again) } else { act(mut v, "new code", .Code) }
+    }
+    panel(mut v, "scenes", s.at) { v =>
+        one_of(mut v, s.at, 2) { v, i =>
+            if i == 0 { try_line(mut v, if s.both { "both stand at the desk. both cameras follow. both may vote." } else { "Ada stands at the desk, Ben does not. only her camera follows. both may vote." }, "press begin, or a line.") }
+            else { try_line(mut v, "every line that is over is written on the scene, with its answer. so it goes on after new code.", "press new code.") }
+        }
+        sheet_with(mut v, "two", "Two screens of the gym: Ada's, and Ben's") { v =>
+            for i in 0u32..2u32 { scenes_keys(s, i, mut v) }
+        }
+        one_of(mut v, s.at, 2) { v, i => if i == 0 { scenes_code(s, mut v) } else { scenes_memory(s, mut v) } }
+    }
+}
+/// The words on one of the screens, and what its player can press.
+priv fn scenes_keys(s: ScenesState, i: u32, mut v: web.View<ScenesMsg>) {
+    let x = if i.to_u64() < s.screens.len() { s.screens[i.to_u64()].clone() } else { ScenesScreen {} }
+    let name = if i == 0 { "Ada" } else { "Ben" }
+    v.div { v =>
+        v.class(if i == 0 { if x.film { "screen ada film" } else { "screen ada" } } else { if x.film { "screen ben film" } else { "screen ben" } }); v.role("group"); v.aria_label("$name's screen")
+        v.span { v => v.class("name"); v.text(name) }
+        v.p { v => v.class("said"); if i == 0 { v.aria("live", "polite") }; v.text(x.line) }
+        v.div { v =>
+            v.class("keys")
+            if x.asks {
+                scenes_key(mut v, "bridge", x.vote == "Bridge", .Bridge(i))
+                scenes_key(mut v, "docks", x.vote == "Docks", .Docks(i))
+            } else if x.film { scenes_key(mut v, if x.skipped { "Waiting for the others" } else { "skip" }, false, .Skip(i)) }
+            else if i == 0 && s.ready { scenes_key(mut v, "begin", true, .Begin) }
+            else if i == 1 { scenes_key(mut v, if s.near { "away" } else { "to the desk" }, false, .Ben) }
+        }
+    }
+}
+priv fn scenes_key(mut v: web.View<ScenesMsg>, label: str, stamped: bool, msg: ScenesMsg) {
+    v.button { v => v.type_attr("button"); v.class(if stamped { "key stamp" } else { "key" }); v.on_click(msg); v.text(label) }
+}
+/// The function. What is over is lit, what is to come is not, and the line at which it waits has a bar for the time that is gone.
+priv fn scenes_code(s: ScenesState, mut v: web.View<ScenesMsg>) {
+    let lines = SCENES_PLAY.split("\n")
+    let at = scenes_line(s.waits).to_u64()
+    let answer = line_of(SCENES_PLAY, "s.say(match").to_u64()
+    let first = line_of(SCENES_PLAY, "s.until(").to_u64()
+    v.pre { v =>
+        v.class("code tale")
+        v.code { v =>
+            for i in 0..lines.len() {
+                let now = i == at || (at > answer && at < answer + 3 && (i == answer || i == answer + 3))
+                v.span { v =>
+                    v.class(if now { if i == at { "row now here" } else { "row now" } } else if i < at { "row was" } else { "row" })
+                    // Where it can wait, a press lets the scene play on to it, or begin again and play to it.
+                    if i == first || lines[i].contains("s.say(\"") || lines[i].contains("s.choose(") || (i > answer && i < answer + 3) {
+                        v.button { v => v.type_attr("button"); v.class("line"); v.on_click(ScenesMsg.Beat(i.to_u32())); code_line(mut v, lines[i], .Blood, "", now) }
+                    } else { code_line(mut v, lines[i], .Blood, if lines[i].contains("Story<") { "Story" } else { "" }, now) }
+                }
+            }
+        }
+    }
+}
+/// What stands on the scene, word for word: some of its attributes, and every line that is over.
+priv fn scenes_memory(s: ScenesState, mut v: web.View<ScenesMsg>) {
+    v.pre { v =>
+        v.class("code log")
+        v.code { v =>
+            for (name, is) in s.holds { v.span { v => v.class("holds"); v.span { v => v.class("key-of"); v.text(name) }; v.text(is) } }
+            for l in s.log.split("\n") {
+                if l == "" { continue }
+                let open = l.starts_with("> ")
+                let bits = (if open { l[2..l.len()].clone() } else { l.clone() }).split(" -> ")
+                let gap = bits[0].find(" ") ?? 0
+                v.span { v =>
+                    v.class(if open { "row here" } else { "row" })
+                    v.span { v => v.class("at"); v.text(bits[0][0..gap].clone()) }
+                    v.span { v => v.class("beat"); v.text(bits[0][gap..bits[0].len()].clone()) }
+                    if bits.len() > 1 { v.span { v => v.class("answer"); v.text(" -> ${bits[1]}") } }
+                }
+            }
+        }
+    }
+    v.p { v => v.class("result"); v.aria("live", "polite"); v.text(if s.renewed == "" || s.renewed != s.waits { "" } else { "new code has come. it goes on at the same line." }) }
+}
+
+pub fn scenes_init(mut s: ScenesState, mut cmds: web.Cmds<ScenesMsg>) { s.sheet.fade = (0.01, 0.01); s.sheet.begin(mut cmds) }
+
+pub fn scenes_on(mut s: ScenesState, move msg: ScenesMsg, ev: web.Event, mut cmds: web.Cmds<ScenesMsg>) -> bool {
+    match msg {
+        .Tab(i) => { if i == s.at { return false }; s.at = i; return true }
+        .Key => { let to = tab_key("scenes", ev, s.at, 2, mut cmds); if to == s.at { return false }; s.at = to; return true }
+        .Begin => { let _ = s.a.use(0, s.desk) }
+        .Again => { scenes_fresh(mut s); let _ = s.a.use(0, s.desk) }
+        .Code => { s.a.new_code(); s.renewed = s.waits.clone() }
+        .Skip(i) => { let _ = s.a.click(i.to_u64(), "Skip") }
+        .Bridge(i) => { let _ = s.a.click(i.to_u64(), "StandBridge") }
+        .Docks(i) => { let _ = s.a.click(i.to_u64(), "StandDocks") }
+        .Beat(i) => scenes_to(mut s, i)
+        .Ben => s.near = !s.near
+    }
+    // Nobody waits for a line to be over who wants no motion: the game runs until something new stands on a screen.
+    if s.sheet.calm() {
+        for _ in 0u32..30u32 { s.a.step(); if scenes_read(mut s) { break } }
+        for _ in 0u32..20u32 { s.a.step() }
+    } else { s.a.step() }
+    let _ = scenes_read(mut s)
+    s.sheet.wake(mut cmds)
+    true
+}
+
+pub fn scenes_notify(mut s: ScenesState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<ScenesMsg>) -> bool {
+    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return false }
+    s.owed += dt * 60.0
+    let new = false
+    while s.owed >= 1.0 {
+        s.owed -= 1.0
+        scenes_ben(mut s)
+        s.a.step()
+        if scenes_read(mut s) { new = true }
+    }
+    scenes_print(mut s, dt, mut cmds)
+    new
+}
+/// Both in their places, and nothing has begun.
+priv fn scenes_fresh(mut s: ScenesState) { s.a = s.rig.clone(); s.way = 0; s.stood = 0; s.renewed = ""; s.near = false; s.face = press.v3(-0.3, 0.0, -0.95) }
+/// Plays on to a line of the function without waiting, as a beat typed into the scene's `Hurry` does. To one that is over, it begins again.
+priv fn scenes_to(mut s: ScenesState, line: u32) {
+    let (now, first, answer) = (scenes_line(s.waits), line_of(SCENES_PLAY, "s.until("), line_of(SCENES_PLAY, "s.say(match"))
+    if line <= now { scenes_fresh(mut s); s.a.step(); let _ = scenes_read(mut s) }
+    if line == first { return }
+    if scenes_line(s.waits) == first {
+        let _ = s.a.use(0, s.desk)
+        for _ in 0u32..4u32 { s.a.step() }
+        let _ = scenes_read(mut s)
+    }
+    let lines = SCENES_PLAY.split("\n")
+    // An answer is said when it was given: both vote for it.
+    let to = if line > answer { line_of(SCENES_PLAY, "s.choose(") } else { line }
+    let bits = lines[to.to_u64()].split("\"")
+    if bits.len() > 1 && scenes_line(s.waits) < to {
+        let _ = s.a.type_in("Briefing", "Hurry", .Text(bits[1].clone()))
+        for _ in 0u32..12u32 { s.a.step() }
+    }
+    if line > answer {
+        let ask = if lines[line.to_u64()].contains(".Bridge") { "StandBridge" } else { "StandDocks" }
+        for _ in 0u32..12u32 { s.a.step() }
+        let _ = s.a.click(0, ask)
+        let _ = s.a.click(1, ask)
+        for _ in 0u32..12u32 { s.a.step() }
+    }
+}
+/// Ben goes from place to place and looks around, or comes to the desk.
+priv fn scenes_ben(mut s: ScenesState) {
+    let i = (s.way % 4).to_u64()
+    let (x, z) = if s.near { (32.0f64, -13.0f64) } else { BENS_WAY[i] }
+    let at = scenes_at(s.a, 1)
+    let there = std.f64.abs(at.x.to_f64() - x) + std.f64.abs(at.z.to_f64() - z) < 2.0
+    let to = press.v3(x.to_f32() - at.x, 0.0, z.to_f32() - at.z)
+    if there {
+        s.stood += 1
+        let (lx, lz) = if s.near { (30.0f32, -40.0f32) } else { BEN_LOOKS[i] }
+        to = press.v3(lx - at.x, 0.0, lz - at.z)
+        if !s.near && s.stood > 170 { s.stood = 0; s.way += 1 }
+    } else { s.a.go(1, x, z) }
+    s.face = follow(s.face, to.unit(), 2.2, 1.0 / 60.0)
+}
+priv fn scenes_at(a: arena.Arena, who: u64) -> Vector3 {
+    if a.device(who) is .Some(p) { a.stage.devices[p].at() } else { Vector3 {} }
+}
+
+/// Where the screens lie in the picture, in cells: x, y, width, height. Under each there is room for the words and the keys.
+priv fn scenes_panes(w: u64, h: u64) -> [(u64, u64, u64, u64); 2] {
+    let words = 64u64
+    // The style sheet makes the box higher where the two lie one below the other.
+    if h < 300 { let half = (w - 18) / 2; return [(0, 0, half, h - words), (half + 18, 0, half, h - words)] }
+    let half = h / 2
+    [(0, 0, w, half - words), (0, half, w, half - words)]
+}
+priv fn scenes_print(mut s: ScenesState, dt: f32, mut cmds: web.Cmds<ScenesMsg>) {
+    let (w, h) = (s.sheet.ink.w, s.sheet.ink.h)
+    if w < 60 || h < 160 { return }
+    let panes = scenes_panes(w, h)
+    if s.hers.w != panes[0].2 || s.hers.h != panes[0].3 {
+        s.hers = press.Print.new(panes[0].2.to_u32(), panes[0].3.to_u32())
+        s.bens = press.Print.new(panes[1].2.to_u32(), panes[1].3.to_u32())
+    }
+    if s.tones.len() != w * h * 4 { s.tones = Vec.filled<u8>(w * h * 4, 0) }
+    let (hers, bens) = (s.a.look(0), s.a.look(1))
+    s.her.walk(hers, dt)
+    s.his.walk(bens, dt)
+    // Whoever looks through their own eyes does not see themselves.
+    let (ada, ben) = (hers.me, bens.me)
+    if hers.shot == "" { hers.shapes.retain { x => x.id != ada } }
+    if bens.shot == "" { bens.shapes.retain { x => x.id != ben } }
+    scenes_view(mut s.hers, s.her, hers, scenes_eye(hers, press.v3(-0.4, 0.0, -0.917)))
+    scenes_view(mut s.bens, s.his, bens, scenes_eye(bens, s.face))
+    let a = s.hers.finish()
+    scenes_lay(mut s.tones, w, a, panes[0])
+    let b = s.bens.finish()
+    scenes_lay(mut s.tones, w, b, panes[1])
+    s.sheet.show_tones(s.tones, mut cmds)
+    let lines = SCENES_PLAY.split("\n")
+    let at = scenes_line(s.waits).to_u64()
+    let long = if at < lines.len() { scenes_wait(lines[at]) } else { 0.0 }
+    if at > line_of(SCENES_PLAY, "s.say(match").to_u64() { long = 5.0 }
+    let gone = if long > 0.0 { ((hers.now - s.since) / long).max(0.0).min(1.0) } else { 0.0 }
+    cmds.set_style_sel(".x-scenes .tale", "--gone", std.text.fmt_f32_fixed(gone.to_f32(), 3))
+}
+/// The camera of one of them: where the shot stands while a film is on for them, else their own eyes.
+priv fn scenes_eye(l: arena.Look, face: press.V3) -> press.Eye {
+    if l.shot != "" {
+        let look = if l.shot == "Hall" { press.v3(6.0, 2.0, -50.0) } else { press.v3(1.0, 10.8, -61.5) }
+        return press.Eye { at: press.v3(l.eye.x, l.eye.y, l.eye.z), look, fov: 52.0, clear: 90.0, dark: 260.0 }
+    }
+    let at = on_floor(l.at)
+    press.Eye { at: at.add(press.v3(0.0, 5.4, 0.0)), look: at.add(face.mul(20.0)).add(press.v3(0.0, 4.6, 0.0)), fov: 52.0, clear: 60.0, dark: 190.0 }
+}
+priv fn scenes_view(mut p: press.Print, cast: Cast, l: arena.Look, eye: press.Eye) {
+    p.begin(eye)
+    p.hall_floor()
+    cast.hall(mut p, l, l.shot != "")
+    cast.put(mut p, l)
+}
+/// Lays a screen into the picture and lets it run out at its borders.
+priv fn scenes_lay(mut tones: Vec<u8>, wide: u64, from: [u8], pane: (u64, u64, u64, u64)) {
+    let (px, py, w, h) = pane
+    let across = Vec.filled<u32>(w, 256)
+    for x in 0..w { across[x] = scenes_soft(x, w, 30) }
+    for y in 0..h {
+        let down = scenes_soft(y, h, 16)
+        for x in 0..w {
+            let (i, o) = ((y * w + x) * 4, ((py + y) * wide + px + x) * 4)
+            tones[o] = (from[i].to_u32() * across[x] * down / 65536).to_u8()
+            tones[o + 1] = from[i + 1]
+            tones[o + 3] = 255
+        }
+    }
+}
+priv fn scenes_soft(x: u64, w: u64, over: u64) -> u32 {
+    let near = if x < w - 1 - x { x } else { w - 1 - x }
+    if near >= over { return 256 }
+    let t = near.to_f32() / over.to_f32()
+    (256.0 * smooth(t)).to_u32()
+}

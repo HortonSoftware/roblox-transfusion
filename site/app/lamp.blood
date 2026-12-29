@@ -1,0 +1,367 @@
+/// A whole game: the starter, `games/hello`, and all of its 37 lines. The visitor and Ben stand at one lamp, on a server and two devices of
+/// the framework's stand-in for Roblox. Nothing of the game is written a second time here. How the lamp shines is in `lamp_light.blood`.
+namespace site
+
+pub fn lamp_rail(mut v: web.View<web.NoMsg>) {
+    words(mut v, "a whole game", [
+        "the starter has 37 lines: lamp 17, player 11, screen 9. all of them stand here, and the ones that run light up.",
+        "what plays here is the game's own code in our small stand-in for Roblox. Roblox itself gets the Luau.",
+    ])
+    source(mut v, "games/hello/lamp.blood", 1)
+}
+
+@derive(Copy, Eq, Show)
+pub enum LampMsg { Press, Ben, Lit, Next, Walk, Round }
+
+/// The number of the timer that lets time pass where nothing moves.
+const LAMP_LATER: u32 = 10
+
+/// What happened last. It says which lines of the game light up, and what stands under the picture.
+@derive(Copy, Eq)
+enum LampSaid { Nothing, On, Off, No, Typed, Closing, Server, Far, Ben }
+
+pub struct LampState {
+    pub sheet: Sheet
+    stage: Stage<World>
+    light: LampLight
+    /// Steps that the page's clock owes the game.
+    owed: f32
+    /// What the game says: the lamp, as Properties shows it on the server; the count on each screen; what the data store holds. "" where
+    /// nobody is there to read it, or nothing is stored.
+    lit: bool
+    mine: str
+    bens: str
+    kept: str
+    /// The words of the last no. They stand in the place of the prompt for as many seconds.
+    no: str
+    no_for: f32
+    said: LampSaid
+    /// Seconds since then, and how many of the lines that ran are lit by now.
+    ago: f32
+    beat: u32
+    /// Whether each of the two has been sent to their place at the lamp.
+    sent: [bool; 2]
+    /// Seconds since the server began to close; below 0 when none does. `opened`: the next one is there.
+    way: f32
+    opened: bool
+    /// The light, as `LampSee` has it, and a flash that fades.
+    see: LampSee
+    flash: f32
+    /// How far each has walked, for their hops.
+    steps: [f32; 2]
+    /// The light stands and nobody walks: only the dust sinks, and every other picture is enough for that. `odd`: this one is left out.
+    dusty: bool, odd: bool
+}
+
+/// The stand-in was made for tests and wants to know who counts its checks. Here nobody does.
+layer LampQuiet: std.test.Asserts { fn check(_site: u64, _ok: bool) {} }
+
+/// The lamp of the place. In the picture it hangs over the middle.
+const LAMP_X: f32 = 0.0
+const LAMP_Z: f32 = -16.0
+/// Where the two like to stand, from the lamp.
+const LAMP_HOMES: [(f32, f32); 2] = [(-6.4, 1.2), (6.0, -3.6)]
+/// The lamp's prompt reaches twelve studs.
+const LAMP_FAR: f32 = 11.0
+const LAMP_NAMES: [str; 2] = ["You", "Ben"]
+
+pub fn lamp_new(_init: str) -> LampState {
+    let stage = Stage.open<World>(play.hello(), Net.good(), 1)
+    stage.hz = 60
+    for name in LAMP_NAMES { let _ = stage.join(name) }
+    let s = LampState {
+        sheet: Sheet.new(".x-lamp .night"), stage, light: LampLight.new(), owed: 0.0, lit: false, mine: "", bens: "", kept: "", no: "", no_for: 0.0
+        said: .Nothing, ago: 99.0, beat: 0, sent: [false, false], way: -1.0, opened: true
+        see: LampSee { level: 0.0, come: 0.0, bulb: 0.0, time: 0.0, pegs: [LampPeg { red: true }, LampPeg {}] }, flash: 0.0, steps: [0.0, 0.0], dusty: false, odd: false
+    }
+    // They have walked to the lamp before anybody looks.
+    lamp_steps(mut s, 150)
+    for k in 0u64..2 { s.see.pegs[k].here = 1.0 }
+    let _ = lamp_read(mut s)
+    s
+}
+
+/// Lets the game run for so many steps. Whoever has just come in goes to their place.
+priv fn lamp_steps(mut s: LampState, n: u32) {
+    for _ in 0u32..n {
+        for p in 0..s.stage.devices.len() {
+            if p < 2 && !s.sent[p] && s.stage.devices[p].inside { s.sent[p] = true; lamp_go(mut s, p, LAMP_HOMES[p].0, LAMP_HOMES[p].1) }
+        }
+        provide { LampQuiet } { s.stage.tick() }
+    }
+    // It writes down every step, so that a test can ask why. Nobody asks here.
+    if s.stage.past.steps.len() > 1200 {
+        s.stage.turn("a visit")
+        while s.stage.pages.len() > 1 { let _ = try s.stage.pages.remove(0) }
+    }
+}
+priv fn lamp_go(mut s: LampState, p: u64, x: f32, z: f32) { s.stage.devices[p].goal = .Some(Vector3 { x: x + LAMP_X, y: 3.0, z: z + LAMP_Z }) }
+priv fn lamp_inside(s: LampState, p: u64) -> bool { p < s.stage.devices.len() && s.stage.devices[p].inside }
+
+/// Reads what stands on the screens, in Properties and in the store. True when it is something else than before.
+priv fn lamp_read(mut s: LampState) -> bool {
+    let (mine, bens, kept, lit) = ("", "", "", false)
+    provide { LampQuiet } {
+        if lamp_inside(s, 0) { mine = s.stage.reads(0, "Presses") }
+        if lamp_inside(s, 1) { bens = s.stage.reads(1, "Presses") }
+        lit = s.stage.get("Lamp", "Lit") == .Flag(true)
+    }
+    if s.stage.shelved("You", "Presses") is .Num(n) { kept = "${n.to_u32()}" }
+    if mine == s.mine && bens == s.bens && kept == s.kept && lit == s.lit { return false }
+    s.mine = move mine; s.bens = move bens; s.kept = move kept; s.lit = lit
+    true
+}
+
+/// Something happened: its lines light up one after the other.
+priv fn lamp_say(mut s: LampState, what: LampSaid) { s.said = what; s.ago = 0.0; s.beat = if s.sheet.calm() { 3 } else { 1 } }
+
+/// Whether a line of the game ran for what happened last, by now.
+priv fn lamp_ran(s: LampState, line: str) -> bool {
+    if s.beat == 0 { return false }
+    let (first, second, third): (bool, bool, bool) = match s.said {
+        .Nothing => (false, false, false)
+        .On | .Off | .Ben => (line.contains("switched.again") || line.contains("lamp.lit = !"), line.contains("presses += 1") || line.contains("bulb.enabled ="), line.contains("hud.presses.text"))
+        .No => (line.contains("switched.again"), false, false)
+        .Typed => (line.contains("bulb.enabled ="), false, false)
+        .Closing => (line.contains("saved: 1") || line.contains("pub struct Kept"), false, false)
+        .Far => (false, false, false)
+        .Server => (line.contains("saved: 1") || line.contains("pub struct Kept"), line.contains("hud.presses.text"), false)
+    }
+    first || (second && s.beat > 1) || (third && s.beat > 2)
+}
+
+/// A file of the game. Lines that ran are lit, and all others step back in all three files.
+/// `mark` is printed as a stamp in the line that holds `where_`.
+priv fn lamp_file(s: LampState, mut v: web.View<LampMsg>, name: str, text: str, where_: str, mark: str) {
+    let some = s.beat > 0
+    v.div { v =>
+        v.p { v => v.class("file"); v.text(name) }
+        v.pre { v =>
+            v.class(if some { "code has-lit" } else { "code" })
+            v.code { v =>
+                for line in text.split("\n") { code_line(mut v, line, .Blood, if mark != "" && line.contains(where_) { mark.clone() } else { "" }, lamp_ran(s, line)) }
+            }
+        }
+    }
+}
+
+const LAMP_SAYS: [str; 9] = [
+    "the lamp is dark, and nobody has pressed yet. press the floor and you walk there.",
+    "the lamp is lit for you and for Ben. your count went up, Ben's did not.",
+    "the lamp is dark for you and for Ben. your count went up, Ben's did not.",
+    "twice a second at most, says the first line. nothing has changed.",
+    "everybody's lamp follows. nobody's count moves, because nobody pressed.",
+    "the server closes. everybody leaves, and what they keep goes into the store.",
+    "another server. the lamp is dark, your count is still there: only what is in `Kept` is saved.",
+    "the prompt reaches twelve studs.",
+    "Ben pressed. his count went up, yours did not.",
+]
+
+pub fn lamp_draw(s: LampState, mut v: web.View<LampMsg>) {
+    v.div { v =>
+        v.class("top")
+        try_line(mut v, "two players, one lamp.", "press the prompt, then again at once.")
+        v.div { v =>
+            v.class("acts")
+            act(mut v, "let Ben press", .Ben, s.way >= 0.0)
+            act(mut v, "another server", .Next, s.way >= 0.0)
+        }
+    }
+    sheet_with(mut v, "night", "You and Ben at a lamp, ${if s.lit { "lit" } else { "dark" }}") { v =>
+        v.button { v => v.type_attr("button"); v.class("floor"); v.aria_label("Walk around the lamp"); v.on_pointer_down(.Walk); v.on_keydown(.Round) }
+        v.span { v => v.class("pin you"); v.text("you") }
+        v.span { v => v.class("pin ben"); v.text("Ben") }
+        v.div { v =>
+            v.class("pin prompt")
+            v.button { v =>
+                v.type_attr("button"); v.on_click(.Press)
+                if s.way >= 0.0 { v.class("stamp away"); v.attr("disabled", "") } else { v.class(if s.no == "" { "stamp" } else { "no" }) }
+                v.text(if s.no == "" { "Switch" } else { s.no.clone() })
+            }
+        }
+    }
+    v.div { v =>
+        v.class("screens"); v.aria("live", "polite")
+        for (what, says) in [("on your screen", s.mine.clone()), ("on Ben's screen", s.bens.clone()), ("in the store", s.kept.clone())] {
+            v.p { v => v.text(what); v.strong { v => v.text(if says == "" { "nothing" } else { says }) } }
+        }
+        v.p { v =>
+            v.text("in Properties")
+            v.strong { v => v.button { v =>
+                v.type_attr("button"); v.class(if s.lit { "tick on" } else { "tick" }); v.role("checkbox"); v.aria("checked", if s.lit { "true" } else { "false" })
+                v.on_click(.Lit)
+                v.text("Lit")
+            } }
+        }
+    }
+    let at = match s.said { .Nothing => 0u32, .On => 1, .Off => 2, .No => 3, .Typed => 4, .Closing => 5, .Server => 6, .Far => 7, .Ben => 8 }
+    v.div { v => v.class("result"); v.aria("live", "polite"); one_of(mut v, at, 9) { v, i => v.p { v => prose(mut v, LAMP_SAYS[i.to_u64()]) } } }
+    v.div { v =>
+        v.class("files")
+        lamp_file(s, mut v, "lamp.blood", LAMP_LAMP, "pub fn switch", "switch")
+        lamp_file(s, mut v, "player.blood", LAMP_PLAYER, "", "")
+        lamp_file(s, mut v, "hud.blood", LAMP_HUD, "", "")
+    }
+}
+
+pub fn lamp_init(mut s: LampState, mut cmds: web.Cmds<LampMsg>) { s.sheet.begin(mut cmds) }
+
+pub fn lamp_on(mut s: LampState, move msg: LampMsg, ev: web.Event, mut cmds: web.Cmds<LampMsg>) -> bool {
+    if s.way >= 0.0 { return false }
+    match msg {
+        .Press => {
+            if !lamp_inside(s, 0) { return false }
+            let was = s.lit
+            let no = provide { LampQuiet } { s.stage.use(0, "Lamp") }
+            if no == "" { s.no_for = 0.0; lamp_say(mut s, if was { .Off } else { .On }) } else { s.no_for = 1.4; lamp_say(mut s, if no.starts_with("Ready") { .No } else { .Far }) }
+            s.no = move no
+        }
+        .Ben => {
+            if !lamp_inside(s, 1) { return false }
+            let no = provide { LampQuiet } { s.stage.use(1, "Lamp") }
+            lamp_say(mut s, if no == "" { .Ben } else { .No })
+        }
+        .Lit => {
+            let to = !s.lit
+            provide { LampQuiet } { s.stage.set("Lamp", "Lit", .Flag(to)) }
+            lamp_say(mut s, .Typed)
+        }
+        .Next => {
+            for p in 0..s.stage.devices.len() { s.stage.leave(p) }
+            s.way = 0.0; s.opened = false; s.no = ""; s.no_for = 0.0; lamp_say(mut s, .Closing)
+        }
+        .Walk => if s.sheet.floor(ev) is .Some(p) {
+            // The light ends somewhere, and so does the way.
+            let far = std.f32.max(1.0, std.f32.sqrt(p.x * p.x + p.z * p.z) / LAMP_FAR)
+            if lamp_inside(s, 0) { lamp_go(mut s, 0, p.x / far, p.z / far) }
+        }
+        // By keyboard: a third of the way around the lamp.
+        .Round => match web.KeyEvent.parse(ev.value).key {
+            "Enter" | " " => {
+                cmds.prevent_default()
+                let p = s.see.pegs[0]
+                if lamp_inside(s, 0) { lamp_go(mut s, 0, -0.5 * p.x - 0.866 * p.z, 0.866 * p.x - 0.5 * p.z) }
+            }
+            _ => return false
+        }
+    }
+    // Whoever wants no motion sees how it ends.
+    if s.sheet.calm() { lamp_ends(mut s, msg != .Press && msg != .Ben); cmds.timeout(LAMP_LATER, 700) }
+    s.sheet.still = false
+    s.sheet.wake(mut cmds)
+    true
+}
+/// What is on its way comes to its end at once: a press as far as both have seen it, so that another one can still come too soon.
+priv fn lamp_ends(mut s: LampState, all: bool) {
+    if s.way >= 0.0 { for _ in 0u32..40u32 { lamp_passes(mut s, 0.1); lamp_steps(mut s, 6) } }
+    lamp_steps(mut s, if all { 90 } else { 12 })
+    let _ = lamp_read(mut s)
+}
+
+/// The old server closes: both leave, and what they keep is written. Then another one opens, a minute later by the world's clock, and they
+/// come again.
+priv fn lamp_passes(mut s: LampState, dt: f32) {
+    if s.way < 0.0 { return }
+    s.way += dt
+    if !s.opened && s.way > 1.1 && s.stage.vault.quiet() {
+        s.stage.crash(60.0)
+        s.sent = [false, false]
+        s.opened = true
+        s.way = 1.2
+    }
+    if s.opened && s.way > 1.9 && s.stage.devices.len() == 0 { let _ = s.stage.join("You") }
+    if s.opened && s.way > 2.3 && s.stage.devices.len() == 1 { let _ = s.stage.join("Ben") }
+    if lamp_inside(s, 1) && lamp_inside(s, 0) && s.way > 2.6 { s.way = -1.0; lamp_say(mut s, .Server) }
+}
+
+/// The light follows the lamp on the visitor's own device: down to the floor, and out over it. True while something moves.
+priv fn lamp_shines(mut s: LampState, dt: f32) -> bool {
+    let on = false
+    if lamp_inside(s, 0) { for lamp in s.stage.devices[0].place.lamps.all() { on = lamp.bulb.enabled } }
+    else if !s.opened { on = s.lit }
+    let moves = false
+    s.dusty = false
+    if dt <= 0.0 || s.sheet.calm() {
+        s.see.level = if on { 1.0 } else { 0.0 }; s.see.bulb = s.see.level; s.see.come = 2.0; s.flash = 0.0
+    } else if on {
+        if s.see.level < 0.02 { s.see.come = 0.0; s.flash = 1.0 }
+        s.flash *= std.f32.exp(-3.4 * dt)
+        s.see.come = std.f32.min(2.0, s.see.come + dt / (if s.see.come < 1.0 { 0.13 } else { 0.42 }))
+        s.see.level = 1.0 + 0.4 * s.flash
+        s.see.bulb = 1.0
+        s.see.time += dt
+        s.dusty = s.see.come >= 2.0 && s.flash < 0.01
+        moves = true
+    } else if s.see.level > 0.0 || s.see.bulb > 0.0 {
+        s.see.level *= std.f32.exp(-16.0 * dt)
+        s.see.bulb *= std.f32.exp(-4.0 * dt)
+        if s.see.bulb < 0.05 { s.see.bulb = 0.0; s.see.level = 0.0 }
+        moves = true
+    }
+    // Who is there, as the visitor's own device has them.
+    let seen: [bool; 2] = [false, false]
+    if lamp_inside(s, 0) {
+        for one in s.stage.devices[0].place.persons.all() {
+            let k: u64 = if one.who.user_id() == s.stage.devices[0].who.user_id() { 0 } else { 1 }
+            seen[k] = true
+            let (x, z) = (one.body.at.x - LAMP_X, one.body.at.z - LAMP_Z)
+            let (dx, dz) = (x - s.see.pegs[k].x, z - s.see.pegs[k].z)
+            let far = std.f32.sqrt(dx * dx + dz * dz)
+            s.see.pegs[k].x = x; s.see.pegs[k].z = z
+            if far > 0.02 && far < 2.0 { s.steps[k] += far / 3.4; moves = true; s.dusty = false } else { s.steps[k] = std.f32.round(s.steps[k]) }
+            s.see.pegs[k].hop = 0.34 * std.f32.abs(std.f32.sin(s.steps[k] * std.f32.PI))
+        }
+    }
+    for k in 0u64..2 {
+        let to: f32 = if seen[k] { 1.0 } else { 0.0 }
+        if s.see.pegs[k].here == to { continue }
+        if dt <= 0.0 || s.sheet.calm() { s.see.pegs[k].here = to; continue }
+        s.dusty = false
+        s.see.pegs[k].here = std.f32.clamp(s.see.pegs[k].here + (if to > 0.5 { dt } else { -dt }) / 0.3, 0.0, 1.0)
+        moves = true
+    }
+    moves
+}
+
+pub fn lamp_notify(mut s: LampState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<LampMsg>) -> bool {
+    let ev = web.HostEvent.decode(kind, req_id, payload)
+    if ev is .Timeout(id) && id == LAMP_LATER {
+        // Whoever wants no motion: the time that a press took has passed, and the prompt can be pressed again.
+        s.no = ""
+        lamp_ends(mut s, true)
+        s.sheet.wake(mut cmds)
+        return true
+    }
+    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return false }
+    s.owed += dt * 60.0
+    let n = s.owed.to_u32()
+    s.owed -= n.to_f32()
+    lamp_steps(mut s, n)
+    let was = s.way
+    lamp_passes(mut s, dt)
+    let new = lamp_read(mut s) || (was >= 0.0) != (s.way >= 0.0)
+    s.ago += dt
+    let beat: u32 = if s.said == .Nothing || s.ago > 7.0 { 0 } else if s.sheet.calm() || s.ago > 0.5 { 3 } else if s.ago > 0.22 { 2 } else { 1 }
+    if beat != s.beat { s.beat = beat; new = true }
+    if s.no != "" {
+        s.no_for -= dt
+        if s.no_for <= 0.0 && !s.sheet.calm() { s.no = ""; new = true }
+    }
+    let moves = lamp_shines(mut s, dt)
+    s.odd = !s.odd
+    if s.dusty && s.odd { return new }
+    let eye = s.sheet.fit(press.Eye { at: press.v3(0.0, 28.1, 76.1), look: press.v3(0.0, 3.4, 0.0), fov: 12.4 }, 26.0)
+    // The press only keeps the place of the eye here, for labels and for clicks on the floor.
+    s.sheet.ink.begin(eye)
+    let tones = s.light.print(eye, s.sheet.ink.w, s.sheet.ink.h, s.see)
+    s.sheet.show_tones(tones, mut cmds)
+    for k in 0u64..2 {
+        let peg = s.see.pegs[k]
+        s.sheet.pin(if k == 0 { ".you" } else { ".ben" }, press.v3(peg.x, if peg.here > 0.6 { 5.5 } else { -400.0 }, peg.z), mut cmds)
+    }
+    // Beside the hood it is always dark.
+    s.sheet.pin(".prompt", press.v3(6.0, 9.2, 0.0), mut cmds)
+    // At rest and in the dark nothing has to be drawn.
+    s.sheet.still = !moves && s.beat == 0 && s.no == "" && s.way < 0.0
+    new
+}

@@ -1,0 +1,322 @@
+/// How the lamp of the whole game shines. The press has one light, which comes over the shoulder of whoever looks. Here the light hangs in the
+/// middle of the picture, so every cell asks the lamp itself: the pool on the floor, the shadows that lead away from it, the light in the
+/// air, and the two who stand there. It ends in tones for the page's dot screen.
+namespace site
+
+/// Somebody at the lamp: where they stand, how much of them is there, 0 to 1, and how high they are in a step.
+@derive(Copy)
+pub struct LampPeg { x: f32 = 0.0, z: f32 = 0.0, here: f32 = 0.0, hop: f32 = 0.0, red: bool = false }
+
+/// What a picture shows. `come`: how far the light has come, to 1 on its way down and from there to 2 over the floor.
+pub struct LampSee { level: f32, come: f32, bulb: f32, time: f32, pegs: [LampPeg; 2] }
+
+pub struct LampLight {
+    w: u64, h: u64
+    tone: Vec<f32>, red: Vec<bool>, bytes: Vec<u8>
+    /// How wide a peg is at each twelfth of a stud of its height: what its shadow is cut out of.
+    side: Vec<f32>
+    /// Slow noise for the dust, 128 by 128.
+    dust: Vec<f32>
+}
+
+/// The bulb hangs over the middle, and the lamp lets its light out in a cone: all of it up to the first angle, nothing past the second.
+priv const LAMP_HIGH: f32 = 9.0
+priv const LAMP_ALL: f32 = 0.655
+priv const LAMP_NONE: f32 = 0.562
+/// How far from the middle the last light falls on the floor.
+priv const LAMP_REACH: f32 = 13.2
+
+/// The eye, which never looks to a side: how steeply it looks down, as sine and cosine, and how many cells a stud is wide one stud away.
+@derive(Copy)
+priv struct LampEye { y: f32, z: f32, s: f32, c: f32, sharp: f32, mx: f32, my: f32 }
+
+pub fn LampLight.new() -> LampLight {
+    let side: Vec<f32> = []
+    for i in 0u32..64 {
+        let y = i.to_f32() / 12.0
+        let wide: f32 = if y < 0.5 { 1.25 } else { 0.0 }
+        let (body, head) = ((y - 1.9) / 2.3, (y - 4.05) / 0.95)
+        if body * body < 1.0 { wide = std.f32.max(wide, 0.95 * std.f32.sqrt(1.0 - body * body)) }
+        if head * head < 1.0 { wide = std.f32.max(wide, 0.95 * std.f32.sqrt(1.0 - head * head)) }
+        side.push(wide)
+    }
+    LampLight { w: 0, h: 0, tone: [], red: [], bytes: [], side, dust: lamp_dust() }
+}
+
+/// Smooth noise around 1 that repeats after 128 cells: two waves of a coarse grid.
+@overflow(wrap)
+priv fn lamp_dust() -> Vec<f32> {
+    let out: Vec<f32> = Vec.with_capacity(16384)
+    for y in 0u32..128 { for x in 0u32..128 { out.push(0.66 + 0.44 * lamp_wave(x, y, 16) + 0.24 * lamp_wave(x, y, 8)) } }
+    out
+}
+@overflow(wrap)
+priv fn lamp_wave(x: u32, y: u32, wide: u32) -> f32 {
+    let n = 128 / wide
+    let (cx, cy) = (x / wide, y / wide)
+    let (tx, ty) = (smooth((x % wide).to_f32() / wide.to_f32()), smooth((y % wide).to_f32() / wide.to_f32()))
+    let a = mix(lamp_chance(cx, cy), lamp_chance((cx + 1) % n, cy), tx)
+    let b = mix(lamp_chance(cx, (cy + 1) % n), lamp_chance((cx + 1) % n, (cy + 1) % n), tx)
+    mix(a, b, ty)
+}
+@overflow(wrap)
+priv fn lamp_chance(x: u32, y: u32) -> f32 {
+    let n = x * 374_761_393 + y * 668_265_263 + 77
+    n = (n ^ (n >> 13)) * 1_274_126_177
+    ((n ^ (n >> 16)) & 0xFFFF).to_f32() / 65535.0
+}
+
+/// Which cell a place in a row falls into, between 0 and `most`.
+priv fn lamp_cell(x: f32, most: u64) -> u64 { if x <= 0.0 { 0 } else if x >= most.to_f32() { most } else { x.to_u64() } }
+
+/// The picture, four bytes a cell.
+pub fn LampLight.print(mut l: LampLight, eye: press.Eye, w: u64, h: u64, see: LampSee) -> [u8] {
+    if l.w != w || l.h != h {
+        l.w = w; l.h = h
+        l.tone = Vec.filled<f32>(w * h, 0.0); l.red = Vec.filled<bool>(w * h, false); l.bytes = Vec.filled<u8>(w * h * 4, 255)
+    }
+    let far = eye.at.sub(eye.look)
+    let long = far.length()
+    let e = LampEye { y: eye.at.y, z: eye.at.z, s: far.y / long, c: far.z / long, sharp: h.to_f32() * 0.5 / std.f32.tan(eye.fov * std.f32.PI / 360.0), mx: w.to_f32() * 0.5, my: h.to_f32() * 0.5 }
+    for i in 0..w * h { l.tone[i] = 0.0; l.red[i] = false }
+    l.floor(e, see)
+    // The farther one first.
+    let first = if see.pegs[0].z <= see.pegs[1].z { 0u64 } else { 1u64 }
+    l.peg(e, see, see.pegs[first])
+    l.lamp(e, see)
+    l.peg(e, see, see.pegs[1 - first])
+    l.air(e, see)
+    l.pack()
+    l.bytes
+}
+
+@overflow(wrap)
+priv fn LampLight.pack(mut l: LampLight) {
+    for i in 0..l.w * l.h {
+        let t = l.tone[i]
+        // Just under the solid the dots would close here and there by chance. Only what glows is solid.
+        l.bytes[i * 4] = (if t >= 1.0 { 255.0f32 } else if t > 0.76 { (0.76 + (t - 0.76) * 0.2) * 255.0 } else { t * 255.0 }).to_u8()
+        l.bytes[i * 4 + 1] = if l.red[i] { 255 } else { 0 }
+        l.bytes[i * 4 + 2] = 0
+    }
+}
+
+/// A shadow on its way: which way it leads from the lamp, where it begins, and how dark it is.
+@derive(Copy)
+priv struct LampShade { x: f32 = 0.0, z: f32 = 0.0, from: f32 = 0.0, dark: f32 = 0.0 }
+
+/// The floor: nearly black, with a pool of light in it, and in that the shadows.
+@overflow(wrap)
+priv fn LampLight.floor(mut l: LampLight, e: LampEye, see: LampSee) {
+    let shades: [LampShade; 2] = [LampShade {}, LampShade {}]
+    for k in 0u64..2 {
+        let p = see.pegs[k]
+        let from = std.f32.sqrt(p.x * p.x + p.z * p.z)
+        if from > 0.8 && p.here > 0.01 { shades[k] = LampShade { x: p.x / from, z: p.z / from, from, dark: 0.93 * p.here } }
+    }
+    let (w, wide) = (l.w, 27.0f32)
+    // Over the floor the light opens from the middle.
+    let open = smooth(see.come - 1.0) * (LAMP_REACH + 1.5)
+    for j in 0..l.h {
+        let v = (j.to_f32() + 0.5 - e.my) / e.sharp
+        let fall = e.s + v * e.c
+        if fall < 0.03 { continue }
+        let t = e.y / fall
+        let z = e.z - t * (e.c - v * e.s)
+        let room = wide * wide - z * z
+        if room <= 0.0 { continue }
+        let dx = t / e.sharp
+        let half = std.f32.sqrt(room) / dx
+        let (from, to) = (lamp_cell(e.mx - half, w), lamp_cell(e.mx + half, w))
+        // Where the slabs meet, eight studs apart. A line is never thinner than a cell.
+        let deep = t * t / (e.y * e.sharp)
+        let across = lamp_seam(z, std.f32.max(0.09, deep * 0.5))
+        let thin = std.f32.max(0.09, dx * 0.5)
+        for i in from..to {
+            let x = (i.to_f32() + 0.5 - e.mx) * dx
+            let r2 = x * x + z * z
+            let g = 1.0 - r2 / (wide * wide)
+            let tone = 0.1 * g * g
+            if see.level > 0.004 && r2 < LAMP_REACH * LAMP_REACH {
+                let c = LAMP_HIGH / std.f32.sqrt(LAMP_HIGH * LAMP_HIGH + r2)
+                let lit = smooth((c - LAMP_NONE) / (LAMP_ALL - LAMP_NONE)) * c * c * std.f32.sqrt(c)
+                if see.come < 2.0 { lit *= std.f32.clamp((open - std.f32.sqrt(r2)) * 0.6, 0.0, 1.0) }
+                for k in shades {
+                    let along = x * k.x + z * k.z
+                    if along <= k.from { continue }
+                    let near = k.from / along
+                    let y = (1.0 - near) * LAMP_HIGH
+                    if y >= 5.1 { continue }
+                    let off = std.f32.abs(x * k.z - z * k.x) * near
+                    lit *= 1.0 - k.dark * std.f32.clamp((l.side[(y * 12.0).to_u64()] - off) / (0.12 + 0.03 * (along - k.from)) + 0.5, 0.0, 1.0)
+                }
+                tone += see.level * lit * 0.8
+            }
+            l.tone[j * w + i] = tone * across * lamp_seam(x, thin)
+        }
+    }
+}
+priv fn lamp_seam(x: f32, thin: f32) -> f32 {
+    let f = x / 8.0 + 0.5
+    let off = std.f32.abs(f - std.f32.round(f)) * 8.0
+    if off < thin { 0.4 } else { 1.0 }
+}
+
+/// A peg, as the press has it: a foot, a body, a collar and a head.
+priv fn LampLight.peg(mut l: LampLight, e: LampEye, see: LampSee, p: LampPeg) {
+    if p.here <= 0.01 { return }
+    let up = p.hop
+    l.ball(e, see, press.v3(p.x, 0.26 + up, p.z), press.v3(1.25, 0.3, 1.25), p.red, p.here)
+    l.ball(e, see, press.v3(p.x, 1.9 + up, p.z), press.v3(0.95, 2.3, 0.95), p.red, p.here)
+    l.ball(e, see, press.v3(p.x, 3.2 + up, p.z), press.v3(0.88, 0.2, 0.88), p.red, p.here)
+    l.ball(e, see, press.v3(p.x, 4.05 + up, p.z), press.v3(0.95, 0.95, 0.95), p.red, p.here)
+}
+
+/// A ball, longer one way or another. Around it a line of dark, so that it stands off from what is behind it.
+@overflow(wrap)
+priv fn LampLight.ball(mut l: LampLight, e: LampEye, see: LampSee, at: press.V3, half: press.V3, red: bool, here: f32) {
+    let q = press.v3(at.x, at.y - e.y, at.z - e.z)
+    let deep = -q.y * e.s - q.z * e.c
+    if deep < 4.0 { return }
+    let k = e.sharp / deep
+    let (cx, cy) = (e.mx + q.x * k, e.my + (q.z * e.s - q.y * e.c) * k)
+    let (rx, ry) = (half.x * k * 1.05 + 2.0, std.f32.sqrt(half.y * half.y * e.c * e.c + half.z * half.z * e.s * e.s) * k * 1.05 + 2.0)
+    let o = press.v3(-q.x / half.x, -q.y / half.y, -q.z / half.z)
+    let oo = o.dot(o)
+    // One cell more than the ball.
+    let ring = 1.0 + 1.5 / (std.f32.min(rx, ry))
+    let most = ring * ring
+    for j in lamp_cell(cy - ry, l.h)..lamp_cell(cy + ry + 1.0, l.h) {
+        let v = (j.to_f32() + 0.5 - e.my) / e.sharp
+        let (dy, dz) = (-e.s - v * e.c, -e.c + v * e.s)
+        for i in lamp_cell(cx - rx, l.w)..lamp_cell(cx + rx + 1.0, l.w) {
+            let dx = (i.to_f32() + 0.5 - e.mx) / e.sharp
+            let d = press.v3(dx / half.x, dy / half.y, dz / half.z)
+            let (a, b) = (d.dot(d), o.dot(d))
+            // How near the look comes to the middle, as if the ball were round and one stud wide.
+            let m2 = oo - b * b / a
+            if m2 >= most { continue }
+            let n = j * l.w + i
+            if m2 >= 1.0 { l.tone[n] *= 1.0 - 0.75 * here; continue }
+            let t = (-b - std.f32.sqrt((1.0 - m2) * a)) / a
+            let on = press.v3(dx * t, e.y + dy * t, e.z + dz * t)
+            let out = press.v3((on.x - at.x) / (half.x * half.x), (on.y - at.y) / (half.y * half.y), (on.z - at.z) / (half.z * half.z)).unit()
+            let tone = lamp_on_skin(on, out, see)
+            if red { tone = tone * 1.3 + 0.1 }
+            l.tone[n] = mix(l.tone[n], tone, here)
+            l.red[n] = red && (here > 0.5 || l.red[n])
+        }
+    }
+}
+/// How light a skin is that looks to `out`: a little light of the night from the upper left, and the lamp.
+priv fn lamp_on_skin(on: press.V3, out: press.V3, see: LampSee) -> f32 {
+    let sun = std.f32.max(0.0, -0.55 * out.x + 0.75 * out.y + 0.36 * out.z)
+    let tone = 0.035 + 0.28 * sun * sun
+    if see.level <= 0.004 || see.come < 1.0 { return tone }
+    let to = press.v3(-on.x, LAMP_HIGH - on.y, -on.z)
+    let d2 = to.dot(to)
+    let d = std.f32.sqrt(d2)
+    let lit = smooth((to.y / d - LAMP_NONE) / (LAMP_ALL - LAMP_NONE)) * std.f32.max(0.0, out.dot(to) / d) * LAMP_HIGH * LAMP_HIGH / d2
+    // The pool lights them a little from below.
+    tone + see.level * smooth(see.come - 1.0) * (lit * 1.0 + 0.06 + 0.09 * (1.0 - out.y))
+}
+
+/// Where a point is in the picture, and how far away.
+priv fn LampEye.cell(e: LampEye, x: f32, y: f32, z: f32) -> press.V3 {
+    let (qy, qz) = (y - e.y, z - e.z)
+    let deep = std.f32.max(0.5, -qy * e.s - qz * e.c)
+    press.v3(e.mx + x * e.sharp / deep, e.my + (qz * e.s - qy * e.c) * e.sharp / deep, deep)
+}
+
+/// The hood is a cone, cut off: how high its rim and its top are, and how wide.
+priv const LAMP_RIM: (f32, f32) = (9.05, 2.3)
+priv const LAMP_TOP: (f32, f32) = (10.7, 0.5)
+
+/// The lamp itself: a cord, a hood, and the bulb in it.
+@overflow(wrap)
+priv fn LampLight.lamp(mut l: LampLight, e: LampEye, see: LampSee) {
+    let bulb = e.cell(0.0, LAMP_HIGH - 0.2, 0.0)
+    let round = 0.85 * e.sharp / bulb.z
+    for j in lamp_cell(bulb.y - round, l.h)..lamp_cell(bulb.y + round + 1.0, l.h) {
+        for i in lamp_cell(bulb.x - round, l.w)..lamp_cell(bulb.x + round + 1.0, l.w) {
+            let (x, y) = ((i.to_f32() + 0.5 - bulb.x) / round, (j.to_f32() + 0.5 - bulb.y) / round)
+            let r2 = x * x + y * y
+            if r2 >= 1.0 { continue }
+            // Dark, it is a glass with a glint on its left.
+            let glass = 0.10 + 0.5 * std.f32.max(0.0, 1.0 - 7.0 * ((x + 0.42) * (x + 0.42) + (y - 0.12) * (y - 0.12)))
+            l.tone[j * l.w + i] = std.f32.max(glass, see.bulb * 1.05)
+        }
+    }
+    let top = e.cell(0.0, LAMP_TOP.0, 0.0)
+    for j in 0..lamp_cell(top.y, l.h) { for i in lamp_cell(e.mx - 0.6, l.w)..lamp_cell(e.mx + 1.4, l.w) { l.tone[j * l.w + i] = 0.34 } }
+    let rim = e.cell(0.0, LAMP_RIM.0, LAMP_RIM.1)
+    let half = LAMP_RIM.1 * e.sharp / rim.z * 1.05 + 2.0
+    let slope = (LAMP_TOP.1 - LAMP_RIM.1) / (LAMP_TOP.0 - LAMP_RIM.0)
+    let there = LAMP_RIM.1 + slope * (e.y - LAMP_RIM.0)
+    let c = e.z * e.z - there * there
+    let long = std.f32.sqrt(1.0 + slope * slope)
+    for j in lamp_cell(top.y - 6.0, l.h)..lamp_cell(rim.y + 2.0, l.h) {
+        let v = (j.to_f32() + 0.5 - e.my) / e.sharp
+        let (dy, dz) = (-e.s - v * e.c, -e.c + v * e.s)
+        for i in lamp_cell(e.mx - half, l.w)..lamp_cell(e.mx + half, l.w) {
+            let dx = (i.to_f32() + 0.5 - e.mx) / e.sharp
+            let a = dx * dx + dz * dz - slope * slope * dy * dy
+            let b = e.z * dz - slope * there * dy
+            let root = b * b - a * c
+            if root <= 0.0 { continue }
+            let t = (-b - std.f32.sqrt(root)) / a
+            let y = e.y + t * dy
+            let out = press.v3(0.0, 1.0, 0.0)
+            if y >= LAMP_RIM.0 && y <= LAMP_TOP.0 {
+                let wide = LAMP_RIM.1 + slope * (y - LAMP_RIM.0)
+                out = press.v3(dx * t / wide / long, -slope / long, (e.z + dz * t) / wide / long)
+            } else {
+                // The flat top of it.
+                let up = (LAMP_TOP.0 - e.y) / dy
+                let (x, z) = (dx * up, e.z + dz * up)
+                if x * x + z * z > LAMP_TOP.1 * LAMP_TOP.1 { continue }
+                y = LAMP_TOP.0
+            }
+            let sun = std.f32.max(0.0, -0.62 * out.x + 0.5 * out.y + 0.6 * out.z)
+            let tone = 0.05 + 0.3 * sun * sun
+            // Lit from the floor a little, and at its rim from inside.
+            if see.level > 0.0 { tone += see.level * (0.05 + 0.75 * smooth((LAMP_RIM.0 + 0.2 - y) * 6.0)) }
+            l.tone[j * l.w + i] = tone
+        }
+    }
+}
+
+/// The light in the air under the lamp, with dust in it that sinks.
+@overflow(wrap)
+priv fn LampLight.air(mut l: LampLight, e: LampEye, see: LampSee) {
+    if see.level <= 0.004 { return }
+    let (from, to) = (e.cell(0.0, LAMP_HIGH - 0.2, 0.0), e.cell(0.0, 0.0, 0.0))
+    let (thin, wide) = (0.9 * e.sharp / from.z, (LAMP_REACH - 0.4) * e.sharp / to.z)
+    let sunk = 128.0 - (see.time * 5.0) % 128.0
+    for j in lamp_cell(from.y, l.h)..lamp_cell(to.y + (to.y - from.y) * 0.12, l.h) {
+        let s = (j.to_f32() + 0.5 - from.y) / (to.y - from.y)
+        // The farther from the bulb, the thinner; on the floor it ends.
+        let much = see.level * 0.15 / (0.22 + s) * smooth((1.12 - s) * 1.7) * std.f32.clamp((see.come * 1.3 - s) * 5.0, 0.0, 1.0)
+        if much <= 0.003 { continue }
+        let half = thin + (wide - thin) * s
+        let down = j.to_f32() + sunk
+        let part = down - std.f32.floor(down)
+        let (above, below) = ((down.to_u64() & 127) * 128, ((down.to_u64() + 1) & 127) * 128)
+        for i in lamp_cell(e.mx - half, l.w)..lamp_cell(e.mx + half, l.w) {
+            let q = (i.to_f32() + 0.5 - e.mx) / half
+            let v = 1.0 - q * q
+            if v <= 0.0 { continue }
+            let dust = mix(l.dust[above + (i & 127)], l.dust[below + (i & 127)], part)
+            l.tone[j * l.w + i] += much * std.f32.sqrt(v) * dust
+        }
+    }
+    // And around the bulb.
+    let halo = 4.4 * e.sharp / from.z
+    for j in lamp_cell(from.y - halo, l.h)..lamp_cell(from.y + halo, l.h) {
+        for i in lamp_cell(from.x - halo, l.w)..lamp_cell(from.x + halo, l.w) {
+            let (x, y) = ((i.to_f32() + 0.5 - from.x) / halo, (j.to_f32() + 0.5 - from.y) / halo)
+            let r = 1.0 - std.f32.sqrt(x * x + y * y)
+            if r > 0.0 { l.tone[j * l.w + i] += see.level * 0.34 * r * r * r }
+        }
+    }
+}

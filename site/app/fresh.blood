@@ -1,0 +1,344 @@
+/// New code, same game. Ada drives a mech around the hall. The page has two files with the gym in them, one built with `WALK = 24` and one
+/// with 48, and one island in each. "send" writes the whole game down as text; the island of the other file goes on from the text, in the
+/// same place on the page. `newer.blood` is this file once more, for the other one: names of two files cannot be shared.
+namespace site
+
+pub fn fresh_rail(mut v: web.View<web.NoMsg>) {
+    words(mut v, "new code, same game", [
+        "change a rule while Ada drives. the next step runs it. she keeps her seat, her credits and her mission.",
+        "this page has the gym in two WebAssembly files, built with 24 and with 48. `send` writes the whole game down as text, and the other file goes on from there.",
+        "seen in Studio, where a test put the new code beside the old. the everyday tool does not do it yet, so today you stop and start Play.",
+    ])
+    source(mut v, "games/gym/mech.blood", 24)
+}
+
+/// Whether the game begins in this file, and the names that the two call each other by.
+const FRESH_FIRST: bool = true
+const FRESH_ME: str = "fresh"
+const FRESH_OTHER: str = "newer"
+
+@derive(Copy, Eq, Show)
+pub enum FreshMsg { Number, Send }
+
+/// A mark on the floor, as long as the mech is wide: where it lies and which way across, how far the mech had gone by then, and whether it
+/// was fast. One falls every quarter of a second, so they lie as far apart as the mech goes in that time.
+@derive(Copy)
+struct FreshMark { x: f32, z: f32, rx: f32, rz: f32, gone: f32, fast: bool }
+
+/// What the text cannot say, because it is no part of the game: which foot is in the air, and the marks.
+struct FreshView { gone: f32 = 0.0, step: f32 = 0.0, stride: f32 = 0.0, since: u32 = 0, marks: Vec<FreshMark> = [] }
+
+pub struct FreshState {
+    pub sheet: Sheet
+    cast: Cast
+    /// The game, while it plays here: one or none.
+    a: Vec<arena.Arena>
+    see: FreshView
+    /// Steps that the page's clock owes the game.
+    owed: f32
+    /// The other number is typed in, and not sent.
+    typed: bool
+    /// The other file is awake. `asked`: the game waits for it.
+    other: bool, asked: bool
+    /// Seconds since the game came here; 99 when it began here.
+    came: f32
+    landed: press.V3
+    focus: bool
+    /// What stands under the picture and in the text: how fast the mech goes, and the lines of the game's text that speak of Ada.
+    fast: u32
+    moment: Vec<(str, bool)>
+    lines: u64, letters: u64
+    seat: str, credits: str, mission: str
+    /// Seconds until the text is written anew.
+    until: f32
+}
+
+/// The gym without its kaiju, and with a mission in it.
+priv fn fresh_hall() -> str {
+    let head = "Workspace :AuthorityMode=\"Server\"\n"
+    play.gym().replace(head, "$head  Mission Configuration #Mission Reward=100\n").replace("#Kaiju @0,3,-70 Health", "#Kaiju @0,3,-70 Here=false Health")
+}
+/// Ada comes in, walks to the mech, gets in, and a fight is on.
+priv fn fresh_begin() -> arena.Arena {
+    let stage = Stage.open<World>(fresh_hall(), Net {}, 7)
+    stage.hz = 60
+    let a = arena.Arena { stage, hall: .Gym, players: [] }
+    a.players.push(arena.Player { name: "Ada", device: a.stage.join("Ada"), by_itself: false })
+    for _ in 0u32..40u32 { a.step() }
+    a.go(0, 0.0, -14.0)
+    for _ in 0u32..90u32 { a.step() }
+    for m in a.stage.server.mechs.all() { let _ = a.use(0, m.body.id) }
+    let _ = a.type_in("Workspace.Mission", "Act", .Text("Fight"))
+    for _ in 0u32..10u32 { a.step() }
+    a
+}
+/// The game that a text tells of, with this file's code.
+priv fn fresh_goes_on(moment: str) -> arena.Arena {
+    let stage = Stage.resume<World>(fresh_hall(), moment, Net {}, 7)
+    let now = stage.now()
+    stage.hz = 60
+    stage.step = (now * 60.0 + 0.5).to_u32()
+    arena.Arena { stage, hall: .Gym, players: [arena.Player { name: "Ada", device: 0, by_itself: false }] }
+}
+
+pub fn fresh_new(_init: str) -> FreshState {
+    let s = FreshState {
+        sheet: Sheet.new(".$FRESH_ME-it .track"), cast: Cast.new(), a: [], see: FreshView {}, owed: 0.0, typed: false, other: false, asked: false
+        came: 99.0, landed: press.v3(0.0, 0.0, 0.0), focus: false, fast: 0, moment: [], lines: 0, letters: 0, seat: "", credits: "", mission: "", until: 0.0
+    }
+    if FRESH_FIRST {
+        s.a.push(fresh_begin())
+        // Once around, so that whoever comes sees her at full speed.
+        for _ in 0u32..420u32 { fresh_step(mut s) }
+        fresh_write(mut s)
+    }
+    s
+}
+
+/// Where the mech is and where it faces, as the server has it.
+priv fn fresh_mech(s: FreshState) -> (press.V3, press.V3) {
+    if s.a.len() > 0 { for m in s.a[0].stage.server.mechs.all() { return (on_floor(m.body.at), press.v3(m.body.facing.x, 0.0, m.body.facing.z)) } }
+    (press.v3(0.0, 0.0, -20.0), press.v3(0.0, 0.0, -1.0))
+}
+
+/// The way around: two straights beside each other, twelve studs from the middle, and a bend at both ends. Which way Ada pushes follows from
+/// where she is and from nothing else, so nobody has to tell the other file about it.
+const FRESH_SIDE: f32 = 12.0
+const FRESH_LONG: f32 = 14.0
+const FRESH_MIDDLE: f32 = -20.0
+/// After so many studs a mark is gone: a little less than once around.
+const FRESH_KEEPS: f32 = 116.0
+priv fn fresh_step(mut s: FreshState) {
+    if s.a.len() == 0 { return }
+    let at = fresh_mech(s).0
+    let out = press.v3(at.x - std.f32.clamp(at.x, -FRESH_LONG, FRESH_LONG), 0.0, at.z - FRESH_MIDDLE)
+    let far = out.length()
+    let r = if far < 0.5 { press.v3(0.0, 0.0, 1.0) } else { out.mul(1.0 / far) }
+    if far < 0.5 { s.a[0].push(0, 1.0, 0.0) } else {
+        let back = std.f32.clamp((FRESH_SIDE - far) * 0.25, -1.0, 1.0)
+        let way = press.v3(r.z + r.x * back, 0.0, r.z * back - r.x).unit()
+        s.a[0].push(0, way.x.to_f64(), way.z.to_f64())
+    }
+    s.a[0].step()
+    let gone = fresh_mech(s).0.sub(at).length()
+    s.fast = std.f32.round(gone * 60.0).to_u32()
+    s.see.gone += gone
+    s.see.since += 1
+    if s.see.since >= 15 {
+        s.see.since = 0
+        s.see.marks.push(FreshMark { x: at.x, z: at.z, rx: r.x, rz: r.z, gone: s.see.gone, fast: gone > 0.6 })
+        let old = s.see.gone - FRESH_KEEPS
+        s.see.marks.retain { m => m.gone > old }
+    }
+    s.see.step += gone / 8.0
+    s.see.stride += (std.f32.min(1.0, gone * 60.0 / 14.0) - s.see.stride) * 0.14
+}
+
+/// Writes the game down as text, and picks the lines out of it that speak of Ada. Two dots stand for what is left out.
+priv fn fresh_write(mut s: FreshState) {
+    if s.a.len() == 0 { return }
+    let text = s.a[0].stage.moment()
+    s.moment = []; s.lines = 0; s.letters = text.len()
+    for line in text.split("\n") {
+        if line == "" { continue }
+        s.lines += 1
+        let words = line.split(" ")
+        let keys: Vec<str> = if line.starts_with("Workspace Time=") { ["Time="] }
+            else if line.starts_with("Workspace.MechSpot.Mech ") { [":Position=", "Seat:Occupant="] }
+            else if line.starts_with("Workspace.Mission ") { ["Act=", "Crew="] }
+            else if line.starts_with("Players.Ada ") { [":UserId=", ":Position=", "Credits="] }
+            else { continue }
+        let (left, said) = (false, words[0].clone())
+        for i in 1..words.len() {
+            let word = words[i]
+            if !keys.any({ k => word.starts_with(k) }) { left = true; continue }
+            let short = fresh_short(word)
+            if word.starts_with("Seat:Occupant=") { s.seat = "Ada" }
+            if word.starts_with("Credits=") { s.credits = short.replace("Credits=", "").replace(".0", "") }
+            if word.starts_with("Act=") { s.mission = short.replace("Act=", "").replace("\"", "") }
+            if word.starts_with("Time=") || word.starts_with(":Position=") {
+                s.moment.push(("$said ", false)); s.moment.push((move short, true)); said = ""
+            } else { said = "$said $short" }
+        }
+        s.moment.push((if left { "$said ..\n" } else { "$said\n" }, false))
+    }
+}
+/// Numbers with one digit after the point.
+priv fn fresh_short(word: str) -> str {
+    if word.contains("\"") { return word.clone() }
+    let out = ""
+    for part in word.split(",") {
+        let halves = part.split(".")
+        let short = if halves.len() < 2 || halves[1] == "" { part.clone() } else { "${halves[0]}.${halves[1][0..1]}" }
+        out = if out == "" { short } else { "$out,$short" }
+    }
+    out
+}
+
+/// The number that this file was built with, and the other one's.
+priv fn fresh_here() -> str { "${mech.WALK.to_u32()}.0" }
+priv fn fresh_there() -> str { if mech.WALK > 30.0 { "24.0" } else { "48.0" } }
+
+pub fn fresh_draw(s: FreshState, mut v: web.View<FreshMsg>) {
+    let (plays, here, there) = (s.a.len() > 0, "${mech.WALK.to_u32()}", if mech.WALK > 30.0 { "24" } else { "48" })
+    v.div { v =>
+        v.class(if plays { "$FRESH_ME-it" } else { "$FRESH_ME-it away" })
+        if !plays { v.aria_hidden() }
+        try_line(mut v, "Ada drives, and a mark falls every quarter of a second.", "set WALK to $there and send it.")
+        sheet_of(mut v, "track", "A mech walks in a loop and leaves marks on the floor, ${if s.fast > 36 { "twelve" } else { "six" }} studs apart")
+        v.div { v =>
+            v.class("kept")
+            for (what, says) in [("speed", "${s.fast} studs a second"), ("in the seat", s.seat.clone()), ("credits", s.credits.clone()), ("mission", s.mission.clone())] {
+                v.p { v => v.text(what); v.strong { v => v.text(says) } }
+            }
+        }
+        let ran = s.came < 5.0
+        v.pre { v =>
+            v.class(if ran { "code has-lit" } else { "code" })
+            v.code { v =>
+                let first = true
+                for line in FRESH_DRIVE.split("\n") {
+                    if !first { code_line(mut v, line, .Blood, "", ran && line.contains("WALK")); continue }
+                    first = false
+                    v.span { v =>
+                        v.class(if ran { "ln on" } else { "ln" })
+                        v.raw_html(code_html("const WALK: f64 = ", .Blood, ""))
+                        v.button { v =>
+                            v.type_attr("button"); v.class("act number"); v.on_click(.Number)
+                            v.aria_label(if s.typed { "$there, not sent yet. back to $here" } else { "$here. change it to $there" })
+                            v.text(if s.typed { fresh_there() } else { fresh_here() })
+                        }
+                        v.text("  ")
+                        v.button { v =>
+                            v.type_attr("button"); v.on_click(.Send)
+                            if s.typed && !s.asked { v.class("stamp send") } else { v.class("act send"); v.attr("disabled", "") }
+                            v.text("send")
+                        }
+                    }
+                }
+            }
+        }
+        v.div { v =>
+            v.class("result"); v.aria("live", "polite")
+            one_of(mut v, if s.asked { 2 } else if s.typed { 1 } else if s.came < 90.0 { 3 } else { 0 }, 4) { v, i =>
+                v.p { v => v.text(match i {
+                    0 => "her game runs on $here."
+                    1 => "typed, and not sent. her game still runs on $here."
+                    2 => "the other file of this page is on its way."
+                    _ => "the next step ran it. $here now, and the same seat, credits, mission and place."
+                }) }
+            }
+        }
+        v.div { v =>
+            v.class("moment")
+            v.p { v => v.class("try"); v.text("the whole game as text, ${s.lines} lines. here are the ones about Ada: only time and place move.") }
+            v.pre { v => v.class(if s.came < 1.0 { "code went" } else { "code" }); for (text, moves) in s.moment { v.span { v => v.class(if moves { "n" } else { "p" }); v.text(text) } } }
+        }
+    }
+}
+
+pub fn fresh_init(mut s: FreshState, mut cmds: web.Cmds<FreshMsg>) {
+    s.sheet.begin(mut cmds)
+    cmds.broadcast("$FRESH_ME.awake", "")
+}
+
+pub fn fresh_on(mut s: FreshState, move msg: FreshMsg, _: web.Event, mut cmds: web.Cmds<FreshMsg>) -> bool {
+    if s.a.len() == 0 { return false }
+    match msg {
+        .Number => { s.typed = !s.typed; s.asked = false; if s.came < 90.0 { s.came = 99.0 } }
+        .Send => {
+            if !s.typed { return false }
+            if s.other { fresh_sends(mut s, mut cmds) } else { s.asked = true; cmds.boot_island(FRESH_OTHER, "") }
+        }
+    }
+    true
+}
+/// The whole game goes to the other file, as text.
+priv fn fresh_sends(mut s: FreshState, mut cmds: web.Cmds<FreshMsg>) {
+    if s.a.len() == 0 { return }
+    let seen = "${s.see.gone} ${s.see.step} ${s.see.stride} ${s.see.since}"
+    for m in s.see.marks { seen = "$seen ${m.x} ${m.z} ${m.rx} ${m.rz} ${m.gone} ${if m.fast { 1u32 } else { 0u32 }}" }
+    cmds.broadcast("$FRESH_OTHER.game", "$seen\n${s.a[0].stage.moment()}")
+    s.a = []
+    s.typed = false; s.asked = false; s.came = 99.0
+    s.sheet.still = true
+}
+/// The game comes here.
+priv fn fresh_takes(mut s: FreshState, data: str, mut cmds: web.Cmds<FreshMsg>) {
+    let cut = data.find("\n") catch { NotFound { .. } => return }
+    let n: Vec<f32> = []
+    let head = data[0..cut].clone()
+    for word in head.split(" ") { n.push(std.num.parse_f32(word) ?? 0.0) }
+    if n.len() < 4 { return }
+    s.see = FreshView { gone: n[0], step: n[1], stride: n[2], since: n[3].to_u32() }
+    for i in 0..(n.len() - 4) / 6 {
+        let k = 4 + i * 6
+        s.see.marks.push(FreshMark { x: n[k], z: n[k + 1], rx: n[k + 2], rz: n[k + 3], gone: n[k + 4], fast: n[k + 5] > 0.5 })
+    }
+    s.a = [fresh_goes_on(data[cut + 1..data.len()].clone())]
+    s.typed = false; s.asked = false; s.came = 0.0; s.owed = 0.0; s.focus = true; s.until = 0.0
+    s.sheet.still = false
+    s.landed = fresh_mech(s).0
+    // Whoever wants no motion sees how far she has come a little later.
+    for _ in 0u32..(if s.sheet.calm() { 62u32 } else { 1u32 }) { fresh_step(mut s) }
+    fresh_write(mut s)
+    fresh_print(mut s, mut cmds)
+    s.sheet.wake(mut cmds)
+}
+
+/// A bare floor with one light over the loop, and slabs of eight studs.
+const FRESH_LIGHT: [press.Pool; 2] = [press.Pool { x: -14.0, z: -20.0, wide: 36.0, light: 0.24 }, press.Pool { x: 14.0, z: -20.0, wide: 36.0, light: 0.24 }]
+const FRESH_ACROSS: [f32; 13] = [-48.0, -40.0, -32.0, -24.0, -16.0, -8.0, 0.0, 8.0, 16.0, 24.0, 32.0, 40.0, 48.0]
+const FRESH_ALONG: [f32; 11] = [-60.0, -52.0, -44.0, -36.0, -28.0, -20.0, -12.0, -4.0, 4.0, 12.0, 20.0]
+priv fn fresh_print(mut s: FreshState, mut cmds: web.Cmds<FreshMsg>) {
+    let (at, face) = fresh_mech(s)
+    // On a phone the eye comes nearer and goes along.
+    let near = s.sheet.ink.w < 340
+    let along = if near { at.x * 0.62 } else { 0.0 }
+    let eye = s.sheet.fit(press.Eye { at: press.v3(along, 37.0, 64.2), look: press.v3(along, 5.0, FRESH_MIDDLE), fov: 16.6, clear: 300.0, dark: 600.0 }, if near { 46.0 } else { 70.0 })
+    s.sheet.ink.begin(eye)
+    s.sheet.ink.floor(FRESH_LIGHT, FRESH_ACROSS, FRESH_ALONG)
+    for m in s.see.marks {
+        // The old ones get thin.
+        let left = 1.0 - (s.see.gone - m.gone) / FRESH_KEEPS
+        let half = 1.6 + 1.4 * left
+        s.sheet.ink.line(press.v3(m.x - m.rx * half, 0.0, m.z - m.rz * half), press.v3(m.x + m.rx * half, 0.0, m.z + m.rz * half), 0.25 + 0.65 * left, if m.fast { .Red } else { .Paper })
+    }
+    // Where the new code found her.
+    if s.came < 0.6 && !s.sheet.calm() { s.sheet.ink.ring(s.landed, 4.0 + 44.0 * s.came, 1.1 - 1.7 * s.came, .Red) }
+    let pose = press.Pose.facing(at, at.add(face))
+    s.cast.mech.put(mut s.sheet.ink, pose, press.MechMove { step: s.see.step, stride: s.see.stride })
+    s.cast.mech.beam(mut s.sheet.ink, pose, s.see.gone / 24.0)
+    s.sheet.show(mut cmds)
+}
+
+pub fn fresh_notify(mut s: FreshState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<FreshMsg>) -> bool {
+    let ev = web.HostEvent.decode(kind, req_id, payload)
+    if ev is .Broadcast(b) {
+        if b.topic == "$FRESH_OTHER.awake" {
+            // Whoever wakes first is heard by nobody, so the answer says the same.
+            if !s.other { s.other = true; cmds.broadcast("$FRESH_ME.awake", "") }
+            if s.asked { fresh_sends(mut s, mut cmds); return true }
+        } else if b.topic == "$FRESH_ME.game" { fresh_takes(mut s, b.data, mut cmds); return true }
+        return false
+    }
+    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return false }
+    if s.a.len() == 0 {
+        // Nothing plays here. One empty picture, so that the graphics card has the program when it does.
+        s.sheet.still = true
+        s.sheet.ink.begin(press.Eye { at: press.v3(0.0, 9.0, 40.0), look: press.v3(0.0, 0.0, 0.0) })
+        s.sheet.show(mut cmds)
+        return false
+    }
+    if s.focus { s.focus = false; cmds.focus_sel_no_scroll(".$FRESH_ME-it .number") }
+    s.owed += dt * 60.0
+    while s.owed >= 1.0 { fresh_step(mut s); s.owed -= 1.0 }
+    fresh_print(mut s, mut cmds)
+    let lit = s.came < 5.0
+    if s.came < 90.0 { s.came = std.f32.min(89.0, s.came + dt) }
+    s.until -= dt
+    if s.until > 0.0 && lit == (s.came < 5.0) && !s.sheet.calm() { return false }
+    s.until = 0.2
+    fresh_write(mut s)
+    true
+}

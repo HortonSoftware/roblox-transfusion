@@ -1,0 +1,249 @@
+/// The picture of `saves`: a plate with the player and their number in bricks, a cabinet with the same number on it, and a hose between them.
+namespace site
+
+/// Where everything stands: the plate, the cabinet, where one waits, how the hose hangs (from `a` over `c` and `d` to `b`), which of the
+/// three drawers in the middle row is the player's, and the eye. A narrow box has the cabinet behind the plate instead of beside it.
+@derive(Copy)
+pub struct SavesSpots { plate: press.V3, safe: press.V3, out: press.V3, a: press.V3, c: press.V3, d: press.V3, b: press.V3, drawer: f32, eye: press.Eye }
+
+pub fn SavesState.spots(s: SavesState) -> SavesSpots {
+    let narrow = s.sheet.ink.w < 380
+    let (plate, safe) = if narrow { (press.v3(-1.0, 0.0, 7.0), press.v3(3.0, 0.0, -13.0)) } else { (press.v3(-13.5, 0.0, 0.0), press.v3(18.5, 0.0, -2.0)) }
+    let drawer: f32 = if narrow { 6.2 } else { -6.2 }
+    let a = plate.add(press.v3(11.3, 3.6, 3.4))
+    let b = safe.add(press.v3(drawer, 9.6, 5.6))
+    let eye = if narrow { press.Eye { at: press.v3(0.5, 38.0, 58.0), look: press.v3(0.5, 4.6, -2.2), fov: 30.0, clear: 90.0, dark: 260.0 } }
+        else { s.sheet.fit(press.Eye { at: press.v3(1.2, 23.0, 56.5), look: press.v3(1.2, 7.0, 0.0), fov: 26.5, clear: 90.0, dark: 260.0 }, 60.0) }
+    SavesSpots {
+        plate, safe, out: plate.add(if narrow { press.v3(-10.4, 0.0, 8.2) } else { press.v3(-7.2, 0.0, 10.2) }), a, b, drawer, eye
+        c: a.add(if narrow { press.v3(7.0, -2.0, -6.0) } else { press.v3(6.5, -4.5, 4.0) }), d: b.add(if narrow { press.v3(4.0, 6.0, 4.0) } else { press.v3(-3.0, 7.0, 2.5) })
+    }
+}
+/// A point of the hose, from 0 at the plate to 1 over the drawer.
+pub fn saves_at(p: SavesSpots, u: f32) -> press.V3 {
+    let w = 1.0 - u
+    p.a.mul(w * w * w).add(p.c.mul(3.0 * w * w * u)).add(p.d.mul(3.0 * w * u * u)).add(p.b.mul(u * u * u))
+}
+
+// ---------- numbers of bricks ----------
+
+/// Digits as 3 x 5 bricks, row by row from the top.
+const SAVES_DIGITS: [str; 10] = ["111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001", "111100111001111", "111100111101111", "111001001001001", "111101111101111", "111101111001111"]
+/// How large a brick is.
+const SAVES_BRICK: f32 = 1.5
+
+pub fn SavesBricks.shows(mut b: SavesBricks, n: Option<u32>) {
+    b.some = n.is_some()
+    if n is .Some(x) { b.number = x }
+}
+/// Whether there is a brick at one of the 45 places. The number stands at the right, like in a counter.
+priv fn SavesBricks.lit(b: SavesBricks, i: u64) -> bool {
+    if !b.some { return false }
+    let (slot, cell) = (i / 15, i % 15)
+    let n = match slot { 0 => b.number / 100, 1 => b.number / 10, _ => b.number }
+    if n == 0 && slot < 2 { return false }
+    SAVES_DIGITS[(n % 10).to_u64()].byte(cell) == '1'
+}
+/// True while bricks come or go. They do not all do it at once.
+pub fn SavesBricks.step(mut b: SavesBricks, dt: f32) -> bool {
+    let moves = false
+    for i in 0u64..45 {
+        let to: f32 = if b.lit(i) { 1.0 } else { 0.0 }
+        if b.grown[i] == to { continue }
+        moves = true
+        let by = dt * (3.0 + (i * 7 % 11).to_f32() * 0.5)
+        b.grown[i] = if to > b.grown[i] { std.f32.min(to, b.grown[i] + by) } else { std.f32.max(to, b.grown[i] - by) }
+    }
+    moves
+}
+pub fn SavesBricks.settle(mut b: SavesBricks) { for i in 0u64..45 { b.grown[i] = if b.lit(i) { 1.0 } else { 0.0 } } }
+/// The number, standing on `at` with its middle there, as light as `light`.
+pub fn SavesBricks.print(b: SavesBricks, mut p: press.Print, at: press.V3, light: f32) {
+    let out: Vec<press.Block> = []
+    for i in 0u64..45 {
+        let k = b.grown[i]
+        if k <= 0.02 { continue }
+        let (slot, cell) = (i / 15, i % 15)
+        let x = (slot * 4 + cell % 3).to_f32() - 5.0
+        let y = 4.5 - (cell / 3).to_f32()
+        let large = SAVES_BRICK * 0.93 * smooth(k)
+        // No two bricks catch the light alike.
+        let shade = light * (0.84 + (i * 13 % 7).to_f32() * 0.035)
+        out.push(press.Block { size: press.v3(large, large, SAVES_BRICK * smooth(k)), at: press.v3(x * SAVES_BRICK, y * SAVES_BRICK, 0.0), shade })
+        // A stud on every brick with nothing above it.
+        if cell < 3 || !b.lit(i - 3) { out.push(press.Block { shape: .Rod, size: press.v3(0.3 * k, 0.9 * k, 0.9 * k), at: press.v3(x * SAVES_BRICK, y * SAVES_BRICK + large * 0.5 + 0.13, 0.0), turn: SAVES_UP, shade: light * 1.25 }) }
+    }
+    p.put(out, press.Pose { at })
+}
+
+// ---------- models ----------
+
+const SAVES_UP: press.Turn = press.Turn { x: press.V3 { y: 1.0 }, y: press.V3 { x: -1.0 } }
+priv fn saves_box(x: f32, y: f32, z: f32, wide: f32, high: f32, deep: f32, shade: f32) -> press.Block { press.Block { size: press.v3(wide, high, deep), at: press.v3(x, y, z), shade } }
+priv fn saves_post(x: f32, z: f32, from: f32, to: f32, wide: f32, shade: f32) -> press.Block { press.Block { shape: .Rod, size: press.v3(to - from, wide, wide), at: press.v3(x, (from + to) * 0.5, z), turn: SAVES_UP, shade } }
+
+/// A power fist: a block with four fingers and a cuff.
+pub fn saves_fist() -> Vec<press.Block> {
+    let out = [saves_box(0.0, 0.35, 0.0, 2.0, 0.7, 2.0, 0.25), saves_box(0.0, 1.7, 0.0, 2.3, 2.0, 2.2, 0.8)]
+    for i in 0u32..4u32 { out.push(saves_box(i.to_f32() * 0.57 - 0.86, 1.9, 1.2, 0.5, 1.5, 0.5, 1.1)) }
+    out.push(saves_box(1.3, 1.5, 0.5, 0.5, 0.6, 1.4, 1.0))
+    out
+}
+/// The plate that is the game: with studs along its front, and the tap that the hose begins at. `light` goes to 0 when its server dies.
+priv fn saves_plate(light: f32) -> Vec<press.Block> {
+    let out = [saves_box(0.0, 0.5, 0.0, 25.0, 1.0, 12.0, mix(-0.12, 0.3, light)), saves_post(11.3, 3.4, 1.0, 3.6, 1.3, mix(-0.1, 0.5, light)), saves_post(11.3, 3.4, 2.3, 2.9, 2.0, mix(-0.1, 0.3, light))]
+    for i in 0u32..10u32 { for k in 0u32..2u32 { out.push(saves_post(i.to_f32() * 2.5 - 11.25, 4.9 - k.to_f32() * 2.5, 1.0, 1.3, 1.3, mix(-0.1, 0.62, light))) } }
+    out
+}
+/// The data store: a dark cabinet of nine drawers. The player's stands at `x` in the middle row and is `open` studs open; it is lit while
+/// the store is `awake`.
+priv fn saves_cabinet(x: f32, open: f32, awake: f32) -> Vec<press.Block> {
+    let out = [saves_box(0.0, 0.4, 0.0, 19.6, 0.8, 8.0, 0.0), saves_box(0.0, 5.4, 0.0, 19.0, 9.2, 7.4, 0.02)]
+    for i in 0u32..9u32 {
+        let (cx, cy) = (((i % 3).to_f32() - 1.0) * 6.2, 2.4 + (i / 3).to_f32() * 3.0)
+        let mine = i / 3 == 1 && std.f32.abs(cx - x) < 0.1
+        let z = 3.8 + if mine { open } else { 0.0 }
+        out.push(saves_box(cx, cy, z, 5.8, 2.7, 0.4, if mine { mix(0.2, 0.7, awake) } else { 0.1 }))
+        out.push(saves_box(cx, cy + 0.3, z + 0.35, 1.7, 0.35, 0.35, if mine { mix(0.5, 1.2, awake) } else { mix(0.2, 0.45, awake) }))
+        if mine && open > 0.05 {
+            // What comes out with it: a floor and two sides.
+            out.push(saves_box(cx, cy - 1.1, 3.8 + open * 0.5, 5.2, 0.2, open, 0.2))
+            for side in 0u32..2u32 { out.push(saves_box(cx + if side == 0 { -2.6 } else { 2.6 }, cy, 3.8 + open * 0.5, 0.2, 2.2, open, 0.3)) }
+        }
+    }
+    out
+}
+
+/// A model as large as it has grown by now, in so much of its light.
+priv fn saves_grown(blocks: [press.Block], k: f32, light: f32) -> Vec<press.Block> {
+    let out: Vec<press.Block> = []
+    for b in blocks { out.push(press.Block { shape: b.shape, size: b.size.mul(k), at: b.at.mul(k), turn: b.turn, shade: b.shade * light, ink: b.ink, glow: b.glow }) }
+    out
+}
+
+// ---------- movement ----------
+
+/// Lets a moment pass in the picture; true while anything in it moves.
+pub fn SavesState.moves(mut s: SavesState, dt: f32) -> bool {
+    let moves = !(s.leg is .Rest) || s.spilt.len() > 0 || s.hit < 0.9
+    s.hit += dt
+    moves = s.left.step(dt) || moves
+    moves = s.right.step(dt) || moves
+    moves = s.power.step(if s.dead > 0.0 { 0.0 } else { 1.0 }, 0.35, dt) || moves
+    moves = s.awake.step(if s.way_of == 1 { 0.0 } else { 1.0 }, 0.5, dt) || moves
+    moves = s.seat.step(if s.inside { 1.0 } else { 0.0 }, 0.45, dt) || moves
+    // Whoever leaves gets down from the plate first.
+    moves = s.there.step(if s.gone && s.seat.x < 0.2 { 0.0 } else { 1.0 }, 0.6, dt) || moves
+    moves = s.grown.0.step(if s.fists.0 { 1.0 } else { 0.0 }, 0.35, dt) || moves
+    moves = s.grown.1.step(if s.fists.1 { 1.0 } else { 0.0 }, 0.35, dt) || moves
+    let open = s.way_of != 1 && ((s.leg is .Go && s.way > 0.6) || (s.leg is .Back && s.way < 0.3))
+    moves = s.drawer.step(if open { 3.4 } else { 0.0 }, 0.22, dt) || moves
+    for x in mut s.spilt {
+        x.age += dt
+        if x.lies { continue }
+        x.fast.y -= 46.0 * dt
+        x.at = x.at.add(x.fast.mul(dt))
+        if x.at.y < 0.1 { x.at.y = 0.1; x.lies = true; x.age = 0.0 }
+    }
+    s.spilt.retain { x => !x.lies || x.age < 5.0 }
+    moves
+}
+
+// ---------- the picture ----------
+
+const SAVES_ACROSS: [f32; 2] = [-34.0, 34.0]
+const SAVES_ALONG: [f32; 1] = [-22.0]
+
+pub fn SavesState.paint(mut s: SavesState, mut cmds: web.Cmds<SavesMsg>) {
+    let p = s.spots()
+    let awake = std.f32.clamp(s.awake.x, 0.0, 1.0)
+    // It shakes when it is hit, and what stands on it with it.
+    if s.hit < 0.9 { let off = std.f32.sin(s.hit * 46.0) * 0.7 * std.f32.exp(-5.5 * s.hit); p.safe.x += off; p.b.x += off }
+    let (power, there) = (std.f32.clamp(s.power.x, 0.0, 1.0), std.f32.clamp(s.there.x, 0.0, 1.0))
+    s.sheet.ink.begin(p.eye)
+    let pools: [press.Pool; 3] = [
+        press.Pool { x: p.plate.x, z: p.plate.z + 2.0, wide: 21.0, light: 0.36 * power }
+        press.Pool { x: p.safe.x, z: p.safe.z + 7.0, wide: 17.0, light: mix(0.05, 0.27, awake) }
+        press.Pool { x: p.out.x, z: p.out.z, wide: 10.0, light: 0.55 * there * (1.0 - std.f32.clamp(s.seat.x, 0.0, 1.0)) }
+    ]
+    s.sheet.ink.floor(pools, SAVES_ACROSS, SAVES_ALONG)
+    s.sheet.ink.put(saves_plate(power), press.Pose { at: p.plate })
+    s.left.print(mut s.sheet.ink, p.plate.add(press.v3(1.6, 1.0, -2.4)), mix(0.0, 0.98, power))
+    s.sheet.ink.put(saves_cabinet(p.drawer, std.f32.max(0.0, s.drawer.x), awake), press.Pose { at: p.safe })
+    s.right.print(mut s.sheet.ink, p.safe.add(press.v3(0.0, 10.0, 0.4)), mix(0.5, 0.98, awake))
+    // The goods stand where the first digit was.
+    for (k, at, light) in [(s.grown.0.x, p.plate.add(press.v3(-4.4, 1.0, -1.6)), power), (s.grown.1.x, p.safe.add(press.v3(-6.0, 10.0, 1.2)), mix(0.5, 1.0, awake))] {
+        if k < 0.03 { continue }
+        for side in 0u32..2u32 { s.sheet.ink.put(saves_grown(s.fist, std.f32.min(1.15, k * 1.15), light), press.Pose { at: at.add(press.v3(if side == 0 { -1.6 } else { 1.6 }, 0.0, 0.0)) }) }
+    }
+    // The player: on the plate, or before it, or on their way out of the light.
+    let (seat, on) = (std.f32.clamp(s.seat.x, 0.0, 1.0), p.plate.add(press.v3(-10.0, 1.0, 1.4)))
+    let at = p.out.add(on.sub(p.out).mul(seat)).add(press.v3(-9.0 * (1.0 - there), 10.0 * seat * (1.0 - seat), 0.0))
+    if there > 0.03 {
+        let dim: Vec<press.Block> = []
+        for b in s.peg { dim.push(press.Block { shape: b.shape, size: b.size, at: b.at, turn: b.turn, shade: mix(-0.13, b.shade, there), ink: b.ink }) }
+        s.sheet.ink.put(dim, press.Pose { at })
+    }
+    s.hose(p)
+    for x in s.spilt {
+        let ink: press.Ink = if x.red { .Red } else { .Paper }
+        if x.lies {
+            // It dries from its rim.
+            let wide = x.wide * (if x.red { 3.4 } else { 2.0 }) * std.f32.sqrt(std.f32.clamp((5.0 - x.age) / 3.0, 0.0, 1.0)) * std.f32.min(1.0, 0.45 + x.age * 6.0)
+            let flat = [press.Block { shape: .Rod, size: press.v3(0.12, wide, wide), turn: SAVES_UP, at: press.V3 {}, shade: 0.5, ink }]
+            s.sheet.ink.put(flat, press.Pose { at: x.at }, false)
+        } else {
+            let ball = [press.Block { shape: .Ball, size: press.v3(x.wide * 1.8, x.wide * 1.8, x.wide * 1.8), at: press.V3 {}, shade: 0.6, ink }]
+            s.sheet.ink.put(ball, press.Pose { at: x.at })
+        }
+    }
+    s.label(mut cmds)
+    s.sheet.show(mut cmds)
+}
+
+/// The hose, and the drop in it. The save itself is red, a question or an answer is paper.
+priv fn SavesState.hose(mut s: SavesState, p: SavesSpots) {
+    let n: u64 = 18
+    let from = p.a
+    for i in 1u64..=n {
+        let to = saves_at(p, i.to_f32() / n.to_f32())
+        let way = to.sub(from)
+        s.sheet.ink.put([press.Block { shape: .Rod, size: press.v3(way.length() * 1.06, 0.55, 0.55), at: press.V3 {}, shade: 0.45 }], press.Pose { at: from.add(way.mul(0.5)), turn: saves_along(way) })
+        from = to
+    }
+    if s.leg is .Rest || s.calm { return }
+    let back = s.leg is .Back
+    // On its way back the last bit comes first: out of the drawer, up to the hose.
+    let u = if back { 1.0 - s.way } else { s.way }
+    let red = if back { s.says == "here it is" } else { !(s.want is .Take) }
+    let hose = 0.86f32
+    let at = if u <= hose { saves_at(p, u / hose) } else { let f = (u - hose) / (1.0 - hose); p.b.add(press.v3(0.0, -4.0 * f * f, 0.4 * f)) }
+    let next = saves_at(p, std.f32.min(1.0, u / hose + 0.02))
+    let wide: f32 = if red { 1.75 } else { 1.0 }
+    let way = if u <= hose { next.sub(at) } else { press.v3(0.0, -1.0, 0.0) }
+    s.sheet.ink.put([press.Block { shape: .Ball, size: press.v3(wide * 1.45, wide, wide), at: press.V3 {}, shade: if red { 0.75 } else { 1.2 }, ink: if red { .Red } else { .Paper } }], press.Pose { at, turn: saves_along(way) })
+}
+/// The turn that lays a rod along a way.
+priv fn saves_along(way: press.V3) -> press.Turn {
+    let x = way.unit()
+    let z = x.cross(press.v3(0.0, 1.0, 0.0)).unit()
+    if z.dot(z) < 0.5 { return SAVES_UP }
+    press.Turn { x, y: z.cross(x), z }
+}
+
+/// What is said through the hose, over it: the question on its way there, the answer on its way back. And the two clocks.
+pub fn SavesState.label(mut s: SavesState, mut cmds: web.Cmds<SavesMsg>) {
+    let said = if s.dead > 0.0 && s.leg is .Rest { "a minute passes" } else if s.leg is .Go {
+        match (s.want, s.sent > 1) { (.Take, false) => "the save, please", (.Take, true) => "again: the save", (_, false) => "write this", (_, true) => "again: write this" }
+    } else if s.quiet < 1.6 || s.calm { s.says.clone() } else { "" }
+    let soon = if s.dead > 0.0 || !s.inside { "" } else if s.next is .Some(x) { "writes in ${x.to_u32()} s" } else { "" }
+    let held = if s.held is .Some(x) { "held by the last visit, ${x.to_u32()} s" } else { "" }
+    if said != s.told.0 {
+        cmds.set_attr_sel(".x-saves .when", "data-t", said)
+        cmds.set_attr_sel(".x-saves .when", "data-bad", if said == "that failed" || said == "no answer" { "1" } else { "" })
+    }
+    if soon != s.told.1 { cmds.set_attr_sel(".x-saves .soon", "data-t", soon) }
+    if held != s.told.2 { cmds.set_attr_sel(".x-saves .count", "data-t", held) }
+    s.told = (move said, move soon, move held)
+    s.sheet.pin(".when", press.v3(2.4, 11.6, 0.0), mut cmds)
+}

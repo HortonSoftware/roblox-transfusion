@@ -1,0 +1,383 @@
+/// Saves that hold. The visitor makes the data store silent or lets it lie, buys, leaves, comes back and ends the server, and sees what
+/// stands in the game, what stands in the store, and what the player reads meanwhile. What plays is the framework's own keeper of saves
+/// against the pretend data store of its tests; only the picture is made here: every errand is a drop in the line between the two.
+namespace site
+
+pub fn saves_rail(mut v: web.View<web.NoMsg>) {
+    words(mut v, "saves that hold", [
+        "name the fields that a player keeps. the rest is done: a store that does not answer, a store that lies, a server that dies."
+        "a server that dies loses what it had not written yet. it writes every half minute."
+        "a real data store has not seen this yet: in Studio the saves stay in memory."
+    ])
+    source(mut v, "games/gym/pilot.blood", 9)
+}
+
+@derive(Copy, Eq, Show)
+pub enum SavesMsg { Tab(u32), Key, Again, Buy, Leave, Come, Crash, Way(u32), Later }
+
+/// Where the drop is: nothing is on its way; it runs to the store; the answer runs back.
+@derive(Copy, Eq)
+pub enum SavesLeg { Rest, Go, Back }
+
+/// What fell out of the line: it falls, lies there for a while and is gone.
+@derive(Copy)
+pub struct SavesSpilt { at: press.V3, fast: press.V3, wide: f32, red: bool, age: f32, lies: bool }
+
+/// A number made of bricks, three digits of 3 x 5, each brick as large as it has grown by now.
+pub struct SavesBricks { grown: Vec<f32>, number: u32, some: bool }
+
+pub struct SavesState {
+    pub sheet: Sheet
+    pub at: u32
+    a: arena.Arena
+    /// Steps that the page's clock owes the game.
+    owed: f32
+    leg: SavesLeg
+    /// How far the drop is, from 0 to 1; which errand it is, of which server; how many steps the game has done since it was sent.
+    way: f32
+    errand: (u32, u32)
+    want: Want
+    flown: u32
+    /// Seconds since something was said last.
+    quiet: f32
+    /// How often the errand was sent, and how often the store has written it.
+    sent: u32
+    wrote: u32
+    /// Seconds until another server starts.
+    dead: f32
+    gone: bool
+    way_of: u32
+    /// The words under the picture.
+    here: str
+    reads: str
+    store: str
+    says: str
+    no: str
+    /// How often it was asked and written, in words; how long a player's record is held by a visit that is over.
+    count: str
+    held: Option<f64>
+    next: Option<f64>
+    lit: bool
+    calm: bool
+    // The picture.
+    left: SavesBricks
+    right: SavesBricks
+    inside: bool
+    fists: (bool, bool)
+    grown: (Spring, Spring)
+    power: Spring
+    /// How awake the store is: one that says nothing stands in the dark.
+    awake: Spring
+    /// Seconds since somebody hit the cabinet.
+    hit: f32
+    seat: Spring
+    there: Spring
+    drawer: Spring
+    peg: Vec<press.Block>
+    fist: Vec<press.Block>
+    spilt: Vec<SavesSpilt>
+    /// What stands in the three labels that change without a new page: over the hose, and under the two numbers.
+    told: (str, str, str)
+    /// Something was pressed: the picture is printed even when nothing in it moves.
+    stale: bool
+    again: bool
+}
+
+/// Steps of the game in a second. The gym's own tests use as many.
+const SAVES_HZ: u32 = 20
+/// How much faster than the page's the game's clock runs while nothing is on its way.
+const SAVES_FAST: f32 = 10.0
+/// How long a drop runs in one direction, in seconds of the page. In the game the way to the store and back takes 0.4 s.
+const SAVES_WAY: f32 = 0.72
+/// How long an answer stands before the clock runs fast again.
+const SAVES_READ: f32 = 0.7
+/// How long the light is out. In the game it is a minute.
+const SAVES_DARK: f32 = 1.7
+
+pub fn saves_new(_init: str) -> SavesState { saves_begin(0) }
+
+/// One of the three stories from its beginning: 200 credits lie in the store.
+priv fn saves_begin(at: u32) -> SavesState {
+    let a = arena.open_as(.Gym, play.gym().replace("Spawn SpawnLocation @20,3,6", "Spawn SpawnLocation @-100,3,-22"), 1, 7, SAVES_HZ)
+    a.stage.shelve("You", Saved { version: 2, vals: [("Credits", Val.Num(200.0))] })
+    let s = SavesState {
+        sheet: Sheet.new(".x-saves .line"), at, a, owed: 0.0, leg: .Rest, way: 0.0, errand: (0, 0), want: .Take, flown: 0, quiet: 9.0, sent: 0, wrote: 0, dead: 0.0, gone: false, way_of: 0
+        here: "", reads: "", store: "", says: "", no: "", count: "", held: .None, next: .None, lit: false, calm: false
+        left: SavesBricks { grown: Vec.filled<f32>(45, 0.0), number: 0, some: false }, right: SavesBricks { grown: Vec.filled<f32>(45, 0.0), number: 0, some: false }
+        inside: false, fists: (false, false), grown: (Spring {}, Spring {}), power: Spring { x: 1.0 }, awake: Spring {}, hit: 9.0, seat: Spring {}, there: Spring { x: 1.0 }, drawer: Spring {}
+        peg: press.peg(.Red), fist: saves_fist(), spilt: [], told: ("", "", ""), stale: true, again: true
+    }
+    // In the second and the third story the player is in the game already.
+    if at > 0 { for _ in 0u32..30u32 { s.a.step() } }
+    s.way_of = match at { 0 => 1, 1 => 2, _ => 0 }
+    s.a.store(saves_store(s.way_of), false)
+    if s.way_of != 1 { s.awake.x = 1.0 }
+    let _ = s.read()
+    if s.inside { s.seat.x = 1.0 }
+    s.left.settle(); s.right.settle()
+    s
+}
+priv fn saves_store(way: u32) -> Store { match way { 0 => .Well, 1 => .Fails, _ => .Lies } }
+
+// ---------- what plays ----------
+
+/// The errand that is on its way to the store: its number, its server and what it wants.
+priv fn SavesState.call(s: SavesState) -> Option<(u32, u32, Want)> {
+    for c in s.a.stage.calls { return .Some((c.errand.no, c.server, c.errand.want)) }
+    .None
+}
+/// What the store has written last: which errand of which visit. Another text after a call: it has written.
+priv fn SavesState.last_written(s: SavesState) -> str {
+    let out = ""
+    for (k, v) in s.a.safe(0).holds { if k == "@No" || k == "@Visit" { out = "$out $v" } }
+    out
+}
+
+/// Looks for an errand that has just been sent; true when a drop begins to run.
+priv fn SavesState.sends(mut s: SavesState) -> bool {
+    let .Some(c) = s.call() else { return false }
+    if (c.0, c.1) == s.errand { s.sent += 1 } else { s.sent = 1; s.wrote = 0 }
+    s.errand = (c.0, c.1)
+    s.want = c.2
+    s.leg = .Go; s.way = 0.0; s.flown = 0; s.quiet = 0.0
+    s.again = true
+    true
+}
+/// The errand has reached the store: lets the game step until the store has said something, and looks at what came of it.
+priv fn SavesState.lands(mut s: SavesState) {
+    let (before, mine) = (s.last_written(), s.errand)
+    let n = 0u32
+    while n < 12 {
+        s.a.step()
+        n += 1
+        if s.call() is .Some(c) && (c.0, c.1) == mine { continue }
+        break
+    }
+    let wrote = s.last_written() != before
+    if wrote { s.wrote += 1 }
+    s.says = match s.way_of {
+        1 => "no answer"
+        2 => "that failed"
+        _ => if !(s.want is .Take) { "written" } else if s.a.safe(0).words.contains("last visit") { "another visit has it" } else { "here it is" }
+    }
+    s.quiet = 0.0
+    s.again = true
+}
+
+/// So many seconds pass on the page. True when words have changed.
+priv fn SavesState.play(mut s: SavesState, dt: f32) -> bool {
+    s.quiet += dt
+    if s.dead > 0.0 { s.dead -= dt; if s.dead <= 0.0 { s.dead = 0.0; s.again = true } }
+    match s.leg {
+        .Rest => if s.dead <= 0.0 {
+            s.owed += dt * SAVES_HZ.to_f32() * if s.quiet < SAVES_READ { 1.0 } else { SAVES_FAST }
+            if !s.sends() {
+                while s.owed >= 1.0 {
+                    s.owed -= 1.0
+                    s.a.step()
+                    if s.sends() { s.owed = 0.0; break }
+                }
+            } else { s.owed = 0.0 }
+        }
+        .Go => {
+            s.way += dt / SAVES_WAY
+            // Meanwhile the game goes on, slowly: the way takes seven of its steps.
+            if s.dead <= 0.0 { while s.flown < 6 && s.way * 7.0 > s.flown.to_f32() + 1.0 { s.a.step(); s.flown += 1 } }
+            if s.way >= 1.0 {
+                s.lands()
+                if s.way_of == 1 {
+                    s.spill(s.spots().b.add(press.v3(0.0, -3.6, 0.6)), !(s.want is .Take))
+                    s.leg = .Rest
+                } else { s.leg = .Back; s.way = 0.0 }
+            }
+        }
+        .Back => {
+            s.way += dt / SAVES_WAY
+            if s.way >= 1.0 {
+                // The server that asked is gone: nobody hears the answer.
+                if s.errand.1 != s.a.stage.servers { s.spill(s.spots().a, s.want is .Take) }
+                s.leg = .Rest; s.quiet = 0.0; s.again = true
+            }
+        }
+    }
+    s.read()
+}
+/// Something falls out of the line.
+priv fn SavesState.spill(mut s: SavesState, at: press.V3, red: bool) {
+    if s.spilt.len() > 6 { let _ = try s.spilt.remove(0) }
+    s.spilt.push(SavesSpilt { at, fast: press.v3(-2.5, 5.0, 7.0), wide: if red { 1.0 } else { 0.6 }, red, age: 0.0, lies: false })
+}
+
+/// Looks at what stands where, and what is read; true when that is something else than before.
+priv fn SavesState.read(mut s: SavesState) -> bool {
+    let safe = s.a.safe(0)
+    let (kept, held) = (saves_said(safe.holds), saves_said(safe.here))
+    // Who holds the record, and until when. A write gives it to its visit for 90 seconds; the next one comes after 30.
+    let (wall, lease): (f64, f64) = (s.a.stage.started + s.a.stage.now(), 0.0)
+    for (k, v) in safe.holds { if k == "@Lease" && v is .Num(n) { lease = n } }
+    let waits: Option<f64> = if safe.words.contains("last visit") && lease > wall { .Some(lease - wall) } else { .None }
+    let turned = waits.is_some() != s.held.is_some()
+    s.held = waits
+    s.next = if s.leg is .Rest && lease - wall > 60.4 { .Some(lease - wall - 60.4) } else { .None }
+    let count = match (s.want, s.sent) {
+        (_, 0) => ""
+        (.Take, n) => "asked ${saves_often(n)}"
+        (_, n) => { let times = "asked ${saves_often(n)}"; match s.wrote { 0 => if n == 1 && s.leg is .Go { times } else { "$times, not written yet" }, 1 => "$times, written once", w => "$times, written ${saves_often(w)}" } }
+    }
+    let lit = (s.leg is .Go && s.want is .Give) || (s.leg is .Back && s.want is .Take && s.says == "here it is")
+    let changed = kept.0 != s.store || s.again || turned || count != s.count || lit != s.lit
+    s.store = kept.0.clone(); s.count = move count; s.lit = lit
+    s.right.shows(kept.1)
+    s.fists.1 = kept.2
+    s.again = false
+    // What comes back with the answer is in the game when the answer is there.
+    if s.leg is .Back && s.want is .Take && s.dead <= 0.0 { return changed }
+    let inside = s.a.device(0) is .Some(_)
+    let here = if s.dead > 0.0 { "no server" } else if inside { held.0.clone() } else { "nothing" }
+    let reads = if s.dead > 0.0 { "nothing. this server is gone." } else if s.gone { "nothing. you have left." } else if inside { "nothing. you are in the game." } else { s.a.outside(0) }
+    let no = if s.dead > 0.0 { "" } else if s.gone { "You are not in the place yet" } else { s.a.why_not(0, "BuyPower") }
+    if here != s.here || reads != s.reads || no != s.no { changed = true }
+    s.here = move here; s.reads = move reads; s.no = move no
+    s.inside = inside && s.dead <= 0.0
+    s.left.shows(if s.inside { held.1 } else { .None })
+    s.fists.0 = s.inside && held.2
+    changed
+}
+priv fn saves_often(n: u32) -> str { match n { 1 => "once", 2 => "twice", _ => "$n times" } }
+/// What somebody keeps, in words; the credits; and whether the fists are among it.
+priv fn saves_said(vals: Vec<(str, Val)>) -> (str, Option<u32>, bool) {
+    let (credits, power): (Option<u32>, bool) = (.None, false)
+    for (k, v) in vals {
+        if k == "Credits" && v is .Num(n) { credits = .Some(n.to_u32()) }
+        if k == "Owns" && v is .Text(t) { power = t.contains("Power") }
+    }
+    let .Some(n) = credits else { return ("nothing", .None, false) }
+    (if power { "$n credits, Power fists" } else { "$n credits" }, .Some(n), power)
+}
+
+/// For whoever wants no motion: the game runs until it waits for the visitor again, and the picture shows how it ended.
+priv fn SavesState.settle(mut s: SavesState) {
+    s.dead = 0.0
+    s.leg = .Rest
+    let (n, idle, asked) = (0u32, 0u32, 0u32)
+    while n < 2400 {
+        if s.sends() { s.lands(); s.leg = .Rest; idle = 0; asked += 1 }
+        let inside = s.a.device(0) is .Some(_)
+        if s.call() is .None {
+            // It has been asked twice and says the same: that goes on as long as the store does so.
+            if s.way_of > 0 && asked >= 2 { break }
+            // Nothing is asked again within two seconds: that was all.
+            if (inside || s.gone) && idle > 45 { break }
+        }
+        s.a.step()
+        n += 1; idle += 1
+    }
+    s.rest()
+}
+/// Everything in the picture is where it was going.
+priv fn SavesState.rest(mut s: SavesState) {
+    let _ = s.read()
+    s.spilt = []
+    s.left.settle(); s.right.settle()
+    s.drawer = Spring {}
+    s.power = Spring { x: if s.dead > 0.0 { 0.0 } else { 1.0 } }
+    s.awake = Spring { x: if s.way_of == 1 { 0.0 } else { 1.0 } }
+    s.seat = Spring { x: if s.inside { 1.0 } else { 0.0 } }
+    s.there = Spring { x: if s.gone { 0.0 } else { 1.0 } }
+    s.grown = (Spring { x: if s.fists.0 { 1.0 } else { 0.0 } }, Spring { x: if s.fists.1 { 1.0 } else { 0.0 } })
+}
+
+// ---------- the page ----------
+
+const SAVES_TRY: [(str, str); 3] = [
+    ("the store does not answer. you wait outside and read why.", "let it answer.")
+    ("the store writes, and says that it failed. it is asked again, and nothing is written twice.", "buy, then leave.")
+    ("the next server waits until the first is surely gone.", "buy, then end the server.")
+]
+const SAVES_WAYS: [str; 3] = ["it answers", "it says nothing", "it lies"]
+
+pub fn saves_draw(s: SavesState, mut v: web.View<SavesMsg>) {
+    v.div { v =>
+        v.class("top")
+        tabs(mut v, "saves", "What goes wrong", ["fails", "lies", "a server dies"], s.at, { i => SavesMsg.Tab(i) }, .Key)
+        act(mut v, "start again", .Again)
+    }
+    let clock = if s.calm { "the waits are left out." } else { "the clock runs ten times as fast." }
+    let (no, gone, dead) = (s.no.clone(), s.gone, s.dead > 0.0)
+    panel(mut v, "saves", s.at) { v =>
+        one_of(mut v, s.at, 3) { v, i => try_line(mut v, "${SAVES_TRY[i.to_u64()].0} ${clock}", SAVES_TRY[i.to_u64()].1) }
+        sheet_with(mut v, "line", "On the left the game with you in it, on the right the data store, and a line between them") { v =>
+            v.span { v => v.class("pin when"); v.aria_hidden() }
+            // Whoever points hits the cabinet itself; the keyboard has the three keys below.
+            v.button { v => v.type_attr("button"); v.class("bang"); v.attr("tabindex", "-1"); v.aria_hidden(); v.on_click(SavesMsg.Way((s.way_of + 2) % 3)) }
+        }
+        v.div { v =>
+            v.class("three")
+            v.div { v =>
+                v.p { v => v.aria("live", "polite"); v.text("you read"); v.strong { v => v.text(s.reads) } }
+                v.div { v =>
+                    v.class("hands")
+                    if no == "" && !dead { v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Buy); v.text("buy Power fists, 150") } }
+                    else { act(mut v, if dead { "buy Power fists, 150" } else { "$no" }, .Buy, true) }
+                    if gone { act(mut v, "come back", .Come) } else { act(mut v, "leave", .Leave) }
+                    if s.calm { act(mut v, "half a minute later", .Later) }
+                }
+            }
+            v.div { v =>
+                v.p { v => v.aria("live", "polite"); v.text("in the game"); v.strong { v => v.text(s.here) } }
+                v.p { v => v.class("soon"); v.aria_hidden() }
+                v.div { v => v.class("hands"); act(mut v, "end the server", .Crash, dead) }
+            }
+            v.div { v =>
+                v.p { v => v.aria("live", "polite"); v.text("in the store"); v.strong { v => v.text(s.store) } }
+                v.p { v => v.class("count"); if s.held is .None { v.text(s.count) } }
+                v.div { v =>
+                    v.class("hands ways"); v.role("group"); v.aria_label("The data store")
+                    for i in 0u32..3u32 { v.button { v => v.type_attr("button"); v.aria("pressed", if s.way_of == i { "true" } else { "false" }); v.on_click(SavesMsg.Way(i)); v.text(SAVES_WAYS[i.to_u64()]) } }
+                }
+            }
+        }
+        code(mut v, SAVES_KEPT, .Blood, "saved: 2") { i => s.lit && i == 2 }
+    }
+}
+
+pub fn saves_init(mut s: SavesState, mut cmds: web.Cmds<SavesMsg>) { s.sheet.begin(mut cmds) }
+
+pub fn saves_on(mut s: SavesState, move msg: SavesMsg, ev: web.Event, mut cmds: web.Cmds<SavesMsg>) -> bool {
+    match msg {
+        .Tab(i) => { if i == s.at { return false }; s.story(i) }
+        .Key => { let to = tab_key("saves", ev, s.at, 3, mut cmds); if to == s.at { return false }; s.story(to) }
+        .Again => s.story(s.at)
+        .Buy => { let _ = s.a.click(0, "BuyPower"); if s.calm { for _ in 0u32..6u32 { s.a.step() } } }
+        .Leave => { s.a.leave(0); s.gone = true }
+        .Come => { s.a.come(0); s.gone = false }
+        .Crash => { if s.dead > 0.0 { return false }; s.a.next_server(true, 60.0); s.dead = SAVES_DARK; s.quiet = 9.0 }
+        .Way(i) => { if !s.calm { s.hit = 0.0 }; s.way_of = i; s.a.store(saves_store(i), false) }
+        .Later => { for _ in 0u32..620u32 { if s.sends() { s.lands(); s.leg = .Rest } else { s.a.step() } } }
+    }
+    s.again = true; s.stale = true
+    if s.calm {
+        match msg { .Buy | .Later => s.rest(), .Tab(_) | .Key | .Again | .Leave | .Come | .Crash | .Way(_) => s.settle() }
+    } else { let _ = s.read() }
+    s.sheet.wake(mut cmds)
+    true
+}
+/// Begins a story anew, on the same sheet.
+priv fn SavesState.story(mut s: SavesState, at: u32) {
+    let fresh = saves_begin(at)
+    std.mem.swap(mut fresh.sheet, mut s.sheet)
+    std.mem.swap(mut fresh.told, mut s.told)
+    fresh.calm = s.calm
+    s = move fresh
+}
+
+pub fn saves_notify(mut s: SavesState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<SavesMsg>) -> bool {
+    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return false }
+    let changed = false
+    if s.sheet.calm() != s.calm { s.calm = s.sheet.calm(); if s.calm { s.settle() }; changed = true }
+    if !s.calm { changed = s.play(dt) || changed }
+    // Most of the time nothing moves but the numbers of the clock.
+    let moves = s.moves(dt)
+    if moves || s.stale || s.calm || dt == 0.0 { s.paint(mut cmds); s.stale = moves } else { s.label(mut cmds) }
+    changed
+}

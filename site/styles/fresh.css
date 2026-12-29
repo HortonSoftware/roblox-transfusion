@@ -1,0 +1,18 @@
+/* two islands, one place: the one that does not play is there and cannot be seen */
+.x-fresh { display:grid }
+.x-fresh > * { grid-area:1/1; min-width:0 }
+.x-fresh .away { visibility:hidden }
+.x-fresh .track { height:330px }
+.x-fresh .kept { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0 3ch; margin:.6em 0 1.4em }
+.x-fresh .kept p { color:var(--try) }
+.x-fresh .kept strong { display:block; font-weight:400; color:#fff }
+.x-fresh .number { font-weight:700 }
+.x-fresh .result { margin:.8em 0 1.8em }
+.x-fresh .moment .try { margin-bottom:.4em }
+.x-fresh .moment pre { white-space:pre-wrap; overflow-wrap:anywhere }
+.x-fresh .moment span { transition:color .9s }
+.x-fresh .moment .went span { color:#fff; transition:none }
+@media (max-width:640px) {
+  .x-fresh .track { height:230px }
+  .x-fresh .kept { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1em 2ch }
+}

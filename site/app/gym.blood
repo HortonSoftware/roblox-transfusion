@@ -1,0 +1,222 @@
+/// The end of the page. The blood that has run down past every exhibit fills the gym's mech from the feet up; then one gets in, and the
+/// real gym runs: a server, a line, the visitor and somebody who plays by themselves. What is red is the visitor: while they sit in the
+/// mech the blood stands in it as high as it has health.
+///
+/// `gym_play` has the camera, the hands on the keys and what is printed; here is what stands around it.
+namespace site
+
+@derive(Copy, Eq, Show)
+pub enum GymMsg {
+    /// GET IN, and back to the page.
+    In, Out
+    KeyDown, KeyUp, Blur
+    /// The pointer on the picture: down, on its way, up again.
+    Aim, Drag, Let, Drop
+    /// The same on the stick of a phone.
+    Stick, StickMove, StickEnd
+    /// What a key does, by its place in GYM_KEYS; a button that the game shows; the outline of the server; a new game.
+    Do(u32), Ask(u32), Server, Again
+}
+
+/// The keys of the game, as its place has them (Q, F, and E for what is near), and beside the mouse a key that punches.
+const GYM_KEYS: [str; 4] = ["Q", "R", "F", "E"]
+const GYM_DOES: [str; 4] = ["Boost", "Punch", "Flare", "Use"]
+
+/// A button that the game itself shows: what it says, what it asks for, and why nothing would come of it.
+pub struct GymAsk { words: str, ask: str, why: str }
+
+/// What stands in words, as the player's own screen has it.
+pub struct GymWords {
+    pub mech: str = "100", pub kaiju: str = "300 / 300", pub credits: str = "500"
+    /// Why nothing came of the last press, as long as that is so.
+    pub answer: str = ""
+    /// The prompt near by, and the thing it stands on.
+    pub near: str = "", pub thing: u64 = 0
+    pub radio: str = "", pub asks: Vec<GymAsk>
+    pub shop: bool = false
+    /// Which line stands above.
+    pub line: u32 = 0
+}
+
+const GYM_REPO: str = "https://github.com/StephenSHorton/roblox-transfusion"
+
+/// What there is to see and to do, one line for each state; which one, says `gym_line`.
+const GYM_LINES: [(str, str); 9] = [
+    ("", "read on, its lamp comes last.")
+    ("all of it is in.", "get in.")
+    ("you sit in it.", "drive with W A S D, the arrows, or a click on the floor.")
+    ("it roars, then it charges straight ahead.", "step aside: a wall stuns it.")
+    ("a wall has stunned it for 3 seconds.", "press on it: you walk up and punch.")
+    ("the kaiju is down.", "play again.")
+    ("a wreck throws its pilot out.", "play again.")
+    ("you are the red one, on foot.", "walk to the mech and get in.")
+    ("you sit in it.", "drive with your left thumb.")
+]
+
+pub fn gym_draw(s: GymState, mut v: web.View<GymMsg>) {
+    let (playing, touch, percent) = (s.playing, s.touch, (s.came * 100.0).to_u32())
+    let over = playing && (s.words.line == 5 || s.words.line == 6)
+    v.section { v =>
+        v.id("gym"); v.class(if over { "plays over" } else if playing { "plays" } else { "waits" })
+        v.div { v =>
+            v.class("rail")
+            v.h2 { v => v.text("into Roblox") }
+            v.p { v => v.text("Roblox gets Luau, and a sync tool puts it into Studio.") }
+            v.p { v => v.text("this is the gym of the framework. 474 lines of Blood.") }
+            v.p { v => v.a("$GYM_REPO/tree/main/games/gym") { v => v.class("red"); v.text("games/gym") } }
+        }
+        v.div { v =>
+            v.class("say")
+            one_of(mut v, s.words.line, GYM_LINES.len().to_u32()) { v, i =>
+                let (what, act) = GYM_LINES[i.to_u64()]
+                try_line(mut v, if i == 0 { "$percent% of it is in." } else { what }, act)
+            }
+            v.p { v =>
+                v.class("get")
+                v.button { v => v.type_attr("button"); v.class("stamp"); if playing && !over { v.attr("disabled", "") }; v.on_click(if over { .Again } else { .In }); v.text(if over { "play again" } else { "get in" }) }
+            }
+        }
+        sheet_with(mut v, "stage", "The gym's mech on a plate. Once you are in, the gym from behind it.") { v =>
+            v.div { v =>
+                v.class("floor"); v.role("application"); v.aria_label("The gym. W A S D or the arrows drive, Q boosts, R punches, F flares, E uses what is near, Escape leads back to the page.")
+                v.tabindex(if playing { "0" } else { "-1" })
+                v.on_pointer_down(.Aim); v.on_pointer_move(.Drag); v.on_pointer_up(.Let); v.on_pointer_cancel(.Drop)
+                v.on_keydown(.KeyDown); v.on_keyup(.KeyUp); v.on_blur(.Blur)
+            }
+            v.span { v => v.class("inlet"); v.aria_hidden() }
+            gym_over(mut v, s.words, playing)
+            if playing && touch {
+                v.div { v => v.class("stick"); v.aria_hidden(); v.on_pointer_down(.Stick); v.on_pointer_move(.StickMove); v.on_pointer_up(.StickEnd); v.on_pointer_cancel(.StickEnd); v.on_lost_pointer_capture(.StickEnd) }
+                for i in [0u32, 1, 3] {
+                    v.button { v => v.type_attr("button"); v.class("pad pad-$i"); v.on_pointer_down(GymMsg.Do(i)); v.text(gym_does(s, i)) }
+                }
+            }
+        }
+        v.div { v =>
+            v.class("foot")
+            gym_hud(mut v, s)
+            v.p { v => v.class("honest"); v.text("the game's own code, in our small stand-in for Roblox. Roblox itself gets the Luau.") }
+        }
+    }
+}
+
+/// What a key does now, in a word or two.
+priv fn gym_does(s: GymState, i: u32) -> str {
+    match i { 0 => "boost", 1 => "punch", 2 => "flare", _ => if s.words.near != "" { s.words.near.lower() } else if s.rides { "get out" } else { "use" } }
+}
+
+/// What the game shows its player, over the picture: the prompt near by, the words of a scene, and the buttons of an open screen.
+priv fn gym_over(mut v: web.View<GymMsg>, w: GymWords, playing: bool) {
+    let (near, radio) = (w.near.clone(), w.radio.clone())
+    v.button { v => v.type_attr("button"); v.class("pin near"); if !playing || near == "" { v.attr("hidden", "") }; v.tabindex("-1"); v.on_click(GymMsg.Do(3)); v.span { v => v.class("key"); v.text("E") }; v.text(near) }
+    v.span { v => v.class("pin mate"); if !playing { v.attr("hidden", "") }; v.aria_hidden(); v.text("Ben") }
+    v.div { v =>
+        v.class("told"); v.aria("live", "polite")
+        if playing && radio != "" { v.p { v => v.span { v => v.text(radio) } } }
+        if playing && w.asks.len() > 0 {
+            v.p { v =>
+                v.class("asks")
+                for i in 0..w.asks.len() {
+                    let (words, why) = (w.asks[i].words.clone(), w.asks[i].why.clone())
+                    v.button { v =>
+                        v.type_attr("button"); if why != "" { v.aria("disabled", "true") }
+                        v.on_click(GymMsg.Ask(i.to_u32())); v.text(words)
+                        if why != "" { v.span { v => v.class("why"); v.text(why) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The line under the picture: how it stands, and what a press answers.
+priv fn gym_hud(mut v: web.View<GymMsg>, s: GymState) {
+    let off = !s.playing
+    v.div { v =>
+        v.class("hud")
+        v.p { v =>
+            v.class("state")
+            for (name, value) in [("mech", s.words.mech.clone()), ("kaiju", s.words.kaiju.clone()), ("credits", s.words.credits.clone())] {
+                v.span { v => v.text(name); v.strong { v => v.text(value) } }
+            }
+            let answer = s.words.answer.clone()
+            v.span { v => v.class("answer"); v.aria("live", "polite"); v.text(answer) }
+        }
+        v.p { v =>
+            v.class("keys")
+            for i in 0u32..4 {
+                let (key, does) = (GYM_KEYS[i.to_u64()].clone(), gym_does(s, i))
+                // Nothing near by, and nothing to get out of.
+                let idle = i == 3 && !s.rides && s.words.near == ""
+                gym_key(mut v, if idle { "does-3 idle" } else { "does-$i" }, key, does, GymMsg.Do(i), off)
+            }
+            gym_key(mut v, "server", "G", if s.truth { "hide the server" } else { "show the server" }, .Server, off)
+            gym_key(mut v, "leave", "esc", "leave", .Out, off)
+        }
+    }
+}
+
+priv fn gym_key(mut v: web.View<GymMsg>, name: str, key: str, does: str, msg: GymMsg, off: bool) {
+    v.button { v => v.type_attr("button"); v.class(name); if off { v.attr("disabled", "") }; v.on_click(msg); v.span { v => v.class("key"); v.text(key) }; v.text(does) }
+}
+
+pub fn gym_init(mut s: GymState, mut cmds: web.Cmds<GymMsg>) {
+    s.sheet.begin(mut cmds)
+    cmds.subscribe(10, "blood")
+    cmds.subscribe(11, "scroll")
+    cmds.match_media(12, "(pointer: coarse)")
+}
+
+pub fn gym_on(mut s: GymState, move msg: GymMsg, ev: web.Event, mut cmds: web.Cmds<GymMsg>) -> bool {
+    match msg {
+        .In => {
+            if s.playing { return false }
+            s.wants = true
+            cmds.broadcast("gym", "in")
+            cmds.focus_sel_no_scroll("#gym .floor")
+            cmds.scroll_to_sel("#gym .stage", !s.sheet.calm())
+            s.wake(mut cmds)
+            false
+        }
+        .Out => { s.leave(mut cmds); true }
+        .KeyDown => s.key(web.KeyEvent.parse(ev.value), true, mut cmds)
+        .KeyUp => s.key(web.KeyEvent.parse(ev.value), false, mut cmds)
+        .Blur => { s.keys_up(); false }
+        .Aim => { s.aim(ev, mut cmds); false }
+        .Drag => { s.drag(ev, mut cmds); false }
+        .Let => { s.lift(ev, mut cmds); false }
+        .Drop => { s.held = false; false }
+        .Stick => {
+            cmds.pointer_capture_sel("#gym .stick", web.PointerEvent.parse(ev.value).pointer_id, true)
+            s.on_stick = true
+            s.thumb(ev, mut cmds)
+            false
+        }
+        .StickMove => { if s.on_stick { s.thumb(ev, mut cmds) }; false }
+        .StickEnd => { s.on_stick = false; s.stick = (0.0, 0.0); s.steer(); s.wake(mut cmds); false }
+        .Do(i) => { if !s.playing { return false }; s.does(i); s.back(mut cmds); s.read() }
+        .Ask(i) => { s.asks(i.to_u64()); s.back(mut cmds); s.read() }
+        .Server => { s.truth = !s.truth; s.back(mut cmds); true }
+        .Again => { s.again(); s.back(mut cmds); true }
+    }
+}
+
+/// The keys belong to the picture again, whatever was pressed beside it.
+priv fn GymState.back(mut s: GymState, mut cmds: web.Cmds<GymMsg>) { cmds.focus_sel_no_scroll("#gym .floor"); s.wake(mut cmds) }
+
+pub fn gym_notify(mut s: GymState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<GymMsg>) -> bool {
+    let ev = web.HostEvent.decode(kind, req_id, payload)
+    if ev is .Broadcast(m) {
+        if m.topic != "blood" { return false }
+        s.told = true
+        return s.comes(std.num.parse_f32(m.data) ?? s.came, mut cmds)
+    }
+    // Nobody says how much has come: then it is as much as one has read.
+    if ev is .WindowScroll(e) {
+        if s.told || e.scroll_h < 1.0 { return false }
+        return s.comes(std.f32.max(s.came, ((e.top + e.client_h) / e.scroll_h).to_f32()), mut cmds)
+    }
+    if ev is .Media(id, on) && id == 12 { s.touch = on; return true }
+    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return false }
+    s.picture(dt, mut cmds)
+}

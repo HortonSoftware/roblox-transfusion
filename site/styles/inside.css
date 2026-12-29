@@ -1,0 +1,11 @@
+/* What can be pressed has a grey line under it, like a tab. */
+.x-inside .parts { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:.42em 3.5ch }
+.x-inside .parts dt { color:#fff }
+.x-inside .parts dt a { position:relative; background:linear-gradient(#505050,#505050) 0 100%/100% 1px no-repeat; padding-bottom:.16em; transition:color .15s }
+.x-inside .parts dt a:hover { color:var(--hot); background-image:linear-gradient(var(--red),var(--red)) }
+.x-inside .parts dd { color:var(--ink-2); text-wrap:pretty }
+@media (max-width:640px) {
+  .x-inside .parts { grid-template-columns:minmax(0,1fr); gap:0 }
+  .x-inside .parts dt a::after { content:""; position:absolute; inset:-9px -8px }
+  .x-inside .parts dd { margin:.25em 0 .95em }
+}

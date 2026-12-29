@@ -35,6 +35,7 @@ export interface Band extends Island {
 export const BANDS: Band[] = [
   { name: "drip", as: "sheet", on: "Load" }, // the bag, and the line that runs down past every exhibit to the mech at the end
   { name: "hero", as: "bare", on: "Load" },
+  { name: "inside", as: "still" }, // what is in the bag: everything, a line each
   { name: "thing" }, // a thing is a struct
   { name: "lamp", module: "lamp" }, // a whole game
   { name: "shop" }, // asks that say no

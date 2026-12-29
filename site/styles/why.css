@@ -1,0 +1,19 @@
+.x-why .scene { height:440px }
+.x-why .pin { color:var(--title) }
+.x-why .pin.red { color:var(--hot) }
+.x-why .clock { position:absolute; left:0; bottom:0; color:var(--quiet) }
+.x-why .clock::after { content:counter(s) "." counter(h,decimal-leading-zero) " s" }
+.x-why .story, .x-why .parts { margin-top:1.2em }
+.x-why .story .head { color:var(--ink-3) }
+.x-why .story .head:first-child { color:var(--hot) }
+.x-why .story .link { width:100%; padding-left:calc((2*var(--deep) + 4)*1ch); color:var(--quiet); transition:color .15s }
+.x-why .story .what { color:var(--ink-2); transition:color .15s }
+.x-why .story .link:hover, .x-why .story .link:hover .what { color:var(--ink) }
+.x-why .story .link.on { color:var(--ink-2) } .x-why .story .link.on .what { color:#fff }
+.x-why .next { display:flex; align-items:baseline; gap:2.4ch; margin:1.9em 0 1.7em }
+.x-why .by { color:var(--quiet) }
+.x-why .result { margin-top:1.6em; color:var(--ink-2) } .x-why .result code { color:var(--title) }
+@media (max-width:640px) {
+  /* it stays in sight while one walks down the story and the code */
+  .x-why .scene { height:320px; position:sticky; top:0; z-index:2; background:linear-gradient(var(--ground) 92%,transparent) }
+}
