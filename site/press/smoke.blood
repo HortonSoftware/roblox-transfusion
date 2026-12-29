@@ -2,8 +2,9 @@
 //! behind what is nearer and over what is farther.
 namespace press
 
-/// A soft ball of dust or smoke, `wide` studs from its middle to where nothing is left of it. `thick` says how much it hides of what is
-/// behind it, from 0 to 1, and `light` how light it is where the strong light falls on it. A cloud is a handful of them, the far ones first.
+/// A small cloud of dust or smoke, `wide` studs from its middle to where nothing is left of it. `thick` says how much it hides of what is
+/// behind it, from 0 to 1, and `light` how light it is where the strong light falls on it. A large cloud is a handful of them, the far ones
+/// first.
 @overflow(wrap)
 pub fn Print.puff(mut p: Print, at: V3, wide: f32, thick: f32 = 0.6, light: f32 = 0.7) {
     let q = seen_from(p.cells, at.sub(p.eye))
@@ -18,23 +19,28 @@ pub fn Print.puff(mut p: Print, at: V3, wide: f32, thick: f32 = 0.6, light: f32 
     let (sx, sy) = (f4(p.sun.dot(p.cells.right_way) * toward), p.sun.dot(p.cells.down_way) * toward)
     let sz = f4(-0.6 * p.sun.dot(p.cells.ahead))
     let fade = std.f32.min(1.0, (1.0 / q.z - p.cells.dark) * p.clear)
+    // It has lumps, which are its own and turn over while it drifts.
+    let (lump_x, lump_y) = (1024.0 + (at.x + at.z) * 0.15, 1024.0 + (at.y - at.x) * 0.15)
     let from = x0 / 4 * 4
-    let (zero, one) = (f4(0.0), f4(1.0))
+    let (zero, one, quarters) = (f4(0.0), f4(1.0), std.simd.f32x4.from_array([0.0, 0.25, 0.5, 0.75]))
     for y in y0..y1 {
         let v = (y.to_f32() + 0.5 - cy) * by
         let row = p.cells.row(y)
-        let u = (f4(from.to_f32() + 0.5 - cx) + std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])) * f4(by)
+        let u = f4((from.to_f32() + 0.5 - cx) * by) + quarters * f4(4.0 * by)
+        let lump = lumps(p.grain, lane(u, 0) * LUMPS + lump_x, v * LUMPS + lump_y)
         let x = from
         while x < x1 {
             let i = row + x
-            let rest = one - f4(v * v) - u * u
+            let next = lumps(p.grain, (lane(u, 0) + 4.0 * by) * LUMPS + lump_x, v * LUMPS + lump_y)
+            let rest = one - f4(v * v) - u * u - (f4(lump) + quarters * f4(next - lump)) * f4(0.55)
+            lump = next
             if any(rest > zero) {
                 let deep = std.simd.f32x4.sqrt(larger(f4(0.000_1), rest))
                 // How much of it lies before what stands there.
                 let far = one / larger(load(p.cells.near, i), f4(0.000_01))
                 let half = deep * f4(wide)
                 let before = share((far - f4(q.z) + half) / (half + half))
-                let hides = pick(rest > zero, rest * deep * before * f4(thick), zero)
+                let hides = share(rest * f4(1.6)) * before * f4(thick)
                 let left = one - hides
                 let bright = larger(f4(0.16), f4(0.4 + v * sy) + u * sx + deep * sz) * f4(light * fade) * hides
                 store(load(p.haze, i) * left + bright, mut p.haze, i)
@@ -46,6 +52,21 @@ pub fn Print.puff(mut p: Print, at: V3, wide: f32, thick: f32 = 0.6, light: f32 
         }
     }
 }
+/// So many lumps lie side by side in half a cloud.
+priv const LUMPS: f32 = 2.4
+/// How deep the dent is at a place of a cloud, from 0 to 1: noise, smooth between the values of the grain.
+@inline @overflow(wrap)
+priv fn lumps(grain: [f32], x: f32, y: f32) -> f32 {
+    let (c, r) = (x.to_u64(), y.to_u64())
+    let (t, down) = (smooth(x - c.to_f32()), smooth(y - r.to_f32()))
+    let (left, right, above, below) = (c & 63, (c + 1) & 63, (r & 63) * 64, ((r + 1) & 63) * 64)
+    let a = grain[above + left] + (grain[above + right] - grain[above + left]) * t
+    let b = grain[below + left] + (grain[below + right] - grain[below + left]) * t
+    a + (b - a) * down
+}
+@inline
+priv fn smooth(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
+
 /// From here on something hides what lies behind it.
 priv fn Print.haze_over(mut p: Print) {
     p.hazy = true
