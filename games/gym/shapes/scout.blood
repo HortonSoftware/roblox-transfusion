@@ -14,7 +14,7 @@ priv fn scout_upright() -> Vec<Limb> {
     for l in scout_leg() { out.push(l.clone()) }
     for l in scout_claw_arm() { out.push(l.clone()) }
     for l in scout_fist_arm() { out.push(l.clone()) }
-    for l in [scout_nozzles(), scout_jets(), scout_lens(), scout_veins(), scout_gauge()] { out.push(l.clone()) }
+    for l in [scout_nozzles(), scout_jet("Jets", 1.05), scout_jet("JetEnds", 0.6), scout_lens(), scout_veins(), scout_gauge()] { out.push(l.clone()) }
     out
 }
 
@@ -226,11 +226,12 @@ priv fn scout_nozzles() -> Limb {
         rod(.Rubber, at(2.05, 7.6, 4.4), at(2.05, 7.47, 4.67), 1.3)
     ]) }
 }
-/// The way out of the nozzles, and the fire of a boost: at rest it is hidden in them, and it is shifted out while it burns.
+/// The way out of the nozzles, and the fire of a boost, a thick part and a thin one that goes further: at rest both are hidden in the nozzles,
+/// and they are shifted out while they burn.
 priv const SCOUT_JET: At = At { x: 0.0, y: -0.294, z: 0.956 }
-priv fn scout_jets() -> Limb {
-    let flame = ball(.Lamp, at(1.05, 1.05, 2.3), at(2.05, 7.86, 3.42), at(17.1, 0.0, 0.0))
-    Limb { name: "Jets", on: "Nozzles", hinge: at(0.0, 7.9, 3.3), pieces: scout_both([flame]) }
+priv fn scout_jet(name: str, wide: f32) -> Limb {
+    let flame = ball(.Lamp, at(wide, wide, 2.3), at(2.05, 7.86, 3.42), at(17.1, 0.0, 0.0))
+    Limb { name: name.clone(), on: "Nozzles", hinge: at(0.0, 7.9, 3.3), pieces: scout_both([flame]) }
 }
 
 /// Ten bricks, one on the other; the dark between them is a core that goes along.

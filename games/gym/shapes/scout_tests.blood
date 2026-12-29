@@ -41,7 +41,7 @@ test "scout: the moves know the order of the limbs" {
     let m = ScoutMoves.new()
     m.see(ScoutSeen {}, 0.016)
     assert names[SCOUT_FEET[0]] == "LeftFoot" && names[SCOUT_FEET[1]] == "RightFoot" && m.bends().len() == names.len()
-    assert std.slice.to_vec(names[names.len() - 5..]) == ["Nozzles", "Jets", "Lens", "Veins", "Gauge"]
+    assert std.slice.to_vec(names[names.len() - 6..]) == ["Nozzles", "Jets", "JetEnds", "Lens", "Veins", "Gauge"]
 }
 
 test "scout: no foot slides while it carries or goes under the floor, and every bend is a number" {

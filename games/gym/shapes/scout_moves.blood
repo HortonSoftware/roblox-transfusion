@@ -408,7 +408,7 @@ priv fn ScoutMoves.put_nozzles(m: ScoutMoves, mut p: ScoutPose) {
 /// What glows on it, shifted out of the dark or into it: the fire, the eyes, and the blood in its chest and its arm.
 priv fn ScoutMoves.put_lights(m: ScoutMoves, mut p: ScoutPose) {
     let empty = smooth_step(m.down / 0.5)
-    p.hang(m.rig, Turned {}, SCOUT_JET.mul(m.burns()))
+    for far in [1.0f32, 1.55] { p.hang(m.rig, Turned {}, SCOUT_JET.mul(far * m.burns())) }
     p.hang(m.rig, Turned {}, at(0.0, 0.0, 0.34 * (1.0 - std.f32.clamp(m.awake.x, 0.0, 1.0))))
     p.hang(m.rig, Turned {}, at(0.0, -0.4 * empty, 1.9 * empty))
     p.hang(m.rig, Turned {}, at(0.0, -0.13 * empty, 0.0))
