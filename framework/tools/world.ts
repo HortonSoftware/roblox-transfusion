@@ -70,6 +70,7 @@ export type Out = { files: Map<string, string>; tree: Record<string, any>; wrong
 export function place_files(game: string, nodes: Node[], grown: unknown): Out {
   const files = new Map<string, string>(), tree: Record<string, any> = { $className: "DataModel" }, wrong: string[] = [], made: string[] = []
   const service = (name: string) => tree[name] ??= { $className: name }
+  service("Workspace").$properties = { AuthorityMode: "Server" }
   service("ReplicatedStorage").Blood = { $path: ".out/Blood" }
   for (const s of nodes.filter(n => !n.path.includes("."))) {
     if (s.name === "Workspace") continue

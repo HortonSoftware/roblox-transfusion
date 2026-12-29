@@ -224,6 +224,7 @@ function Host.for_tests(host: any)
 	host.side:for_tests("Try", {
 		touches = function() return host.touches end,
 		trouble = function(word) table.insert(host.saves.trouble, word); return #host.saves.trouble end,
+		trouble_left = function() return #host.saves.trouble end,
 		shelf = function(user) return host.saves:shelf(user) end,
 	})
 end

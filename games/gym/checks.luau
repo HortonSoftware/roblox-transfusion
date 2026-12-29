@@ -93,21 +93,24 @@ local function play()
 	local me, server = Players.LocalPlayer, script:WaitForChild("Do", 20)
 	local lines = Instance.new("StringValue")
 	lines.Name, lines.Parent = "Lines", script
+	local held, all = 0, 0
 	local function say(line) print(line); lines.Value ..= line .. "\n" end
 	--- Nothing or a text for "it holds", with something worth reading; `error` for "it does not".
-	local function check(name, f)
+	local function check(name, f, longest)
 		local from, done, fine, said = os.clock(), false, false, nil
 		local run = task.spawn(function()
 			fine, said = pcall(f)
 			done = true
 		end)
-		while not done and os.clock() - from < 25 do task.wait() end
-		if not done then task.cancel(run); said = "no end after 25 s" end
+		while not done and os.clock() - from < (longest or 25) do task.wait() end
+		if not done then task.cancel(run); said = `no end after {longest or 25} s` end
+		all += 1
+		if fine then held += 1 end
 		say(`{if fine then "ok  " else "FAIL"} {name}{if said then `: {string.gsub(tostring(said), "^[^:]*:%d+: ", "")}` else ""} ({string.format("%.1f", os.clock() - from)} s)`)
 	end
 	local function must(v, why) if not v then error(why, 0) end return v end
 	local function ask(...) return server:InvokeServer(...) end
-	local function press(name, down) me:FindFirstChild(name, true):FindFirstChild("Script"):Fire(down) end
+	local function press(name, down) me.Drive[name].Script:Fire(down) end
 	local function tap(name) press(name, true); task.wait(0.1); press(name, false) end
 	local function push(v) me.Blood.Push.Script:Fire(v) end
 	local function stick(v) me.InputContexts.CharacterContext.MoveAction.Script:Fire(v) end
@@ -350,15 +353,11 @@ local function play()
 		must(me:GetAttribute("Credits") == 350, "it was sold twice")
 		return `Owns "{me:GetAttribute("Owns")}", the button says "{buy:GetAttribute("Why")}"`
 	end)
-	check("a purchase while the store fails and lies", function()
+	check("a purchase, and from now on the store fails once and lies once", function()
 		ask("try", "trouble", "fails")
 		ask("try", "trouble", "lies")
 		Blood.Ask:FireServer("BuyCoolant")
 		must(until_true(function() return me:GetAttribute("Credits") == 270 end), `they have {me:GetAttribute("Credits")} credits`)
-		local shelf
-		local fine = until_true(function() shelf = ask("shelf"); task.wait(0.3); return shelf and string.find(shelf, "270", 1, true) end, 20)
-		must(fine, `on the shelf stands {shelf}`)
-		return shelf
 	end)
 	check("a line of more than 50 letters on the radio", function()
 		local text = "Hangar to Scout: the training kaiju is awake, and it does not care that this is only an exercise."
@@ -379,13 +378,22 @@ local function play()
 		stick(Vector2.zero)
 		must((root().Position - from).Magnitude > 5, "they cannot walk")
 	end)
+	check("the purchase stands in the store, once", function()
+		local shelf
+		-- saves are written every half a minute
+		local fine = until_true(function() shelf = ask("shelf"); task.wait(0.3); return shelf and string.find(shelf, "270", 1, true) end, 75)
+		must(fine, `on the shelf stands {shelf}`)
+		must(ask("try", "trouble_left") == 0, "the store did not fail and lie yet")
+		must(me:GetAttribute("Credits") == 270, `they have {me:GetAttribute("Credits")} credits`)
+		return shelf
+	end, 80)
 	check("nothing was said against the game", function()
 		local here, there = troubles(), ask("troubles")
 		must(#here + #there == 0, `on the device:\n  {table.concat(here, "\n  ")}\non the server:\n  {table.concat(there, "\n  ")}`)
 	end)
 	local a, b = ask("try", "cost"), Blood.TryHere:Invoke("cost")
 	say(`a step: server {string.format("%.2f", a.ms)} ms, worst {string.format("%.1f", a.worst)}; device {string.format("%.2f", b.ms)} ms, worst {string.format("%.1f", b.worst)}`)
-	say("END")
+	say(`{held} of {all} hold`)
 end
 
 return {
