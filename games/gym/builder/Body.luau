@@ -74,15 +74,19 @@ function Body.build(model: Model, root: BasePart, name: string): { [string]: Bas
 	return first
 end
 
--- One limb alone, as a thing that lies around: its hinge comes to `at`, and its piece `straight` looks where `at` looks.
-function Body.lay(parent: Instance, at: CFrame, body: string, name: string, straight: number)
+-- One limb alone, as a thing that lies around: its hinge comes to `at`. With `straight` its piece of that number looks where `at` looks.
+function Body.lay(parent: Instance, at: CFrame, body: string, name: string, straight: number?): Model
+	local model = Parts.make("Model", name, parent)
 	for _, limb in limbsOf(body) do
 		if limb.name ~= name then continue end
-		local kit = Parts.kit(Parts.make("Model", name, parent), at * turned(limb.pieces[straight].turn):Inverse() * CFrame.new(-vector(limb.hinge)))
+		local back = if straight then turned(limb.pieces[straight].turn):Inverse() else CFrame.identity
+		local kit = Parts.kit(model, at * back * CFrame.new(-vector(limb.hinge)))
 		for n, p in limb.pieces do
 			piece(kit, p, n)
 		end
 	end
+	model.WorldPivot = at
+	return model
 end
 
 -- The part that the rules and the physics know of a thing with a body: unseen, and the only one of it that weighs something.

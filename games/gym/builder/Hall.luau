@@ -477,6 +477,17 @@ local function south(hall)
 		kit:box("Slat" .. i + 1, worn(L.steel, i * 2), -14, 14, i * 2.2 + 0.1, i * 2.2 + 2.2, SOUTH - 1.4, SOUTH - 1, { CanCollide = false, CastShadow = false })
 	end
 	kit:letters("Crew", "FIRST CONTACT CREW", Ink.white, 40, 4, V(0, 25, SOUTH), -Z, Y)
+	-- The head of the first one hangs over the door. It was larger than the one down there, and no light comes out of it any more.
+	local large = 1.6
+	kit:box("Shield", L.crate, -10, 10, 27.4, 41.4, SOUTH - 0.8, SOUTH, { CanCollide = false })
+	local neck = CFrame.new(0, 32, SOUTH - 2.2) * CFrame.Angles(math.rad(-10), 0, 0)
+	Body.lay(kit.parent, neck, "beast", "Head"):ScaleTo(large)
+	Body.lay(kit.parent, neck * CFrame.new(0, -1.2 * large, -0.6 * large) * CFrame.Angles(math.rad(-12), 0, 0), "beast", "Jaw"):ScaleTo(large)
+	for s = -1, 1, 2 do
+		local lamp = kit:box("ShieldLamp", L.lamp, 11 * s - 0.5, 11 * s + 0.5, 28, 28.3, SOUTH - 3.5, SOUTH - 0.4)
+		kit:box("ShieldArm", L.iron, 11 * s - 0.7, 11 * s + 0.7, 27.6, 28, SOUTH - 3.7, SOUTH, FLAT)
+		if s > 0 then Parts.light("SpotLight", "Light", lamp, Ink.light, 3, 30, { Face = Enum.NormalId.Top, Angle = 140 }) end
+	end
 	for s = -1, 1, 2 do
 		kit:box("SouthLamp", L.lamp, 20 * s - 0.4, 20 * s + 0.4, 8, 14, SOUTH - 0.4, SOUTH)
 		for i = 0, 4 do
