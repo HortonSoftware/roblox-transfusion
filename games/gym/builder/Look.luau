@@ -37,7 +37,7 @@ local Look = {
 	pane = { color = rgb(48, 50, 54), material = M.Neon, clear = 0.4, glows = true },
 	-- what gives light
 	lamp = { color = rgb(255, 250, 240), material = M.Neon, clear = 0.4, glows = true },
-	cold = { color = rgb(206, 228, 255), material = M.Neon, clear = 0.4, glows = true },
+	cold = { color = rgb(230, 236, 244), material = M.Neon, clear = 0.4, glows = true },
 	-- what acts when one uses it, and what waits for that
 	red = { color = RED, material = M.SmoothPlastic },
 	act = { color = rgb(220, 18, 32), material = M.Neon, clear = 0.4, glows = true },
@@ -47,8 +47,8 @@ local Look = {
 
 -- The two bodies: one for each `Coat` of games/gym/shapes.
 local Coat = {
-	Shell = { color = rgb(238, 235, 227), material = M.SmoothPlastic, shine = 0.05 },
-	Trim = { color = rgb(172, 168, 160), material = M.SmoothPlastic, shine = 0.03 },
+	Shell = { color = rgb(208, 205, 198), material = M.SmoothPlastic, shine = 0.05 },
+	Trim = { color = rgb(122, 120, 115), material = M.SmoothPlastic, shine = 0.03 },
 	Frame = { color = rgb(26, 27, 29), material = M.Metal },
 	Steel = { color = rgb(186, 189, 194), material = M.Metal, shine = 0.14 },
 	Rubber = Look.rubber,
@@ -58,11 +58,11 @@ local Coat = {
 	Glass = Look.glass,
 	Lamp = Look.lamp,
 	Ember = { color = rgb(255, 226, 190), material = M.Neon, clear = 0.4, glows = true },
-	Hide = { color = rgb(44, 45, 49), material = M.Slate },
-	Scale = { color = rgb(92, 94, 99), material = M.Slate },
-	Stone = { color = rgb(20, 21, 23), material = M.Basalt },
+	Hide = { color = rgb(27, 27, 28), material = M.Slate },
+	Scale = { color = rgb(46, 46, 47), material = M.Slate },
+	Stone = { color = rgb(14, 14, 15), material = M.Basalt },
 	Horn = { color = rgb(200, 195, 182), material = M.Limestone },
-	Crack = { color = rgb(214, 232, 255), material = M.Neon, clear = 0.4, glows = true },
+	Crack = { color = rgb(230, 238, 248), material = M.Neon, clear = 0.4, glows = true },
 } :: { [string]: Look }
 
 -- Text on walls and floors, and the light of lamps.
@@ -71,7 +71,7 @@ local Ink = {
 	black = rgb(16, 16, 18),
 	red = rgb(226, 24, 38),
 	light = rgb(255, 246, 232),
-	coldLight = rgb(196, 222, 255),
+	coldLight = rgb(236, 240, 246),
 	bloodLight = rgb(255, 34, 40),
 	sign = Font.new("rbxasset://fonts/families/Oswald.json", Enum.FontWeight.Bold),
 	text = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Bold),

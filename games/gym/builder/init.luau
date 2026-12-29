@@ -16,7 +16,7 @@ local L = Looks.Look
 local MADE = { "Spawn", "WallNorth", "WallSouth", "Hall", "MechSpot", "DoorSpot", "ShopSpot", "BriefingSpot", "Shots" }
 
 -- Where one comes in, and what one looks at then: the mech on the left, the kaiju to the right of it.
-local SPAWN, SEES = Vector3.new(20, 0, 6), Vector3.new(0, 0, -39)
+local SPAWN, SEES = Vector3.new(15, 0, -8), Vector3.new(0, 0, -39)
 
 -- What stops the kaiju: the two walls the game knows by name. Their upper half stands above the floor.
 local function wall(name: string, z: number)

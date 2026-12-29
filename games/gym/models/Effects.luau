@@ -18,7 +18,7 @@ local STRIKES, RUNS, FAR = 0.6, 45, 45
 local FALLS = 1.5
 local FEET = { Mech = { "LeftFoot", "RightFoot" }, Kaiju = { "LeftHand", "RightHand", "LeftFoot", "RightFoot" } }
 
-local WHITE, COLD, BLOOD = rgb(255, 246, 232), rgb(206, 228, 255), rgb(190, 8, 22)
+local WHITE, COLD, BLOOD = rgb(255, 246, 232), rgb(230, 236, 244), rgb(190, 8, 22)
 local SQUARE, SMOKE = "rbxasset://textures/particles/SquareParticle.png", "rbxasset://textures/particles/smoke_main.dds"
 local WAVE = "rbxasset://textures/particles/explosion01_shockwave_main.dds"
 

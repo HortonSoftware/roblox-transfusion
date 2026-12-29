@@ -17,7 +17,7 @@ local FREE = {
 	{ "the place of the kaiju", Vector3.new(-12, 0.1, -92), Vector3.new(12, 16, -48) },
 	{ "the place in front of the terminal", Vector3.new(-106, 0.1, -28), Vector3.new(-94, 8, -10) },
 	{ "the place in front of the desk", Vector3.new(34, 0.1, -20.5), Vector3.new(38, 8, -17) },
-	{ "the place where one comes in", Vector3.new(13, 0.5, -1), Vector3.new(27, 10, 13) },
+	{ "the place where one comes in", Vector3.new(8, 0.5, -15), Vector3.new(22, 10, -1) },
 }
 
 -- ---------------------------------------------------------------- what the game asks for

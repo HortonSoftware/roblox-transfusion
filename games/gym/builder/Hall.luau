@@ -249,8 +249,8 @@ local function lamps(hall)
 		shaft(kit:put("Part", name .. "Lens", L.lamp, V(1.6, 1.6, 0.1), at * CFrame.new(0, 0, -1.55), { Color = color }), to, wide, 0.72)
 		Parts.light("SpotLight", "Light", can, color, bright, 60, { Face = Enum.NormalId.Front, Angle = angle, Shadows = true })
 	end
-	aimed("KeyMech", V(13, 31, line(2)), V(0, 7, -20), Ink.light, 7, 48, 20)
-	aimed("KeyKaiju", V(-16, 32, line(3)), V(0, 7, -70), Color3.fromRGB(190, 226, 255), 7, 56, 30)
+	aimed("KeyMech", V(13, 31, line(2)), V(0, 7, -20), Ink.light, 2.6, 48, 20)
+	aimed("KeyKaiju", V(-16, 32, line(3)), V(0, 7, -70), Ink.coldLight, 2, 56, 30)
 	-- Dust hangs in the air over the floor of the nave.
 	local air = kit:box("Air", L.unseen, -40, 40, 2, 26, -100, 20, FLAT)
 	Parts.make("ParticleEmitter", "Motes", air, {
@@ -375,7 +375,7 @@ local function pen(hall)
 			kit:box("Cold", L.cold, if s > 0 then x + 0.9 else x - 1.1, if s > 0 then x + 1.1 else x - 0.9, 4, 12.6, z - 0.3, z + 0.3)
 			local cap = kit:box("Cap", L.steel, x - 1.5, x + 1.5, 14, 15, z - 1.5, z + 1.5, { CanCollide = false })
 			local ring = kit:box("Ring", L.cold, x - 0.8, x + 0.8, 15, 15.5, z - 0.8, z + 0.8)
-			if z == -96 then Parts.light("PointLight", "Light", ring, Ink.coldLight, 2, 34) end
+			if z == -96 then Parts.light("PointLight", "Light", ring, Ink.coldLight, 1.2, 34) end
 			for level, y in { -5.5, -10 } do
 				tops[`{x},{z},{level}`] = Parts.make("Attachment", "Hook" .. level, cap, { Position = V(0, y, 0) })
 			end

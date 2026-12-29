@@ -3,7 +3,7 @@
 return [[
 StarterPlayer Credits=500
 Workspace :AuthorityMode="Server"
-  Spawn SpawnLocation @20,3,6
+  Spawn SpawnLocation @15,3,-8
   WallNorth Part @0,3,-140 :Size=400,40,10
   WallSouth Part @0,3,60 :Size=400,40,10
   MechSpot Model #Exhibit @-20,3,-10 Reach=90 Wait=5
