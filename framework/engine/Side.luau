@@ -213,10 +213,10 @@ function Side.tend(side: any)
 		if row.kind.at > 0 then side:stand(row) end
 		if row.kind.long then listen_long(side, row) end
 		for _, c in row.kind.children do
-			local had = row.child[c[1]]
-			if Key.child_of(row, c[1], c[2], c[3]) == had then continue end
-			row.fresh = true
-			if row.tag == "Player" and row.child[c[1]] and c[3] ~= "" then listen_to(row, c[1]) end
+			local i = c[1]
+			local had, has = row.child[i], Key.child_of(row, i, c[2], c[3])
+			if has ~= had then row.fresh = true end
+			if row.tag == "Player" and has and c[3] ~= "" and row.heard[i] ~= has then row.heard[i] = has; listen_to(row, i) end
 		end
 	end
 end
@@ -555,7 +555,7 @@ function Side.swap(side: any, made: any)
 	for _, row in table.clone(side.order) do
 		if not side.kinds[row.tag] then side:leave(row.inst); continue end
 		local was, raw = row.kind, row.raw
-		row.kind, row.raw, row.child, row.missed, row.waits, row.later, row.seen = side.kinds[row.tag], {}, {}, {}, {}, nil, nil
+		row.kind, row.raw, row.child, row.missed, row.waits, row.heard, row.later, row.seen = side.kinds[row.tag], {}, {}, {}, {}, {}, nil, nil
 		listen_long(side, row)
 		if side.server then carry_kept(row, was, raw) end
 	end
