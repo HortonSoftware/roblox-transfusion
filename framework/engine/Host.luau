@@ -219,22 +219,13 @@ function Host.start(host: any)
 	end)
 	if RunService:IsStudio() then host:for_tests() end
 end
---- In Studio a test can look in from outside: `ReplicatedStorage.Blood.Try:Invoke("cost")`.
+--- For tests in Studio: what the store has, and what goes wrong with it next.
 function Host.for_tests(host: any)
-	local try, side = Instance.new("BindableFunction"), host.side
-	try.Name, try.Parent = "Try", script.Parent
-	local function cost()
-		local c = side.cost
-		side.cost = { n = 0, sum = 0, worst = 0 }
-		return { steps = c.n, ms = c.sum / math.max(1, c.n), worst = c.worst, writes = side.writes, touches = host.touches, now = side.now, rows = #side.order }
-	end
-	try.OnInvoke = function(what: string, a: any)
-		if what == "cost" then return cost()
-		elseif what == "trouble" then table.insert(host.saves.trouble, a); return #host.saves.trouble
-		elseif what == "shelf" then return host.saves:shelf(a)
-		elseif what == "stopped" then local out = {}; for _, s in side.stopped do table.insert(out, `{s.what}: {s.why}`) end; return out end
-		return nil
-	end
+	host.side:for_tests("Try", {
+		touches = function() return host.touches end,
+		trouble = function(word) table.insert(host.saves.trouble, word); return #host.saves.trouble end,
+		shelf = function(user) return host.saves:shelf(user) end,
+	})
 end
 
 return Host

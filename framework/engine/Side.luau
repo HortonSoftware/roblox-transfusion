@@ -470,6 +470,27 @@ function Side.after(side: any)
 	side:tend()
 	if side.prompts_old then list_prompts(side) end
 end
+--- In Studio a test can look in from outside: `ReplicatedStorage.Blood.Try:Invoke("cost")` on the server, `TryHere` on a device.
+function Side.for_tests(side: any, name: string, more: { [string]: (any) -> any })
+	local try = Instance.new("BindableFunction")
+	function more.cost()
+		local c = side.cost
+		side.cost = { n = 0, sum = 0, worst = 0 }
+		return { steps = c.n, ms = c.sum / math.max(1, c.n), worst = c.worst, writes = side.writes, now = side.now, rows = #side.order, guesses = side.guesses }
+	end
+	function more.stopped()
+		local out = {}
+		for _, s in side.stopped do table.insert(out, `{s.what}: {s.why}`) end
+		return out
+	end
+	function more.ahead()
+		local out = {}
+		for row in side.ahead do out[row.inst.Name] = true end
+		return out
+	end
+	try.OnInvoke = function(what: string, a: any) return if more[what] then more[what](a) else nil end
+	try.Name, try.Parent = name, script.Parent
+end
 --- New code between two steps: new tables from the same instances. Nothing else is carried over, because nothing else exists.
 function Side.swap(side: any, made: any)
 	side:learn(made)

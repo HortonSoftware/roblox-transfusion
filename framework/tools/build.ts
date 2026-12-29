@@ -89,7 +89,22 @@ print("@@" .. json({ kinds = kinds, screens = code.screen_kinds(), nodes = code.
   return r.ok && at >= 0 ? JSON.parse(r.out.slice(at + 2)) as Told : `the printed game does not load:\n${r.out.trim().slice(0, 1500)}`
 }
 
-export async function build(name: string, cache: string, env: Record<string, string | undefined>): Promise<boolean> {
+/// The named checks of a game, for a copy of the place in Studio: games/GAME/checks.luau with a script for each side, the plain
+/// Workspace, and for each `-- plant NAME: "OLD" => "NEW"` in it the game's code once more with that change, as new code that
+/// comes while somebody plays.
+function checks(game: string, files: Map<string, string>, plain: string): string {
+  const file = `${game}/checks.luau`; if (!existsSync(file)) return `${file} is missing`
+  const text = read(file), code = [...files].filter(([f]) => f.startsWith("Blood/game/"))
+  files.set("Blood/Checks/init.luau", text); files.set("Blood/Plain.luau", plain)
+  for (const side of ["Client", "Server"]) for (const end of ["server.luau", "meta.json"]) files.set(`Blood/Checks/${side}.${end}`, read(`${ENGINE}/${side}.${end}`))
+  for (const [, name, old, now] of text.matchAll(/^-- plant (\w+): (".*") => (".*")$/gm)) {
+    let n = 0; for (const [f, t] of code) { const [a, b] = [JSON.parse(old), JSON.parse(now)]; n += t.split(a).length - 1; files.set(f.replace("Blood/game/", `Blood/Checks/${name}/`), t.replace(a, () => b)) }
+    if (n !== 1) return `${file}: what \`${name}\` replaces is in the printed game ${n} times`
+  }
+  return ""
+}
+
+export async function build(name: string, cache: string, with_checks: boolean): Promise<boolean> {
   const dir = `${cache}/build`, no = (why: string) => { console.log(`the build stops here, and games/${name}/.out stays as it was\n${why.trim()}`); return false }
   mkdirSync(dir, { recursive: true })
   const bad = await copy_of(name, `${dir}/copy`); if (bad) return no(bad)
@@ -113,6 +128,7 @@ export async function build(name: string, cache: string, env: Record<string, str
   for (const f of readdirSync(ENGINE)) if (/\.(luau|json)$/.test(f)) files.set(`Blood/${f}`, read(`${ENGINE}/${f}`))
   const place = place_files(game, told.nodes, told.grown ?? {}); if (place.wrong.length) return no(`what stands in games/${name}/models does not fit the code:\n  ${place.wrong.join("\n  ")}`)
   for (const [f, t] of place.files) files.set(f, t)
+  if (with_checks) { const bad = checks(game, files, place.files.get("plain.luau")!); if (bad) return no(bad) }
   for (const [f, t] of files) if (f.endsWith(".luau") && t.length > LETTERS) return no(`${f} would have ${t.length} letters, and Studio takes ${LETTERS}`)
   empty(`${dir}/out`)
   for (const [f, t] of files) { mkdirSync(dirname(`${dir}/out/${f}`), { recursive: true }); writeFileSync(`${dir}/out/${f}`, t) }

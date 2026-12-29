@@ -3,6 +3,7 @@
 // place's text. Of the Workspace there is only a plain one to try the game in, as a script for Studio's Edit mode; the real
 // one is world units, and no code stands on the same path.
 import { existsSync, readFileSync } from "node:fs"
+import { api } from "./api"
 import { here, read } from "./parts"
 
 type Val = { tag: string; value?: unknown }
@@ -49,6 +50,21 @@ function lacks(nodes: Node[], n: Node, m: Model, file: string): string[] {
   return out
 }
 
+/// Properties that do not exist, and those with the wrong kind of value: gate would refuse the whole push.
+const KIND: Record<string, string> = { string: "string", ProtectedString: "string", bool: "boolean", float: "number", double: "number", int: "number", int64: "number" }
+const classes = api()
+function odd(m: Model, at: string): string[] {
+  const out: string[] = [], props = classes.get(m.className)
+  if (!props) return [`${at}: there is no class ${m.className}`]
+  for (const [k, v] of Object.entries(m.properties ?? {})) {
+    if (k === "Tags" || k === "Source") { if (k === "Source" ? typeof v !== "string" : !Array.isArray(v)) out.push(`${at}.${k} has to be ${k === "Source" ? "a text" : "a list of names"}`); continue }
+    const want = props.find(p => p.name === k)?.type
+    if (!want) out.push(`${at}: a ${m.className} has no ${k}`)
+    else if (KIND[want] && typeof v !== KIND[want]) out.push(`${at}.${k} has to be a ${KIND[want]}, and it is ${JSON.stringify(v)}`)
+  }
+  return [...out, ...(m.children ?? []).flatMap(c => odd(c, `${at}.${c.name}`))]
+}
+
 export type Out = { files: Map<string, string>; tree: Record<string, any>; wrong: string[]; made: string[] }
 /// The files for .out, what the project file has to map, and what does not fit.
 export function place_files(game: string, nodes: Node[], grown: unknown): Out {
@@ -63,7 +79,7 @@ export function place_files(game: string, nodes: Node[], grown: unknown): Out {
       service(s.name)[n.name] = { $path: `.out/${file}` }
       if (existsSync(own)) {
         const text = readFileSync(own, "utf8")
-        try { wrong.push(...lacks(nodes, n, JSON.parse(text), `models/${file}`)) } catch (e) { wrong.push(`models/${file} is no JSON: ${e}`) }
+        try { const own = JSON.parse(text); wrong.push(...lacks(nodes, n, own, `models/${file}`), ...odd(own, `models/${file}: ${n.name}`)) } catch (e) { wrong.push(`models/${file} is no JSON: ${e}`) }
         files.set(file, text)
       } else { made.push(n.path); files.set(file, JSON.stringify(model(nodes, n), null, "\t") + "\n") }
     }

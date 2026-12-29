@@ -30,11 +30,11 @@ local function by_script(action: any)
 	local b: any = Instance.new("InputBinding")
 	b.Name, b.Type, b.Parent = "Script", Enum.InputBindingType.Scriptable, action
 end
---- Roblox's own walking.
-local function walking(player: any): any
+--- Roblox's own actions for a figure: `MoveAction`, `JumpAction`.
+local function walking(player: any, name: string?): any
 	local all = player:FindFirstChild("InputContexts")
 	local figure = all and all:FindFirstChild("CharacterContext")
-	return figure and figure:FindFirstChild("MoveAction")
+	return figure and figure:FindFirstChild(name or "MoveAction")
 end
 
 --- The server gives a player who came their actions.
@@ -50,11 +50,12 @@ function Hands.give(player: any)
 	by_script(push)
 	own.Parent = player
 	if RunService:IsStudio() then
-		-- so that a test can walk
+		-- so that a test can walk and jump
 		task.spawn(function()
 			for _ = 1, 100 do
 				local move = walking(player)
-				if move then by_script(move); return end
+				local jump = walking(player, "JumpAction")
+				if move and jump then by_script(move); by_script(jump); return end
 				task.wait(0.1)
 			end
 		end)

@@ -8,7 +8,7 @@ local Key = require(script.Parent.Key)
 local Look = require(script.Parent.Look)
 local Settings = require(script.Parent.Settings)
 
-local ON, OFF = Enum.PredictionMode.On, Enum.PredictionMode.Off
+local ON, OFF, LEFT_ALONE = Enum.PredictionMode.On, Enum.PredictionMode.Off, Enum.PredictionMode.Automatic
 
 local Device = {}
 Device.__index = Device
@@ -34,6 +34,14 @@ local function follow(side: any, player: any)
 	playing()
 end
 
+--- Set on a model alone it does nothing for the part that carries the others, so every part is told.
+local function set_mode(inst: any, part: any, mode: any)
+	RunService:SetPredictionMode(inst, mode)
+	for _, p in inst:GetDescendants() do
+		if p:IsA("BasePart") then RunService:SetPredictionMode(p, if mode == ON and p ~= part then LEFT_ALONE else mode) end
+	end
+end
+
 --- What this device works out ahead: its player, and what they sit in. Left alone, Roblox would take everything near them that
 --- moves, also the machine of somebody else. What it takes and no rule moves here jumps all the time, so everything else is
 --- only shown. With the setting `GuessNear` the few big things near the player are worked out ahead too, with their rules.
@@ -47,7 +55,7 @@ function Device.modes(device: any)
 		if row.kind.at == 0 or not row.part then continue end
 		if row.tag == "Player" then
 			local figure = row.inst.Character
-			if row ~= own and row.mode ~= figure then row.mode = figure; RunService:SetPredictionMode(figure, OFF) end
+			if row ~= own and row.mode ~= figure then row.mode = figure; set_mode(figure, nil, OFF) end
 			continue
 		end
 		local seats = row.kind.seats
@@ -58,7 +66,7 @@ function Device.modes(device: any)
 		elseif row.part.Anchored then continue
 		elseif near and at and (row.part.Position - at).Magnitude <= Settings.get("GuessWithin") and side:count(row.tag) <= few then want = ON end
 		side.near[row] = if want == ON then true else nil
-		if row.mode ~= want then row.mode = want; RunService:SetPredictionMode(row.inst, want) end
+		if row.mode ~= want or row.mode_of ~= row.part then row.mode, row.mode_of = want, row.part; set_mode(row.inst, row.part, want) end
 	end
 end
 
@@ -70,6 +78,7 @@ function Device.start(device: any)
 	Players.PlayerAdded:Connect(function(player) follow(side, player) end)
 	Players.PlayerRemoving:Connect(function(player) side:leave(player) end)
 	for _, player in Players:GetPlayers() do follow(side, player) end
+	if RunService:IsStudio() then side:for_tests("TryHere", {}) end
 end
 function Device.frame(device: any)
 	local side = device.side

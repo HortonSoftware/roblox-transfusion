@@ -1,6 +1,6 @@
 --!strict
--- The numbers of the engine's side, all in one place. While a game runs, an attribute with the same name on this module goes
--- before the number here, so that something can be tried without a build.
+-- The numbers of the engine's side, all in one place. While a game runs, an attribute with the same name on
+-- `ReplicatedStorage.Blood` goes before the number here, so that something can be tried without a build.
 local Settings = {
 	--- Steps a second. Roblox knows 60, 30, 15, 10, 5 and 1.
 	StepsASecond = 60,
@@ -23,7 +23,7 @@ local Settings = {
 
 return {
 	get = function(name: string): any
-		local tried = script:GetAttribute(name)
+		local tried = (script.Parent :: any):GetAttribute(name)
 		return if tried ~= nil then tried else (Settings :: any)[name]
 	end,
 }

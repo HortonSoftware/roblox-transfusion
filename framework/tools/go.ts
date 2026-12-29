@@ -8,6 +8,7 @@
 //   diff gym OLD          plays all tests on two versions of the game, and says where and why they begin to differ; OLD is another folder of this repo
 //   release gym           writes down what saves look like from now on, in saves.lock; a test run refuses what would lose any of it
 //   build gym             writes games/gym/.out, a project that gate delivers into Studio
+//   build gym checks      the same with games/gym/checks.luau in it, for a copy of the place: named checks while it plays
 //   check framework, quick framework ["words"]   the framework by itself, with its own tests
 // What is made on the way stands in .cache/games/GAME.
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
@@ -80,7 +81,7 @@ function blamer(s: Side) { const lines = readFileSync(`${s.dir}/played.luau`, "u
 const indent = (t: string, by: string) => t.split("\n").join(`\n${by}`)
 
 if (what === "list") { console.log(await weave(game, ["list"])); done(0) }
-if (what === "build") { const { build } = await import("./build"); console.log(await weave(game)); done(await build(name, cache, env) ? 0 : 1) }
+if (what === "build") { const { build } = await import("./build"); console.log(await weave(game)); done(await build(name, cache, words === "checks") ? 0 : 1) }
 if (!itself) console.log(await weave(game))
 if (what === "check") { const r = await check(); console.log(r.out.trim()); done(r.ok ? 0 : 1) }
 if (what === "quick") { const r = await run([blood, "test", "--engine", clang ? "native" : "vm", ...(words ? ["-k", words] : []), at], workspace_of(name, cache)); console.log(r.out.trim().replace(/^query-v2.*\n/, "").replace(/ \(depth \d+, \w+\) \w+$/gm, "")); done(r.ok ? 0 : 1) }

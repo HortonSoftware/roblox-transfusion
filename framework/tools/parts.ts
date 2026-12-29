@@ -14,7 +14,7 @@ export const games = () => readdirSync(`${root}/games`).filter(g => existsSync(`
 export function env_for(cache: string) {
   for (const d of ["home", "tmp"]) mkdirSync(`${cache}/${d}`, { recursive: true })
   // Blood refuses a cache of its own inside a git checkout, but not one that is there because the app data are
-  const env: Record<string, string | undefined> = { ...process.env, BLOOD_CACHE_DIR: undefined, LOCALAPPDATA: win(`${cache}/home`), BLOOD_JOBS: "4", BLOOD_TOOLCHAIN: "local", BLOOD_OFFLINE: "1", NO_COLOR: "1", TMP: win(`${cache}/tmp`), TEMP: win(`${cache}/tmp`) }
+  const env: Record<string, string | undefined> = { ...process.env, BLOOD_CACHE_DIR: undefined, LOCALAPPDATA: win(`${cache}/home`), BLOOD_JOBS: process.env.BLOOD_JOBS ?? "4", BLOOD_TOOLCHAIN: "local", BLOOD_OFFLINE: "1", NO_COLOR: "1", TMP: win(`${cache}/tmp`), TEMP: win(`${cache}/tmp`) }
   // Blood builds a program of its own for `quick`, and needs a clang for it: the one on the PATH, or zig's through the forwarders in tools/shim
   const vs = "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC", shim = existsSync(`${tools}/shim/clang.exe`) && !process.env.BLOOD_CC && !Bun.which("clang")
   if (shim) Object.assign(env, { BLOOD_CC: win(`${tools}/shim/clang.exe`), PATH: `${win(`${tools}/shim`)};${process.env.PATH}`, ZIG_GLOBAL_CACHE_DIR: win(`${cache}/zig`), ZIG_LOCAL_CACHE_DIR: win(`${cache}/zig`), ...(existsSync(vs) ? { VCToolsInstallDir: win(`${vs}/${readdirSync(vs).at(-1)}/`) } : {}) })
