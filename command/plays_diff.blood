@@ -6,7 +6,8 @@ pub fn diff(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop } {
     try { compared(g, other)? } catch { Over { said } => last_words(said), _ => ? }
 }
 
-/// Where a play first goes another way: after so many steps, in this value of this thing, and what that is there. Without a key the thing came or went.
+/// Where a play first goes another way: after so many steps, in the value `key` of the thing at `path`, and `how` that is there. Without a key the
+/// thing itself came or went.
 priv struct Fork { play: u64, step: u64, path: str, key: str, how: str }
 
 priv fn compared(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop, Over } {
@@ -53,8 +54,9 @@ priv fn all_told(side: str, plays: Vec<Play>) fails { Over } {
     for p in plays {
         let (n, stage) = p.told ?? (0, true)
         if p.told.is_some() && n == p.lines.len() && !(stage && n == 0) { continue }
+        let lines = "${p.lines.len()} lines of ${if p.told.is_some() { "$n" } else { "?" }}"
         let why = if p.err.is_empty() || p.err[0] == "" { "" } else { ": ${p.err[0]}" }
-        fail Over { said: "$side: \"${p.name}\", seed ${p.seed}, was not written down (${p.lines.len()} lines of ${if p.told.is_some() { "$n" } else { "?" }})$why" }
+        fail Over { said: "$side: \"${p.name}\", seed ${p.seed}, was not written down ($lines)$why" }
     }
 }
 /// Every name once, in the order in which they came.
@@ -86,7 +88,8 @@ priv fn fork_of(was: Play, is_now: Play, play: u64) -> Option<Fork> {
 priv fn step_of(lines: Vec<str>, at: u64) -> u64 { if at < lines.len() { std.num.parse_u64(lines[at].split("\t")[0]) ?? 0 } else { std.u64.MAX } }
 priv fn seconds(steps: u64) -> str { std.text.fmt_f64_fixed(steps.to_f64() / 20.0, 2) }
 
-/// All plays that first go another way in the same value: the one that does so most quickly, with the reasons on both sides, and the names of the others.
+/// All plays that first go another way in the same value: the one that does so most quickly, with the reasons on both sides, then the names of the
+/// others.
 priv fn show(g: Game, sides: [Side], new: Vec<Play>, value: str, forks: Vec<Fork>) needs { sys.Here } fails { sys.Stop, Over } {
     let all = forks.clone()
     all.sort_by { a, b => a.step.cmp(b.step) }
