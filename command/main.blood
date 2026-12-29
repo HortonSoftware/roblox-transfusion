@@ -53,6 +53,7 @@ fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
         more = name
         name = w.games()[0].clone()
     }
+    if what == "test" { plays.none_played()? }
     if what == "" || !KNOWN.contains(" $what ") || !(itself || w.games().contains(name)) {
         std.sys.Stdio.eprintln("${USAGE.trim()}\nthe games are: ${std.text.join(w.games(), ", ")}")
         return 2

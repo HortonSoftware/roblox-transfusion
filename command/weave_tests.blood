@@ -56,6 +56,32 @@ test "weave: a function around each function hands it what its head asks for" {
         assert says.len() == 1 && says[0].text == "It is lit" && says[0].at == "lamp.blood:11"
     }
 }
+test "weave: what gate wrote of the place is a text that the tests can read" {
+    provide { std.sys.MemFs } {
+        folder("")?
+        let _ = weave("root", "game", [])?
+        assert !sys.is_there("game/placed_tests.blood")
+        let _ = sys.write("game/place.txt", "Workspace\n  Board Part\n    Sign TextLabel :Text=\"5$$, a \\q and a \\l\"\n")?
+        let _ = weave("root", "game", [])?
+        let page = "namespace play\n\npub const PLACED: str = \"\"\"\nWorkspace\n  Board Part\n    Sign TextLabel :Text=\"5$$$$, a \\\\q and a \\\\l\"\n\"\"\"\n"
+        assert sys.read("game/placed_tests.blood")?.ends_with(page)
+        sys.remove("game/place.txt")?
+        let _ = weave("root", "game", [])?
+        assert !sys.is_there("game/placed_tests.blood")
+    }
+}
+test "weave: a scene that only gate has written down has its place" {
+    provide { std.sys.MemFs } {
+        let _ = takes(DOORS, HAS_KEYS, "")?
+        sys.remove("game/places_tests.blood")?
+        assert (try weave("root", "game", ["lib/doors"])).is_err()
+        let _ = sys.write("game/place.txt", "Workspace\n  Knock Configuration #Scene\n")?
+        let _ = weave("root", "game", ["lib/doors"])?
+        let _ = sys.write("game/place.txt", "Workspace\n  Knock Configuration #Scene\n  Nobody Configuration #Scene\n")?
+        let .Err(sys.Stop { why }) = try weave("root", "game", ["lib/doors"]) else { return std.test.fail_msg("a scene that the code does not have") }
+        assert why.contains("place.txt:3")
+    }
+}
 test "weave: until a player has a figure, their humanoid is as Roblox makes one" {
     provide { std.sys.MemFs } {
         folder("pub fn legs(mut p: Person, _: Step) { p.humanoid.walk_speed = if p.humanoid.health > 0.0 { 9.0 } else { 0.0 } }\n")?

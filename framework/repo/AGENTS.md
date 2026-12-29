@@ -16,6 +16,7 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
 | in Roblox | `blood run -- build`, then gate, into a copy of a place (`lib/GUIDE.md`, "Into Roblox"; gate has a skill, `roblox-gate`) |
 
 - A test shows what the game decides. How it looks, sounds and feels you know only when you have seen it in the copy.
-- Written by the build, never by hand: `games/*/build.blood`, `games/*/.out`, `.cache`, `lib/from.txt`.
+- Written by the build, never by hand: `games/*/build.blood`, `games/*/placed_tests.blood`, `games/*/.out`, `.cache`, `lib/from.txt`. And
+  by gate: `games/*/place.txt`.
 - `lib` came from other repos. It may be changed here: a newer version is joined with the changes. Commit a change there before you
   `take` a newer version, so that nothing of it can get lost.

@@ -132,9 +132,13 @@ namespace deliver
 test "the game goes on after a mistake, and the rest of its Luau stays as it was printed" {
     let head = "local own = {}\nfunction own.mistake_in(name, f)\n"
     let .Some(held) = holding("$head\tif x then\n\t\tf()\n\tend\n\treturn \"\"\nend\nreturn own\n") else { return std.test.fail_msg("it is not held") }
-    assert held.starts_with("$head\t-- the profiler") && held.contains("\n\tlocal fine, why = xpcall(f,")
-    assert held.ends_with("else why\nend\nreturn own\n")
+    assert held.text.starts_with("$head\t-- the profiler") && held.text.contains("\n\tlocal fine, why = xpcall(f,")
+    assert held.text.ends_with("else why\nend\nreturn own\n") && held.first == 3 && held.was == 4 && held.now == 5
     assert holding("local function mistake(f)\n\tf()\nend\n").is_none()
+}
+test "the lines behind it still lead back to their lines of Blood" {
+    let map = "# place/past.blood\n2 40\n4 42\n6 44\n7 50\n# game/door.blood\n9 3\n"
+    assert moved_map(map, Held { text: "", first: 3, was: 4, now: 5 }) == "# place/past.blood\n2 40\n8 50\n# game/door.blood\n10 3\n"
 }
 test "letters are counted as Studio counts them" {
     assert letters("lamp") == 4 && letters("Grüße") == 5 && letters("日本") == 2 && letters("🙂") == 2

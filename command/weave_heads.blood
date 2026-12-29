@@ -16,7 +16,7 @@ fn pages_of(folder: str, of: str) -> Vec<Page> needs { std.sys.Fs } fails { sys.
 /// The code itself, and not its tests or what the build writes.
 fn Page.is_code(p: Page) -> bool {
     let file = std.path.file_name(p.name) ?? p.name.clone()
-    !file.ends_with("_tests.blood") && file != "package.blood" && file != "build.blood"
+    file.ends_with(".blood") && !file.ends_with("_tests.blood") && file != "package.blood" && file != "build.blood"
 }
 /// The tool that a file belongs to, `doors` for `lib/doors/doors.blood`; nothing for a file of the game.
 fn tool_of(file: str) -> Option<str> {
