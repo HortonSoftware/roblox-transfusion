@@ -92,6 +92,13 @@ test "a class of Roblox is a group of properties on the child with the field's n
     assert keys[4].class == "SpotLight" && keys[8].class == "HingeConstraint" && Wagon.blank().front.brightness == 1.0
 }
 
+@derive(Thing) pub struct Banner { body: Body, what_stands_on_it_in_golden_letters: try_tool.Motto }
+
+test "a field and its group together may have a name of fifty letters" {
+    assert too_long(kind_of<Anvil>("anvils", false)).is_none()
+    assert too_long(kind_of<Banner>("banners", false)) is .Some(why) && why.starts_with("Banner: the name `WhatStandsOnItInGoldenLettersAndWhoever")
+}
+
 @derive(Thing) pub struct Hatch { body: Body, @Thing(optional: true) prompt: Prompt, lamp: Lamp }
 
 test "a prompt may be missing where its field says so, and a lamp may not" {
@@ -106,3 +113,4 @@ test "a prompt may be missing where its field says so, and a lamp may not" {
 namespace try_tool
 
 @derive(Cell) pub struct Ring { tried: u32 }
+@derive(Cell) pub struct Motto { and_whoever_wrote_it_long_ago: u32 }

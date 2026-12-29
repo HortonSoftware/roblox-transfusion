@@ -189,6 +189,16 @@ priv fn not_ahead(k: Kind) -> Option<str> {
     .None
 }
 
+/// A field and what is in its group make one name, `KeysTried`, and Roblox does not send an attribute whose name is too long.
+fn too_long(k: Kind) -> Option<str> {
+    for key in k.keys {
+        if key.name.len() <= LETTERS || key.name.contains(":") || key.long { continue }
+        let why = "the name `${key.name}` has over $LETTERS letters, and Roblox would not send it"
+        return .Some("${k.tag}: $why; give `${key.field}` shorter words")
+    }
+    .None
+}
+
 /// Two groups of the same type in one thing, say: the second would write over the first.
 fn same_key_twice(k: Kind, mut out: Vec<str>) {
     for i in 0..k.keys.len() { for j in 0..i {
@@ -405,6 +415,7 @@ pub fn misfits<G: Place + Game>(text: str) -> Vec<str> {
     for k in kinds {
         if too_heavy(k) is .Some(why) { out.push(move why) }
         if not_ahead(k) is .Some(why) { out.push(move why) }
+        if too_long(k) is .Some(why) { out.push(move why) }
         same_key_twice(k, mut out)
         let found = nodes.count({ n => n.tags.contains(k.tag) })
         if k.one && found > 1 { out.push("$found instances have the tag `${k.tag}`; there can be one") }
