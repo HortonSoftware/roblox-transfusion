@@ -572,15 +572,16 @@ fn Page.run_for(mut o: Page, p: tree.Program, mut s: Shop, source: tree.Source, 
                 // What the turn does may change which list this path leads to.
                 if at.contains("[") || at.contains("(") { at = o.fresh("list"); o.say("local $at = ${all.text}") }
                 let i = o.fresh("i")
-                if slot is .Some(mine) && ends_early(d, body) {
+                if ends_early(d, body) {
                     o.say("for $i in $at do")
-                    o.frame.names.insert(mine, atom("$at[$i]"))
+                    name = "$at[$i]"
+                    if slot is .Some(mine) { o.frame.names.insert(mine, atom(name)) }
                 } else {
                     o.say("for $i, $name in $at do")
                     again = .Some("$at[$i] = $name")
                 }
             } else { o.say("for _, $name in ${all.text} do") }
-            if slot is .None && name != "_" { o.unpack(p, mut s, pat, name, item) }
+            if slot is .None && name != "_" { o.unpack(p, mut s, pat, name, item, mode is .Mut) }
         }
         .Pull { from, next } => {
             // Asking `next(state)` until it answers nil is what Luau's own `for` does.
@@ -597,7 +598,7 @@ fn Page.run_for(mut o: Page, p: tree.Program, mut s: Shop, source: tree.Source, 
             let mine = o.own(p, mut s, from, state, .None)
             let name = if slot is .Some(at) { o.new_local(p, at) } else if d.pats[pat.to_u64()].node is .Any { "_" } else { o.fresh("item") }
             o.say("for $name in ${halves[0]}, ${mine.text} do")
-            if slot is .None && name != "_" { o.unpack(p, mut s, pat, name, item) }
+            if slot is .None && name != "_" { o.unpack(p, mut s, pat, name, item, false) }
         }
     }
     let kept = o.open()
@@ -634,10 +635,16 @@ fn ends_early(d: tree.Def, e: u32) -> bool {
     false
 }
 
-/// Takes the item of a loop apart, inside its body.
-fn Page.unpack(mut o: Page, p: tree.Program, mut s: Shop, pat: u32, name: str, item: u32) {
+/// Takes the item of a loop apart, inside its body. Where the item is lent to be changed (`mut`), a name stands for its part.
+fn Page.unpack(mut o: Page, p: tree.Program, mut s: Shop, pat: u32, name: str, item: u32, lent: bool) {
     let f = Fit {}
     o.fit(p, mut s, pat, atom(name), item, .None, mut f)
+    if lent {
+        // An enum's table is never changed in place: others may hold it too.
+        if !f.is_open() { s.gap("an enum taken apart to be changed") }
+        o.lend(f.binds)
+        return
+    }
     o.depth += 1
     o.take(p, mut s, move f.binds)
     o.depth -= 1

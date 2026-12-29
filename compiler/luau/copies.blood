@@ -9,6 +9,8 @@ namespace luau
 /// Stand for lists and tuples among the structs a function changes.
 const LISTS: u32 = 4294967294
 const TUPLES: u32 = 4294967293
+/// Stands for whatever a function that leaves a type open is asked for: `fn put<T>(mut at: T, v: T) { at = v }`.
+const ASKED: u32 = 4294967292
 
 /// The table that `place` is a part of, and that changes when the place gets a new value: a struct's, a list or a tuple.
 fn holder(p: tree.Program, d: tree.Def, place: u32, s: Shop) -> Option<u32> {
@@ -28,14 +30,9 @@ fn holder(p: tree.Program, d: tree.Def, place: u32, s: Shop) -> Option<u32> {
 /// What an assignment to `place` changes in place: a struct's table, a list or a tuple.
 fn changed_by(p: tree.Program, d: tree.Def, place: u32, s: Shop) -> Option<u32> {
     match d.exprs[place.to_u64()].node {
-        .Field { .. } | .Item { .. } => holder(p, d, place, s)
         // A whole new value for something the caller lent goes into the caller's own table.
-        .Local { slot } if lent_to_change(d).contains(slot) => match s.types.at(d.exprs[place.to_u64()].ty) {
-            .Named { def, .. } => .Some(def)
-            .List { .. } => .Some(LISTS)
-            _ => .None
-        }
-        _ => .None
+        .Local { slot } if lent_to_change(d).contains(slot) => s.table_of(d.exprs[place.to_u64()].ty)
+        _ => holder(p, d, place, s)
     }
 }
 
@@ -58,12 +55,25 @@ fn lent_to_change(d: tree.Def) -> Vec<u32> {
     out
 }
 
+/// Adds what the body of `def` changes in place when it is called with these types and arguments.
+fn Shop.inside_of(s: Shop, d: tree.Def, def: u32, types: [u32], args: [tree.Arg], mut all: Set<u32>) {
+    let .Some(rows) = s.writes.get_view(def) else { return }
+    for r in rows.items_view() { if r != ASKED { let _ = all.insert(r) } }
+    if !rows.contains(ASKED) { return }
+    // What it changes of a type that it leaves open is what this call asks it for.
+    for t in types { if s.table_of(t) is .Some(x) { let _ = all.insert(x) } }
+    for a in args {
+        if !(a.mode is .Mut) { continue }
+        if s.types.get(d.exprs[a.value.to_u64()].ty) is .Named { args: held, .. } { for t in held { if s.table_of(t) is .Some(x) { let _ = all.insert(x) } } }
+    }
+}
+
 /// The tables a call may change in place.
-fn Shop.reaches(s: Shop, p: tree.Program, d: tree.Def, callee: tree.Callee, args: [tree.Arg]) -> Set<u32> {
+fn Shop.reaches(s: Shop, p: tree.Program, d: tree.Def, callee: tree.Callee, types: [u32], args: [tree.Arg]) -> Set<u32> {
     let all: Set<u32> = Set.new()
     match callee {
         .Def { def } => {
-            if s.writes.get_view(def) is .Some(rows) { for r in rows.items_view() { let _ = all.insert(r) } }
+            s.inside_of(d, def, types, args, mut all)
             // What is swapped for Luau has no body to look into.
             if p.defs[def.to_u64()].item is .Opaque { .. } { for a in args { if a.mode is .Mut && s.table_of(d.exprs[a.value.to_u64()].ty) is .Some(t) { let _ = all.insert(t) } } }
             // A function for any type does not say which table it is lent: this call does.
@@ -77,12 +87,12 @@ fn Shop.reaches(s: Shop, p: tree.Program, d: tree.Def, callee: tree.Callee, args
         .Builtin { .. } => { for a in args { if a.mode is .Mut && s.table_of(d.exprs[a.value.to_u64()].ty) is .Some(t) { let _ = all.insert(t) } } }
         .Service { service, .. } => {
             for i in 0..p.defs.len() {
-                if p.defs[i].item is .Layer { services, .. } && services.contains(service) { if s.writes.get_view(i.to_u32()) is .Some(rows) { for r in rows.items_view() { let _ = all.insert(r) } } }
+                if p.defs[i].item is .Layer { services, .. } && services.contains(service) { s.inside_of(d, i.to_u32(), types, args, mut all) }
             }
         }
         .Method { of, .. } => {
             for i in 0..p.defs.len() {
-                if p.defs[i].item is .Impl { of: t, .. } && t == of { if s.writes.get_view(i.to_u32()) is .Some(rows) { for r in rows.items_view() { let _ = all.insert(r) } } }
+                if p.defs[i].item is .Impl { of: t, .. } && t == of { s.inside_of(d, i.to_u32(), types, args, mut all) }
             }
         }
         // A closure from the caller. The caller counts what it does; in here it may be anything.
@@ -94,15 +104,27 @@ fn Shop.reaches(s: Shop, p: tree.Program, d: tree.Def, callee: tree.Callee, args
     all
 }
 
-/// Whether a loop over `mut` items puts each one back in its list, because it is no table that changes where it is.
-fn Shop.puts_back(mut s: Shop, p: tree.Program, d: tree.Def, list: u32) -> bool {
+/// The tables that a loop over `mut` items changes by itself: the list, when an item is no table and goes back into its
+/// place, and what the pattern takes apart, because each of its names stands for a part.
+fn Shop.turned(mut s: Shop, p: tree.Program, d: tree.Def, list: u32, pat: u32) -> Vec<u32> {
+    let out: Vec<u32> = []
     let held = s.types.get(d.exprs[list.to_u64()].ty)
-    if held is .List { item } { s.comes_back(p, item) } else { true }
+    if held is .List { item } { if s.comes_back(p, item) { out.push(LISTS) } } else { out.push(LISTS) }
+    apart(d, pat, mut out)
+    out
+}
+
+fn apart(d: tree.Def, pat: u32, mut out: Vec<u32>) {
+    match d.pats[pat.to_u64()].node {
+        .Tuple { items } => { out.push(TUPLES); for i in items { apart(d, i, mut out) } }
+        .Struct { def, fields } => { out.push(def); for f in fields { apart(d, f.pat, mut out) } }
+        _ => {}
+    }
 }
 
 /// Which kind of table a type is, for the record of what is changed in place.
 fn Shop.table_of(s: Shop, ty: u32) -> Option<u32> {
-    match s.types.at(ty) { .List { .. } => .Some(LISTS), .Tuple { .. } => .Some(TUPLES), .Named { def, .. } => .Some(def), _ => .None }
+    match s.types.at(ty) { .List { .. } => .Some(LISTS), .Tuple { .. } => .Some(TUPLES), .Named { def, .. } => .Some(def), .Param { .. } => .Some(ASKED), _ => .None }
 }
 
 /// Finds out, before anything is printed, which tables are changed in place and by whom.
@@ -112,7 +134,7 @@ pub fn Shop.survey(mut s: Shop, p: tree.Program) {
         let mine: Set<u32> = Set.new()
         for x in d.exprs {
             if x.node is .Assign { place, .. } { if changed_by(p, d, place, s) is .Some(t) { let _ = mine.insert(t) } }
-            if x.node is .For { source: .Each { mode: .Mut, list }, .. } { if s.puts_back(p, d, list) { let _ = mine.insert(LISTS) } }
+            if x.node is .For { source: .Each { mode: .Mut, list }, pat, .. } { for t in s.turned(p, d, list, pat) { let _ = mine.insert(t) } }
         }
         s.writes.insert(i.to_u32(), mine)
     }
@@ -123,13 +145,13 @@ pub fn Shop.survey(mut s: Shop, p: tree.Program) {
             let mine = s.writes.lookup(i.to_u32()) ?? Set.new()
             let before = mine.len()
             for x in p.defs[i].exprs {
-                if x.node is .Call { callee, args, .. } { let theirs = s.reaches(p, p.defs[i], callee, args); for t in theirs.items_view() { let _ = mine.insert(t) } }
+                if x.node is .Call { callee, types, args, .. } { let theirs = s.reaches(p, p.defs[i], callee, types, args); for t in theirs.items_view() { let _ = mine.insert(t) } }
             }
             if mine.len() > before { more = true; s.writes.insert(i.to_u32(), mine) }
         }
     }
     let all: Set<u32> = Set.new()
-    for i in 0..p.defs.len() { if s.writes.get_view(i.to_u32()) is .Some(rows) { for r in rows.items_view() { let _ = all.insert(r) } } }
+    for i in 0..p.defs.len() { if s.writes.get_view(i.to_u32()) is .Some(rows) { for r in rows.items_view() { if r != ASKED { let _ = all.insert(r) } } } }
     s.changed = all
     s.errors(p)
     s.find_slow(p)
@@ -303,11 +325,12 @@ fn Page.stays(o: Page, p: tree.Program, mut s: Shop, slot: u32, ty: u32, from: u
     for a in c.acts {
         if a.mark.when <= from || a.mark.when > until { continue }
         match d.exprs[a.node.to_u64()].node {
-            .Assign { place, .. } => if changed_by(p, d, place, s) is .Some(t) && inside.contains(t) { return false }
-            .For { source: .Each { list, .. }, .. } => if inside.contains(LISTS) && s.puts_back(p, d, list) { return false }
-            .Call { callee, args, .. } => {
-                let all = if o.waits(p, s, callee) { s.changed.clone() } else { s.reaches(p, d, callee, args) }
-                for t in all.items_view() { if inside.contains(t) { return false } }
+            // In a function that leaves a type open, that type may be any of these.
+            .Assign { place, .. } => if changed_by(p, d, place, s) is .Some(t) && (t == ASKED || inside.contains(t)) { return false }
+            .For { source: .Each { list, .. }, pat, .. } => { for t in s.turned(p, d, list, pat) { if inside.contains(t) { return false } } }
+            .Call { callee, types, args, .. } => {
+                let all = if o.waits(p, s, callee) { s.changed.clone() } else { s.reaches(p, d, callee, types, args) }
+                for t in all.items_view() { if t == ASKED || inside.contains(t) { return false } }
             }
             // Others run while this waits.
             _ => { for t in s.changed.items_view() { if inside.contains(t) { return false } } }

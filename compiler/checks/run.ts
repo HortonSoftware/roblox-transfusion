@@ -3,7 +3,8 @@
 // hard/: 104 functions chosen to hurt a printer.
 // unseen/: 81 everyday functions by three writers who were told neither what they are for nor what the printer gets wrong. Do not mend the
 //   printer on them and count them again: write new ones, let answers.ts write Blood's answers, and use judge.ts.
-// lent/: 11 changes that reach a table only through a value that was lent and came back.
+// lent/, taken/: 20 changes that reach a table in a roundabout way: through a value that was lent and came back, through the parts of
+//   something taken apart, or in a function that leaves a type open.
 // refused/: what blood2luau.ts has to refuse, with the line and the exit code.
 // Exit code 0 when nothing is wrong but what KNOWN names.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -44,16 +45,16 @@ const one = async (j: Job) => {
   if (all || how !== "refused in words") told.push(`    ${j.unit}.${j.name}: ${how}${how === "refused in words" ? "" : `\n        Blood ${j.want.slice(0, 200)}\n        Luau  ${got.split("\n")[0].slice(0, 200)}`}${gaps.length ? `\n        ${gaps[0].slice(0, 240)}` : ""}`)
 }
 let next = 0
-await Promise.all(Array.from({ length: 6 }, async () => { while (next < jobs.length) await one(jobs[next++]) }))
+await Promise.all(Array.from({ length: 4 }, async () => { while (next < jobs.length) await one(jobs[next++]) }))
 for (const [what, count] of Object.entries(tally)) console.log(`${what}: ${Object.entries(count).sort((a, b) => b[1] - a[1]).map(([how, n]) => `${n} ${how}`).join(", ")}`)
 if (told.length) console.log(told.sort().join("\n"))
 
 for (const [set, what, units] of [
   ["hard", "functions chosen to hurt it", ["forms", "copies", "moved", "again", "loops", "tries", "saves", "odd", "muts"]],
   ["unseen", "everyday functions written by three who never saw the printer", ["things", "flow", "values"]],
-  ["lent", "changes of something lent", ["lent"]],
+  ["lent", "changes of something lent", ["lent", "taken"]],
 ] as const) {
-  const rows = (await Promise.all(units.map(u => judge(set === "lent" ? `${checks}/lent` : `${checks}/${set}/${u}`, tools)))).flat()
+  const rows = (await Promise.all(units.map(u => judge(set === "lent" ? `${checks}/${u}` : `${checks}/${set}/${u}`, tools)))).flat()
   tell(what, rows, all)
   bad += rows.filter(r => (r.how === "WRONG" || r.how === "not loaded") && !KNOWN.has(r.name)).length
 }
@@ -72,7 +73,12 @@ expect("--allow-gaps", some.code === 0 && some.wrote === "refused.luau refused.m
 writeFileSync(`${to}/gone.luau`, "-- Written by the Blood back end from gone.blood."); writeFileSync(`${to}/mine.luau`, "return 1")
 const again = await command("refused.fine")
 expect("a second run into the same folder", again.code === 0 && again.wrote === "mine.luau refused.luau refused.map rt.luau", again)
+// --names: a tool puts another function in the place of one, and the program uses it.
+const named = `${cache}/checks/named`, gave = await run(["bun", `${here}/blood2luau.ts`, `${checks}/lent`, named, "--names", "--tools", tools, "lent.a2_number_lent"], cache)
+if (gave.code === 0) writeFileSync(`${named}/run.luau`, `local names = require("./names")\nlocal less, lent = names["lent.less"][1], names["lent.a2_number_lent"][1]\nless[1][less[2]] = function(n) return n end\nprint(lent[1][lent[2]]())`)
+const said = gave.code === 0 ? (await run([luau, "run.luau"], named)).text : gave.text
+expect("--names", said.trim() === "Mech { hp: 10, name: m } Mech { hp: 10, name: m }", { code: gave.code, text: said, wrote: "" })
 bad += faults.length
-console.log(`5 calls of the command: ${5 - faults.length} do what README.md says${faults.length ? `\n${faults.join("\n")}` : ""}`)
+console.log(`6 calls of the command: ${6 - faults.length} do what README.md says${faults.length ? `\n${faults.join("\n")}` : ""}`)
 console.log(`${bad ? `${bad} wrong` : "nothing wrong but what is known"} (${((performance.now() - from) / 1000).toFixed(0)} s)`)
 process.exit(bad ? 1 : 0)

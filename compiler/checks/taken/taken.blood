@@ -1,0 +1,39 @@
+/// Something lent is taken apart, given a whole new value, or changed by a function that leaves its type open. Each struct is changed
+/// in that way only, in the whole file.
+namespace taken
+
+fn less(mut n: u32) { n -= 3 }
+
+pub fn a1_tuple_items() -> str { let xs: [(u32, u32); 2] = [(1, 2), (3, 4)]; let was = xs; for (a, b) in mut xs { a += 10; b += 20 }; "${was[0].0} ${was[1].1} ${xs[0].0} ${xs[1].1}" }
+
+@derive(Copy, Show)
+struct Cell { heat: u32 = 6, at: u32 = 0 }
+pub fn a2_struct_in_an_item() -> str { let xs: [(u32, Cell); 1] = [(1, Cell {})]; let was = xs[0].1; for (a, b) in mut xs { a = 0; b.heat = 1 }; "$was ${xs[0].0} ${xs[0].1}" }
+
+@derive(Copy, Show)
+struct Lamp { heat: u32 = 6, at: u32 = 0 }
+pub fn a3_struct_items() -> str { let xs: Vec<Lamp> = [Lamp {}, Lamp { heat: 2 }]; let was = xs[0]; for Lamp { heat, .. } in mut xs { heat += 1 }; "$was ${xs[0]} ${xs[1]}" }
+
+pub fn a4_part_lent_on() -> str { let xs: Vec<(u32, str)> = [(8, "a"), (9, "b")]; for (n, name) in mut xs { less(mut n); name.push("!") }; "${xs[0].0} ${xs[0].1} ${xs[1].0} ${xs[1].1}" }
+
+pub fn a5_turn_cut_short() -> str { let xs: Vec<(u32, u32)> = [(1, 2), (3, 4), (5, 6)]; for (a, b) in mut xs { a += 10; if a > 12 { continue }; b = 0 }; "${xs[0].0} ${xs[0].1} ${xs[1].0} ${xs[1].1} ${xs[2].1}" }
+
+struct Only { n: u32 }
+pub fn a6_struct_of_one_field() -> str { let xs: Vec<Only> = [Only { n: 1 }, Only { n: 5 }]; for Only { n } in mut xs { n += 1; if n > 3 { continue }; n += 10 }; "${xs[0].n} ${xs[1].n}" }
+
+fn reset(mut t: (i32, i32)) { t = (0, 0) }
+pub fn a7_whole_tuple() -> str { let a = (5i32, 2i32); let was = a; reset(mut a); "${was.0} ${a.0}" }
+
+fn swap_in<T: Copy>(mut at: T, move v: T) -> T { let was = at; at = v; was }
+@derive(Copy, Show)
+struct Spot { x: u32, y: u32 = 0 }
+pub fn a8_type_left_open() -> str { let here = Spot { x: 1 }; let was = swap_in(mut here, Spot { x: 2 }); "$was $here" }
+
+struct Held<T> { inner: T, n: u32 = 0 }
+fn set<T: Copy>(mut at: T, move v: T) { at = v }
+fn Held.put<T: Copy>(mut h: Held<T>, move v: T) { set(mut h.inner, move v) }
+@derive(Copy, Show)
+struct Mark { x: u32, y: u32 = 0 }
+pub fn a9_left_open_inside() -> str { let h = Held { inner: Mark { x: 1 } }; let was = h.inner; h.put(Mark { x: 7 }); "$was ${h.inner}" }
+
+test "all" { assert "${a1_tuple_items()}; ${a2_struct_in_an_item()}; ${a3_struct_items()}; ${a4_part_lent_on()}; ${a5_turn_cut_short()}; ${a6_struct_of_one_field()}; ${a7_whole_tuple()}; ${a8_type_left_open()}; ${a9_left_open_inside()}" == "1 4 11 24; Cell { heat: 6, at: 0 } 0 Cell { heat: 1, at: 0 }; Lamp { heat: 6, at: 0 } Lamp { heat: 7, at: 0 } Lamp { heat: 3, at: 0 }; 5 a! 6 b!; 11 0 13 4 6; 12 6; 5 0; Spot { x: 1, y: 0 } Spot { x: 2, y: 0 }; Mark { x: 1, y: 0 } Mark { x: 7, y: 0 }" }

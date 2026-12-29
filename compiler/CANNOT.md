@@ -29,6 +29,10 @@ With it, the rest is printed, and such a function stops with `not printed from B
 - `min`, `max` and `clamp` of a struct, tuple or enum that holds a float. Compare what counts, or write the `if`.
 - `sort_unstable_by`: Blood does not say how equal items end up. Write `sort_by`.
 - `Box.set` and `Box.take`. Put the value in a struct, and change that.
+- A few small functions of the library that lead to raw memory: `text.find_from(word, at)` (cut the text first), `parse_u64_radix`, `fmt_f64_sci`,
+  `std.text.byte(text, i)` (write `text.byte(i)`), and `popcount` of a u8 or u16 (make it a u32 first).
+- An enum taken apart by a loop that changes its items (`for Only { n } in mut all` prints when `Only` is a struct). Give the item a new value.
+- A very long function. Luau allows a function 200 names at a time and does not load the file otherwise: cut it in two. `--allow-gaps` does not help here.
 - The other containers: `VecDeque`, `BinaryHeap`, `OrderedMap`, `BTreeMap`, `BTreeSet`, `BitSet`, `BitMatrix`, `IdSet`, `Worklist`, and parts of `Flags`.
   Use `Vec`, `Map` and `Set` (both keep the order things went in), `sort_by`, and a u32 for flags.
 
