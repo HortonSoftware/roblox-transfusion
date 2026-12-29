@@ -268,7 +268,9 @@ fn Stage.tick<G: Place + Game>(mut s: Stage<G>) needs { std.test.Asserts } {
     Place.rows(s.server, .All, mut before)
     for h in step.hands.all {
         let by_prompt = step.hands.prompt(h)
-        if h.used != 0 && by_prompt != "" { if Game.why(s.server, h, by_prompt, step) == "" { note_once(mut s.got, by_prompt) } else { s.refuse(h.who) } }
+        if h.used != 0 && by_prompt != "" {
+            if Game.why(s.server, h, by_prompt, step) == "" { note_once(mut s.got, by_prompt) } else { s.refuse(h.who) }
+        }
         for name in h.new {
             let hand = h.same()
             hand.used = 0
@@ -493,7 +495,8 @@ priv fn Device.receive<G: Place + Game>(
             let (keys, k) = (keys_of(kinds, n.rec.tag), place_among(then, n.rec))
             if near_of(kinds, n.rec.tag) > 0.0 {
                 let j = place_among(d.said, n.rec)
-                if j == d.said.len() { d.said.push(n.rec.same()) } else if n.parts.len() == 0 { d.said[j] = n.rec.same() } else { d.said[j] = joined(d.said[j], n, keys) }
+                if j == d.said.len() { d.said.push(n.rec.same()) }
+                else if n.parts.len() == 0 { d.said[j] = n.rec.same() } else { d.said[j] = joined(d.said[j], n, keys) }
             }
             if is_own(kinds, n.rec, d.who) || d.near.contains(n.rec.id) {
                 if k == then.len() { mine.push(n.rec.same()); wrong = true; continue }

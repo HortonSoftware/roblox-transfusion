@@ -127,8 +127,12 @@ priv fn plan_thing(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         }
     }
     if near < 0 || (near > 0 && moved.len() == 0) { fail no("", "`near` is how many studs around it, so it needs a `Body` and a number above 0") }
-    if near > 0 && seats.len() > 0 { fail no("", "`near` does not go with a `Seat`: the device of whoever sits in it runs it ahead, and no other knows what they press") }
-    if near > 0 && std.meta.attr_bool(said, "one")? { fail no("", "`near` does not go with `one: true`: what a place has only one of, the server alone works out") }
+    if near > 0 && seats.len() > 0 {
+        fail no("", "`near` does not go with a `Seat`: the device of whoever sits in it runs it ahead, and no other knows what they press")
+    }
+    if near > 0 && std.meta.attr_bool(said, "one")? {
+        fail no("", "`near` does not go with `one: true`: what a place has only one of, the server alone works out")
+    }
     let studs = whole(mut b, near.to_u32())
     let fns = fields_of(mut b, s, "thing", [])?
     fns.push(method("tag", quote { $tag }))

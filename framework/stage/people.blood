@@ -67,7 +67,10 @@ pub fn Stage.use<G: Place + Game>(mut s: Stage<G>, p: u64, thing: str, wants: st
         if id == i && (wants == "" || wants == ask) { note_once(mut asks, ask) }
     }
     if asks.len() == 0 { std.test.fail_msg("no prompt with `Asks${if wants == "" { "" } else { "=\"$wants\"" }}` in `$thing`"); return "" }
-    if asks.len() > 1 { std.test.fail_msg("`$thing` has prompts for ${listing(asks)}; say which: `s.use(ada, \"$thing\", \"${asks[0]}\")`"); return "" }
+    if asks.len() > 1 {
+        std.test.fail_msg("`$thing` has prompts for ${listing(asks)}; say which: `s.use(ada, \"$thing\", \"${asks[0]}\")`")
+        return ""
+    }
     if s.devices[p].place_of(id).distance(s.devices[p].at()) > 12.0 { return "Too far away" }
     let why = s.refuses(p, id, asks[0])
     if why == "" { s.devices[p].uses(id, asks[0]) }

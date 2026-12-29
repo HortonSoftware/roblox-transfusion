@@ -127,7 +127,10 @@ pub fn hands_as_text(hands: Hands, now: Vec<Rec>) -> str {
         let line = ""
         if h.new.len() > 0 { line.push(" Press=${written(.Text(listing(h.new)))}") }
         if h.push.magnitude() > 0.0 { line.push(" Push=${written(.Spot(h.push))}") }
-        if first(now, { r => r.id == h.used && h.used != 0 }) is .Some(r) { line.push(" Used=\"${r.path}\""); if h.wants != "" { line.push(" Wants=\"${h.wants}\"") } }
+        if first(now, { r => r.id == h.used && h.used != 0 }) is .Some(r) {
+            line.push(" Used=\"${r.path}\"")
+            if h.wants != "" { line.push(" Wants=\"${h.wants}\"") }
+        }
         if first(now, { r => r.id == h.who.user_id() }) is .Some(r) {
             if line != "" { out.push("Hands.${r.path[8..r.path.len()]}$line\n") }
         }
