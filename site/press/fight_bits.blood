@@ -74,7 +74,8 @@ fn Fight.hits(mut f: Fight, heavy: bool) {
 }
 /// Where the hand is that strikes.
 priv fn Fight.knuckles(f: Fight) -> V3 {
-    if f.now.mech.swing % 3 == 0 { f.scout.spot(f.scout.limb("LeftFist"), shapes.at(-4.3, 7.3, -5.6)) } else { f.scout.spot(f.scout.limb("RightFist"), shapes.at(4.6, 7.3, -5.83)) }
+    let (hand, at) = if f.now.mech.swing % 3 == 0 { ("LeftFist", shapes.at(-4.3, 7.3, -5.6)) } else { ("RightFist", shapes.at(4.6, 7.3, -5.83)) }
+    f.scout.spot(f.scout.limb(hand), at)
 }
 /// The mech is hurt: blood sprays out of its column, away from what struck it.
 fn Fight.bleeds(mut f: Fight) {
@@ -160,7 +161,8 @@ fn Fight.streaks(mut f: Fight, lands: f32) {
         else if f.trails[i].len() > 0 { let _ = try f.trails[i].remove(0); if f.trails[i].len() > 1 { let _ = try f.trails[i].remove(0) } }
     }
     let since = f.now.mech.swung
-    if since > lands - 0.08 && since < lands + 0.05 { let at = f.knuckles(); f.trails[2].push(at) } else if since > lands + 0.12 { f.trails[2].clear() }
+    if since > lands + 0.12 { f.trails[2].clear() }
+    else if since > lands - 0.08 && since < lands + 0.05 { let at = f.knuckles(); f.trails[2].push(at) }
 }
 
 /// Every fifth of its health that is gone breaks a plate off its back.
@@ -227,7 +229,11 @@ priv fn Print.lies(mut p: Print, at: V3, u: V3, v: V3, light: f32, red: bool) {
 }
 /// The ring of a strike, which runs out from under it, and the stains of blood: they lie on the floor.
 fn Fight.put_ring(f: Fight, mut p: Print) {
-    for b in f.bits { if b.stuff == .Stain { let r = b.wide * (0.7 + 0.5 * std.f32.fract(b.at.x * 7.0)) * std.f32.min(1.0, (b.lasts - b.age) * 0.5); p.lies(b.at, v3(r, 0.0, 0.0), v3(0.0, 0.0, r * 0.7), 0.6, true) } }
+    for b in f.bits {
+        if b.stuff != .Stain { continue }
+        let r = b.wide * (0.7 + 0.5 * std.f32.fract(b.at.x * 7.0)) * std.f32.min(1.0, (b.lasts - b.age) * 0.5)
+        p.lies(b.at, v3(r, 0.0, 0.0), v3(0.0, 0.0, r * 0.7), 0.6, true)
+    }
     let (at, t) = f.quake
     if t >= 1.0 { return }
     let left = 1.0 - t
@@ -243,7 +249,10 @@ fn Fight.put_ring(f: Fight, mut p: Print) {
 }
 /// Splinters, plates that lie there, and slabs of the floor that the ring lifts.
 fn Fight.put_solid(f: Fight, mut p: Print) {
-    let chip: [Block; 2] = [Block { size: v3(1.0, 0.6, 0.8), at: V3 {}, shade: 0.5 }, Block { shape: .Wedge, size: v3(0.8, 0.8, 1.1), at: V3 {}, shade: 0.24 }]
+    let chip: [Block; 2] = [
+        Block { size: v3(1.0, 0.6, 0.8), at: V3 {}, shade: 0.5 }
+        Block { shape: .Wedge, size: v3(0.8, 0.8, 1.1), at: V3 {}, shade: 0.24 }
+    ]
     for b in f.bits {
         if b.stuff != .Splinter { continue }
         let i: u64 = if b.turn > 0.0 { 0 } else { 1 }
@@ -260,12 +269,13 @@ priv fn Fight.put_slabs(f: Fight, mut p: Print) {
     if t > 5.0 { return }
     let slab: [Block; 1] = [Block { size: v3(4.2, 1.3, 3.6), at: V3 {}, shade: 0.12 }]
     // Around its fists they stand up and stay for a while.
+    let up = std.f32.smoothstep(0.0, 0.07, t) * (1.0 - std.f32.smoothstep(3.4, 5.0, t))
     for i in 0u32..9 {
-        let a = i.to_f32() * 0.698 + 0.4 * std.f32.sin(i.to_f32() * 2.4)
+        let n = i.to_f32()
+        let (a, far) = (n * 0.698 + 0.4 * std.f32.sin(n * 2.4), 4.6 + 1.2 * std.f32.sin(n * 5.1))
         let (sin, cos) = std.f32.sin_cos(a)
-        let up = std.f32.smoothstep(0.0, 0.07, t) * (1.0 - std.f32.smoothstep(3.4, 5.0, t))
-        let far = 4.6 + 1.2 * std.f32.sin(i.to_f32() * 5.1)
-        p.put(slab, Pose { at: f.struck.add(v3(sin * far, 1.5 * up - 1.0 + 0.5 * up * std.f32.sin(i.to_f32() * 3.7), cos * far)), turn: Turn.spin(a).with(Turn.nod(up * (0.75 + 0.3 * std.f32.sin(i.to_f32() * 1.9)))) })
+        let place = f.struck.add(v3(sin * far, up * (1.5 + 0.5 * std.f32.sin(n * 3.7)) - 1.0, cos * far))
+        p.put(slab, Pose { at: place, turn: Turn.spin(a).with(Turn.nod(up * (0.75 + 0.3 * std.f32.sin(n * 1.9)))) })
     }
     // Farther out they rise while the ring goes through, and fall back.
     for i in 0u32..44 {
@@ -283,7 +293,7 @@ priv fn Fight.put_cold(f: Fight, mut p: Print) {
     for name in ["HipsLight", "ChestLight", "HeadLight", "JawLight"] {
         let limb = f.beast.limb(name)
         for b in f.beast.blocks[limb] {
-            let half = if b.size.x > b.size.y && b.size.x > b.size.z { v3(b.size.x * 0.5, 0.0, 0.0) } else if b.size.y > b.size.z { v3(0.0, b.size.y * 0.5, 0.0) } else { v3(0.0, 0.0, b.size.z * 0.5) }
+            let half = b.longest()
             let (inside, way) = (f.beast.poses[limb].of(b.at), f.beast.poses[limb].turn.of(b.turn.of(half)))
             let mid = inside.add(f.eye.at.sub(inside).unit())
             // The eyes are the brightest of it.
@@ -296,11 +306,17 @@ priv fn Fight.put_cold(f: Fight, mut p: Print) {
         }
     }
 }
+/// Half of its longest side.
+priv fn Block.longest(b: Block) -> V3 {
+    let s = b.size
+    if s.x > s.y && s.x > s.z { v3(s.x * 0.5, 0.0, 0.0) } else if s.y > s.z { v3(0.0, s.y * 0.5, 0.0) } else { v3(0.0, 0.0, s.z * 0.5) }
+}
 /// Light and dust: they come last of all.
 fn Fight.put_air(mut f: Fight, mut p: Print) {
     let lit = f.now.lit
-    // The lamp goes on with a stutter.
-    if lit > 0.0 && (lit < 0.05 || lit > 0.2 && lit < 0.27 || lit > 0.45 || f.now.calm) && f.now.mech.health > 0.0 && (f.now.mech.manned || f.now.seat == .Waits) {
+    // The lamp goes on with a stutter, and it goes out when nobody is in the mech or nothing in its column.
+    let on = lit > 0.0 && (lit < 0.05 || lit > 0.2 && lit < 0.27 || lit > 0.45 || f.now.calm)
+    if on && f.now.mech.health > 0.0 && (f.now.mech.manned || f.now.seat == .Waits) {
         let lamp = f.scout.limb("Lamp")
         let from = f.scout.spot(lamp, shapes.at(-2.72, 12.45, -1.1))
         let ahead = f.scout.spot(lamp, shapes.at(-2.72, 12.45, -2.1)).sub(from).unit()

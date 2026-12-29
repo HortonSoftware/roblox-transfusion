@@ -8,8 +8,9 @@ priv const HALL_SUN: V3 = V3 { x: 0.66, y: 0.66, z: 0.36 }
 /// comes at the most. The mech is always on the left.
 @derive(Copy) priv struct Shot { beast: bool = false, round: f32, high: f32, fov: f32, back: f32 }
 priv const SHOTS: [Shot; 5] = [
-    Shot { round: 0.8, high: 7.0, fov: 42.0, back: 22.0 }, Shot { beast: true, round: 0.95, high: 4.0, fov: 44.0, back: 24.0 }, Shot { round: 1.3, high: 3.0, fov: 32.0, back: 30.0 }
-    Shot { round: 0.5, high: 5.5, fov: 50.0, back: 18.0 }, Shot { beast: true, round: 1.2, high: 17.0, fov: 42.0, back: 30.0 }
+    Shot { round: 0.8, high: 7.0, fov: 42.0, back: 22.0 }, Shot { beast: true, round: 0.95, high: 4.0, fov: 44.0, back: 24.0 }
+    Shot { round: 1.3, high: 3.0, fov: 32.0, back: 30.0 }, Shot { round: 0.5, high: 5.5, fov: 50.0, back: 18.0 }
+    Shot { beast: true, round: 1.2, high: 17.0, fov: 42.0, back: 30.0 }
 ]
 priv const SHOT_LASTS: f32 = 5.5
 
@@ -35,7 +36,8 @@ fn Fight.follows(mut f: Fight, dt: f32, new: bool) {
     let cuts = f.now.seat == .Film && f.sat >= SHOT_LASTS && std.f32.rem_euclid(f.sat, SHOT_LASTS) < dt || f.now.calm && f.sat == 0.0
     f.eye = if new || cuts { wants } else {
         let k = 1.0 - std.f32.exp(-(if f.now.seat == .Film { 1.6 } else { 5.0 } + 6.0 * std.f32.min(f.sat * 0.6, 1.0)) * dt)
-        Eye { at: f.eye.at.add(wants.at.sub(f.eye.at).mul(k)), look: f.eye.look.add(wants.look.sub(f.eye.look).mul(k)), fov: f.eye.fov + (wants.fov - f.eye.fov) * k, clear: wants.clear, dark: wants.dark, sun: wants.sun }
+        let e = f.eye
+        Eye { at: e.at.add(wants.at.sub(e.at).mul(k)), look: e.look.add(wants.look.sub(e.look).mul(k)), fov: e.fov + (wants.fov - e.fov) * k, ..wants }
     }
     f.eye.at = shoved(f.eye.at, f.now.kaiju)
 }
@@ -77,7 +79,8 @@ priv fn Fight.wants_eye(f: Fight, far: f32) -> Eye {
             let away = f.back
             // When it rears up one looks up at it.
             if beast.temper == .Roaring || beast.stomped > -0.6 && beast.stomped < 0.0 { low += 3.4; away += 3.0 }
-            let at = m.add(Turn.spin(f.yaw).of(if tall { v3(sin, 0.0, cos).mul(away * 1.28).add(v3(0.0, high * 2.1, 0.0)) } else { v3(sin, 0.0, cos).mul(away).add(v3(0.0, high, 0.0)) }))
+            if tall { away *= 1.28; high *= 2.1 }
+            let at = m.add(Turn.spin(f.yaw).of(v3(sin * away, high, cos * away)))
             Eye { at: inside(at), look: between(at, m, k, 26.0, low), fov: if tall { 54.0 } else { 46.0 }, clear, dark, sun }
         }
         .Film => {
@@ -88,7 +91,11 @@ priv fn Fight.wants_eye(f: Fight, far: f32) -> Eye {
             // As close as both of them fit into the picture beside each other.
             let sees = 2.0 * std.f32.atan2(std.f32.tan(fov * std.f32.PI / 360.0) * f.now.wide, 1.0)
             let back = s.back
-            while back < 90.0 && std.f32.atan2(far * sin, back + far * cos) + 8.0 / back + 9.0 / std.f32.max(back + far * cos, 9.0) > sees { back += 2.0 }
+            while back < 90.0 {
+                let to = back + far * cos
+                if std.f32.atan2(far * sin, to) + 8.0 / back + 9.0 / std.f32.max(to, 9.0) < sees { break }
+                back += 2.0
+            }
             let way = Turn.spin(f.yaw).of(v3(sin * back, if tall { s.high * 1.6 } else { s.high }, if beast { -cos * back } else { cos * back }))
             let at = (if beast { k } else { m }).add(way)
             Eye { at: inside(at), look: between(at, m, k, back, 6.8), fov, clear, dark, sun }

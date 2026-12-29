@@ -40,8 +40,9 @@ test "the two never stand in each other, though the game lets them" {
     let f = Fight.new()
     // The mech walks through it, and then it charges through the mech.
     played(mut f, 0.0, 4.0, { t =>
-        let kaiju = shapes.BeastSeen { at: shapes.at(3.0, 0.0, if t < 2.0 { -60.0 } else { -60.0 + 70.0 * (t - 2.0) }), temper: if t < 2.0 { .Walking } else { .Charging } }
-        FightSeen { mech: shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -std.f32.min(24.0 * t, 48.0) - 20.0), manned: true }, kaiju }
+        let mech = shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -std.f32.min(24.0 * t, 48.0) - 20.0), manned: true }
+        let z = -60.0 + 70.0 * std.f32.max(0.0, t - 2.0)
+        FightSeen { mech, kaiju: shapes.BeastSeen { at: shapes.at(3.0, 0.0, z), temper: if t < 2.0 { .Walking } else { .Charging } } }
     }) { f, _ => assert v3_of(f.now.mech.at).sub(v3_of(f.now.kaiju.at)).length() > APART - 0.1 }
 }
 
@@ -52,7 +53,8 @@ test "the eye stays in the hall and never loses the kaiju" {
             // The kaiju runs around the mech.
             played(mut f, 0.0, 6.0, { t =>
                 let (sin, cos) = std.f32.sin_cos(t * 0.8)
-                FightSeen { wide, mech: shapes.ScoutSeen { at: shapes.at(x, 0.0, z), manned: true }, kaiju: shapes.BeastSeen { at: shapes.at(x + 34.0 * sin, 0.0, z - 34.0 * cos) } }
+                let kaiju = shapes.BeastSeen { at: shapes.at(x + 34.0 * sin, 0.0, z - 34.0 * cos) }
+                FightSeen { wide, mech: shapes.ScoutSeen { at: shapes.at(x, 0.0, z), manned: true }, kaiju }
             }) { f, _ =>
                 let e = f.eye
                 assert e.at.x > -150.0 && e.at.x < 98.0 && e.at.z > -134.0 && e.at.z < 55.0 && e.at.y > 2.0 && e.at.y < 37.0
@@ -66,7 +68,8 @@ test "the eye stays in the hall and never loses the kaiju" {
 
 test "every fifth of its health that is gone breaks a plate off, which comes to lie on the floor" {
     let f = Fight.new()
-    played(mut f, 0.0, 4.0, { t => FightSeen { kaiju: shapes.BeastSeen { at: shapes.at(0.0, 0.0, -58.0), health: if t < 0.5 { 1.0 } else { 0.55 } } } }) { _, _ => }
+    let whole = shapes.BeastSeen { at: shapes.at(0.0, 0.0, -58.0) }
+    played(mut f, 0.0, 4.0, { t => FightSeen { kaiju: shapes.BeastSeen { health: if t < 0.5 { 1.0 } else { 0.55 }, ..whole } } }) { _, _ => }
     assert f.fallen.len() == 2
     for p in f.fallen { assert p.down && p.at.y < 1.0 }
     assert f.is_quiet()
