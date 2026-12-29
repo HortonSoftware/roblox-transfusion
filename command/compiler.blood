@@ -1,21 +1,18 @@
-/// The compiler from Blood to Luau, as programs. `blood run compiler.main -- [OUT]` builds it into the folder OUT (compiler/bin): front.exe, which reads
+/// The compiler from Blood to Luau, as programs. `blood run start.compiler.main -- [OUT]` builds it into the folder OUT (compiler/bin): front.exe, which reads
 /// checked Blood, print.exe, which writes Luau, and beside them the runtime (rt.luau) and the names of the library functions that the runtime answers
 /// (kept.txt). The first build fetches the tools and compiles the parts of Blood's own compiler that front.exe uses; later ones only what changed.
 /// A finished build is kept for the other checkouts on this computer, and whoever needs the compiler builds it by himself when there is none.
 namespace compiler
 
-pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        try {
-            let root = parts.where_we_are()?.root
-            let words = std.os.args()
-            build(root, if words.is_empty() { tools.bin(root) } else { sys.full(words[0])? }, { line => sys.say(line) })?
-            0
-        } catch {
-            sys.Stop { why } => {
-                std.sys.Stdio.eprintln(why)
-                1
-            }
+pub fn run(words: [str]) -> u8 needs { sys.Here } {
+    try {
+        let root = parts.where_we_are()?.root
+        build(root, if words.is_empty() { tools.bin(root) } else { sys.full(words[0])? }, { line => sys.say(line) })?
+        0
+    } catch {
+        sys.Stop { why } => {
+            std.sys.Stdio.eprintln(why)
+            1
         }
     }
 }

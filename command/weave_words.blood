@@ -112,25 +112,6 @@ fn pascal(name: str) -> str {
     out
 }
 
-/// A pattern for `regex`. One that is wrong is a mistake in this program, and it stops with the pattern.
-fn pattern(text: str) -> regex.PcreMatcher fails { sys.Stop } {
-    try { regex.compile_pcre(text)? } catch {
-        regex.Refused { why, .. } => sys.stop<regex.PcreMatcher>("weave: the pattern $text: $why")?
-    }
-}
-/// What a pattern found: where it begins, and what stands in each of its brackets, "" for one that was not needed.
-struct Found { at: u64, to: u64, all: Vec<str> }
-fn find_all(p: regex.PcreMatcher, t: str) -> Vec<Found> {
-    let out: Vec<Found> = []
-    let at: u64 = 0
-    while at <= t.len() {
-        let .Some(spans) = p.captures_at(t, at) else { break }
-        let .Some(whole) = spans[0] else { break }
-        out.push(Found { at: whole.lo, to: whole.hi, all: [if s is .Some(x) { t[x.lo..x.hi].clone() } else { "" } for s in spans] })
-        at = if whole.hi == whole.lo { whole.hi + 1 } else { whole.hi }
-    }
-    out
-}
 fn is_name(t: str) -> bool { !t.is_empty() && word_at(t, 0).len() == t.len() }
 /// Where `word` stands, and not as a piece of a longer one.
 fn find_word(t: str, word: str) -> Option<u64> {

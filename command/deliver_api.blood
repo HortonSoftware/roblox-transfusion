@@ -47,20 +47,17 @@ priv struct Member { name: str, member_type: str, value_type: Option<Named>, sec
 @derive(std.Json) @std.Json(rename_all: "PascalCase") priv struct Named { name: str }
 @derive(std.Json) priv struct Newest { @std.Json(rename: "clientVersionUpload") version: str }
 
-/// `blood run api.main -- [LIST.json]` writes api.txt anew, for a newer Roblox. Without a list of your own the newest one is fetched.
-pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        try {
-            let root = parts.where_we_are()?.root
-            let given = std.os.args()
-            let list = if given.is_empty() { newest("$root/.cache")? } else { sys.read(given[0])? }
-            let _ = sys.write("$root/framework/tools/api.txt", as_lines(list)?)?
-            0
-        } catch {
-            sys.Stop { why } => {
-                std.sys.Stdio.eprintln(why)
-                1
-            }
+/// `blood run start.api.main -- [LIST.json]` writes api.txt anew, for a newer Roblox. Without a list of your own the newest one is fetched.
+pub fn run(words: [str]) -> u8 needs { sys.Here } {
+    try {
+        let root = parts.where_we_are()?.root
+        let list = if words.is_empty() { newest("$root/.cache")? } else { sys.read(words[0])? }
+        let _ = sys.write("$root/framework/tools/api.txt", as_lines(list)?)?
+        0
+    } catch {
+        sys.Stop { why } => {
+            std.sys.Stdio.eprintln(why)
+            1
         }
     }
 }

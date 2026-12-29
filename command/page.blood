@@ -1,4 +1,4 @@
-/// `blood run page.main`: the whole website, into docs/, where GitHub Pages takes it from.
+/// `blood run start.page.main`: the whole website, into docs/, where GitHub Pages takes it from.
 ///   -- --only shop,boost   a page with these bands and nothing else, into site/.cache/dev/shop,boost/dist. Much quicker
 ///   -- --only shop --dev   quicker still: the islands are hardly optimised, and count as little slower than they are
 ///   more: --out FOLDER instead of docs/   --check  what Blood has to say about it, without building
@@ -21,21 +21,19 @@ priv struct Page {
     check: bool
 }
 
-pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        try {
-            build(std.os.args())?
-            0
-        } catch {
-            sys.Stop { why } => {
-                std.sys.Stdio.eprintln("\n$why")
-                1
-            }
+pub fn run(words: [str]) -> u8 needs { sys.Here, std.sys.Clock } {
+    try {
+        build(words)?
+        0
+    } catch {
+        sys.Stop { why } => {
+            std.sys.Stdio.eprintln("\n$why")
+            1
         }
     }
 }
 
-priv fn build(words: Vec<str>) needs { sys.Here, std.sys.Clock } fails { sys.Stop } {
+priv fn build(words: [str]) needs { sys.Here, std.sys.Clock } fails { sys.Stop } {
     let root = parts.where_we_are()?.root
     tools.need_tools(root)?
     let linkers = need_linkers(root)?
@@ -81,7 +79,7 @@ priv fn right(text: str, wide: u64) -> str {
 }
 
 /// What the words of the call ask for.
-priv fn page_of(root: str, words: Vec<str>, linkers: Vec<sys.Var>) -> Page needs { sys.Here } fails { sys.Stop } {
+priv fn page_of(root: str, words: [str], linkers: Vec<sys.Var>) -> Page needs { sys.Here } fails { sys.Stop } {
     let all = bands.all()
     let only = after(words, "--only")
     let wanted = (only ?? "").split(",")
@@ -105,11 +103,11 @@ priv fn page_of(root: str, words: Vec<str>, linkers: Vec<sys.Var>) -> Page needs
     let shown = written.shown(samples.of_bands(root, names)?, data_of(root)?)
     Page {
         repo: root.clone(), at, dist, bands: on_it, islands, shown, linkers: [v.clone() for v in linkers]
-        dev: words.contains("--dev"), check: words.contains("--check")
+        dev: words.any { w => w == "--dev" }, check: words.any { w => w == "--check" }
     }
 }
 /// The word after `flag`.
-priv fn after(words: Vec<str>, flag: str) -> Option<str> {
+priv fn after(words: [str], flag: str) -> Option<str> {
     for i in 1..words.len() { if words[i - 1] == flag { return .Some(words[i].clone()) } }
     .None
 }

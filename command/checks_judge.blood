@@ -42,7 +42,7 @@ pub struct Asked { names: Vec<str>, answers: Vec<str> }
 pub fn asked(unit: str, src: str) -> Asked fails { sys.Stop } {
     let from = checks.line_with(src, "test \"") ?? src.len()
     let expects = src.rfind("== \"") ?? 0
-    if expects < from { return sys.stop<Asked>("$unit.blood has no test with Blood's answers: `blood run checks.main -- answers FOLDER` writes it")? }
+    if expects < from { return sys.stop<Asked>("$unit.blood has no test with Blood's answers: `blood run start.checks.main -- answers FOLDER` writes it")? }
     let calls = src[from..expects].clone()
     let names = [checks.word_at_end(before) for before in calls.split("()") if is_check(checks.word_at_end(before))]
     // two dollars in Blood's source are one

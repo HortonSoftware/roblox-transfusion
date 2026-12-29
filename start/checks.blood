@@ -1,0 +1,5 @@
+namespace start.checks
+
+/// `blood run start.checks.main`: holds the compiler against Blood's own answers. The environment is the one of the start: checks run beside each
+/// other, and the living one is nothing that two threads may read.
+pub fn main() -> u8 { provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Clock.Live, std.sys.Env.Snapshot, std.tasks.PoolTasks } { checks.run(std.os.args()) } }

@@ -1,0 +1,4 @@
+namespace start.api
+
+/// `blood run start.api.main -- [LIST.json]`: writes down the classes of a newer Roblox.
+pub fn main() -> u8 { provide { std.sys.Host } { api.run(std.os.args()) } }

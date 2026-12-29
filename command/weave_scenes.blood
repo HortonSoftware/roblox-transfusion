@@ -105,7 +105,7 @@ fn calls_in(t: str, f: Func, s: str) -> Vec<Call> {
 /// The type in `let stand: Stand = `, when that is what stands in front of `i`.
 fn declared(t: str, i: u64) -> str fails { sys.Stop } {
     let line = std.text.rskip_bytes(t, i, { c => c != '\n' })
-    let found = find_all(pattern(r"let \w+: (\w+) = $")?, t[line..i])
+    let found = pattern.of(r"let \w+: (\w+) = $")?.all(t[line..i])
     if found.is_empty() { "" } else { found[0].all[1].clone() }
 }
 
@@ -114,14 +114,14 @@ fn declared(t: str, i: u64) -> str fails { sys.Stop } {
 fn forgotten(beat: str) -> Vec<Named> fails { sys.Stop } {
     // what the beat makes for itself: in front of a `=>`, and behind `let` and `for`
     let own: Vec<str> = ["let", "_"]
-    for f in find_all(pattern(r"(?:^|[{(,;\s])(?:mut )?(\w+)(?:, (?:mut )?\w+)* =>")?, beat) { own.push(f.all[1].clone()) }
-    for f in find_all(pattern(r"\b(?:let|for) (?:mut )?\(?(\w+)(?:, (\w+))?")?, beat) {
+    for f in pattern.of(r"(?:^|[{(,;\s])(?:mut )?(\w+)(?:, (?:mut )?\w+)* =>")?.all(beat) { own.push(f.all[1].clone()) }
+    for f in pattern.of(r"\b(?:let|for) (?:mut )?\(?(\w+)(?:, (\w+))?")?.all(beat) {
         own.push(f.all[1].clone())
         own.push(f.all[2].clone())
     }
     // `x = `, `x.y += `, `x.push(` at the beginning of a statement
-    let writes = pattern(r"(?:^|[;{\n]|=>)\s*(\w+)(?:\.\w+|\[[^\]]*\])*(?:\s*[-+*/]?=(?![=>])|\.(?:push|add|remove|clear|insert)\()")?
-    [Named { name: f.all[1].clone(), at: f.at } for f in find_all(writes, beat) if !own.contains(f.all[1])]
+    let writes = pattern.of(r"(?:^|[;{\n]|=>)\s*(\w+)(?:\.\w+|\[[^\]]*\])*(?:\s*[-+*/]?=(?![=>])|\.(?:push|add|remove|clear|insert)\()")?
+    [Named { name: f.all[1].clone(), at: f.at } for f in writes.all(beat) if !own.contains(f.all[1])]
 }
 
 /// What stands outside of the beats: the parts of the scene, and nothing that asks for the time.
@@ -132,7 +132,7 @@ fn parts_and_step(f: Func, p: Page, move bare: Vec<u8>, pages: Vec<Page>, all: V
         blank(mut bare, f.from + l.at + note, f.from + l.at + l.text.len())
     }
     left = std.text.from_utf8_lossy(bare)
-    for c in find_all(pattern(r"(?:(\w+)\.)?(\w+)\(mut \w+\b[^\n]*?\)")?, left[f.from..f.to]) {
+    for c in pattern.of(r"(?:(\w+)\.)?(\w+)\(mut \w+\b[^\n]*?\)")?.all(left[f.from..f.to]) {
         let .Some(part) = telling(all, if c.all[1] == "" { f.ns } else { c.all[1] }, c.all[2]) else { continue }
         walk(part, pages, all, k, mut story)?
         blank(mut bare, f.from + c.at, f.from + c.to)

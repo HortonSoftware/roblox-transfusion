@@ -144,7 +144,7 @@ priv fn explain(g: Game, s: Side, p: Play, seeds: bool) needs { sys.Here } fails
     lines.append_cloned(p.stand)
     below(std.text.join(lines, "\n"))
     // the same play once more, and it says why those values are what they are
-    let asks = spoken_of(place)
+    let asks = spoken_of(place)?
     if asks.is_empty() { return }
     for again in play(g, s, p.name, false, asks)?.plays {
         if again.seed == p.seed && again.name == p.name { for w in again.whys { below(w) } }
@@ -173,11 +173,11 @@ priv fn blame(g: Game, s: Side, line: u64) -> str needs { sys.Here } fails { sys
     "$module: ${luau[line - 1].trim()}"
 }
 /// The values that a line of a test speaks of: `s.num("MechA", "Health")`, `s.spot("MechA")`.
-priv fn spoken_of(code: str) -> Vec<Ask> {
-    let calls = regex.Matcher.compile("\\bs\\.(?:num|get|text|spot)\\(\"([\\w.]+)\"(?:, \"([:\\w]+)\")?\\)", regex.CompileOptions {}) ?? return []
+priv fn spoken_of(code: str) -> Vec<Ask> fails { sys.Stop } {
+    let calls = pattern.of("\\bs\\.(?:num|get|text|spot)\\(\"([\\w.]+)\"(?:, \"([:\\w]+)\")?\\)")?
     let asks: Vec<Ask> = []
-    for c in calls.captures_all(code) {
-        let one = Ask { thing: c.text(code, 1) ?? "", key: c.text(code, 2) ?? "Position", steps: LAST_STEP }
+    for c in calls.all(code) {
+        let one = Ask { thing: c.all[1].clone(), key: if c.all[2] == "" { "Position" } else { c.all[2].clone() }, steps: LAST_STEP }
         if !(asks.any { a => a.thing == one.thing && a.key == one.key }) { asks.push(move one) }
     }
     asks

@@ -73,8 +73,8 @@ fn written_by(f: Func, g: Game) -> Vec<str> fails { sys.Stop } {
     let .Some(p) = page_of(g.pages, f.file) else { return [] }
     let text: str = p.text[f.at..p.text.find_from("\n}", f.at) ?? p.text.len()].clone()
     let mine: str = text[0..text.find("\npub fn ") ?? text.len()].clone()
-    let writes = pattern(r"\bby\.(\w+)(?:\.\w+)*?(?:\s*[-+*/]?=(?!=)|\.(?:go|mark|again|add|remove)\()")?
-    [w.all[1].clone() for w in find_all(writes, mine)]
+    let writes = pattern.of(r"\bby\.(\w+)(?:\.\w+)*?(?:\s*[-+*/]?=(?!=)|\.(?:go|mark|again|add|remove)\()")?
+    [w.all[1].clone() for w in writes.all(mine)]
 }
 /// The field of the player holds something that is saved.
 fn Kinds.saves(k: Kinds, field: str) -> bool {

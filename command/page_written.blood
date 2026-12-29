@@ -13,7 +13,7 @@ priv fn of(name: str, text: str) -> str {
 /// slots.blood: every island of one file, and the functions that js/blood-dom.js calls.
 pub fn register(names: [str]) -> str {
     """
-    /// Written by page.main from command/page_bands.blood: every island of this file, and the functions that js/blood-dom.js calls.
+    /// Written by start.page.main from command/page_bands.blood: every island of this file, and the functions that js/blood-dom.js calls.
     namespace site
 
     pub enum Slot {
@@ -108,7 +108,7 @@ pub fn painter(here: [bands.Band], islands: [bands.Island]) -> str {
     }
     let pieces = [of(names[i], "priv fn NAME(mut v: web.View<web.NoMsg>) {\n    ${bodies[i]}\n}\n") for i in 0..names.len()]
     """
-    /// Written by page.main from command/page_bands.blood.
+    /// Written by start.page.main from command/page_bands.blood.
     namespace bands
 
     ${std.text.join(pieces, "\n")}
@@ -152,7 +152,7 @@ pub fn shown(cuts: [samples.Sample], data: [(str, str)]) -> str {
     let code = ["/// ${c.file}:${c.line}\npub const ${std.text.ascii_upper_str(c.name)}: str = ${literal(c.text)}" for c in cuts]
     let said = ["pub const DATA_${std.text.ascii_upper_str(d.0)}: str = ${literal(d.1)}" for d in data]
     """
-    /// Written by page.main: code of this repo that the page shows, cut out of the files it stands in, and what lies in data/.
+    /// Written by start.page.main: code of this repo that the page shows, cut out of the files it stands in, and what lies in data/.
     namespace site
 
     ${std.text.join(code, "\n")}

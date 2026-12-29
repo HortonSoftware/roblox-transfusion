@@ -1,12 +1,12 @@
-/// `blood run checks.main`: holds the Luau that the compiler prints against Blood's own answers. The checks stand in compiler/checks: folders with a file
+/// `blood run start.checks.main`: holds the Luau that the compiler prints against Blood's own answers. The checks stand in compiler/checks: folders with a file
 /// of functions, and what Blood answers in the last test of the file.
 namespace checks
 
 const USAGE: str = """
-blood run checks.main -- [all]              plays every check; `all` also shows what is refused, and why
-blood run checks.main -- only GROUP..       plays these: hard/odd, hard, everyday, refused, names, lost ..
-blood run checks.main -- judge FOLDER..     holds the functions of FOLDER/NAME.blood against the answers in its last test
-blood run checks.main -- answers FOLDER..   asks Blood for these answers, and writes that test
+blood run start.checks.main -- [all]              plays every check; `all` also shows what is refused, and why
+blood run start.checks.main -- only GROUP..       plays these: hard/odd, hard, everyday, refused, names, lost ..
+blood run start.checks.main -- judge FOLDER..     holds the functions of FOLDER/NAME.blood against the answers in its last test
+blood run start.checks.main -- answers FOLDER..   asks Blood for these answers, and writes that test
 Everywhere but in the last, `--tools DIR` takes another build of the compiler than compiler/bin.
 """
 
@@ -46,21 +46,18 @@ pub fn Bench.job(b: Bench, project: str, out: str, move roots: Vec<str>) -> prin
     printer.Job { project: project.clone(), out: out.clone(), roots, tools: b.other.clone() }
 }
 
-pub fn main() -> u8 {
-    // The environment as it was at the start: checks run beside each other, and the living one is nothing that two threads may read.
-    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Clock.Live, std.sys.Env.Snapshot, std.tasks.PoolTasks } {
-        try { go(std.os.args())? } catch {
-            sys.Stop { why } => {
-                std.sys.Stdio.eprintln(why)
-                1
-            }
+pub fn run(words: [str]) -> u8 needs { sys.Here, std.sys.Clock, std.tasks.Tasks } {
+    try { go(words)? } catch {
+        sys.Stop { why } => {
+            std.sys.Stdio.eprintln(why)
+            1
         }
     }
 }
 
 /// 0: nothing is wrong but what is known. 1: something is. 2: called wrong.
-priv fn go(given: Vec<str>) -> u8 needs { sys.Here, std.sys.Clock, std.tasks.Tasks } fails { sys.Stop } {
-    let words = given.clone()
+priv fn go(given: [str]) -> u8 needs { sys.Here, std.sys.Clock, std.tasks.Tasks } fails { sys.Stop } {
+    let words: Vec<str> = [w.clone() for w in given]
     let b = Bench { root: parts.where_we_are()?.root, other: another_build(mut words)? }
     let what = if words.is_empty() { "" } else { words[0].clone() }
     let more = [words[i].clone() for i in 1..words.len()]

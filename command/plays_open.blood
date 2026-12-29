@@ -10,14 +10,14 @@ priv fn unproven(g: Game, seen: Vec<str>) -> Vec<str> needs { sys.Here } fails {
         for a in asks {
             if !(asked.any { x => is_ask(x.0, a) }) { out.push("${g.at}/${a.at}: nobody ever got `${a.fn_name}`") }
             for s in a.says {
-                if !(said.any { x => is_ask(x.0, a) && like(s.text, x.1) }) { out.push("${g.at}/${s.at}: `${a.fn_name}` never refused with \"${s.text}\"") }
+                if !(said.any { x => is_ask(x.0, a) && like(s.text, x.1)? }) { out.push("${g.at}/${s.at}: `${a.fn_name}` never refused with \"${s.text}\"") }
             }
         }
     }
     for r in all.rules { if !(ran.any { x => x.0 == r.fn_name }) { out.push("${g.at}/${r.at}: `${r.fn_name}` never changed anything") } }
     for s in all.scenes {
         for b in s.beats {
-            if !(came.any { x => x.0 == s.fn_name && like(b.text, x.1) }) { out.push("${g.at}/${b.at}: ${s.name} never came to \"${b.text}\"") }
+            if !(came.any { x => x.0 == s.fn_name && like(b.text, x.1)? }) { out.push("${g.at}/${b.at}: ${s.name} never came to \"${b.text}\"") }
         }
     }
     out
@@ -35,8 +35,8 @@ priv fn these(seen: Vec<str>, kind: str) -> Vec<(str, str)> {
     out
 }
 /// Whether `said` is this text of the code, with anything in the places of `$name` and `${..}`.
-priv fn like(text: str, said: str) -> bool {
-    let pieces = split_at_values(text)
+priv fn like(text: str, said: str) -> bool fails { sys.Stop } {
+    let pieces = split_at_values(text)?
     let (first, last) = (pieces[0].clone(), pieces[pieces.len() - 1].clone())
     if pieces.len() == 1 { return said == first }
     if said.len() < first.len() + last.len() || !said.starts_with(first) || !said.ends_with(last) { return false }
@@ -47,12 +47,12 @@ priv fn like(text: str, said: str) -> bool {
     }
     true
 }
-priv fn split_at_values(text: str) -> Vec<str> {
-    let values = regex.Matcher.compile(r"\$\{[^}]*\}|\$\w+", regex.CompileOptions {}) ?? return [text.clone()]
+priv fn split_at_values(text: str) -> Vec<str> fails { sys.Stop } {
+    let values = pattern.of(r"\$\{[^}]*\}|\$\w+")?
     let (pieces, at): (Vec<str>, u64) = ([], 0)
-    for v in regex.find_all(values, text).view_of() {
-        pieces.push(text[at..v.lo].clone())
-        at = v.hi
+    for v in values.all(text) {
+        pieces.push(text[at..v.at].clone())
+        at = v.to
     }
     pieces.push(text[at..text.len()].clone())
     pieces
