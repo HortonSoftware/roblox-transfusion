@@ -65,7 +65,8 @@ priv fn dig(v: std.json.Value, way: str) -> std.json.Value {
     let .Some(inside) = v.get_view(way[..dot]) else { return .Null }
     if dot == way.len() { inside.to_owned() } else { dig(inside, way[dot + 1..]) }
 }
-priv fn words(v: std.json.Value, way: str) -> str { dig(v, way).as_str() ?? "" }
+/// The text at `a.b.c` in what Chrome answered, or "": `eyes.words(p.send("Page.captureScreenshot")?, "data")`.
+pub fn words(v: std.json.Value, way: str) -> str { dig(v, way).as_str() ?? "" }
 
 /// What Chrome tells by itself about this tab.
 priv fn Page.hear(mut p: Page, v: std.json.Value) {

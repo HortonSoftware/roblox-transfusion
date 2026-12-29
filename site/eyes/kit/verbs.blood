@@ -163,7 +163,8 @@ priv fn Page.clip(mut p: Page, sel: str, room: f64) -> str needs { Here } fails 
             const e = document.querySelector(${js(sel)})
             if (!e) return null
             const r = e.getBoundingClientRect(), x = r.left + scrollX, y = r.top + scrollY
-            return { x: Math.max(0, x - $room), y: Math.max(0, y - $room), width: r.width + 2 * $room, height: Math.min(6000, r.height + 2 * $room), scale: 1 }
+            const width = r.width + 2 * $room, height = Math.min(6000, r.height + 2 * $room)
+            return { x: Math.max(0, x - $room), y: Math.max(0, y - $room), width, height, scale: 1 }
         })()
         """)?
     if clip.is_null() { stop<()>("there is no $sel")? }
@@ -216,4 +217,14 @@ priv fn Page.spent(mut p: Page) -> Spent needs { Here } fails { Stop } {
         }
     }
     s
+}
+
+/// A file of the repo as text, by its path from the top: `eyes.file("games/gym/game/moves.blood")?`.
+pub fn file(path: str) -> str needs { std.sys.Fs } fails { Stop } {
+    try { std.sys.Fs.read_text("../../$path")? } catch { _ => stop("cannot read $path")? }
+}
+/// A JSON file of the repo as a struct that derives `std.Json`: `let told: Story = eyes.data("site/data/story.json")?`.
+pub fn data<T: std.Json>(path: str) -> T needs { std.sys.Fs } fails { Stop } {
+    let text = file(path)?
+    try { std.json.decode<T>(text)? } catch { std.json.Bad { .. } => stop("$path does not hold what the look wants")? }
 }

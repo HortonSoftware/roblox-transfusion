@@ -6,7 +6,8 @@ namespace look.drip
 priv struct Line { titles: u64, stops: u64, off: u64, full: u64, passed: u64 }
 const LINE: str = """
 (() => {
-    const at = e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2 + scrollY] }, near = (a, b) => Math.abs(a - b) < 2.5
+    const at = e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2 + scrollY] }
+    const near = (a, b) => Math.abs(a - b) < 2.5
     const titles = [...document.querySelectorAll(".rail h2")].map(h => h.getBoundingClientRect().top + scrollY + 13)
     const stops = [...document.querySelectorAll(".x-drip .stop")].map(g => at(g.querySelector(".rim"))), eye = scrollY + innerHeight * .72
     return {

@@ -2,18 +2,21 @@ namespace eyes
 
 /// Something to try every verb on.
 const TRIAL: str = """
-<!doctype html><html><head><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"></head><body style="margin:0"><h1 id="trial">a page</h1>
+<!doctype html><html><head><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"></head>
+<body style="margin:0"><h1 id="trial">a page</h1>
 <button class="buy" onpointerdown="touched = event.pointerType" onclick="this.textContent = 'bought'">buy</button> <input class="name">
+<p class="bag" style="touch-action:none" onpointermove="if (event.buttons) dragged = event.pointerType">bag</p>
 <p class="far" style="margin-top:3000px;width:200px;height:100px" onpointerenter="this.textContent = 'seen'">far</p>
 <script>
-let touched = "", calm = matchMedia("(prefers-reduced-motion: reduce)").matches; const held = []
+let touched = "", dragged = "", calm = matchMedia("(prefers-reduced-motion: reduce)").matches; const held = []
 onkeydown = e => held.push("+" + e.code)
 onkeyup = e => held.push("-" + e.code)
 setTimeout(() => { document.title = "late" }, 1000)
 </script></body></html>
 """
 const FAULTS: str = """
-<!doctype html><html><head><link rel="icon" href="data:,"></head><body style="margin:0"><div style="width:calc(100vw + 7px)">wide</div><img src="gone.png"><script>
+<!doctype html><html><head><link rel="icon" href="data:,"></head>
+<body style="margin:0"><div style="width:calc(100vw + 7px)">wide</div><img src="gone.png"><script>
 console.log("fine"); console.warn("a thing", 3, { a: 1 }, null)
 setTimeout(() => { throw new Error("on purpose") })
 </script></body></html>
@@ -54,6 +57,9 @@ priv fn check_acts(mut p: Page) needs { Here } fails { Stop } {
     p.up(" ")?
     assert p.eval<str>("document.querySelector('.name').value")? == "b "
     assert p.eval<Vec<str>>("held")? == ["+KeyB", "-KeyB", "+Space", "+ArrowLeft", "-ArrowLeft", "-Space"]
+    check_drag(mut p, "mouse")?
+    p.scroll(40.0)?
+    assert p.eval<f64>("scrollY")? == 40.0
     p.point(".far")?
     p.says(".far", "seen")?
     p.until("document.title === 'late'")?
@@ -67,6 +73,14 @@ priv fn check_acts(mut p: Page) needs { Here } fails { Stop } {
     assert b.fps > 1.0 && b.longest_ms > 0.0 && b.script >= 0.0 && b.script <= 1.0 && b.all >= b.script
     p.judge()?
     assert p.wrong == []
+}
+priv fn check_drag(mut p: Page, what: str) needs { Here } fails { Stop } {
+    let at = p.spot(".bag", 0.2, 0.5)?
+    p.press(at)?
+    let there = Spot { x: at.x + 60.0, y: at.y }
+    p.drag(there)?
+    p.let_go(there)?
+    assert p.eval<str>("dragged")? == what
 }
 priv fn check_notes(mut p: Page) needs { Here } fails { Stop } {
     p.equal(1u64, 2, "how many there are")
@@ -85,6 +99,7 @@ priv fn check_phone(mut p: Page) needs { Here } fails { Stop } {
     p.click(".buy")?
     p.says(".buy", "bought")?
     assert p.eval<str>("touched")? == "touch"
+    check_drag(mut p, "touch")?
 }
 priv fn check_faults(mut p: Page) needs { Here } fails { Stop } {
     p.judge()?
@@ -101,4 +116,16 @@ priv fn number_at(file: [u8], at: u64) -> u64 {
     let n: u64 = 0
     for b in file[at..at + 4] { n = n * 256 + b.to_u64() }
     n
+}
+
+@derive(std.Json)
+priv struct Wild { changes: u64 }
+test "a look reads the files of the repo, and hears which one is not there" {
+    provide { std.sys.Host } {
+        let wild: Wild = data("site/data/wild.json")?
+        assert wild.changes > 0 && file("site/data/wild.json")?.contains("\"changes\": ${wild.changes}")
+        assert (try file("site/nothing.md")) is .Err(Stop { why }) && why == "cannot read site/nothing.md"
+        assert (try data<Vec<str>>("site/data/wild.json")) is .Err(Stop { why }) && why == "site/data/wild.json does not hold what the look wants"
+    }
+    assert num(8.0) == "8" && num(0.25) == "0.25" && num(100.0) == "100"
 }
