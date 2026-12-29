@@ -1,5 +1,6 @@
 /// Reads a game's files and writes what joins them, `build.blood`, from the heads of its functions. Nobody registers anything: what a function
-/// takes says what it is. It reads the files as text, and Blood checks what comes out.
+/// takes says what it is. It reads the files as text, and Blood checks what comes out. The tools that a game takes, folders of their own beside it,
+/// are read like files of the game.
 ///
 /// Beside this file stand `weave_heads` (what the files say), `weave_game` (what follows from it), `weave_scenes`, `weave_refuse` (what the build
 /// refuses), `weave_order`, `weave_classes`, `weave_code` (what it writes), `weave_list`, `weave_open` and `weave_words` (words and brackets).
@@ -16,24 +17,24 @@ pub struct Woven { ok: bool, said: str }
 /// Everything of a game that a test should have seen once.
 @derive(std.Json) pub struct Open { asks: Vec<Ask>, rules: Vec<Rule>, scenes: Vec<Scene>, asked: Vec<Ask> }
 
-/// Writes `build.blood` and `order.txt` into the folder of a game.
-pub fn write(root: str, game: str) -> Woven needs { sys.Here } fails { sys.Stop } {
-    let g = try { weave(root, game)? } catch { sys.Stop { why } => return Woven { ok: false, said: why } }
+/// Writes `build.blood` and `order.txt` into the folder of a game. `tools`: the folders of the tools that it takes, each called like its tool.
+pub fn write(root: str, game: str, tools: Vec<str>) -> Woven needs { sys.Here } fails { sys.Stop } {
+    let g = try { weave(root, game, tools)? } catch { sys.Stop { why } => return Woven { ok: false, said: why } }
     let roles: [(Role, str)] = [(.Ask, "ask"), (.Rule, "rule"), (.Scene, "scene"), (.Screen, "screen"), (.Law, "law")]
     let each = [many(g.of(r.0).len(), r.1) for r in roles]
     Woven { ok: true, said: with_hints(g, "${many(g.fns.len(), "function")}: ${std.text.join(each, ", ")}") }
 }
 /// What every function of a game is, and what it changes. The code is written as well, so that it fits what the list says.
-pub fn list(root: str, game: str) -> Woven needs { sys.Here } fails { sys.Stop } {
-    let g = try { weave(root, game)? } catch { sys.Stop { why } => return Woven { ok: false, said: why } }
+pub fn list(root: str, game: str, tools: Vec<str>) -> Woven needs { sys.Here } fails { sys.Stop } {
+    let g = try { weave(root, game, tools)? } catch { sys.Stop { why } => return Woven { ok: false, said: why } }
     Woven { ok: true, said: with_hints(g, write_list(g)?) }
 }
 /// What a test should have seen of a game, for the runner of the tests. The code is written as well.
-pub fn prove(root: str, game: str) -> Open needs { sys.Here } fails { sys.Stop } { open_of(weave(root, game)?) }
+pub fn prove(root: str, game: str, tools: Vec<str>) -> Open needs { sys.Here } fails { sys.Stop } { open_of(weave(root, game, tools)?) }
 
 /// Reads a game, and writes what joins it. When something in it is wrong, that is the failure, and nothing is written.
-fn weave(root: str, folder: str) -> Game needs { std.sys.Fs } fails { sys.Stop } {
-    let g = read_game(root, folder)?
+fn weave(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs } fails { sys.Stop } {
+    let g = read_game(root, folder, tools)?
     let wrong = refusals(g)
     if !wrong.is_empty() { sys.stop<()>(std.text.join(wrong, "\n"))? }
     // only a sound game may change the order

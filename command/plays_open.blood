@@ -3,26 +3,29 @@ namespace plays
 
 /// `seen`: what the plays have said that they came upon, `ask Board`, `said Board TAB Taken`, `rule mech.drive`, `beat harbour.harbour TAB Now.`
 priv fn unproven(g: Game, seen: Vec<str>) -> Vec<str> needs { sys.Here } fails { sys.Stop } {
-    let all = weave.prove(g.w.root, "${g.w.home}/${g.at}")?
+    let game = "${g.w.home}/${g.at}"
+    let all = weave.prove(g.w.root, game, lib.folders_of(g.w.home, game)?)?
     let (asked, said, ran, came) = (these(seen, "ask"), these(seen, "said"), these(seen, "rule"), these(seen, "beat"))
     let out: Vec<str> = []
     for asks in [all.asks, all.asked] {
         for a in asks {
-            if !(asked.any { x => is_ask(x.0, a) }) { out.push("${g.at}/${a.at}: nobody ever got `${a.fn_name}`") }
+            if !(asked.any { x => is_ask(x.0, a) }) { out.push("${g.edits(a.at)}: nobody ever got `${a.fn_name}`") }
             for s in a.says {
                 if said.any({ x => is_ask(x.0, a) && like(s.text, x.1)? }) { continue }
-                out.push("${g.at}/${s.at}: `${a.fn_name}` never refused with \"${s.text}\"")
+                out.push("${g.edits(s.at)}: `${a.fn_name}` never refused with \"${s.text}\"")
             }
         }
     }
-    for r in all.rules { if !(ran.any { x => x.0 == r.fn_name }) { out.push("${g.at}/${r.at}: `${r.fn_name}` never changed anything") } }
+    for r in all.rules { if !(ran.any { x => x.0 == r.fn_name }) { out.push("${g.edits(r.at)}: `${r.fn_name}` never changed anything") } }
     for s in all.scenes {
         for b in s.beats {
-            if !(came.any { x => x.0 == s.fn_name && like(b.text, x.1)? }) { out.push("${g.at}/${b.at}: ${s.name} never came to \"${b.text}\"") }
+            if !(came.any { x => x.0 == s.fn_name && like(b.text, x.1)? }) { out.push("${g.edits(b.at)}: ${s.name} never came to \"${b.text}\"") }
         }
     }
     out
 }
+/// A place in the code as somebody opens it: `games/gym/mech.blood:12`, and `lib/doors/doors.blood:12` for one of a tool.
+priv fn Game.edits(g: Game, at: str) -> str { if at.contains("/") { at.clone() } else { "${g.at}/$at" } }
 /// An ask that carries a word is seen with the word behind its name: `BuyPower`.
 priv fn is_ask(seen: str, a: weave.Ask) -> bool { seen == a.name || (a.many && seen.starts_with(a.name)) }
 /// What was seen of one kind: who, and the words behind it.

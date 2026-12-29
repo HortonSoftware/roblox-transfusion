@@ -161,7 +161,8 @@ priv fn behind(line: str, mark: str) -> str {
     let at = line.find(mark) ?? return line.clone()
     line[at + mark.len()..line.len()].clone()
 }
-/// A line of played.luau as the line of Blood that it comes from, `games/gym/play_tests.blood:12: assert ..`; as it is when that is not the game's.
+/// A line of played.luau as the line of Blood that it comes from, `games/gym/play_tests.blood:12: assert ..`; as it is when that is one of the
+/// framework.
 priv fn blame(g: Game, s: Side, line: u64) -> str needs { sys.Here } fails { sys.Stop } {
     let luau = sys.read("${s.dir}/played.luau")?.split("\n")
     // `do -- door` stands in front of the first line of door.luau
@@ -171,10 +172,10 @@ priv fn blame(g: Game, s: Side, line: u64) -> str needs { sys.Here } fails { sys
     let module = luau[first - 1][6..luau[first - 1].len()].clone()
     let from = tools.blood_line("${s.dir}/printed/$module.map", (line - first).to_u32())? ?? ""
     let two = from.replace("_played.", "_tests.").split(":")
-    if two.len() == 2 && two[0].starts_with("game/") {
-        let file = two[0][5..two[0].len()].clone()
+    if two.len() == 2 && (two[0].starts_with("game/") || two[0].starts_with("lib/")) {
+        let file = if two[0].starts_with("game/") { "${g.at}/${two[0][5..two[0].len()]}" } else { two[0].clone() }
         let n = std.num.parse_u64(two[1]) ?? 0
-        if sys.is_there("${s.game}/$file") { return "${g.at}/$file:$n: ${(sys.read("${s.game}/$file")?.split("\n").get(n - 1) ?? "").trim()}" }
+        if sys.is_there("${s.w.home}/$file") { return "$file:$n: ${(sys.read("${s.w.home}/$file")?.split("\n").get(n - 1) ?? "").trim()}" }
     }
     "$module: ${luau[line - 1].trim()}"
 }

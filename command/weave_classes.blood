@@ -1,5 +1,5 @@
 /// Any class of Roblox can be the type of a field, `lamp: SpotLight`: the child with the field's name. The build writes a struct for each that a
-/// game uses, with the properties that it touches.
+/// game uses, with the properties that it touches. A tool stands there before any game does, so it writes its own.
 namespace weave
 
 struct Prop { name: str, ty: str }
@@ -44,15 +44,16 @@ fn in_blood(ty: str) -> Option<str> {
 /// These names the framework gives a meaning of its own.
 const OURS: str = " Seat Body Hinge Sign Button "
 
-/// A field that holds a child of a class.
-struct Child { field: str, class: str }
-fn children(k: Kinds, c: Classes) -> Vec<Child> {
+/// A field that holds a child of a class, in the struct at `at`.
+struct Child { field: str, class: str, at: str }
+/// Those of the game, or those of its tools, which have to go.
+fn children(k: Kinds, c: Classes, of_tools: bool) -> Vec<Child> {
     let out: Vec<Child> = []
     for t in k.types {
-        if !t.derives.any({ d => d == "Thing" || d == "Cell" || d == "Screen" }) { continue }
+        if tool_of(t.file).is_some() != of_tools || !t.derives.any({ d => d == "Thing" || d == "Cell" || d == "Screen" }) { continue }
         for f in t.fields {
             if f.more || !c.rows.contains(f.ty) || OURS.contains(" ${f.ty} ") || k.find(f.ty).is_some() { continue }
-            out.push(Child { field: f.name.clone(), class: f.ty.clone() })
+            out.push(Child { field: f.name.clone(), class: f.ty.clone(), at: t.place() })
         }
     }
     out
@@ -69,7 +70,7 @@ struct Class { name: str, fields: Vec<str>, unknown: Vec<Touch> }
 struct Touch { prop: str, at: str }
 
 fn classes_of(pages: Vec<Page>, k: Kinds, c: Classes) -> Vec<Class> {
-    let all = children(k, c)
+    let all = children(k, c, false)
     let names: Vec<str> = []
     for x in all { if !names.contains(x.class) { names.push(x.class.clone()) } }
     names.sort()
@@ -79,6 +80,7 @@ fn class_of(name: str, all: Vec<Child>, pages: Vec<Page>, k: Kinds, props: Vec<P
     let mine: Vec<Child> = [x.clone() for x in all if x.class == name && meant(all, x.field) == name]
     let touched: Vec<Touch> = []
     for p in pages {
+        if tool_of(p.name).is_some() { continue }
         for n in names_behind(p.text, mine, k, props) {
             if !touched.any({ t => t.prop == n.name }) { touched.push(Touch { prop: n.name.clone(), at: p.place(n.at) }) }
         }

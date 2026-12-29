@@ -1,7 +1,7 @@
 /// The scenes of a game: what their beats say, what can be chosen in them, and the few mistakes in them that Blood cannot see.
 namespace weave
 
-/// A question that a scene asks: the list of names that it offers, its words, and where it stands.
+/// A question that a scene asks: the list of names that it offers, `Stand` or `doors.Way`, its words, and where it stands.
 struct Choice { list: str, said: str, at: str }
 /// What all scenes of a game say.
 struct Told { scenes: Vec<Scene>, choices: Vec<Choice>, films: bool, wrong: Wrong }
@@ -22,7 +22,7 @@ fn reader() -> Reader fails { sys.Stop } {
         told: Told { scenes: [], choices: [], films: false, wrong: Wrong { lines: [] } }
         beats: []
         seen: []
-        declared: pattern.of(r"let \w+: (\w+) = $")?
+        declared: pattern.of(r"let \w+: ([\w.]+) = $")?
         given: pattern.of(r"(?:^|[{(,;\s])(?:mut )?(\w+)(?:, (?:mut )?\w+)* =>")?
         made: pattern.of(r"\b(?:let|for) (?:mut )?\(?(\w+)(?:, (\w+))?")?
         writes: pattern.of(r"(?:^|[;{\n]|=>)\s*(\w+)(?:\.\w+|\[[^\]]*\])*(?:\s*[-+*/]?=(?![=>])|\.(?:push|add|remove|clear|insert)\()")?
@@ -63,7 +63,7 @@ fn telling(all: Vec<Func>, ns: str, name: str) -> Option<view Func> from { all }
     }
     .None
 }
-fn Func.tells(f: Func) -> bool { !f.params.is_empty() && f.params[0].changes && f.params[0].ty.starts_with(STORY) }
+fn Func.tells(f: Func) -> bool { !f.params.is_empty() && f.params[0].changes && f.params[0].ty.starts_with("Story<") }
 
 /// Reads the body of one function, and behind it those of the parts that it calls.
 fn walk(f: Func, pages: Vec<Page>, all: Vec<Func>, k: Kinds, mut r: Reader) {
@@ -124,7 +124,7 @@ fn hear(c: Call, f: Func, p: Page, k: Kinds, mut r: Reader, mut bare: Vec<u8>) {
     let args = split(p.text[c.open + 1..end])
     let words = if args.is_empty() { [] } else { quoted(args[0]) }
     for w in words { r.beats.push(Said { text: if c.what == "look" { "look: $w" } else { w.clone() }, at: p.place(c.at) }) }
-    if c.what == "choose" { choice(declared(p.text, c.at, r.declared), words.get_cloned(0) ?? "", s, p.place(c.at), k, mut r.told) }
+    if c.what == "choose" { choice(in_full(declared(p.text, c.at, r.declared), f.ns, long_names(k.types)), words.get_cloned(0) ?? "", s, p.place(c.at), k, mut r.told) }
     let open = after_space(p.text, std.num.min(end + 1, p.text.len()))
     if !BEATS.contains(" ${c.what} ") || !p.text.matches_at(open, "{") { return }
     let shut = closes(p.text, open)

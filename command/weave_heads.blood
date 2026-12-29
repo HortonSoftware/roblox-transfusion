@@ -1,19 +1,28 @@
-/// The heads of a game's types and functions, read from its files.
+/// The heads of a game's types and functions, read from its files and from those of the tools that it takes.
 namespace weave
 
-/// A file of the game. `ns` is what stands behind `namespace`, "" when it has no such line; the line begins at `ns_at`.
+/// A file of the game, `mech.blood`, or of a tool, `lib/doors/doors.blood`. `ns` is what stands behind `namespace`, "" when it has no such line;
+/// the line begins at `ns_at`.
 struct Page { name: str, text: str, lines: Vec<Line>, ns: str, ns_at: u64 }
 /// `i` as a person looks it up: `mech.blood:12`.
 fn Page.place(p: Page, i: u64) -> str { "${p.name}:${line_at(p.text, i)}" }
 
-/// All Blood in the folder of a game.
-fn pages_of(game: str) -> Vec<Page> needs { std.sys.Fs } fails { sys.Stop } {
+/// All Blood in a folder. `of` stands in front of the names of its files: nothing for the game's own, `lib/doors/` for those of a tool.
+fn pages_of(folder: str, of: str) -> Vec<Page> needs { std.sys.Fs } fails { sys.Stop } {
     let out: Vec<Page> = []
-    for name in sys.names(game) { if name.ends_with(".blood") { out.push(page(name, sys.read("$game/$name")?)) } }
+    for name in sys.names(folder) { if name.ends_with(".blood") { out.push(page("$of$name", sys.read("$folder/$name")?)) } }
     out
 }
-/// The game itself, and not its tests or what the build writes.
-fn Page.is_game(p: Page) -> bool { !p.name.ends_with("_tests.blood") && p.name != "package.blood" && p.name != "build.blood" }
+/// The code itself, and not its tests or what the build writes.
+fn Page.is_code(p: Page) -> bool {
+    let file = std.path.file_name(p.name) ?? p.name.clone()
+    !file.ends_with("_tests.blood") && file != "package.blood" && file != "build.blood"
+}
+/// The tool that a file belongs to, `doors` for `lib/doors/doors.blood`; nothing for a file of the game.
+fn tool_of(file: str) -> Option<str> {
+    let end = file.rfind("/") ?? return .None
+    .Some(word_before(file, end))
+}
 fn page(name: str, move text: str) -> Page {
     let p = Page { name: name.clone(), lines: lines_of(text), text, ns: "", ns_at: 0 }
     if p.lines.find({ l => l.text.starts_with("namespace ") && is_name(l.text[10..l.text.len()]) }) is .Some(l) {
@@ -27,7 +36,7 @@ fn page(name: str, move text: str) -> Page {
 struct Type {
     file: str
     line: u64
-    name: str
+    name: str            // `Lamp`, and `doors.Door` for one that stands below `namespace doors`
     marks: str           // the lines above it that begin with `///` or `@`, and what stands in front of its `pub`
     derives: Vec<str>
     tag: str             // what an instance in the place says that is one: the name, or `@Thing(tag: "Player")`
@@ -35,6 +44,7 @@ struct Type {
     body: str            // with its brackets
     fields: Vec<Field>
 }
+fn Type.place(t: Type) -> str { "${t.file}:${t.line}" }
 fn types_in(p: Page) -> Vec<Type> {
     let out: Vec<Type> = []
     let lines = p.lines.view_of()
@@ -50,7 +60,7 @@ fn types_in(p: Page) -> Vec<Type> {
         out.push(Type {
             file: p.name.clone()
             line: n + 1
-            name: head.name.clone()
+            name: if !p.ns.is_empty() && lines[n].at > p.ns_at { "${p.ns}.${head.name}" } else { head.name.clone() }
             derives: if derives.is_empty() { [] } else { split(derives[0]) }
             tag: named(thing, "tag") ?? head.name.clone()
             one: thing.contains("one: true")
@@ -94,6 +104,30 @@ fn named(inside: str, name: str) -> Option<str> {
     if word.is_empty() || !inside.matches_at(at + word.len(), "\"") { .None } else { .Some(word) }
 }
 
+/// Below `namespace doors` a type is called by its bare name, `Door`, and everywhere else `doors.Door`. Here all of them get the long one.
+fn call_in_full(mut types: Vec<Type>, mut fns: Vec<Func>) {
+    let long = long_names(types)
+    for t in mut types {
+        let ns: str = t.name[0..t.name.find(".") ?? 0].clone()
+        for f in mut t.fields { f.ty = in_full(f.ty, ns, long) }
+    }
+    for f in mut fns { for p in mut f.params { p.ty = in_full(p.ty, f.ns, long) } }
+}
+fn long_names(types: Vec<Type>) -> Vec<str> { [t.name.clone() for t in types if t.name.contains(".")] }
+/// `Things<doors.Door>` for `Things<Door>`, when the namespace `doors` has a `Door`.
+fn in_full(ty: str, ns: str, long: Vec<str>) -> str {
+    let out = ""
+    let at: u64 = 0
+    while at < ty.len() {
+        let name = type_at(ty, at)
+        let end = std.text.skip_bytes(ty, at + name.len(), { c => !is_word(c) })
+        out.push(if long.contains("$ns.$name") { "$ns.$name" } else { name })
+        out.push(ty[at + name.len()..end])
+        at = end
+    }
+    out
+}
+
 struct Param { name: str, ty: str, changes: bool }
 /// A function in its file, and what its head says. Methods are not among them. `role` and what stands below it `understand` fills in.
 struct Func {
@@ -103,6 +137,7 @@ struct Func {
     from: u64            // where the bracket of its body opens
     to: u64              // and where it closes
     public: bool
+    generic: bool        // `knock<W>(..)`
     ns: str
     name: str
     doc: str             // the first line of what stands above it
@@ -124,6 +159,11 @@ fn Func.end(f: Func, text: str) -> u64 {
     std.num.min(end, text.find_from("\npub fn ", f.at) ?? end)
 }
 fn Func.takes_step(f: Func) -> bool { f.params.any({ p => p.ty == "Step" }) }
+/// What the function wants to get: all of its head, and of a screen what stands behind the screen itself.
+fn Func.wants(f: Func) -> [Param] from { f } {
+    let first: u64 = if f.role is .Some(.Screen) { 1 } else { 0 }
+    f.params.view_of()[first..f.params.len()]
+}
 /// The kind that the function is about.
 fn Func.one(f: Func) -> Option<str> { if f.about is .Some(i) { .Some(f.params[i].ty.clone()) } else { .None } }
 
@@ -136,6 +176,8 @@ fn fns_in(p: Page) -> Vec<Func> {
         let named = lines[n].at + if public { 7 } else { 3 }
         let name = word_at(p.text, named)
         let open = named + name.len()
+        let generic = p.text.matches_at(open, "<")
+        if generic { open = (p.text.find_from(">", open) ?? continue) + 1 }
         if name.is_empty() || !p.text.matches_at(open, "(") { continue }
         let first = n
         while first > 0 && lines[first - 1].text.starts_with("///") { first -= 1 }
@@ -148,6 +190,7 @@ fn fns_in(p: Page) -> Vec<Func> {
             from: tail.body
             to: closes(p.text, tail.body)
             public
+            generic
             ns: p.ns.clone()
             name
             doc: first_words([l.text.clone() for l in lines[first..n]])

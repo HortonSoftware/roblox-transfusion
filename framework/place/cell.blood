@@ -31,11 +31,13 @@ pub fn Reader.next(mut r: Reader) -> Val {
     if i < r.vals.len() { r.vals[i].clone() } else { .Unset }
 }
 
-pub struct CellAt { pub saved: i64 = 0, pub class: str = "" }
+pub struct CellAt { pub saved: i64 = 0, pub class: str = "", pub under: bool = false }
 
 /// A type a field of a thing may have. Derive it on a struct to use the struct as a group of fields.
 /// `@Cell(saved: 2)`: the group is what a player keeps, in its second shape. `@Cell(class: "SpotLight")`: its fields
 /// are properties of a child of this Roblox class, and the field of the thing that has this type names the child.
+/// `@Cell(under: true)`: the name of the field stands in front of its attributes, `FuelCredits`, so a thing can have two of
+/// them. A group below a `namespace`, one of a tool, always has it so.
 @deriver(derive_cell, attrs: CellAt)
 pub trait Cell {
     fn keys(name: str, mut out: Vec<Key>);

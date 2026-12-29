@@ -1,0 +1,6 @@
+/// One thing that has a part, whatever kind it is: where it stands, and what the part says. The body is a blank one when the thing has none, and
+/// `body.here` is false for one that is put away.
+pub struct One<P> { body: Body, part: P }
+/// Everything that has a part of this type, whatever kind it is. Who wants it names it in its head, `all: Every<Noise>`, and the build brings it:
+/// copies, as they were when the rule began. What comes of them it writes into its own thing.
+pub struct Every<P> { rows: Vec<One<P>> }

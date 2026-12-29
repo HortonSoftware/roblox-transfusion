@@ -69,10 +69,11 @@ priv fn copy_of(w: parts.Where, name: str, copy: str) needs { sys.Here } fails {
     }
     sys.remove("$copy/stage")?
     let _ = sys.write("$copy/border/border.blood", sys.read("${w.root}/framework/engine/border.blood")?)?
-    let _ = sys.write("$copy/game/package.blood", "Package { name: \"game\", caps: [], deps: [Dep { name: \"place\" }] }\n")?
-    let deps = "[Dep { name: \"place\" }, Dep { name: \"game\" }]"
-    let _ = sys.write("$copy/border/package.blood", "Package { name: \"border\", caps: [], deps: $deps }\n")?
-    let _ = sys.write("$copy/workspace.blood", "Workspace { members: [\"place\", \"game\", \"border\"] }\n")?
+    let (deps, members): (Vec<str>, Vec<str>) = (["place"], ["place", "game", "border"])
+    for t in lib.tools_of(w.home, w.game(name))? { deps.push(t.name.clone()); members.push("lib/${t.name}") }
+    let _ = sys.write("$copy/game/package.blood", lib.package("game", deps))?
+    let _ = sys.write("$copy/border/package.blood", lib.package("border", ["place", "game"]))?
+    let _ = sys.write("$copy/workspace.blood", lib.workspace(members))?
 }
 
 /// Prints what the border reaches, and the place's text, into `dir`/printed.

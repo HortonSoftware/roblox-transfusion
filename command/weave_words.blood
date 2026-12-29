@@ -4,6 +4,15 @@ namespace weave
 fn is_word(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' }
 /// The word that begins at `i`, "" when none does.
 fn word_at(t: str, i: u64) -> str { t[i..std.text.skip_bytes(t, i, is_word)].clone() }
+/// The name of a type that begins at `i`, `Door`, or with its namespace `doors.Door`.
+fn type_at(t: str, i: u64) -> str {
+    let first = word_at(t, i)
+    let dot = i + first.len()
+    let second = if t.matches_at(dot, ".") { word_at(t, dot + 1) } else { "" }
+    if second.is_empty() { first } else { "$first.$second" }
+}
+/// `Door` for `doors.Door`.
+fn short(name: str) -> str { name[(name.rfind(".") ?? return name.clone()) + 1..name.len()].clone() }
 /// The word that ends in front of `i`, "" when none does.
 fn word_before(t: str, i: u64) -> str { t[std.text.rskip_bytes(t, i, is_word)..i].clone() }
 fn after_space(t: str, i: u64) -> u64 { std.text.skip_bytes(t, i, std.text.is_ascii_space) }

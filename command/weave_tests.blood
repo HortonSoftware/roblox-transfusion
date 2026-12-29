@@ -33,7 +33,7 @@ fn folder(more: str) needs { std.sys.Fs } fails { sys.Stop } {
 fn refused(more: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
     folder(more)?
     try {
-        let _ = weave("root", "game")?
+        let _ = weave("root", "game", [])?
         ""
     } catch { sys.Stop { why } => why }
 }
@@ -41,7 +41,7 @@ fn refused(more: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
 test "weave: a function around each function hands it what its head asks for" {
     provide { std.sys.MemFs } {
         folder("")?
-        let g = weave("root", "game")?
+        let g = weave("root", "game", [])?
         let code = sys.read("game/build.blood")?
         assert code.contains("    /// On or off.\n    Switch(Colour)\n")
         assert code.contains("    lamps: Things<Lamp>\n    persons: Things<Person>\n    scenes: Things<Scene>\n    exhibits: Things<Exhibit>\n}")
@@ -57,7 +57,7 @@ test "weave: a new rule goes to the end of the order, and a line says what it sh
     provide { std.sys.MemFs } {
         folder("pub fn dim(mut lamps: Things<Lamp>, step: Step) {}\n")?
         let _ = sys.write("game/order.txt", "# a note\nlamp.shine\nlamp.gone\n")?
-        let g = weave("root", "game")?
+        let g = weave("root", "game", [])?
         assert g.order.now == ["lamp.shine", "lamp.dim"]
         assert hints(g.order, g.fns, g.kinds)[0].starts_with("new: `lamp.dim` runs after `lamp.shine` (lamps); they touch the same things.")
     }

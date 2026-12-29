@@ -6,8 +6,8 @@ namespace weave
 
 const STORY: str = "Story<World>"
 
-/// What there is in a game: its types, and what follows from them. `all` is every kind of thing, the game's own and the framework's two; a part is
-/// a group of fields that a thing can have, the framework's or the game's own.
+/// What there is in a game: its types and those of its tools, and what follows from them. `all` is every kind of thing, also the framework's two; a
+/// part is a group of fields that a thing can have, the framework's, the game's own or a tool's.
 struct Kinds { types: Vec<Type>, all: Vec<str>, parts: Vec<str>, player: str }
 
 fn Kinds.find(k: Kinds, name: str) -> Option<view Type> from { k } {
@@ -23,13 +23,23 @@ fn Kinds.lone(k: Kinds, name: str) -> bool { if k.find(name) is .Some(t) { t.one
 /// `kaiju` for `Kaiju`, as `@Thing(many: "kaiju")` says, else `mechs` for `Mech`.
 fn Kinds.many(k: Kinds, name: str) -> str {
     if k.find(name) is .Some(t) { if named(std.text.join(attribute(t.marks, "Thing"), "\n"), "many") is .Some(many) { return many } }
-    let one = snake(name)
+    let one = snake(short(name))
     if one.ends_with("y") { "${one[0..one.len() - 1]}ies" } else { "${one}s" }
 }
 /// The fields of the type `name` that hold a `part`.
 fn Kinds.fields(k: Kinds, name: str, part: str) -> Vec<str> {
     let .Some(t) = k.find(name) else { return [] }
     [f.name.clone() for f in t.fields if f.ty == part && !f.more]
+}
+/// The ways from a thing of the kind `name` to its parts of this type: `keys`, or one level down `kept.keys`, so that a player can keep between
+/// visits what a tool asks for.
+fn Kinds.ways(k: Kinds, name: str, part: str) -> Vec<str> {
+    let out = k.fields(name, part)
+    let .Some(t) = k.find(name) else { return out }
+    for f in t.fields {
+        if !f.more && k.is(f.ty, "Cell") { out.append_move(["${f.name}.$inner" for inner in k.fields(f.ty, part)]) }
+    }
+    out
 }
 /// `lamp: SpotLight` in the body of a struct. `more`: behind the type stands a `<`.
 struct Field { name: str, ty: str, more: bool }
@@ -39,17 +49,20 @@ fn fields_in(body: str) -> Vec<Field> {
         if body.byte(i) != ':' { continue }
         let name = word_before(body, std.text.rskip_bytes(body, i, std.text.is_ascii_space))
         let at = after_space(body, i + 1)
-        let ty = word_at(body, at)
+        let ty = type_at(body, at)
         if !name.is_empty() && !ty.is_empty() { out.push(Field { name, more: body.matches_at(after_space(body, at + ty.len()), "<"), ty }) }
     }
     out
 }
 
 /// `Mech` for `Things<Mech>`, which is all there are of a kind.
-fn table(ty: str) -> Option<str> {
-    if !ty.starts_with("Things<") { return .None }
-    let kind = word_at(ty, 7)
-    if !kind.is_empty() && ty.len() == kind.len() + 8 && ty.ends_with(">") { .Some(kind) } else { .None }
+fn table(ty: str) -> Option<str> { inside(ty, "Things<") }
+/// `Noise` for `Every<Noise>`, which is everything that has a part of this type, whatever kind it is.
+fn every(ty: str) -> Option<str> { inside(ty, "Every<") }
+fn inside(ty: str, list: str) -> Option<str> {
+    if !ty.starts_with(list) { return .None }
+    let one = type_at(ty, list.len())
+    if !one.is_empty() && ty.len() == list.len() + one.len() + 1 && ty.ends_with(">") { .Some(one) } else { .None }
 }
 /// The kind that a parameter speaks of, one of it or all.
 fn Param.kind(p: Param) -> str { table(p.ty) ?? p.ty.clone() }
@@ -65,16 +78,18 @@ fn kinds_of(move types: Vec<Type>) -> Kinds fails { sys.Stop } {
     if players.len() > 1 { sys.stop<()>("$all_players both have the tag Player; there is one kind of player")? }
     let ours: Vec<str> = ["Scene", "Exhibit"]
     for o in ours { if !all.contains(o) { all.push(o.clone()) } }
-    let parts: Vec<str> = ["Body", "Seat", "Hinge", "Sign", "Prompt"]
+    let parts: Vec<str> = ["Body", "Seat", "Hinge", "Sign", "Prompt", "Who"]
     for t in types { if t.derives.contains("Cell") { parts.push(t.name.clone()) } }
     Kinds { types, all, parts, player: players[0].clone() }
 }
 
 /// What a function is. Whatever is `pub` below `namespace` is there for the build; nothing when it cannot tell.
-fn role_of(f: Func, k: Kinds) -> Option<Role> {
+fn role_of(f: Func, k: Kinds, placed: Vec<Placed>) -> Option<Role> {
+    if f.generic { return if f.is_scene_for_any() && placed.any({ p => p.name == pascal(f.name) }) { .Some(.Scene) } else { .None } }
     if !f.params.is_empty() {
         let first = f.params[0]
-        if first.name == "by" && first.ty == k.player { return .Some(.Ask) }
+        // whoever asks, all of them or a part: a tool does not know what a player is in the game that takes it
+        if first.name == "by" && (first.ty == k.player || k.is_part(first.ty)) { return .Some(.Ask) }
         if first.ty == STORY && first.changes && f.fails.contains("Later") { return .Some(.Scene) }
         if f.name == "show" && k.is(first.ty, "Screen") { return .Some(.Screen) }
     }
@@ -83,6 +98,11 @@ fn role_of(f: Func, k: Kinds) -> Option<Role> {
     if f.name == "grow" && !f.params.is_empty() && k.is(f.params[0].ty, "Thing") { return .Some(.Grow) }
     if f.ret == "" && f.fails.is_empty() && f.takes_step() { return .Some(.Rule) }
     .None
+}
+/// `knock<W>(mut s: Story<W>)`: a tool does not know the world of a game, so it writes its scenes for any. Where a place has an instance with this
+/// name it plays by itself, and else it is there for the scenes of a game to call.
+fn Func.is_scene_for_any(f: Func) -> bool {
+    f.tells() && f.fails.contains("Later") && f.params.view_of()[1..f.params.len()].all({ p => p.ty == "Step" })
 }
 /// A kind given alone, `mech: Mech`: a rule, an ask or a law is about the first one of these.
 fn about_of(f: Func, k: Kinds) -> Option<u64> {
@@ -98,28 +118,41 @@ fn is_alone(f: Func, i: u64, k: Kinds) -> bool {
     if i == 0 && f.role is .Some(.Ask) | .Some(.Grow) | .Some(.Scene) { return false }
     !(f.role is .Some(.Screen) && ty == k.player)
 }
-/// The kinds that have every part a rule takes: it runs for each thing of them.
+/// The kinds that have every part a rule or a law takes: it looks at each thing of them.
 fn having_of(f: Func, k: Kinds) -> Vec<str> {
     let parts = parts_of(f, k)
-    if parts.is_empty() || !(f.role is .Some(.Rule)) { return [] }
-    [t.name.clone() for t in k.types if t.derives.contains("Thing") && parts.all({ p => !k.fields(t.name, p.ty).is_empty() })]
+    if parts.is_empty() || !(f.role is .Some(.Rule) | .Some(.Law)) { return [] }
+    [t.name.clone() for t in k.types if t.derives.contains("Thing") && parts.all({ p => !k.ways(t.name, p.ty).is_empty() })]
 }
 fn list_of(f: Func, k: Kinds) -> Option<str> { if f.params.find({ p => k.is(p.ty, "Word") }) is .Some(p) { .Some(p.ty.clone()) } else { .None } }
-fn parts_of(f: Func, k: Kinds) -> Vec<Param> { [p.clone() for p in f.params if k.is_part(p.ty)] }
+/// The parts that a function takes: in an ask those of who asks, in a screen those of who looks, in a rule and a law those of each thing that has all.
+fn parts_of(f: Func, k: Kinds) -> Vec<Param> { [f.params[i].clone() for i in 0..f.params.len() if takes_part(f, i, k)] }
+fn takes_part(f: Func, i: u64, k: Kinds) -> bool {
+    let ty = f.params[i].ty.clone()
+    // the list of names that an ask carries, `item: Item`, may be a part too
+    k.is_part(ty) && !(f.role is .Some(.Ask) && k.is(ty, "Word"))
+}
+/// The parts of all things that a function wants to see: `all: Every<Noise>`.
+fn every_of(f: Func) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in f.params { if every(p.ty) is .Some(part) { if !out.contains(part) { out.push(part) } } }
+    out
+}
 
 /// The functions with all that follows from their heads.
-fn understand(move fns: Vec<Func>, k: Kinds) -> Vec<Func> {
+fn understand(move fns: Vec<Func>, k: Kinds, placed: Vec<Placed>) -> Vec<Func> {
     for f in mut fns {
         if !f.public { continue }
-        f.role = role_of(f, k)
+        f.role = role_of(f, k, placed)
         f.about = about_of(f, k)
         f.having = having_of(f, k)
     }
     let asks = those(fns, .Ask)
     for f in mut fns {
         if !(f.role is .Some(.Ask)) { continue }
-        let twins = [a.name.clone() for a in asks if a.name == f.name]
-        f.verb = if twins.len() > 1 { "${pascal(f.ns)}${pascal(f.name)}" } else { pascal(f.name) }
+        // an ask of a tool begins with its name in every game, so that what stands in a place stays right when another tool comes
+        let twins = asks.count({ a => a.name == f.name && tool_of(a.file).is_none() })
+        f.verb = if twins > 1 || tool_of(f.file).is_some() { "${pascal(f.ns)}${pascal(f.name)}" } else { pascal(f.name) }
         f.list = list_of(f, k)
     }
     fns
@@ -128,7 +161,8 @@ fn understand(move fns: Vec<Func>, k: Kinds) -> Vec<Func> {
 /// A kind of thing that a function takes, and whether it changes it.
 struct Need { kind: str, changes: bool }
 fn needs_of(f: Func, k: Kinds) -> Vec<Need> {
-    let out: Vec<Need> = [Need { kind: h.clone(), changes: true } for h in f.having]
+    let out: Vec<Need> = [Need { kind: h.clone(), changes: f.role is .Some(.Rule) } for h in f.having]
+    if f.role is .Some(.Ask) && f.params[0].ty != k.player { out.push(Need { kind: k.player.clone(), changes: f.changes_part(k) }) }
     for p in f.params {
         let kind = p.kind()
         if !k.is_kind(kind) || out.any({ n => n.kind == kind }) { continue }
@@ -138,9 +172,11 @@ fn needs_of(f: Func, k: Kinds) -> Vec<Need> {
     }
     out
 }
+fn Func.changes_part(f: Func, k: Kinds) -> bool { parts_of(f, k).any { p => p.changes } }
 /// The kinds that a function sees twice, one thing of it and all of them: then all are seen as they were before it began.
 fn stills_of(f: Func) -> Vec<str> {
     let out: Vec<str> = []
+    if f.role is .Some(.Law) { return out }
     for p in f.params {
         let .Some(kind) = table(p.ty) else { continue }
         if (f.one() is .Some(one) && one == kind) || (f.about.is_none() && f.having.contains(kind)) { if !out.contains(kind) { out.push(kind) } }
@@ -148,7 +184,7 @@ fn stills_of(f: Func) -> Vec<str> {
     out
 }
 
-/// A game as its files say it.
+/// A game as its files say it, and its tools with it.
 struct Game {
     kinds: Kinds
     pages: Vec<Page>
@@ -158,25 +194,29 @@ struct Game {
     prompts: Vec<str>      // what the prompts there ask for
     order: Order
     classes: Vec<Class>
+    strangers: Vec<Child>  // fields of tools with a class of Roblox that nobody writes for them
 }
 /// All functions of one role, in the order of the files.
 fn those(fns: [Func], role: Role) -> Vec<Func> { [f.clone() for f in fns if f.role == .Some(role)] }
 fn Game.of(g: Game, role: Role) -> Vec<Func> { those(g.fns, role) }
 
-fn read_game(root: str, folder: str) -> Game needs { std.sys.Fs } fails { sys.Stop } {
-    let pages = pages_of(folder)?
-    // the places stand in the tests, as text
+/// `tools`: the folders of the tools that the game takes, each with the name of its tool, `../lib/doors`.
+fn read_game(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs } fails { sys.Stop } {
+    let pages = pages_of(folder, "")?
+    // the places stand in the tests, as text; a tool's tests are its own
     let placed = scenes_placed(pages)
     let prompts = prompts_in(pages)
-    pages.retain { p => p.is_game() }
+    for t in tools { pages.append_move(pages_of(t, "lib/${std.path.file_name(t) ?? t}/")?) }
+    pages.retain { p => p.is_code() }
     let types: Vec<Type> = []
     let heads: Vec<Func> = []
     for p in pages {
-        for t in types_in(p) { add_type(mut types, t.clone()) }
+        for t in types_in(p) { add_type(mut types, t.clone())? }
         heads.append_move(fns_in(p))
     }
+    call_in_full(mut types, mut heads)
     let kinds = kinds_of(move types)?
-    let all = understand(move heads, kinds)
+    let all = understand(move heads, kinds, placed)
     let order = if sys.is_there("$folder/order.txt") { sys.read("$folder/order.txt")? } else { "" }
     let classes = classes_in(sys.read("$root/framework/tools/api.txt")?)
     Game {
@@ -185,12 +225,21 @@ fn read_game(root: str, folder: str) -> Game needs { std.sys.Fs } fails { sys.St
         prompts
         order: order_of(order, all)
         classes: classes_of(pages, kinds, classes)
-        fns: [f.clone() for f in all if f.public]
+        strangers: children(kinds, classes, true)
+        fns: [f.clone() for f in all if f.public && (!f.generic || f.role.is_some())]
         pages
         kinds
     }
 }
-/// Two types with one name Blood refuses, and says so better; until then the later one counts.
-fn add_type(mut types: Vec<Type>, move t: Type) {
-    if types.find_index({ x => x.name == t.name }) is .Some(i) { types[i] = t } else { types.push(t) }
+/// Two types with one name Blood refuses, and says so better when both are the game's; until then the later one counts.
+fn add_type(mut types: Vec<Type>, move t: Type) fails { sys.Stop } {
+    let .Some(i) = types.find_index({ x => x.name == t.name }) else {
+        types.push(t)
+        return
+    }
+    if tool_of(t.file) is .Some(tool) {
+        let both = "${types[i].place()}: `${t.name}` stands in the tool `$tool` too (${t.place()}), and the root list has every name once"
+        sys.stop<()>("$both; use the tool's, or call this one something else")?
+    }
+    types[i] = t
 }

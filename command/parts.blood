@@ -49,9 +49,15 @@ pub fn workspace_of(w: Where, name: str, cache: str) -> str needs { std.sys.Fs }
     let ws = "$cache/ws"
     let itself = name == "framework"
     let members: Vec<str> = ["framework/place", "framework/stage"]
-    if !itself { members.push("games/$name") }
+    if !itself {
+        members.push("games/$name")
+        members.append_move(["lib/${t.name}" for t in lib.tools_of(w.home, w.game(name))?])
+    }
     // the framework's own tests have types of their own, and a game may use the same names
-    for m in members { same(if m.starts_with("games/") { "${w.home}/$m" } else { "${w.root}/$m" }, "$ws/$m", itself || m.starts_with("games/"))? }
+    for m in members {
+        let from = if m.starts_with("framework/") { w.root.clone() } else { w.home.clone() }
+        same("$from/$m", "$ws/$m", itself || m.starts_with("games/"))?
+    }
     let _ = sys.write("$ws/workspace.blood", "Workspace { members: [${std.text.join(["\"$m\"" for m in members], ", ")}] }\n")?
     ws
 }
