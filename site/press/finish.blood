@@ -64,12 +64,15 @@ fn Layer.border(mut l: Layer) {
 @inline(always) @overflow(wrap)
 priv fn four(p: Print, x: u64, y: u64, climb: f32) -> simd<u32, 4> {
     let (i, wide, none) = (p.cells.row(y) + x, p.cells.wide, u4(0))
+    let near = load(p.cells.near, i)
     // Light on its way lies over everything.
     let (pale, rose, airy) = (f4(0.0), f4(0.0), p.hazy || p.air.used)
     if p.air.used {
-        let (white, red, _) = lit_air(p.line_of, x)
-        pale = white * f4(AIR)
-        rose = red * f4(AIR)
+        let (white, red, close) = lit_air(p.line_of, x)
+        // It ends where a thing stands: before the empty dark one sees all of it, beside what glows half, and little where it glows behind.
+        let seen = f4(AIR) * share(f4(1.95) - f4(1.5) * near * (white + red) / (close + f4(0.000_001)))
+        pale = white * seen
+        rose = red * seen
     }
     if p.hazy {
         pale = pale + load(p.haze, i)
@@ -81,7 +84,6 @@ priv fn four(p: Print, x: u64, y: u64, climb: f32) -> simd<u32, 4> {
     let apart = (up ^ what) | (down ^ what) | (west ^ what) | (east ^ what)
     // Nothing is here, nothing beside, and nothing lies over it.
     if !any((apart | what) != none) && !(airy && any(pale + rose > f4(0.002))) && !(p.haunted && any(load_u(p.over, i) != none)) { return u4(OPAQUE) }
-    let near = load(p.cells.near, i)
     let fade = share((near - f4(p.cells.dark)) * f4(p.clear))
     let ruby = load(p.red, i)
     let light = load(p.white, i) + ruby
