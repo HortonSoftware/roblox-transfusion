@@ -32,9 +32,12 @@ function Side.learn(side: any, made: any)
 	side.code, side.world, side.kinds, side.list = made.code, made.code.new_place(), {}, {}
 	for _, k in made.code.kinds() do
 		local own = made.rows[k.tag]
-		local kind = { tag = k.tag, keys = k.keys, field = k.field, one = k.one, blank = k.blank, access = {}, cues = {}, children = {}, long = false, at = own.at, here = own.here, body = own.body, seats = own.seats, store = own.store }
+		-- What a player keeps is not on their figure, which goes when they die: it is in their box, or for all to see on the Player.
+		local function where(key) return if k.tag ~= "Player" or key.saved == 0 then "on" elseif key.seen == "all" then "inst" else "box" end
+		local kind = { tag = k.tag, keys = k.keys, field = k.field, one = k.one, blank = k.blank, where = {}, access = {}, cues = {}, children = {}, long = false, at = own.at, here = own.here, body = own.body, seats = own.seats, store = own.store }
 		for i, key in k.keys do
-			kind.access[i] = Key.access(key, i, k.tag == "Player" and key.saved > 0, own.now[i] == true)
+			kind.where[i] = where(key)
+			kind.access[i] = Key.access(key, i, kind.where[i], own.now[i] == true)
 			if key.cue ~= "" then table.insert(kind.cues, i) end
 			local child = string.match(key.name, "^(.+):.+$")
 			if child and child ~= "" then table.insert(kind.children, { i, child, key.class }) end
@@ -80,13 +83,24 @@ local function listen(row: any, on: any)
 end
 local function listen_long(side: any, row: any)
 	for i, key in row.kind.keys do
-		if not key.long or row.heard[key.name] then continue end
-		local text = row.inst:FindFirstChild(key.name)
-		if not text and side.server then text = Instance.new("StringValue"); text.Name, text.Parent = key.name, row.inst end
+		local on = row[row.kind.where[i]]
+		if not key.long or row.heard[key.name] or not on then continue end
+		local text = on:FindFirstChild(key.name)
+		if not text and side.server then text = Instance.new("StringValue"); text.Name, text.Parent = key.name, on end
 		if not text then continue end
 		row.heard[key.name], row.fresh = true, true
 		table.insert(row.ears, text.Changed:Connect(function(v) if v ~= row.raw[i] then row.fresh = true end end))
 	end
+end
+
+--- What a player keeps stands in a box under their `PlayerGui`, because Roblox sends that to them and to nobody else. The server
+--- makes it and puts it there when all is in it. It stays when their figure dies. A device has only that of its own player.
+Side.BOX = "BloodKept"
+local function box_of(side: any, player: any): any
+	if side.me then return if player == side.me then player.PlayerGui:FindFirstChild(Side.BOX) else nil end
+	local box = Instance.new("ScreenGui")
+	box.Name, box.ResetOnSpawn, box.Enabled = Side.BOX, false, false
+	return box
 end
 
 --- What a player carries and does not keep stands on their figure. A new figure gets it from here.
@@ -145,12 +159,14 @@ function Side.enter(side: any, inst: any, tag: string, id: number): any
 	local row = {
 		inst = inst, tag = tag, id = id, path = inst:GetFullName(), of = 0, kind = side.kinds[tag], on = if tag == "Player" then nil else inst, raw = {}, home = {},
 		child = {}, missed = {}, waits = {}, ears = {}, heard = {}, fresh = true, single = false, things = side.id_of,
+		box = if tag == "Player" then box_of(side, inst) else nil,
 	}
 	side.rows[id], side.id_of[inst] = row, id
 	local n = #side.order
 	while n > 0 and side.order[n].id > id do n -= 1 end
 	table.insert(side.order, n + 1, row)
 	listen(row, inst)
+	if row.box then listen(row, row.box) end
 	listen_long(side, row)
 	return row
 end
@@ -161,6 +177,7 @@ function Side.came(side: any, row: any)
 	side:take(row, true)
 	if side.server then
 		side:settle(row)
+		if row.box then row.box.Parent = row.inst:FindFirstChildOfClass("PlayerGui") end
 		side.code.mine(side.world, 0)
 		for _, c in row.kind.children do
 			if not Key.child_of(row, c[1], c[2], c[3]) then side:say(`{row.path} has no {if c[3] == "" then "child" else c[3]} "{c[2]}" in it, so nothing comes of {row.kind.keys[c[1]].name}`) end
@@ -200,6 +217,7 @@ function Side.leave(side: any, inst: any)
 	table.remove(side.order, table.find(side.order, row) :: number)
 	side.rows[id], side.id_of[inst], side.late[row], side.ahead[row], side.near[row] = nil, nil, nil, nil, nil
 	for _, ear in row.ears do ear:Disconnect() end
+	if side.server and row.box then row.box:Destroy() end
 	side:find_prompts()
 end
 --- Which thing's prompt asks for what.
@@ -510,6 +528,13 @@ function Side.for_tests(side: any, name: string, more: { [string]: (any) -> any 
 	try.OnInvoke = function(what: string, a: any) return if more[what] then more[what](a) else nil end
 	try.Name, try.Parent = name, script.Parent
 end
+--- With new code a value can have another place: a player keeps it now, or `seen: "all"` came or went.
+local function carry_kept(row: any, was: any, raw: { any })
+	for i, key in row.kind.keys do
+		if key.saved == 0 or row.kind.access[i].read(row, i) ~= nil then continue end
+		for n, old in was.keys do if old.name == key.name and raw[n] ~= nil then row.kind.access[i].write(row, raw[n], i) end end
+	end
+end
 --- New code between two steps: new tables from the same instances. Nothing else is carried over, because nothing else exists.
 function Side.swap(side: any, made: any)
 	side:learn(made)
@@ -518,8 +543,10 @@ function Side.swap(side: any, made: any)
 	table.clear(side.counted)
 	for _, row in table.clone(side.order) do
 		if not side.kinds[row.tag] then side:leave(row.inst); continue end
+		local was, raw = row.kind, row.raw
 		row.kind, row.raw, row.child, row.missed, row.waits, row.later, row.seen = side.kinds[row.tag], {}, {}, {}, {}, nil, nil
 		listen_long(side, row)
+		if side.server then carry_kept(row, was, raw) end
 	end
 	table.clear(side.late)
 	side:anew()

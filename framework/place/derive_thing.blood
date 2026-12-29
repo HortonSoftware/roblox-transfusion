@@ -26,21 +26,25 @@ priv fn plan_cell(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Re
         ])
     }
     let version = std.meta.attr_int(std.meta.def_attrs(s, s.target), "saved", 0)?
+    let seen = std.meta.attr_str(std.meta.def_attrs(s, s.target), "seen", "")?
+    if seen != "" && seen != "all" { fail no("", "`seen` can only be \"all\". Without it only the player who keeps it gets it") }
+    if seen != "" && version == 0 { fail no("", "everything is seen by all, but what a player keeps: `seen` goes beside `saved`") }
     let class = std.meta.attr_str(std.meta.def_attrs(s, s.target), "class", "")?
     let fns = fields_of(mut b, s, if class == "" { "group" } else { "child" }, [])?
     let (out, n) = (std.meta.param(mut b, 1), whole(mut b, version.to_u32()))
     for f in mut fns {
         if f.name == "keys" {
             let all = f.body
-            f.body = quote { let from: u64 = std.Vec.len($out); $all; mark(mut $out, from, $n, $class) }
+            f.body = quote { let from: u64 = std.Vec.len($out); $all; mark(mut $out, from, $n, $seen, $class) }
         }
     }
     std.meta.emit(b, fns)
 }
 /// The keys from number `from` on belong to version `n` of the save, or to a child of this class.
-pub fn mark(mut out: Vec<Key>, from: u64, n: u32, class: str) {
+pub fn mark(mut out: Vec<Key>, from: u64, n: u32, seen: str, class: str) {
     for i in from..out.len() {
         out[i].saved = n
+        out[i].seen = seen.clone()
         if class != "" { out[i].class = class.clone() }
     }
 }

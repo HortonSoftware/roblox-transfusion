@@ -7,6 +7,7 @@ local Hands = require(script.Parent.Hands)
 local Key = require(script.Parent.Key)
 local Look = require(script.Parent.Look)
 local Settings = require(script.Parent.Settings)
+local Side = require(script.Parent.Side)
 
 local ON, OFF, LEFT_ALONE = Enum.PredictionMode.On, Enum.PredictionMode.Off, Enum.PredictionMode.Automatic
 
@@ -20,10 +21,12 @@ function Device.new(side: any): any
 end
 function Device.learn(device: any) device.look:learn() end
 
---- A player is in the game when the server says so; until then there is nothing about them in the tables.
+--- A player is in the game when the server says so, and the one of this device when what they keep is here too. Until then there
+--- is nothing about them in the tables.
 local function follow(side: any, player: any)
+	local gui = if player == side.me then player:WaitForChild("PlayerGui") else nil
 	local function playing()
-		local is = player:GetAttribute("Playing") == true
+		local is = player:GetAttribute("Playing") == true and (not gui or gui:FindFirstChild(Side.BOX) ~= nil)
 		if is == (side.id_of[player] ~= nil) or not side.kinds.Player then return end
 		if not is then side:leave(player); return end
 		local row = side:enter(player, "Player", Key.user(player))
@@ -31,6 +34,7 @@ local function follow(side: any, player: any)
 		side:came(row)
 	end
 	player:GetAttributeChangedSignal("Playing"):Connect(playing)
+	if gui then gui.ChildAdded:Connect(playing) end
 	playing()
 end
 

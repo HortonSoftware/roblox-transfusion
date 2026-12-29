@@ -63,7 +63,7 @@ pub fn fields(g: Game) -> u8 needs { sys.Here } fails { sys.Stop } {
     try {
         let s = as_it_stands(g)
         let _ = in_luau(g, s)?
-        sys.say("Everybody who plays can read all of this, also what somebody keeps in their save.\n${answer(g, s, ["fields"])?}")
+        sys.say("Everybody who plays can read all of this, but not what stands there for nobody else.\n${answer(g, s, ["fields"])?}")
         0
     } catch { Over { said } => last_words(said), _ => ? }
 }

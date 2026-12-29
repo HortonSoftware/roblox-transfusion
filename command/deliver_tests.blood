@@ -41,11 +41,14 @@ test "a value goes to its instance on the way that Roblox allows for it" {
         key("Bulb:Brightness", "Num", "bulb.brightness", 0)
         key("Credits", "Num", "kept.credits", 1)
     ]
-    let said = row(roblox, kind("Player", keys, r#"{"bulb":{"enabled":true,"brightness":1},"kept":{"credits":5}}"#))
+    let it = r#"{"bulb":{"enabled":true,"brightness":1},"kept":{"credits":5}}"#
+    let said = row(roblox, kind("Player", keys, it))
     assert said.contains(r#"at = 0, here = 0, body = "", seats = {  }, now = { [2] = true } ::"#)
     assert said.contains("if v ~= raw[1] then raw[1] = v; side.writes += 1; side:wait(row, 1, v) end")
     assert said.contains("if v ~= raw[2] and v == v then raw[2] = v; side.writes += 1; row.kind.access[2].write(row, v, 2) end")
-    assert said.contains(r#"if v ~= raw[3] and v == v and side.server then raw[3] = v; side.writes += 1; row.inst:SetAttribute("Credits", v) end"#)
+    assert said.contains(r#"if v ~= raw[3] and v == v and side.server then raw[3] = v; side.writes += 1; row.box:SetAttribute("Credits", v) end"#)
+    keys[2].seen = "all"
+    assert row(roblox, kind("Player", keys, it)).contains(r#"row.inst:SetAttribute("Credits", v) end"#)
 }
 test "a thing with a list of players gets no store of its own, and its seat is known by who sits there" {
     let keys: Vec<Key> = [

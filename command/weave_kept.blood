@@ -1,0 +1,93 @@
+/// What a player keeps reaches the device of its owner and no other one. An ask, a screen and many a rule run on a player's device: of anybody
+/// else they would read there what a new player begins with. The build looks for that, in these functions and in the helpers that get all players
+/// from them.
+namespace weave
+
+fn check_kept(g: Game, mut wrong: Wrong) {
+    let k = g.kinds
+    let player = k.find(k.player) ?? return
+    let kept: Vec<str> = [f.name.clone() for f in player.fields if k.is_private(f.ty)]
+    for f in on_devices(g) {
+        let .Some(p) = page_of(g.pages, f.file) else { continue }
+        for field in kept {
+            for of in read_of_others(p.text, f, field, k) {
+                wrong.add(p.place(of.at), [
+                    "`${f.full()}` runs on a player's device, and what others keep does not come there: `${of.name}.$field` is as on their first day."
+                    "What all may see goes into a group with `@Cell(saved: 1, seen: \"all\")`, or into a field of `${k.player}` that is not saved"
+                ])
+            }
+        }
+    }
+}
+/// `Kept`, with `@Cell(saved: 1)` and nothing about who sees it.
+fn Kinds.is_private(k: Kinds, group: str) -> bool {
+    let .Some(t) = k.find(group) else { return false }
+    let says = std.text.join(attribute(t.marks, "Cell"), "\n")
+    says.contains("saved:") && !says.contains("seen:")
+}
+/// A device works out ahead its player, what they sit in, and a kind of thing that says how near it has to be.
+fn Kinds.is_ahead(k: Kinds, kind: str) -> bool {
+    let .Some(t) = k.find(kind) else { return false }
+    kind == k.player || t.fields.any({ f => f.ty == "Seat" }) || std.text.join(attribute(t.marks, "Thing"), "\n").contains("near:")
+}
+fn Func.has_all_players(f: Func, k: Kinds) -> bool { f.params.any({ p => p.ty == "Things<${k.player}>" }) }
+
+/// The functions that run on a device and get all players, and the helpers that get them from one of these.
+fn on_devices(g: Game) -> Vec<Func> {
+    let k = g.kinds
+    let out: Vec<Func> = []
+    for f in g.fns {
+        let runs = match f.role {
+            .Some(.Ask) | .Some(.Screen) => true
+            .Some(.Rule) => needs_of(f, k).any({ n => n.changes && k.is_ahead(n.kind) })
+            _ => false
+        }
+        if runs && f.has_all_players(k) { out.push(f.clone()) }
+    }
+    let helpers: Vec<Func> = []
+    for p in g.pages { for f in fns_in(p) { if !f.public && f.has_all_players(k) { helpers.push(f.clone()) } } }
+    let n: u64 = 0
+    while n < out.len() {
+        let .Some(p) = page_of(g.pages, out[n].file) else { break }
+        let body: str = p.text[out[n].from..out[n].to].clone()
+        for h in helpers {
+            if out.any({ f => f.file == h.file && f.at == h.at }) { continue }
+            if calls(body, "${h.full()}(") || (h.file == p.name && calls(body, "${h.name}(")) { out.push(h.clone()) }
+        }
+        n += 1
+    }
+    out
+}
+/// Where a function reads `.kept` of a player who may be another one, and whose. Its own player is the one in its head. So is whoever a block may
+/// change, `pilots.each { mut p => .. }`: on a device that is nobody else.
+fn read_of_others(t: str, f: Func, field: str, k: Kinds) -> Vec<Named> {
+    let out: Vec<Named> = []
+    let at = f.from
+    loop {
+        at = t.find_from(".$field", at + 1) ?? break
+        if at >= f.to { break }
+        let end = at + 1 + field.len()
+        let line = std.text.rskip_bytes(t, at, { c => c != '\n' })
+        if is_word(t.byte(end)) || t[line..at].contains("//") { continue }
+        let name = word_before(t, at)
+        let own = match last_given(t[f.from..at], name) {
+            .Some(by_block) => by_block
+            .None => f.params.any({ p => p.name == name && p.ty == k.player })
+        }
+        if !own { out.push(Named { name, at }) }
+    }
+    out
+}
+/// What gave `name` its meaning last: true for a block that may change it. Nothing when it has none here but what the head says.
+fn last_given(t: str, name: str) -> Option<bool> {
+    let (last, out): (u64, Option<bool>) = (0, .None)
+    for how in ["$name =>", "for $name in ", "Some($name)", "let $name "] {
+        let from: u64 = 0
+        loop {
+            let at = t.find_from(how, from) ?? break
+            if begins(t, at, how) && at >= last { last = at; out = .Some(how.ends_with("=>") && t[0..at].ends_with("mut ")) }
+            from = at + 1
+        }
+    }
+    out
+}

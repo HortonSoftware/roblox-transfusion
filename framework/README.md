@@ -37,6 +37,8 @@ not load in Roblox or does not fit the place.
 - **Named checks.** `blood run -- build gym checks` puts `games/gym/checks.luau` in as well. It begins by itself when a copy
   plays, presses what a player would press, and says one line for each check, in the output and in
   `ReplicatedStorage.Blood.Checks.Lines` on the device. Never land such a build: build again without the word.
+- **What a player keeps** stands in `PlayerGui.BloodKept`, which Roblox sends to that player and to nobody else. A group with
+  `seen: "all"` stands on the `Player`.
 - **Switches.** An attribute on `ReplicatedStorage.Blood` goes before the number in `engine/Settings.luau`, while it runs.
 - **New code in a running game.** A folder like `Blood.game`, put beside it, with an attribute `Files` that says how many
   files are in it. Both sides take it between two steps.

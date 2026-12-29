@@ -3,9 +3,10 @@
 local Players = game:GetService("Players")
 
 --- `raw`: what the instance held when this side last looked or wrote, by the number of the key. `on`: where the attributes
---- stand; for a player that is the root part of their figure, because only there a device may work them out ahead.
+--- stand; for a player that is the root part of their figure, because only there a device may work them out ahead. `box`: where
+--- a player keeps what nobody else gets.
 export type Row = {
-	inst: any, tag: string, id: number, path: string, of: number, kind: any, on: any, part: any, raw: { any }, home: { [string]: any },
+	inst: any, tag: string, id: number, path: string, of: number, kind: any, on: any, box: any, part: any, raw: { any }, home: { [string]: any },
 	child: { [number]: any }, missed: { [number]: number }, waits: { [number]: number }, later: { [number]: any }?, away: { any }?,
 	fresh: boolean, single: boolean, anchored: boolean?, seen: any, ears: { any }, things: { [any]: number },
 }
@@ -59,7 +60,7 @@ Key.child_of = child_of
 --- sight and copied, one copy for each row.
 local function cards(name: string, card: { any }): Access
 	local parts = {}
-	for n, k in card do parts[n] = Key.access(k, n, false, true) end
+	for n, k in card do parts[n] = Key.access(k, n, "on", true) end
 	return {
 		later = true, read = function() return nil end,
 		write = function(row, all, i)
@@ -90,22 +91,22 @@ local function cards(name: string, card: { any }): Access
 	}
 end
 
---- `kept`: it stands on the Player itself. `now`: Roblox lets a step write it.
-function Key.access(key: any, _i: number, kept: boolean, now: boolean): Access
+--- `where`: which instance of the row holds it, `on`, `inst` or `box`. `now`: Roblox lets a step write it.
+function Key.access(key: any, _i: number, where: string, now: boolean): Access
 	local name: string, nothing = key.name, function() end
 	local child, prop = string.match(name, "^(.-):(.+)$")
 	if key.long then
 		-- A text of more than 50 letters does not arrive in an attribute. It stands in a `StringValue` with the name of the key.
 		return {
 			later = false,
-			read = function(row) local c = row.inst:FindFirstChild(name); return c and c.Value end,
-			write = function(row, v) local c = row.inst:FindFirstChild(name); if c then c.Value = v end end,
+			read = function(row) local c = row[where] and row[where]:FindFirstChild(name); return c and c.Value end,
+			write = function(row, v) local c = row[where] and row[where]:FindFirstChild(name); if c then c.Value = v end end,
 		}
 	elseif not prop then
 		return {
 			later = false,
-			read = function(row) local on = if kept then row.inst else row.on; return on and on:GetAttribute(name) end,
-			write = function(row, v) local on = if kept then row.inst else row.on; if on then on:SetAttribute(name, v) end end,
+			read = function(row) return row[where] and row[where]:GetAttribute(name) end,
+			write = function(row, v) if row[where] then row[where]:SetAttribute(name, v) end end,
 		}
 	elseif name == ":Position" then return { later = false, read = function(row) return row.part and row.part.Position end, write = nothing }
 	elseif name == ":LookVector" then return { later = false, read = function(row) return row.part and row.part.CFrame.LookVector end, write = nothing }

@@ -337,7 +337,8 @@ pub fn field_table<G: Place>() -> str {
             if key.name.contains(":") { others.push(key.name.clone()); continue }
             let what = if key.words.len() > 0 { "${if key.many { "any" } else { "one" }} of ${listing(key.words)}" } else if key.time { "a time" } else { type_name(key.zero) }
             let bytes = if key.long { "a StringValue" } else { "${weight(key)}" }
-            let when = if !me { "" } else if key.saved > 0 { "  kept in the save; after the server" } else { "  felt at once" }
+            let kept = if key.is_private() { "  in the save, for nobody else; after the server" } else { "  in the save; after the server" }
+            let when = if !me { "" } else if key.saved == 0 { "  felt at once" } else { kept }
             out.push("  ${wide(key.name, 16)}${wide(bytes, 15)}$what$when\n")
         }
         if others.len() > 0 { out.push("  its parts:      ${listing(others)}\n") }

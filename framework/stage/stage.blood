@@ -337,7 +337,7 @@ priv fn Stage.tell<G: Place>(mut s: Stage<G>, move step: Step) needs { std.test.
             let had = if s.reach == 0.0 { d.seen.len() > 0 } else { d.has.contains(r.id) }
             let mine = is_own(s.kinds, r, d.who)
             if mine { truth.push(r.same()) }
-            if near && (!had || changed[i].contains("new")) { news.push(News { rec: r.same(), parts: [] }) }
+            if near && (!had || changed[i].contains("new")) { news.push(News { rec: sent(r, s.kinds, d.who), parts: [] }) }
             else if near {
                 let due = changed[i].clone()
                 for j in 0..d.owed.len() { if d.owed[j].0 == r.id && d.owed[j].1 == r.tag { note_once(mut due, d.owed[j].2) } }
@@ -346,7 +346,7 @@ priv fn Stage.tell<G: Place>(mut s: Stage<G>, move step: Step) needs { std.test.
                 let now: Vec<str> = []
                 for part in due { if s.dice.roll(100) < s.net.apart { d.owed.push((r.id, r.tag.clone(), part.clone())) } else { now.push(part.clone()) } }
                 if mine && (d.refused || (s.step + i.to_u32()) % PULSE == 0) { for part in guessed_parts(keys_of(s.kinds, r.tag), r.tag) { note_once(mut now, part) } }
-                if now.len() > 0 { news.push(News { rec: r.same(), parts: move now }) }
+                if now.len() > 0 { news.push(News { rec: sent(r, s.kinds, d.who), parts: move now }) }
             }
             if s.reach > 0.0 && near && !had { d.has.push(r.id) }
             if !near && had { left.push(r.same()); d.has.retain { id => id != r.id } }
@@ -358,6 +358,14 @@ priv fn Stage.tell<G: Place>(mut s: Stage<G>, move step: Step) needs { std.test.
         d.down.push(Packet { arrives, step: s.step, news: move news, gone: move left, truth: move truth })
     }
     s.last = move rows
+}
+/// A row as it goes to this player's device: of somebody else without what only they get.
+priv fn sent(r: Rec, kinds: Vec<Kind>, to: Who) -> Rec {
+    let out = r.same()
+    if r.tag != "Player" || r.id == to.user_id() { return out }
+    let keys = keys_of(kinds, r.tag)
+    for i in 0..keys.len() { if keys[i].is_private() { out.vals[i] = .Unset } }
+    out
 }
 /// Whether a device has this thing now. What stands in the world comes and goes
 /// with the distance, unless the place calls it `Persistent`.

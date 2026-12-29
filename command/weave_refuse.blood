@@ -26,6 +26,7 @@ fn refusals(g: Game) -> Vec<str> {
     check_asks(g, mut wrong)
     check_classes(g, mut wrong)
     check_scene_asks(g, mut wrong)
+    check_kept(g, mut wrong)
     wrong.lines
 }
 

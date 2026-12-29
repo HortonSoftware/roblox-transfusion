@@ -70,10 +70,10 @@ Nothing waits: keep a `Moment` or a `Phase` and look at its age. What is not in 
 
 - On the **mech**: it stays with the mech. The next pilot finds it as it is, and who drives feels a change at once.
 - On the **pilot**: it goes with the player from mech to mech, and is gone when they leave the game. A long wait there ends when somebody leaves and comes back.
-- In the pilot's **`Kept`**: it is saved. A `Moment` there too: a wait in `Kept` is not cut short by leaving and coming back.
+- In the pilot's **`Kept`**: it is saved. A `Moment` there too: a wait in `Kept` is not cut short by leaving and coming back. It reaches the pilot's own device and no other. What all may see goes into a group of its own, `@Cell(saved: 1, seen: "all")`; the build refuses an ask, a screen or a rule that would look for more on a device.
 - On the **mission**: one for everybody.
 
-A player feels at once what happens to their own pilot and to the mech they sit in: their device works those two out ahead. What is in `Kept`, and everything else, they see when the server has done it, a moment later. You never ask where you are. Everybody can read what stands on an instance, so nothing there is secret.
+A player feels at once what happens to their own pilot and to the mech they sit in: their device works those two out ahead. What is in `Kept`, and everything else, they see when the server has done it, a moment later. You never ask where you are. Everybody can read what stands on an instance, so only what is in `Kept` is secret.
 
 ## Adding a control: a horn
 

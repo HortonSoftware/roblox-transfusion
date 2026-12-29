@@ -73,15 +73,7 @@ function Do.crawler(_, i)
 	return { at = m.PrimaryPart.Position, vel = m.PrimaryPart.AssemblyLinearVelocity, here = m:GetAttribute("Here"), squashed = m:GetAttribute("Squashed") }
 end
 function Do.mark(_, i, name, v) workspace[`Late{i}`]:SetAttribute(name, v) end
---- Gives every player something that only they may see.
-function Do.own()
-	for _, p in Players:GetPlayers() do
-		local own = Instance.new("Configuration")
-		own.Name = "Own"
-		own:SetAttribute("Secret", p.Name)
-		own.Parent = p.PlayerGui
-	end
-end
+
 --- Puts one somewhere, at rest.
 function Do.rest(_, i, at)
 	local p = workspace[`Late{i}`].PrimaryPart
@@ -166,6 +158,8 @@ local function play()
 	local function flat(v) return Vector3.new(v.X, 0, v.Z) end
 	local function speed(tag) return flat(one(tag).PrimaryPart.AssemblyLinearVelocity).Magnitude end
 	local function n(v) return string.format("%.1f", v) end
+	--- What this player keeps: it stands in a box that comes to their device alone.
+	local function kept(name) local box = me.PlayerGui:FindFirstChild("BloodKept"); return box and box:GetAttribute(name) end
 	local function button(name)
 		for _, d in me.PlayerGui.Hud:GetDescendants() do if d:IsA("GuiButton") and d:GetAttribute("Asks") == name then return d end end
 		return nil
@@ -255,16 +249,17 @@ local function play()
 			end, 5), "it is not on their screen")
 			return `{#long} letters`
 		end)
-		check("what the server puts into one player's PlayerGui is theirs alone", function()
-			ask("own")
-			must(until_true(function() return me.PlayerGui:FindFirstChild("Own") end, 5), "it does not reach them")
+		check("what somebody keeps comes to their own device and to no other", function()
+			must(until_true(function() return kept("Credits") end, 5), "it does not reach them")
 			task.wait(1)
 			local seen = {}
 			for _, p in Players:GetPlayers() do
-				if p ~= me then for _, d in p:GetDescendants() do if d.Name == "Own" then table.insert(seen, d:GetFullName()) end end end
+				if p == me then continue end
+				if p:GetAttribute("Credits") ~= nil then table.insert(seen, `the Credits of {p.Name}`) end
+				for _, d in p:GetDescendants() do if d.Name == "BloodKept" then table.insert(seen, d:GetFullName()) end end
 			end
 			must(#seen == 0, `seen here: {table.concat(seen, ", ")}`)
-			return `mine reads {me.PlayerGui.Own:GetAttribute("Secret")}`
+			return `mine reads {kept("Credits")} credits`
 		end)
 		sum()
 		return
@@ -287,7 +282,7 @@ local function play()
 	end)
 	check("the player is in the game with their save", function()
 		must(until_true(function() return me:GetAttribute("Playing") end, 10), `not in after 10 s: {me:GetAttribute("Waiting")}`)
-		must(me:GetAttribute("Credits") == 500, `they have {me:GetAttribute("Credits")} credits and not 500`)
+		must(until_true(function() return kept("Credits") == 500 end), `they have {kept("Credits")} credits and not 500`)
 		must(until_true(root, 10), "no figure")
 		must(until_true(function() return Blood.TryHere:Invoke("ahead")[me.Name] end, 3), "their device does not run them ahead")
 	end)
@@ -419,7 +414,7 @@ local function play()
 		push(Vector3.zero)
 		must(fine, `it still drives {n(fast)} studs a second`)
 		must(ask("sits"), "they fell out of it")
-		must(me:GetAttribute("Credits") == 500, `they have {me:GetAttribute("Credits")} credits`)
+		must(kept("Credits") == 500, `they have {kept("Credits")} credits`)
 		must(#ask("try", "stopped") == 0, "what stopped is still left out")
 		return `{n(fast)} studs a second instead of 24`
 	end)
@@ -473,18 +468,18 @@ local function play()
 		local function button(ask_name) for _, d in shop:GetDescendants() do if d:IsA("GuiButton") and d:GetAttribute("Asks") == ask_name and d.Visible then return d end end return nil end
 		local buy = must(until_true(function() return button("BuyPower") end), "no card asks BuyPower")
 		Blood.Ask:FireServer("BuyPower")
-		must(until_true(function() return me:GetAttribute("Credits") == 350 end), `they have {me:GetAttribute("Credits")} credits`)
+		must(until_true(function() return kept("Credits") == 350 end), `they have {kept("Credits")} credits`)
 		must(until_true(function() return buy:GetAttribute("Why") end, 2), "the button does not say that they have it")
 		Blood.Ask:FireServer("BuyPower")
 		task.wait(0.3)
-		must(me:GetAttribute("Credits") == 350, "it was sold twice")
-		return `Owns "{me:GetAttribute("Owns")}", the button says "{buy:GetAttribute("Why")}"`
+		must(kept("Credits") == 350, "it was sold twice")
+		return `Owns "{kept("Owns")}", the button says "{buy:GetAttribute("Why")}"`
 	end)
 	check("a purchase, and from now on the store fails once and lies once", function()
 		ask("try", "trouble", "fails")
 		ask("try", "trouble", "lies")
 		Blood.Ask:FireServer("BuyCoolant")
-		must(until_true(function() return me:GetAttribute("Credits") == 270 end), `they have {me:GetAttribute("Credits")} credits`)
+		must(until_true(function() return kept("Credits") == 270 end), `they have {kept("Credits")} credits`)
 	end)
 	check("a line of more than 50 letters on the radio", function()
 		local text = "Hangar to Scout: the training kaiju is awake, and it does not care that this is only an exercise."
@@ -497,7 +492,7 @@ local function play()
 		ask("kill")
 		must(until_true(function() return me.Character ~= old and root() end, 12), "no new figure")
 		must(until_true(function() return Blood.TryHere:Invoke("ahead")[me.Name] end, 5), "their device does not run them ahead any more")
-		must(me:GetAttribute("Playing") and me:GetAttribute("Credits") == 270, `{me:GetAttribute("Playing")}, {me:GetAttribute("Credits")} credits`)
+		must(me:GetAttribute("Playing") and kept("Credits") == 270, `{me:GetAttribute("Playing")}, {kept("Credits")} credits`)
 		task.wait(0.5)
 		local from = root().Position
 		stick(Vector2.new(0, 1))
@@ -511,7 +506,7 @@ local function play()
 		local fine = until_true(function() shelf = ask("shelf"); task.wait(0.3); return shelf and string.find(shelf, "270", 1, true) end, 75)
 		must(fine, `on the shelf stands {shelf}`)
 		must(ask("try", "trouble_left") == 0, "the store did not fail and lie yet")
-		must(me:GetAttribute("Credits") == 270, `they have {me:GetAttribute("Credits")} credits`)
+		must(kept("Credits") == 270, `they have {kept("Credits")} credits`)
 		return shelf
 	end, 80)
 	check("the briefing: a film, a question, an answer", function()
@@ -536,7 +531,7 @@ local function play()
 	end, 45)
 	check("the second mission: a film, a vote, two chapters, the reward", function()
 		if #Players:GetPlayers() > 1 then return "left out, it is played by one" end
-		local hud, camera, had, from = me.PlayerGui.Hud, workspace.CurrentCamera, me:GetAttribute("Credits"), os.clock()
+		local hud, camera, had, from = me.PlayerGui.Hud, workspace.CurrentCamera, kept("Credits"), os.clock()
 		--- Beside the kaiju, with a blow whenever one is ready, until it is so.
 		local function fight(so, seconds)
 			return until_true(function()
@@ -566,9 +561,9 @@ local function play()
 		hears("Now. Hit the heart!", 4)
 		must(fight(function() return hud.Radio.Text == "The harbour stands." end, 30), `the radio says "{hud.Radio.Text}", the kaiju has {ask("attr", "Kaiju", "Health")}`)
 		must(until_true(function() return hud.Result.Text == "Won" end, 1), `the screen says "{hud.Result.Text}"`)
-		must(until_true(function() return me:GetAttribute("Credits") == had + 300 end, 1), `they have {me:GetAttribute("Credits")} credits and had {had}`)
+		must(until_true(function() return kept("Credits") == had + 300 end, 1), `they have {kept("Credits")} credits and had {had}`)
 		must(until_true(function() return ask("attr", "Mission", "Act") == "Calm" and not ask("sits") end, 12), `it is still {ask("attr", "Mission", "Act")}`)
-		return `{math.round(os.clock() - from)} s, {had} credits to {me:GetAttribute("Credits")}`
+		return `{math.round(os.clock() - from)} s, {had} credits to {kept("Credits")}`
 	end, 90)
 	check("nothing was said against the game", function()
 		local here, there = troubles(), ask("troubles")
