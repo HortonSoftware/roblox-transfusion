@@ -48,11 +48,12 @@ export default async (p: Page) => {
   const rest = await seen(p, ".x-hero .squeeze"), [x, y] = await p.spot(".x-hero .squeeze", 0.2, 0.55)
   const touch = p.kind === "phone"
   await (touch ? p.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] }) : p.send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 }))
+  // The sentence stands there for a second and a half, and a picture may take as long.
+  await p.until(`document.querySelector(".x-hero").innerText.includes("a pulse runs down the line.")`, 1000)
   await sleep(420)
   const pressed = await seen(p, ".x-hero .squeeze")
   await p.picture("pressed", ".x-hero .bag", 60)
   if (!(pressed.wide < rest.wide - 0.08)) p.wrong.push(`pressed, the bag is ${pressed.wide.toFixed(2)} wide, and at rest ${rest.wide.toFixed(2)}`)
-  await p.until(`document.querySelector(".x-hero").innerText.includes("a pulse runs down the line.")`, 1000)
   await (touch ? p.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }) : p.send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 }))
   await p.until(`${scale} > 0.97`, 3000)
   await p.eval(`document.querySelector(".x-hero .squeeze").focus({ preventScroll: true })`)

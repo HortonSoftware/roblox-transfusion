@@ -118,7 +118,7 @@ priv fn thing_bits() -> Vec<Vec<ThingBit>> {
         bit("stay", "Stay", false, "how many seconds it stays open.", 2.7, 0.22, "door.stay", thing_cut(THING_SWING, ["pub fn", ".Open if"]))
     ]
     let crawler: Vec<ThingBit> = [
-        bit("body", "Crawler", true, "the model itself. it runs at the nearest mech with a pilot in it, 14 studs a second.", f, 0.4, "c.body.run", thing_cut(THING_SWARM, ["pub fn", "let .Some", "else {"]))
+        bit("body", "Crawler", true, "the model itself. it runs at the nearest driven mech, 14 studs a second.", f, 0.4, "c.body.run", thing_cut(THING_SWARM, ["pub fn", "let .Some", "else {"]))
         bit("squashed", "Squashed", false, "when a mech walked over it.", f, 0.4, "c.squashed.mark(step)", thing_cut(THING_SWARM, ["pub fn", "c.squashed"]))
         bit("heat", "Lit", false, "the same field as the mech has, and it burns in the same way.", f, 0.4, "heat.lit.ago(step)", THING_BURN)
     ]

@@ -10,6 +10,8 @@ const TABS = ["mech", "kaiju", "door", "crawler"], wait = (ms: number) => new Pr
 export default async (p: Page) => {
   const high = () => p.eval<number>(`Math.round(document.querySelector("#thing").getBoundingClientRect().height)`)
   const ring = () => p.eval<[number, number]>(`document.querySelector(".x-thing .ring").getAttribute("transform").match(/[\\d.-]+/g).map(Number)`)
+  // On the whole page the exhibit lies further down, and its clock stands still until somebody sees it.
+  await p.eval(`scrollTo(0, document.querySelector("#thing").getBoundingClientRect().top + scrollY)`)
   await p.until(`document.querySelector(".x-thing .plate canvas").width > 100 && document.querySelector(".x-thing .ring").hasAttribute("transform")`)
   await p.until(`parseFloat(document.querySelector(".x-thing .wire").getAttribute("stroke-dasharray")) === 1`, 3000)
   p.equal(await p.text(".x-thing .name"), "Mech.HeadLamp.Lamp", "the name beside the first ring")
