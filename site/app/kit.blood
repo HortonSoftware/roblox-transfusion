@@ -139,7 +139,7 @@ pub fn act<M: Clone + std.Storable>(mut v: web.View<M>, label: str, msg: M, off:
 pub const SHEET_PORT: u32 = 1
 pub const SHEET_FRAME: u32 = 2
 
-/// How far apart the dots of all pictures are, in CSS pixels. One cell of the press is one dot.
+/// How far apart the dots of a picture are, in CSS pixels. One cell of the press is one dot.
 pub const PITCH: f32 = 1.5
 
 /// The page's one dot screen. In: one texel a dot, r how much ink, g how red. Out: square dots, as large as there is ink, every other row
@@ -186,6 +186,9 @@ pub struct Sheet {
     pub still: bool
     /// Over how many CSS pixels the picture runs out at its sides, and at its top and bottom.
     pub fade: (f32, f32)
+    /// So many dots a picture has at most. In a box for more of them they are larger, and `pitch` is how far apart.
+    pub most: f32
+    pub pitch: f32
     priv box: str
     priv asked: bool
     /// Whether the graphics card has the program, and for how many cells it has a texture.
@@ -198,7 +201,7 @@ pub struct Sheet {
 }
 
 pub fn Sheet.new(box: str) -> Sheet {
-    Sheet { ink: press.Print.new(8, 8), port: web.Viewport.new(), still: false, fade: (80.0, 48.0), box: box.clone(), asked: false, made: false, cells: (0, 0), turn: 0, gone: false, turned: false }
+    Sheet { ink: press.Print.new(8, 8), port: web.Viewport.new(), still: false, fade: (80.0, 48.0), most: 2_000_000.0, pitch: PITCH, box: box.clone(), asked: false, made: false, cells: (0, 0), turn: 0, gone: false, turned: false }
 }
 pub fn Sheet.begin<M>(s: Sheet, mut cmds: web.Cmds<M>) { cmds.observe_viewport(SHEET_PORT, s.box, s.box) }
 /// Whether the visitor wants nothing to move by itself.
@@ -218,13 +221,20 @@ pub fn Sheet.heard<M>(mut s: Sheet, ev: web.HostEvent, mut cmds: web.Cmds<M>) ->
     } else if s.port.apply(SHEET_PORT, ev) {
         // It has not come back, and somebody looks again.
         if s.gone && s.port.is_active() { s.gone = false; s.turned = true; s.turn += 1; s.wake(mut cmds); return .None }
-        let (w, h) = ((s.port.size.width.to_f32() / PITCH).to_u64() + 1, (s.port.size.height.to_f32() / PITCH).to_u64() + 1)
-        if w > 8 && h > 8 && (w != s.ink.w || h != s.ink.h) { s.ink = press.Print.new(w.to_u32(), h.to_u32()) }
+        s.cut()
         due = .Some(0.0)
     }
     if s.ink.w <= 8 { return .None }
     if due.is_some() && !s.still && !s.port.reduced { s.wake(mut cmds) }
     due
+}
+
+/// Cuts the picture to the box as it is now, and to `most`.
+pub fn Sheet.cut(mut s: Sheet) {
+    let (wide, high) = (s.port.size.width.to_f32(), s.port.size.height.to_f32())
+    s.pitch = std.f32.max(PITCH, std.f32.sqrt(wide * high / s.most))
+    let (w, h) = ((wide / s.pitch).to_u64() + 1, (high / s.pitch).to_u64() + 1)
+    if w > 8 && h > 8 && (w != s.ink.w || h != s.ink.h) { s.ink = press.Print.new(w.to_u32(), h.to_u32()) }
 }
 
 /// Whether the island has to draw itself again, because its box needs a new canvas. True once.
@@ -243,7 +253,7 @@ pub fn Sheet.show<M>(mut s: Sheet, mut cmds: web.Cmds<M>) {
     s.out(tones, mut cmds)
 }
 /// Prints a picture of one's own instead, that is no model of the press: `s.sheet.ink.w * s.sheet.ink.h` cells, row by row from the top
-/// left, four bytes each: how much ink, 0 to 255; 255 for red and 0 for paper; 0; 255. A cell is 1.5 CSS pixels.
+/// left, four bytes each: how much ink, 0 to 255; 255 for red and 0 for paper; 0; 255. A cell is `pitch` CSS pixels.
 pub fn Sheet.show_tones<M>(mut s: Sheet, tones: [u8], mut cmds: web.Cmds<M>) { s.out(tones, mut cmds) }
 
 priv fn Sheet.out<M>(mut s: Sheet, tones: [u8], mut cmds: web.Cmds<M>) {
@@ -257,15 +267,15 @@ priv fn Sheet.out<M>(mut s: Sheet, tones: [u8], mut cmds: web.Cmds<M>) {
     b.use_program(1)
     b.bind_texture(0, 1, "cells")
     b.uniform_2f("screen", std.f32.round(w * dpr), std.f32.round(h * dpr))
-    b.uniform_1f("px", 1.0 / (PITCH * dpr))
-    b.uniform_2f("fade", s.fade.0 / PITCH, s.fade.1 / PITCH)
+    b.uniform_1f("px", 1.0 / (s.pitch * dpr))
+    b.uniform_2f("fade", s.fade.0 / s.pitch, s.fade.1 / s.pitch)
     b.clear_color(0.0, 0.0, 0.0, 0.0)
     b.draw_fullscreen()
     cmds.gpu_owned("${s.box} canvas", b.to_vec())
 }
 
 /// Where a point of the world is in the box, in CSS pixels, for a label that lies over the picture. Ask before `show`.
-pub fn Sheet.place(s: Sheet, at: press.V3) -> Option<(f32, f32)> { if s.ink.cell(at) is .Some(c) { .Some((c.x * PITCH, c.y * PITCH)) } else { .None } }
+pub fn Sheet.place(s: Sheet, at: press.V3) -> Option<(f32, f32)> { if s.ink.cell(at) is .Some(c) { .Some((c.x * s.pitch, c.y * s.pitch)) } else { .None } }
 /// Lays an element of the box over a point of the world, with the middle of its lower edge on it, and hides it while the point is not in the
 /// picture. The element is a child of the box with the class `pin`. Costs no drawing of the island.
 pub fn Sheet.pin<M>(s: Sheet, sel: str, at: press.V3, mut cmds: web.Cmds<M>) {
@@ -291,7 +301,7 @@ pub fn Sheet.fit(s: Sheet, eye: press.Eye, wide: f32) -> press.Eye {
 /// `sheet_with`'s button of the class `floor`, which lies over the whole picture.
 pub fn Sheet.floor(s: Sheet, ev: web.Event) -> Option<press.V3> {
     let p = web.PointerEvent.parse(ev.value)
-    s.ink.floor_under(p.x.to_f32() / PITCH, p.y.to_f32() / PITCH)
+    s.ink.floor_under(p.x.to_f32() / s.pitch, p.y.to_f32() / s.pitch)
 }
 
 /// The box and its canvas. `label` tells somebody who cannot see it what it shows.
