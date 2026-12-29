@@ -293,9 +293,9 @@ priv const SCOUT_WOUND: [ScoutBlow; 3] = [
     ScoutBlow { arm: 186.0, wide: -4.0, fore: 40.0, spin: -6.0, out: -0.3, turn: -20.0, bow: 16.0, ahead: -0.7, down: -0.35 }
 ]
 priv const SCOUT_STRUCK: [ScoutBlow; 3] = [
-    ScoutBlow { arm: 92.0, wide: 10.0, fore: -84.0, spin: 8.0, turn: -34.0, bow: -9.0, ahead: 1.2, down: 0.3 }
-    ScoutBlow { arm: 86.0, wide: -9.0, fore: -50.0, spin: -6.0, out: 3.3, turn: 40.0, bow: -11.0, ahead: 1.5, down: 0.45 }
-    ScoutBlow { arm: 86.0, wide: 4.0, fore: -69.0, spin: -6.0, out: 1.7, turn: 22.0, bow: -26.0, ahead: 1.7, down: 1.0 }
+    ScoutBlow { arm: 94.0, wide: 10.0, fore: -86.0, spin: 8.0, turn: -38.0, bow: -11.0, ahead: 1.7, down: 0.35 }
+    ScoutBlow { arm: 88.0, wide: -9.0, fore: -52.0, spin: -6.0, out: 3.4, turn: 42.0, bow: -13.0, ahead: 2.1, down: 0.55 }
+    ScoutBlow { arm: 81.0, wide: 4.0, fore: -69.0, spin: -6.0, out: 1.7, turn: 22.0, bow: -26.0, ahead: 1.7, down: 1.0 }
 ]
 /// When each is wound up, struck, let go and over, in seconds.
 priv const SCOUT_WHEN: [[f32; 4]; 3] = [[0.08, 0.15, 0.23, 0.48], [0.09, 0.16, 0.27, 0.58], [0.17, 0.24, 0.42, 0.9]]
@@ -305,8 +305,8 @@ priv fn scout_blow(kind: u64, t: f32) -> ScoutBlow {
     let (back, out, when, rest) = (SCOUT_WOUND[kind], SCOUT_STRUCK[kind], SCOUT_WHEN[kind], ScoutBlow {})
     if t < when[0] { return rest.to(back, smooth_step(std.f32.sqrt(std.f32.max(0.0, t / when[0])))) }
     if t < when[1] { let k = (t - when[0]) / (when[1] - when[0]); return back.to(out, k * k * (1.6 - 0.6 * k)) }
-    // It shakes where it has hit.
-    if t < when[2] { let k = (t - when[1]) / (when[2] - when[1]); return rest.to(out, 1.0 + 0.09 * std.f32.sin(k * 9.0) * (1.0 - k)) }
+    // It bounces off what it has hit, and never goes into it.
+    if t < when[2] { let k = (t - when[1]) / (when[2] - when[1]); return rest.to(out, 1.0 - 0.07 * std.f32.abs(std.f32.sin(k * 9.0)) * (1.0 - k)) }
     out.to(rest, std.f32.smoothstep(when[2], when[3], t))
 }
 /// Seconds since its last blow, which one that was, and what is left of the pose before it.
@@ -448,9 +448,9 @@ priv fn ScoutMoves.put_trunk(m: ScoutMoves, mut p: ScoutPose) {
     let spin = (blow.turn / DEGREE - 0.22 * jolt) * up + m.twist.x + 0.17 * m.swing() + 0.16 * slump
     p.hang(rig, Turned {})
     p.turns[1] = Turned.of_bend(Bend { nod: bow - 0.34 * slump, spin, lean: m.lean.x * up - 0.12 * slump })
-    // The seat gives, the motor trembles while it runs, and the blood sinks into it.
+    // The seat gives, the motor trembles while it runs and shakes as it starts, and the blood sinks into it.
     p.hang(rig, Turned {}, at(0.0, 0.05 * breath - 0.12 * std.f32.abs(jolt), 0.0))
-    let hum = 0.004 * std.f32.clamp(m.awake.x, 0.0, 1.0) * (1.0 + 3.0 * m.pace())
+    let hum = 0.004 * std.f32.clamp(m.awake.x, 0.0, 1.0) * (1.0 + 3.0 * m.pace()) + 0.012 * std.f32.max(0.0, m.awake.v)
     p.hang(rig, Turned.of_bend(Bend { nod: hum * std.f32.sin(m.time * 71.0), lean: hum * std.f32.cos(m.time * 83.0) }))
     p.hang(rig, Turned {}, at(0.0, (std.f32.clamp(m.level.x, -0.02, 1.0) - 1.0) * SCOUT_BRICK * 10.0, 0.0))
     // The head keeps its eye where it looks, whatever the chest does.
