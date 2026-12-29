@@ -129,6 +129,14 @@ fn hear(c: Call, f: Func, p: Page, k: Kinds, mut r: Reader, mut bare: Vec<u8>) {
     if !BEATS.contains(" ${c.what} ") || !p.text.matches_at(open, "{") { return }
     let shut = closes(p.text, open)
     blank(mut bare, open, shut)
+    let brief = p.text.find_from(".just(", open) ?? shut
+    if brief < shut && (c.what == "until" || c.what == "within") {
+        r.told.wrong.add(p.place(brief), [
+            "`.just(..)` is true for one step, so a scene that comes to this beat a step later waits for ever;"
+            "note the time before, `let began = $s.note(\"..\") { _ => step.now }`, and wait here for `.at >= began`,"
+            "or for a phase with `.is(..)`"
+        ])
+    }
     for w in forgotten(p.text[open + 1..shut], r) {
         r.told.wrong.add(p.place(open + 1 + w.at), [
             "this beat writes into `${w.name}`, which is new in every step, so the scene forgets it;"

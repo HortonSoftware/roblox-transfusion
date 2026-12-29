@@ -101,14 +101,16 @@ test "weave: what a beat writes into must live longer than the beat" {
             let left = 3
             s.once("they come") { mut w => let on = true; w.lamps.each { mut l => l.lit = on }; left -= 1 }
             s.wait("a while", step.now)?
+            s.until("the lamp was lit") { w => w.lamps.just(step) { l => l.lit_at } > 0 }?
         }
         //    Convoy Configuration #Scene
 
         """
         let said = refused(scene)?.split("\n")
-        assert said.len() == 3 && said[0].starts_with("lamp.blood:18: this beat writes into `left`")
-        assert said[1].starts_with("lamp.blood:19: outside of a beat `step` is another one")
-        assert said[2].starts_with("lamp.blood:16: no place has an instance `Convoy`")
+        assert said.len() == 4 && said[0].starts_with("lamp.blood:18: this beat writes into `left`")
+        assert said[1].starts_with("lamp.blood:20: `.just(..)` is true for one step")
+        assert said[2].starts_with("lamp.blood:19: outside of a beat `step` is another one")
+        assert said[3].starts_with("lamp.blood:16: no place has an instance `Convoy`")
     }
 }
 test "weave: brackets, commas and names" {

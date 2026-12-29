@@ -18,7 +18,8 @@ fn Stage.serve_saves<G: Place + Game>(mut s: Stage<G>) {
         let answer: Answer = .Down
         if s.store != .Fails {
             let i = s.on_shelf(c.errand.user)
-            let (next, says) = swap_table(s.shelf[i].1, c.errand, wall)
+            // when the call came there, which can be before this server began
+            let (next, says) = swap_table(s.shelf[i].1, c.errand, c.lands)
             if next is .Some(new) { s.shelf[i].1 = [(k.clone(), v.clone()) for (k, v) in new] }
             if s.store == .Well { answer = move says }
         }
