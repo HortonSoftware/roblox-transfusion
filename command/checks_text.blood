@@ -1,0 +1,35 @@
+/// Small things about texts and paths that the checks share.
+namespace checks
+
+pub fn last_name(path: str) -> str { (path.rsplit_once("/") ?? return path.clone()).after.clone() }
+pub fn first_line(text: str) -> str { text[0..text.find("\n") ?? text.len()].clone() }
+/// The first `n` letters.
+pub fn cut(text: str, n: u64) -> str {
+    let at = 0u64
+    for _ in 0..n {
+        if at == text.len() { break }
+        at += std.text.scalar_len(text.byte(at))
+    }
+    text[0..at].clone()
+}
+/// Where the first line begins that begins with `with`.
+pub fn line_with(text: str, with: str) -> Option<u64> {
+    if text.starts_with(with) { return .Some(0) }
+    let at = text.find("\n$with") ?? return .None
+    .Some(at + 1)
+}
+/// The letters, digits and `_` at the end.
+pub fn word_at_end(text: str) -> str {
+    let from = text.rskip_bytes(text.len(), { c => std.text.is_ascii_alnum(c) || c == '_' })
+    text[from..text.len()].clone()
+}
+/// The text in quotes at the beginning, quotes and all: `"say \"hi\""` out of `"say \"hi\"" }`.
+pub fn quoted(text: str) -> str {
+    let at = 1u64
+    while at < text.len() && text.byte(at) != '"' { at += if text.byte(at) == '\\' { 2 } else { 1 } }
+    text[0..std.num.min(at + 1, text.len())].clone()
+}
+/// What a text in quotes means. A dollar that could be read as the beginning of a name stands twice in Blood's source.
+pub fn text_of(quoted: str) -> str fails { sys.Stop } {
+    try { std.json.decode<str>(quoted)?.replace("$$$$", "$$") } catch { _ => sys.stop<str>("this is no text in quotes: ${cut(quoted, 160)}")? }
+}

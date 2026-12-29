@@ -1,0 +1,95 @@
+/// 98 small programs with the answers of Blood's own build, and 35 steps of which most have to stop. The programs stand in everyday/sample, one file
+/// for each unit, and the answers in everyday/answers, `take_queue: 13 0` or `t10: STOPS`.
+namespace checks.everyday
+
+const AT_ONCE: u64 = 8
+
+/// One function and what Blood's build of it did. `step`: it is one of p4, called with numbers of which most make it stop.
+priv struct Job { unit: str, name: str, want: str, step: bool }
+priv fn Job.full(j: Job) -> str { "${j.unit}.${j.name}" }
+
+/// What came of a job. `how` says it in words, `fault` when it is one that nobody knows of, `told` is what there is to show.
+priv struct Outcome { how: str, fault: bool, told: str }
+
+const AS_BLOOD: Vec<str> = ["the same", "runs on, as Blood does", "stops, as Blood does"]
+const IN_WORDS: str = "refused in words"
+
+/// Plays all of them and says how they came out. Answers how many are wrong.
+pub fn play(b: checks.Bench, all: bool) -> u64 needs { sys.Here } fails { sys.Stop } {
+    let out = "${b.cache()}/checks/everyday"
+    sys.remove(out)?
+    sys.folder(out)?
+    let jobs = jobs_of("${b.folder()}/everyday/answers")?
+    let env = parts.env_for(b.cache())?
+    joined(b, out, jobs, env)?
+    let rt = sys.read("${b.dir()}/rt.luau")?
+    for j in jobs {
+        let _ = sys.write("$out/${j.unit}_${j.name}/rt.luau", rt)?
+        let _ = sys.write("$out/${j.unit}_${j.name}/run.luau", "print(require(\"./${j.unit}\").${j.name}${if j.step { "(${j.name[1..j.name.len()]}, 0, 1)" } else { "()" }})")?
+    }
+    let printing = [sys.Call { words: ["${b.dir()}/print.exe", sys.win("$out/all.tree"), sys.win("$out/${j.unit}_${j.name}"), "--root", "sample.${j.full()}"], at: out.clone(), env: env.clone() } for j in jobs]
+    let printed = sys.run_all(printing, AT_ONCE)?
+    let played = sys.run_all([sys.Call { words: [tools.luau(), "-O2", "run.luau"], at: "$out/${j.unit}_${j.name}", env: [] } for j in jobs], AT_ONCE)?
+    let outcomes: Vec<Outcome> = []
+    for i in 0..jobs.len() { outcomes.push(outcome(jobs[i], printed[i], sys.is_there("$out/${jobs[i].unit}_${jobs[i].name}/${jobs[i].unit}.luau"), played[i])) }
+    tell("98 everyday programs", [outcomes[i].how.clone() for i in 0..jobs.len() if !jobs[i].step])
+    tell("35 steps, most of which have to stop", [outcomes[i].how.clone() for i in 0..jobs.len() if jobs[i].step])
+    let told = [o.told.clone() for o in outcomes if o.told != "" && (all || o.how != IN_WORDS)]
+    told.sort()
+    if !told.is_empty() { sys.say(std.text.join(told, "\n")) }
+    outcomes.filter({ o => o.fault }).len()
+}
+
+priv fn jobs_of(dir: str) -> Vec<Job> needs { std.sys.Fs } fails { sys.Stop } {
+    let all: Vec<Job> = []
+    for unit in ["p1", "p2", "p3", "p5", "p4"] {
+        for line in sys.read("$dir/$unit.native.txt")?.trim().split("\n") {
+            let two = line.split_once(": ") ?? continue
+            all.push(Job { unit: unit.clone(), name: two.before.clone(), want: two.after.clone(), step: unit == "p4" })
+        }
+    }
+    all
+}
+
+/// Blood checks the programs, and the join writes down what the jobs reach, all of it in one tree.
+priv fn joined(b: checks.Bench, out: str, jobs: Vec<Job>, env: Vec<sys.Var>) needs { sys.Here } fails { sys.Stop } {
+    let front = "${b.cache()}/front"
+    sys.folder(front)?
+    let words: Vec<str> = ["${b.dir()}/front.exe"]
+    for w in ["${b.folder()}/everyday/sample", front, tools.std_store(), tools.blood(), "${b.dir()}/kept.txt", "$out/all.tree"] { words.push(sys.win(w)) }
+    for j in jobs { words.push("sample.${j.full()}") }
+    let r = sys.run(sys.Call { words, at: out.clone(), env: env.clone() })?
+    if !sys.is_there("$out/all.tree") { sys.stop<()>(r.out)? }
+}
+
+/// Holds what Luau did against what Blood did.
+priv fn outcome(j: Job, printed: sys.Ran, there: bool, played: sys.Ran) -> Outcome {
+    let gaps = printed.out.split("\n").filter({ l => l.starts_with("not printed: ") })
+    let got = played.out.strip_suffix("\n") ?? played.out.clone()
+    let how = if !there { if gaps.is_empty() { "print.exe stopped with ${printed.code}" } else { IN_WORDS } }
+        else if j.want == "STOPS" { if !gaps.is_empty() { IN_WORDS } else if played.ok { "RAN ON WITHOUT A WORD" } else { "stops, as Blood does" } }
+        else if got == j.want { if j.step { "runs on, as Blood does" } else { "the same" } }
+        else if !gaps.is_empty() { IN_WORDS }
+        else if played.ok { "WRONG WITHOUT A WORD" }
+        else if j.step { "stops, where Blood runs on" }
+        else { "stops when it runs" }
+    if AS_BLOOD.contains(how) { return Outcome { how, fault: false, told: "" } }
+    let told = "    ${j.full()}: $how"
+    if how != IN_WORDS { told.push("\n        Blood ${checks.cut(j.want, 200)}\n        Luau  ${checks.cut(checks.first_line(got), 200)}") }
+    if !gaps.is_empty() { told.push("\n        ${checks.cut(gaps[0], 240)}") }
+    let fault = how != IN_WORDS && !(how == "stops, where Blood runs on" && checks.is_known(j.full()))
+    Outcome { how, fault, told }
+}
+
+/// `98 everyday programs: 95 the same, 3 refused in words`, the most first.
+priv fn tell(what: str, hows: Vec<str>) needs { std.sys.Stdio } {
+    let counts: Vec<(str, u64)> = []
+    for h in hows {
+        match counts.view_of().find_index({ c => c.0 == h }) {
+            .Some(i) => counts[i].1 += 1
+            .None => counts.push((h.clone(), 1))
+        }
+    }
+    counts.sort_by { a, b => b.1.cmp(a.1) }
+    sys.say("$what: ${std.text.join(["${c.1} ${c.0}" for c in counts], ", ")}")
+}

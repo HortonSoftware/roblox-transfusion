@@ -1,23 +1,53 @@
-/// `blood run checks.main`: holds the compiler's Luau against Blood's own answers.
+/// `blood run checks.main`: holds the Luau that the compiler prints against Blood's own answers. The checks stand in compiler/checks: folders with a file
+/// of functions, and what Blood answers in the last test of the file.
 namespace checks
 
 const USAGE: str = """
 blood run checks.main -- [all]              plays every check; `all` also shows what is refused, and why
-blood run checks.main -- only GROUP..       plays these: hard/odd, hard, everyday, refused, names, lost
-blood run checks.main -- judge FOLDER..     holds the functions of FOLDER/NAME.blood against Blood's answers in its last test
+blood run checks.main -- only GROUP..       plays these: hard/odd, hard, everyday, refused, names, lost ..
+blood run checks.main -- judge FOLDER..     holds the functions of FOLDER/NAME.blood against the answers in its last test
 blood run checks.main -- answers FOLDER..   asks Blood for these answers, and writes that test
-All but the last take `--tools DIR`, another build of the compiler than compiler/bin.
+Everywhere but in the last, `--tools DIR` takes another build of the compiler than compiler/bin.
 """
 
-/// Which compiler is tried; `tools` is a folder with another build, or empty for the compiler of this checkout.
-pub struct Bench { root: str, tools: str }
+/// Checks that are told in one line, and the folders that hold them.
+priv struct Group { what: str, folders: Vec<str> }
+priv fn groups() -> Vec<Group> {
+    [
+        Group { what: "functions chosen to hurt it", folders: ["hard/${u}" for u in ["forms", "copies", "moved", "again", "loops", "tries", "saves", "odd", "muts"]] }
+        // By three writers who were told neither what they are for nor what the printer gets wrong. Do not mend the printer on them and count them
+        // again: write new ones, let `answers` write what Blood says, and use `judge`.
+        Group { what: "everyday functions written by three who never saw the printer", folders: ["unseen/things", "unseen/flow", "unseen/values"] }
+        // a table that is reached in a roundabout way: through a value that was lent and came back, through the parts of something taken apart, or in
+        // a function that leaves a type open
+        Group { what: "changes of something lent", folders: ["lent", "taken"] }
+        // played with values that nobody can write to
+        Group { what: "changes of an engine value", folders: ["engine"] }
+        Group { what: "lists whose places can be empty", folders: ["slots", "places", "mixed"] }
+        Group { what: "queues, maps and sets that are equal, and pairs in a map", folders: ["marks", "pairs"] }
+        Group { what: "bit functions of small numbers, a division that can fail, and numbers read from text", folders: ["bits"] }
+        Group { what: "types that are shown, equal or in order in their own way", folders: ["shares", "ways"] }
+        // By four writers who never saw the compiler. They were its exams; now they are checks like the others, and a new exam needs new programs.
+        // tool4 is tool3 after its writer did what the compiler said at every refusal.
+        Group { what: "programs and scenes of the exams", folders: ["exam/small", "exam/small3", "exam/tool", "exam/tool3", "exam/tool4"] }
+    ]
+}
+
+/// What is known to be wrong: whole numbers past 2^53 stop in Luau where Blood goes on, and Luau's own atan2 differs in the last digits (CANNOT.md).
+const KNOWN: Vec<str> = ["p4.t33", "p4.t34", "p4.t40", "p4.t41", "tool4.c2_sums_and_names", "odd.o3_atan2"]
+pub fn is_known(name: str) -> bool { KNOWN.contains(name) }
+
+/// Which compiler is tried. `other` is a folder with another build, or empty for the one of this checkout.
+pub struct Bench { root: str, other: str }
+pub fn Bench.dir(b: Bench) -> str { if b.other == "" { tools.bin(b.root) } else { b.other.clone() } }
+pub fn Bench.folder(b: Bench) -> str { "${b.root}/compiler/checks" }
 pub fn Bench.cache(b: Bench) -> str { "${b.root}/.cache" }
 pub fn Bench.job(b: Bench, project: str, out: str, move roots: Vec<str>) -> printer.Job {
-    printer.Job { project: project.clone(), out: out.clone(), roots, tools: b.tools.clone() }
+    printer.Job { project: project.clone(), out: out.clone(), roots, tools: b.other.clone() }
 }
 
 pub fn main() -> u8 {
-    // the environment as it was at the start: checks run beside each other, and Windows' own environment is nothing that two threads may read
+    // The environment as it was at the start: checks run beside each other, and the living one is nothing that two threads may read.
     provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio, std.sys.Clock.Live, std.sys.Env.Snapshot, std.tasks.PoolTasks } {
         try { go(std.os.args())? } catch {
             sys.Stop { why } => {
@@ -28,48 +58,90 @@ pub fn main() -> u8 {
     }
 }
 
-priv fn go(words: Vec<str>) -> u8 needs { sys.Here } fails { sys.Stop } {
-    let b = Bench { root: parts.where_we_are()?.root, tools: "" }
-    if words.len() > 1 && words[0] == "judge" {
-        let bad = 0u64
-        for f in words[1..words.len()] {
-            let rows = checks.judge.rows(b, f)?
-            checks.judge.tell("functions of ${last_name(sys.full(f)?)}", rows, true)
-            bad += checks.judge.how_many(rows, .Wrong) + checks.judge.how_many(rows, .NotLoaded)
+/// 0: nothing is wrong but what is known. 1: something is. 2: called wrong.
+priv fn go(given: Vec<str>) -> u8 needs { sys.Here, std.sys.Clock, std.tasks.Tasks } fails { sys.Stop } {
+    let words = given.clone()
+    let b = Bench { root: parts.where_we_are()?.root, other: another_build(mut words)? }
+    let what = if words.is_empty() { "" } else { words[0].clone() }
+    let more = [words[i].clone() for i in 1..words.len()]
+    let there = !more.is_empty() && more.all({ f => sys.is_there(f) })
+    let known = !more.is_empty() && more.all({ name => all_groups().any({ g => is_in(g, name) }) })
+    let right = match what {
+        "judge" if there => judged(b, more)?
+        "answers" if there => answered(b, more)?
+        "" | "all" if more.is_empty() => played(b, [], what == "all")?
+        "only" if known => played(b, more, true)?
+        _ => {
+            std.sys.Stdio.eprintln("${USAGE.trim()}\nthe groups are: ${std.text.join(all_groups(), ", ")}")
+            return 2
         }
-        return if bad > 0 { 1 } else { 0 }
     }
-    std.sys.Stdio.eprintln(USAGE.trim())
-    2
+    if right { 0 } else { 1 }
 }
 
-pub fn last_name(path: str) -> str { (path.rsplit_once("/") ?? return path.clone()).after.clone() }
-pub fn first_line(text: str) -> str { text[0..text.find("\n") ?? text.len()].clone() }
-/// The first `n` letters of a text.
-pub fn cut(text: str, n: u64) -> str {
-    let at = 0u64
-    for _ in 0..n {
-        if at == text.len() { break }
-        at += std.text.scalar_len(text.byte(at))
+/// Takes `--tools DIR` out of the words and answers the folder, or nothing.
+priv fn another_build(mut words: Vec<str>) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    let at = words.index_of("--tools") ?? return ""
+    let _ = words.remove(at) ?? ""
+    sys.full(words.remove(at) ?? sys.stop<str>("--tools DIR: which folder?")?)?
+}
+
+/// A group goes by its own name, `hard/odd`, and by that of the folder it stands in, `hard`.
+priv fn is_in(group: str, name: str) -> bool { group == name || group.starts_with("$name/") }
+priv fn all_groups() -> Vec<str> {
+    let all: Vec<str> = ["everyday"]
+    for g in groups() { for f in g.folders { all.push(f.clone()) } }
+    for n in checks.calls.NAMES { all.push(n.clone()) }
+    all
+}
+
+/// Plays the groups that are asked for, or all when `only` is empty. Answers whether nothing is wrong but what is known.
+priv fn played(b: Bench, only: Vec<str>, all: bool) -> bool needs { sys.Here, std.sys.Clock, std.tasks.Tasks } fails { sys.Stop } {
+    let from = std.sys.Clock.now()
+    if b.other == "" { tools.need_compiler(b.root)? }
+    let wanted = all_groups().filter({ g => only.is_empty() || only.any({ name => is_in(g, name) }) })
+    let bad = 0u64
+    if wanted.contains("everyday") { bad += checks.everyday.play(b, all)? }
+    for g in groups() {
+        let rows = side_by_side(b, g.folders.filter({ f => wanted.contains(f) }))?
+        if rows.is_empty() { continue }
+        checks.judge.tell(g.what, rows, all)
+        bad += rows.filter({ r => (r.how == .Wrong || r.how == .NotLoaded) && !is_known(r.name) }).len()
     }
-    text[0..at].clone()
+    let calls = checks.calls.NAMES.filter({ n => wanted.contains(n) })
+    if !calls.is_empty() { bad += checks.calls.play(b, calls)? }
+    let seconds = (std.sys.Clock.now() - from).to_f64() / 1000000000.0
+    sys.say("${if bad > 0 { "$bad wrong" } else { "nothing wrong but what is known" }} (${std.text.fmt_f64_fixed(seconds, 0)} s)")
+    bad == 0
 }
-/// Where the first line begins that begins with `with`.
-pub fn line_with(text: str, with: str) -> Option<u64> {
-    if text.starts_with(with) { return .Some(0) }
-    let at = text.find("\n$with") ?? return .None
-    .Some(at + 1)
+
+/// Judges some folders beside each other, and answers all their rows in the order of the folders.
+priv fn side_by_side(b: Bench, folders: Vec<str>) -> Vec<checks.judge.Row> needs { sys.Here, std.tasks.Tasks } fails { sys.Stop } {
+    let done: Vec<Result<Vec<checks.judge.Row>, sys.Stop>> = []
+    scope(max_concurrency = 4) {
+        let judges: Vec<std.tasks.Task<Vec<checks.judge.Row>, sys.Stop>> = Vec.new_linear()
+        for f in folders { judges.push_linear(fork { checks.judge.rows(b, "${b.folder()}/$f")? }) }
+        for j in move judges { done.push(std.tasks.Task.join(move j)) }
+    }
+    let all: Vec<checks.judge.Row> = []
+    for d in done { all.append_move(d.clone()?) }
+    all
 }
-/// The letters, digits and `_` at the end of a text.
-pub fn word_at_end(text: str) -> str {
-    let from = text.rskip_bytes(text.len(), { c => std.text.is_ascii_alnum(c) || c == '_' })
-    text[from..text.len()].clone()
+
+/// Judges folders that are named from here, one after the other. Answers whether nothing is wrong.
+priv fn judged(b: Bench, folders: Vec<str>) -> bool needs { sys.Here } fails { sys.Stop } {
+    let bad = 0u64
+    for f in folders {
+        let rows = checks.judge.rows(b, f)?
+        checks.judge.tell("functions of ${last_name(sys.full(f)?)}", rows, true)
+        bad += rows.filter({ r => r.how == .Wrong || r.how == .NotLoaded }).len()
+    }
+    bad == 0
 }
-/// What a text in quotes means that stands at the beginning of `source`: `"two\nlines"`.
-pub fn text_of(source: str) -> str fails { sys.Stop } {
-    let end = 1u64
-    while end < source.len() && source.byte(end) != '"' { end += if source.byte(end) == '\\' { 2 } else { 1 } }
-    let quoted = source[0..std.num.min(end + 1, source.len())]
-    // Blood writes a dollar twice where a name could follow, and has every other sign as JSON has it
-    try { std.json.decode<str>(quoted)?.replace("$$$$", "$$") } catch { _ => sys.stop<str>("this is no text in quotes: ${cut(quoted, 160)}")? }
+
+priv fn answered(b: Bench, folders: Vec<str>) -> bool needs { sys.Here } fails { sys.Stop } {
+    tools.need_tools(b.root)?
+    let right = true
+    for f in folders { if !checks.answers.write(b, f)? { right = false } }
+    right
 }

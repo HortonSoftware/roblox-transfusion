@@ -1,0 +1,109 @@
+/// Asks Blood itself what every function of FOLDER/NAME.blood answers (NAME is the folder's own name), and writes the answers into the file's last test,
+/// for the judge. The file: `namespace NAME`, then functions `pub fn a1_words() -> str`: one letter, one digit from 1 to 9, an underscore, words. An
+/// answer has at most about 150 letters and no "; ".
+namespace checks.answers
+
+/// Whether every function has an answer now and the written test passes; what there is to say it has said.
+pub fn write(b: checks.Bench, folder: str) -> bool needs { sys.Here } fails { sys.Stop } {
+    let dir = sys.full(folder)?
+    let name = checks.last_name(dir)
+    if !sys.is_there("$dir/package.blood") { let _ = sys.write("$dir/package.blood", "Package { name: \"$name\" }\n")? }
+    let text = sys.read("$dir/$name.blood")?
+    let body = match checks.line_with(text, "test \"all\"") {
+        .Some(at) => text[0..at].clone()
+        .None => "${text.trim_end()}\n\n"
+    }
+    let names = checks_of(body)
+    // Each function gets a test that cannot pass, and Blood says what the answer was.
+    let ask = "${b.cache()}/checks/ask/$name"
+    let asking = std.text.join(["test \"say $n\" { assert $n() == \"\\u{1}\" }" for n in names], "\n")
+    let _ = sys.write("$ask/package.blood", sys.read("$dir/package.blood")?)?
+    let _ = sys.write("$ask/$name.blood", "$body$asking\n")?
+    let checked = blood(b, ask, ["check", "--all-errors"])?
+    if !checked.ok {
+        sys.say("${checks.cut(checked.out, 6000)}\nBlood refuses this. Mend it or take the function out.")
+        return false
+    }
+    let said = heard(blood(b, ask, ["test", "--engine", "vm"])?.out)?
+    let answers = usable(names, said) ?? return false
+    let calls = std.text.join(["$${$n()}" for n in names], "; ")
+    let _ = sys.write("$dir/$name.blood", "${body}test \"all\" { assert \"$calls\" == ${in_quotes(std.text.join(answers, "; "))} }\n")?
+    let again = blood(b, dir, ["test", "--engine", "vm"])?
+    for i in 0..names.len() { sys.say("${names[i]}: ${answers[i]}") }
+    if again.ok { sys.say("${names.len()} functions, all answers written, and the test passes in Blood") }
+    else { sys.say("the written test does not pass:\n${checks.cut(again.out, 1500)}") }
+    again.ok
+}
+
+priv fn blood(b: checks.Bench, at: str, words: Vec<str>) -> sys.Ran needs { sys.Here } fails { sys.Stop } {
+    let call: Vec<str> = [tools.blood()]
+    for w in words { call.push(w.clone()) }
+    sys.run(sys.Call { words: call, at: at.clone(), env: parts.env_for(b.cache())? })?
+}
+
+/// The checks that a file has: `a1_words` for every line `pub fn a1_words() -> str`.
+pub fn checks_of(body: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for line in body.split("\n") {
+        let head = line.strip_prefix("pub fn ") ?? continue
+        let name = (head.split_once("() -> str") ?? continue).before.clone()
+        if checks.judge.is_check(name) { all.push(name) }
+    }
+    all
+}
+
+/// What a function said: its answer, or in words why there is none that can be used.
+pub enum Said { Answer(str), Nothing(str) }
+
+/// Reads what Blood says to tests that cannot pass, two lines for each:
+/// `said.say a1_words (depth 0, Direct) vm` and `  fail cases=1: assertion_failed: "the answer" != "\u0001"`.
+pub fn heard(played: str) -> Map<str, Said> fails { sys.Stop } {
+    let all: Map<str, Said> = Map.new()
+    let lines = played.split("\n")
+    for i in 1..lines.len() {
+        let test_name = (lines[i - 1].split_once(" (depth") ?? continue).before.clone()
+        let name = checks.word_at_end(test_name)
+        if !checks.judge.is_check(name) || !test_name.ends_with("say $name") { continue }
+        let why = (lines[i].trim().split_once(" ") ?? continue).after.clone()
+        let two = try why.split_once("assertion_failed: \"")
+        all.insert(name, match two {
+            .Ok(w) => answer("\"${w.after}")?
+            .Err(_) => .Nothing("STOPS: ${checks.cut(why.trim(), 160)}")
+        })
+    }
+    all
+}
+priv fn answer(shown: str) -> Said fails { sys.Stop } {
+    let quoted = checks.quoted(shown)
+    if shown[quoted.len()..shown.len()].starts_with("…") { return .Nothing("TOO LONG") }
+    let text = checks.text_of(quoted)?
+    if text.contains("; ") { .Nothing(text) } else { .Answer(text) }
+}
+
+/// The answers in the order of the names, when every function has one; else it says which have not.
+priv fn usable(names: Vec<str>, said: Map<str, Said>) -> Option<Vec<str>> needs { std.sys.Stdio } {
+    let all: Vec<str> = []
+    for n in names {
+        match said.get_view(n) {
+            .Some(.Answer(text)) => all.push(text.clone())
+            .Some(.Nothing(why)) => sys.say("$n: $why")
+            .None => sys.say("$n: no answer found")
+        }
+    }
+    let bad = names.len() - all.len()
+    if bad == 0 { return .Some(all) }
+    sys.say("$bad functions have no usable answer: a function that stops, answers more than about 150 letters or answers \"; \" cannot be used. Change it or take it out.")
+    .None
+}
+
+/// A text as Blood's source has it. A dollar with a name, a `{` or another dollar behind it is written twice there.
+pub fn in_quotes(text: str) -> str {
+    let pieces = std.json.encode(text).split("$$")
+    let all = pieces[0].clone()
+    for p in pieces[1..pieces.len()] {
+        let c = if p.is_empty() { '{' } else { p.byte(0) }
+        all.push(if c == '{' || c == '_' || std.text.is_ascii_alpha(c) { "$$$$" } else { "$$" })
+        all.push(p)
+    }
+    all
+}
