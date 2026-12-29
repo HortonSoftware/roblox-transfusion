@@ -1,10 +1,7 @@
-/// Hands the press out to JavaScript, for the stills and to measure it.
+/// Pictures of the press to look at, and what writes its models.
 Package {
     name: "shots"
     src: "."
-    entry: "shots.draw"
+    entry: "shots.main"
     deps: [Dep { name: "press", caps: [] }]
-    caps: []
-    test_caps: []
-    ffi: Ffi { symbols: ["shot_*"] }
 }

@@ -1,0 +1,110 @@
+/// Reads the page from top to bottom: a stop at every title, blood as far as one has read, and all of it in the mech before the end.
+namespace look.drip
+
+/// The line and the titles beside it: how many stops there are, how many of them stand elsewhere than their title, and how many are red.
+@derive(std.Json)
+priv struct Line { titles: u64, stops: u64, off: u64, full: u64, passed: u64 }
+const LINE: str = """
+(() => {
+    const at = e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2 + scrollY] }
+    const near = (a, b) => Math.abs(a - b) < 2.5
+    const titles = [...document.querySelectorAll(".rail h2")].map(h => h.getBoundingClientRect().top + scrollY + 13)
+    const stops = [...document.querySelectorAll(".x-drip .stop")].map(g => at(g.querySelector(".rim"))), eye = scrollY + innerHeight * .72
+    return {
+        titles: titles.length, stops: stops.length, off: stops.filter((s, i) => !near(s[1], titles[i])).length,
+        full: document.querySelectorAll(".x-drip .stop.full").length, passed: titles.filter(t => t < eye - 40).length
+    }
+})()
+"""
+priv fn holds(mut p: eyes.Page, when: str) -> Line needs { eyes.Here } fails { eyes.Stop } {
+    let l: Line = p.eval(LINE)?
+    if l.stops != l.titles || l.off > 0 { p.wrong.push("$when: ${l.stops} stops for ${l.titles} titles, and ${l.off} of them in another place") }
+    if l.full < l.passed { p.wrong.push("$when: ${l.full} stops are red, and ${l.passed} titles have been read") }
+    l
+}
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.scroll(0.0)?
+    p.until("document.querySelectorAll('.x-drip .stop').length > 0")?
+    eyes.rest(1300)
+    let _ = holds(mut p, "at the top")?
+    let high: f64 = p.eval("document.documentElement.scrollHeight - innerHeight")?
+    for (part, name) in [(30.0f64, "1"), (65.0f64, "2")] {
+        p.scroll(high * part / 100.0)?
+        eyes.rest(1300)
+        let _ = holds(mut p, "at ${eyes.num(part)} percent")?
+        p.picture(name)?
+    }
+    grows(mut p)?
+    let ends_in_mech: bool = p.eval("!!document.querySelector('#gym .inlet')")?
+    if ends_in_mech { runs_in(mut p)? }
+    p.scroll(1000000.0)?
+    eyes.rest(1600)
+    let end = holds(mut p, "at the end")?
+    p.equal(end.full, end.titles, "the number of red stops at the end")
+    p.picture("end")?
+    if ends_in_mech { gets_in(mut p)? }
+    p.scroll(0.0)?
+    eyes.rest(1500)
+    squeeze(mut p)?
+    if p.kind == .Desktop { costs(mut p, high)? }
+}
+/// A page that grows: the line is laid again.
+priv fn grows(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("document.querySelector('.band, section').style.paddingBottom = '400px'")?
+    eyes.rest(1200)
+    let _ = holds(mut p, "on a longer page")?
+    p.run("document.querySelector('.band, section').style.paddingBottom = ''")?
+    eyes.rest(600)
+}
+/// With the last band in the middle of the window all of it is in the mech.
+priv fn runs_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("""
+        (() => {
+            const r = document.querySelector("#gym").getBoundingClientRect()
+            scrollTo({ top: scrollY + r.top + r.height / 2 - innerHeight / 2 + 2, behavior: "instant" })
+        })()
+        """)?
+    eyes.rest(1300)
+    p.says("#gym", "all of it is in")?
+    p.picture("full")?
+}
+/// Whoever gets in takes the line off, and whoever leaves puts it on again.
+priv fn gets_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.says("#gym", "all of it is in")?
+    let miss: f64 = p.eval("""
+        (() => {
+            const a = document.querySelector(".x-drip .port .rim").getBoundingClientRect()
+            const b = document.querySelector("#gym .inlet").getBoundingClientRect()
+            return Math.hypot(a.left + a.width / 2 - b.left - b.width / 2, a.top + a.height / 2 - b.top - b.height / 2)
+        })()
+        """)?
+    if miss > 3.0 { p.wrong.push("the line ends ${std.text.fmt_f64_fixed(miss, 0)} px beside the arm") }
+    let tail = "parseFloat(document.querySelector('.x-drip .sheath.tail').style.strokeDasharray)"
+    if !p.eval<bool>("$tail > 200")? { p.wrong.push("the line does not reach the mech") }
+    p.click("#gym .get button")?
+    p.until("$tail < 5", 4000)?
+    p.run("document.querySelector('#gym .floor').focus()")?
+    p.key("Escape")?
+    p.until("$tail > 200", 4000)?
+}
+/// A squeeze sends a pulse down, and nobody who wants no motion sees one.
+priv fn squeeze(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let beat = "[...document.querySelectorAll('.x-drip .beat')].some(b => b.style.visibility === 'visible')"
+    p.click(".x-hero .squeeze")?
+    if p.kind == .Calm {
+        eyes.rest(150)
+        p.equal(p.eval<bool>(beat)?, false, "that a pulse runs")
+    } else {
+        p.until(beat, 1000)?
+        p.until("!$beat", 3000)?
+    }
+}
+priv fn costs(mut p: eyes.Page, high: f64) needs { eyes.Here } fails { eyes.Stop } {
+    p.watch()?
+    for i in 0u64..30 {
+        p.scroll(high * i.to_f64() / 30.0)?
+        eyes.rest(50)
+    }
+    eyes.say("scrolling past everything: ${p.busy()?.told()}")
+}

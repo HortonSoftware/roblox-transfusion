@@ -1,0 +1,7 @@
+/// Not written in Blood yet: what it has to try stands in site/looks/lamp.ts.
+namespace look.lamp
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.picture("", "#lamp")?
+    p.wrong.push("this look is not written in Blood yet; site/looks/lamp.ts has it")
+}

@@ -1,0 +1,124 @@
+/// Chrome without a window, with a profile of its own, and one tab after the other.
+namespace eyes
+
+/// What a run needs besides what its looks need.
+bundle All = { Here, std.sys.Process, std.sys.Env, std.tasks.Tasks }
+
+/// Serves the folder `dist`, starts Chrome, and gives `work` a page and the address of the site. Whatever happens in it, both end with it.
+@inline
+fn with_page<R, E>(dist: str, cache: str, work: (mut Page, str) -> R fails E) -> R needs { All } fails { Stop, E } {
+    let door = try { http.listen(0)? } catch { _ => stop("cannot listen on 127.0.0.1")? }
+    defer std.sys.Net.close_quiet(move door)
+    let url = "http://127.0.0.1:${std.sys.Net.local_port(door) ?? 0}/$BASE/"
+    scope {
+        let server = fork { serve(door, dist)? }
+        defer std.tasks.Task.cancel(move server)
+        let profile = "$cache/chrome/${std.sys.Process.pid()}"
+        let chrome = start_chrome(profile)?
+        defer end_chrome(move chrome, profile)
+        let p = connect(profile, "$cache/looks")?
+        defer p.leave()
+        work(mut p, url)?
+    }
+}
+
+/// The one that `CHROME` names, or where Windows has it.
+priv fn chrome_here() -> str needs { std.sys.Env, std.sys.Fs } fails { Stop } {
+    let known = [
+        std.sys.Env.var("CHROME") ?? "", "C:/Program Files/Google/Chrome/Application/chrome.exe"
+        "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+    ]
+    for f in known { if f != "" && (std.sys.Fs.exists(f) ?? false) { return f.clone() } }
+    stop("there is no Chrome here; the variable CHROME names another one")?
+}
+const SWITCHES: [str; 14] = [
+    "--headless=new", "--mute-audio", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1", "--no-first-run"
+    "--no-default-browser-check", "--disable-sync", "--disable-extensions", "--disable-background-networking", "--disable-component-update"
+    "--disable-default-apps", "--hide-scrollbars", "--force-color-profile=srgb", "about:blank"
+]
+/// Starts it; its profile is a new folder that belongs to this run alone. Should this program be ended from outside, Windows ends Chrome with it.
+priv fn start_chrome(profile: str) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { Stop } {
+    let cmd = std.sys.command(chrome_here()?)
+    std.sys.arg(mut cmd, "--user-data-dir=$profile")
+    for s in SWITCHES { std.sys.arg(mut cmd, s) }
+    let quiet = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }
+    try {
+        std.sys.Fs.make_dir_all(profile)?
+        std.sys.spawn_io(cmd, quiet)?
+    } catch { _ => stop("cannot start ${cmd.program}")? }
+}
+/// Ends this Chrome and no other, and takes its profile away.
+priv fn end_chrome(move chrome: std.sys.IoChild, profile: str) needs { std.sys.Process, std.sys.Clock, std.sys.Fs } {
+    let _ = chrome.wait_within(3_000_000_000) ?? .None
+    std.sys.IoChild.abort(move chrome)
+    rest(300)
+    std.sys.Fs.remove_tree(profile) ?? ()
+}
+
+/// Chrome writes the port it listens on into its profile, and the address behind it.
+priv fn connect(profile: str, pictures: str) -> Page needs { Here } fails { Stop } {
+    let told = ""
+    for _ in 0u64..200 {
+        told = std.sys.Fs.read_text("$profile/DevToolsActivePort") ?? ""
+        if told.contains("\n") { break }
+        rest(100)
+    }
+    if !told.contains("\n") { stop<()>("Chrome did not open its port")? }
+    let how = http.WsDialConfig {
+        allow_insecure: true, allow_private_ips: true, client: http.WsClientConfig { max_frame_bytes: 99_000_000, max_message_bytes: 99_000_000 }
+    }
+    let at = "ws://127.0.0.1:${told.trim().replace("\r", "").replace("\n", "")}"
+    let wire = try {
+        provide { http.LiteralLookup, std.sys.TlsRoots.Live } { http.WsConn.connect(at, [], .None, how)? }
+    } catch { http.WsConnError.Protocol(_) | http.WsConnError.Transport(_) => stop("Chrome does not talk")? }
+    Page { pictures: pictures.clone(), wire }
+}
+/// Tells Chrome to end, and hangs up.
+priv fn Page.leave(move p: Page) needs { Here } {
+    p.tab = ""
+    let _ = p.send("Browser.close") ?? .Null
+    http.WsConn.close(move p.wire, .NoStatus, 1000)
+}
+
+/// So large the window is, and whether it is a phone's.
+priv fn window_of(k: Kind) -> str {
+    if k == .Phone { "{\"width\":390,\"height\":844,\"deviceScaleFactor\":2,\"mobile\":true}" } else {
+        "{\"width\":1440,\"height\":900,\"deviceScaleFactor\":1,\"mobile\":false}"
+    }
+}
+/// A new tab for one look: it shows the page, scrolled to the exhibit `name`, and nothing is noted yet.
+fn Page.open(mut p: Page, url: str, name: str, kind: Kind) needs { Here } fails { Stop } {
+    p.name = name.clone()
+    p.kind = kind
+    p.wrong.clear()
+    p.log.clear()
+    p.loaded = false
+    p.tab = ""
+    let target = words(p.send("Target.createTarget", "{\"url\":\"about:blank\"}")?, "targetId")
+    p.tab = words(p.send("Target.attachToTarget", "{\"targetId\":${js(target)},\"flatten\":true}")?, "sessionId")
+    for part in ["Page", "Runtime", "Network", "Log"] { let _ = p.send("$part.enable")? }
+    let _ = p.send("Emulation.setDeviceMetricsOverride", window_of(kind))?
+    if kind == .Phone { let _ = p.send("Emulation.setTouchEmulationEnabled", "{\"enabled\":true}")? }
+    if kind == .Calm {
+        let _ = p.send("Emulation.setEmulatedMedia", "{\"features\":[{\"name\":\"prefers-reduced-motion\",\"value\":\"reduce\"}]}")?
+    }
+    let _ = p.send("Page.navigate", "{\"url\":${js(url)}}")?
+    // What Chrome tells by itself is heard while it answers something.
+    let end = std.sys.Clock.now() + 20_000_000_000
+    while !p.loaded && std.sys.Clock.now() < end {
+        rest(40)
+        p.run("1")?
+    }
+    if !p.loaded { p.wrong.push("the page did not load in 20 s") }
+    p.run("document.fonts.ready.then(() => 1)")?
+    p.run("document.querySelector(${js("#$name")})?.scrollIntoView({ block: \"start\", behavior: \"instant\" })")?
+    rest(700)
+}
+/// What is wrong with every page that has it: it is wider than the window, so that all of it slides sideways, or it said something in the console.
+fn Page.judge(mut p: Page) needs { Here } fails { Stop } {
+    let wide: i64 = p.eval("document.documentElement.scrollWidth - document.documentElement.clientWidth")?
+    if wide > 0 { p.wrong.push("the page is $wide px wider than the window") }
+    for l in p.log { p.wrong.push("the page says $l") }
+}
+/// Closes the tab.
+fn Page.shut(mut p: Page) needs { Here } fails { Stop } { let _ = p.send("Page.close")? }
