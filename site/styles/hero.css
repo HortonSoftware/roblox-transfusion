@@ -34,6 +34,8 @@
 .keys { display:flex; flex-wrap:wrap; align-items:center; gap:.5em 1.65em; margin-top:1.4em }
 .key { display:inline-flex; align-items:center; min-height:46px; padding:0 1.15em; background:var(--box); color:#eee; transition:color .15s }
 .key:hover { color:#fff } .key:active { translate:0 1px }
+/* the one key that one should press is a brick, two studs wider than its words at each side */
+.x-hero .key.stamp { padding:0 calc(2.5ch + .04em) 0 calc(2.5ch + .08em); background:none; color:#0a0a0a }
 .keys .red { padding-block:9px }
 
 /* the bag as app/hero_bag.blood has it: 236 wide, the pouch in it 160 x 232 from 38, 62; one of its pixels is --u */

@@ -132,7 +132,7 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
             v.p { v => v.class("needs"); v.text("it needs Windows, git and Blood, with Clang and Microsoft's C++ build tools.") }
             v.p { v =>
                 v.class("keys")
-                v.a("#gym") { v => v.class("key"); v.text("Play the gym") }
+                v.a("#gym") { v => v.class("key stamp"); v.text("Play the gym") }
                 v.a("$HERO_REPO/blob/main/framework/GUIDE.md") { v => v.class("red"); v.text("the guide") }
             }
         }
