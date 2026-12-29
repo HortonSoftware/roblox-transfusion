@@ -82,7 +82,7 @@ priv fn gets_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     if miss > 3.0 { p.wrong.push("the line ends ${std.text.fmt_f64_fixed(miss, 0)} px beside the arm") }
     let tail = "parseFloat(document.querySelector('.x-drip .sheath.tail').style.strokeDasharray)"
     if !p.eval<bool>("$tail > 200")? { p.wrong.push("the line does not reach the mech") }
-    p.click("#gym .get button")?
+    p.click("#gym .get")?
     p.until("$tail < 5", 4000)?
     p.run("document.querySelector('#gym .floor').focus()")?
     p.key("Escape")?

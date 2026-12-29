@@ -20,6 +20,7 @@ It fetches blood-web at one commit, and needs what `blood run -- test` needs (`R
 | `app/kit.blood` | what every exhibit is made of: words, tabs, code, and `Sheet`, a canvas with the page's one dot screen. `shop` is the pattern for a new one |
 | `app/cast.blood`, `app/motion.blood` | the running gym as a picture; springs and cameras |
 | `arena/` | the gym as a page needs it: one step, one press, what everybody sees |
+| `press/fight.blood`, `app/gym.blood` | the end of the page: a fight as one sees it, with its camera and all that flies, and the hands that play it |
 | `press/` | a small renderer in three inks: paper, black and red. In `press/shots`, `blood run -- mech` draws one of its pictures to look at, into `.cache/stills`, and `blood bench` says how long that takes |
 | `eyes/` | the visitor who tries every exhibit in Chrome; its README has all it can do |
 | `data/` | what the commands of this repo said, word for word |
