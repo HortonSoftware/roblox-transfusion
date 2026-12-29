@@ -184,6 +184,16 @@ A test plays like a person, by the names in the place.
 
 **Before you hand in:** `blood run -- test gym` without words plays everything and ends with what no test has seen: an ask nobody got, a refusal nobody heard, a rule that never changed anything, a beat no scene came to. `blood run -- diff gym ../old` plays every test on the old version, a folder that `git worktree add --detach ../old` makes of the last commit, and on the new one, and says where they first go another way, and why. "exactly as before" is what a clean-up must say.
 
+## A repo of its own, and tools of others
+
+`blood run -- begin ../harbour` makes a git repo for a game: `games/harbour`, and in `lib` what it is written with. Every command works there, and the name of its only game may be left out: `blood run -- quick "lamp"`. `blood run -- take` brings a newer framework.
+
+`blood run -- take doors ADDRESS v0.1.0` lays the tool `doors` into `lib/doors`, with the tools that it needs, from the git repo at that address; your own git fetches it, so a private repo will do. The game names it in its `package.blood`. Later `take doors` brings the newest version, and `drop doors` takes it out.
+
+What stands in `lib` you may change. Commit it: a newer version is then joined with your changes, and where both have changed the same lines, both stand there, and you are told the file and the line.
+
+A repo gives a tool by having it in its own `lib`: a folder with a `package.blood` and a namespace of the same name. Commit it, and give the commit a tag, `v0.1.0`. Its `_tests.blood` files stay there.
+
 ## Into Roblox
 
 [gate](https://github.com/StephenSHorton/gate) delivers a game like any other of your places; its README says how to get it. Once for a new game, here `harbour`:

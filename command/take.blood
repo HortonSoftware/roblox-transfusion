@@ -9,11 +9,11 @@ pub fn run(w: parts.Where, words: [str]) -> u8 needs { sys.Here } fails { sys.St
     let name = if words.len() > 1 { words[1].clone() } else { "framework" }
     let was = rows.find { r => r.name == name }
     let f = wished(name, words, was)?
-    if was is .Some(r) { if r.commit == f.commit {
+    if was is .Some(r) { if r.commit == f.commit && r.address == f.address {
         sys.say("$name is at ${r.tag} already")
         return 0
     } }
-    // every version lays itself: only it knows what belongs to it
+    // every version of the framework lays itself: only it knows what belongs to it
     if name == "framework" && !fetch.is_this(f) { return fetch.start(f, ["take", name, f.address.clone(), f.tag.clone()], w.home)? }
 
     // whatever can be refused is refused before anything is written
@@ -27,10 +27,11 @@ pub fn run(w: parts.Where, words: [str]) -> u8 needs { sys.Here } fails { sys.St
     }
     fetch.write(w.home, rows)?
     if name != "framework" { sys.say(named_in_game(w, name)?) }
+    say_unused(w, rows, name)
     for one in open { sys.say(one) }
     if open.is_empty() { 0 } else { 1 }
 }
-/// `doors: v0.1.0 -> v0.2.0, 1 file is another now`.
+/// `doors: v0.1.0 -> v0.2.0, 1 file changed`.
 priv fn said_of(c: Change) -> str {
     let n = changed(c).len()
     let files = if n == 1 { "1 file" } else { "$n files" }
@@ -46,12 +47,16 @@ priv fn wished(name: str, words: [str], was: Option<fetch.From>) -> fetch.From n
     let rest = if words.len() > 2 { words[2..] } else { [] }
     let is_address = rest.len() > 0 && (rest[0].contains("/") || rest[0].contains(":") || rest[0].contains("\\"))
     let tags = if is_address { rest[1..] } else { rest }
+    let tag = if tags.len() > 0 { tags[0].clone() } else { "" }
     let address = if is_address { rest[0].clone() } else if was is .Some(r) { r.address.clone() } else {
         sys.stop<str>("lib/from.txt has no $name yet: blood run -- take $name ADDRESS [TAG]. ADDRESS is a git repo that has it in lib/$name")?
     }
     // a folder of this computer
     if !address.contains(":") { address = sys.full(address)? }
-    fetch.version(name, address, if tags.len() > 0 { tags[0].clone() } else { "" })?
+    let f = fetch.version(name, address, tag)?
+    // `v0.5.0-3-g1a2b3c4` is what git calls the third commit behind v0.5.0; so what is here may be newer than the newest tag
+    if was is .Some(r) { if tag == "" && r.address == f.address && r.tag.starts_with("${f.tag}-") { return r.clone() } }
+    f
 }
 /// The tool and what it needs, from the same version of the same repo. What this repo has of its own, or from somewhere else, stays as it is.
 priv fn with_needs(home: str, f: fetch.From, rows: Vec<fetch.From>) -> Vec<str> needs { sys.Here } fails { sys.Stop } {
@@ -66,7 +71,8 @@ priv fn with_needs(home: str, f: fetch.From, rows: Vec<fetch.From>) -> Vec<str> 
         let folder = "$at/lib/${all[i]}"
         if !sys.is_there("$folder/package.blood") {
             let has = [t.clone() for t in sys.names("$at/lib") if sys.is_there("$at/lib/$t/package.blood") && t != "place" && t != "stage"]
-            fail sys.Stop { why: "${f.address} has no lib/${all[i]} in ${f.tag}. Its tools are: ${std.text.join(has, ", ")}" }
+            let needed = if i == 0 { "" } else { "${f.name} needs ${all[i]}. " }
+            fail sys.Stop { why: "$needed${f.address} has no lib/${all[i]} in ${f.tag}; its tools are: ${std.text.join(has, ", ")}" }
         }
         for n in parts.needs_of(folder) {
             let is_other = sys.is_there("$home/lib/$n") && !(rows.any { r => r.name == n && r.address == f.address })
@@ -226,11 +232,14 @@ pub fn drop(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop
         let without = sys.read(file)?.replace(", Dep { name: \"$name\" }", "").replace("Dep { name: \"$name\" }, ", "")
         if sys.write(file, without)? { sys.say("games/$g/package.blood names it no more") }
     }
-    for t in tools {
-        let is_used = w.games().any { g => w.tools(g).contains(t) }
-        if t != name && !is_used { sys.say("no game uses lib/$t now; `blood run -- drop $t` takes it out as well") }
-    }
+    say_unused(w, rows, name)
     0
+}
+/// The tools that came along with another one, and that no game needs any more. The one that the call was about is not among them.
+priv fn say_unused(w: parts.Where, rows: Vec<fetch.From>, name: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let used: Vec<str> = ["framework", name.clone()]
+    for g in w.games() { used.append_move(w.tools(g)) }
+    for r in rows { if !used.contains(r.name) { sys.say("no game uses lib/${r.name}; `blood run -- drop ${r.name}` takes it out") } }
 }
 
 /// The framework's own folders in the lib of a new repo, and lib/from.txt.

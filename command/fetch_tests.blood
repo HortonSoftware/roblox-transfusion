@@ -10,3 +10,17 @@ test "a row of from.txt, and the tags that git tells" {
     assert ["${t.name} ${t.commit}" for t in tags] == ["v2.0 c1", "v1.0 c0"]
     assert is_numbered("v0.10.0") && is_numbered("2") && !is_numbered("v2.0-rc1") && !is_numbered("nightly") && !is_numbered("v")
 }
+test "what a game's repo has in lib/start needs nothing else of the command" {
+    provide { std.sys.Host } {
+        let at = "${parts.where_we_are()?.root}/command"
+        let others = [sys.read("$at/$f")?.split("\nnamespace ")[1].split("\n")[0].clone() for f in sys.names(at) if !f.ends_with("_tests.blood")]
+        others.retain { n => n != "fetch" && n != "sys" }
+        assert others.contains("tools") && others.contains("parts")
+        for f in ["fetch.blood", "sys.blood"] {
+            for line in sys.read("$at/$f")?.split("\n") {
+                let code = if line.starts_with("///") { "" } else { line.clone() }
+                for n in others { if [" $n.", "($n.", "{$n."].any({ use => code.contains(use) }) { std.test.fail_msg("$f: $line") } }
+            }
+        }
+    }
+}
