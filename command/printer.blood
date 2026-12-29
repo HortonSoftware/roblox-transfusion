@@ -1,0 +1,32 @@
+/// Blood to Luau: has Blood check a project, writes what the roots reach as Luau, and says what cannot be printed and what to write instead.
+namespace printer
+
+/// `project` is a folder with workspace.blood or package.blood, `out` gets one .luau for each Blood file, `roots` are full names of functions.
+pub struct Job {
+    project: str
+    out: str
+    roots: Vec<str>
+    names: bool = false        // also names.luau: every printed function by its Blood name
+    tree: str = ""             // where the typed tree is kept
+    native: Vec<str> = []      // TYPE=LUAU: a struct that is a value of the engine
+    host: Vec<str> = []        // SERVICE.op=LUAU: what answers an operation that no layer answers
+    allow_gaps: bool = false
+    fast: bool = false
+    tools: str = ""            // another build than compiler/bin
+}
+/// 0: all of it is written. 1: the Blood is refused, and nothing is written. 2: called wrong, or it failed itself.
+pub struct Printed { code: u32, said: str }
+
+pub fn to_luau(root: str, j: Job) -> Printed needs { sys.Here } fails { sys.Stop } {
+    let words: Vec<str> = ["bun", "$root/compiler/blood2luau.ts", j.project.clone(), j.out.clone()]
+    if j.names { words.push("--names") }
+    if j.allow_gaps { words.push("--allow-gaps") }
+    if j.fast { words.push("--fast") }
+    if j.tree != "" { words.push("--tree"); words.push(j.tree.clone()) }
+    if j.tools != "" { words.push("--tools"); words.push(j.tools.clone()) }
+    for n in j.native { words.push("--native"); words.push(n.clone()) }
+    for h in j.host { words.push("--host"); words.push(h.clone()) }
+    for r in j.roots { words.push(r.clone()) }
+    let r = sys.run(sys.Call { words, at: root.clone(), env: [] })?
+    Printed { code: r.code, said: r.out }
+}

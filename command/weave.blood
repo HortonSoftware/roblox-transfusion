@@ -1,0 +1,29 @@
+/// Reads a game's files and writes what joins them, `build.blood`, from the heads of its functions. Nobody registers anything: what a function takes says what it is.
+namespace weave
+
+/// What it says at the end, or what the build refuses.
+pub struct Woven { ok: bool, said: str }
+
+/// A refusal or a beat: its words, and the place in the game's code, `mech.blood:12`.
+@derive(std.Json) pub struct Said { text: str, at: str }
+@derive(std.Json) pub struct Ask { fn_name: str, at: str, name: str, many: bool, says: Vec<Said> }
+@derive(std.Json) pub struct Rule { fn_name: str, at: str }
+@derive(std.Json) pub struct Scene { fn_name: str, at: str, name: str, beats: Vec<Said> }
+/// Everything of a game that a test should have seen once.
+@derive(std.Json) pub struct Open { asks: Vec<Ask>, rules: Vec<Rule>, scenes: Vec<Scene>, asked: Vec<Ask> }
+
+/// Writes `build.blood` and `order.txt` into the folder of a game.
+pub fn write(root: str, game: str) -> Woven needs { sys.Here } fails { sys.Stop } { old(root, [game.clone()])? }
+/// What every function of a game is, and what it changes. It writes nothing.
+pub fn list(root: str, game: str) -> Woven needs { sys.Here } fails { sys.Stop } { old(root, [game.clone(), "list"])? }
+pub fn prove(root: str, game: str) -> Open needs { sys.Here } fails { sys.Stop } {
+    let r = old(root, [game.clone(), "prove"])?
+    if !r.ok { return sys.stop<Open>(r.said)? }
+    try { std.json.decode<Open>(r.said.replace("{\"fn\":", "{\"fn_name\":"))? } catch { _ => sys.stop<Open>("weave.ts prove: ${r.said}")? }
+}
+priv fn old(root: str, args: Vec<str>) -> Woven needs { sys.Here } fails { sys.Stop } {
+    let words: Vec<str> = ["bun", "$root/framework/tools/weave.ts"]
+    for a in args { words.push(a.clone()) }
+    let r = sys.run(sys.Call { words, at: root.clone(), env: [] })?
+    Woven { ok: r.ok, said: r.out.trim().clone() }
+}

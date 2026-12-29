@@ -1,0 +1,90 @@
+/// Files and programs, the way every command here uses them: paths with `/`, text without carriage returns, and one kind of failure.
+namespace sys
+
+/// The command ends here, and `why` is all that it says.
+@derive(Eq)
+pub struct Stop { why: str }
+/// `sys.stop("..")?`: what a function says that cannot go on.
+pub fn stop<T>(why: str) -> T fails { Stop } { fail Stop { why: why.clone() } }
+
+/// What another program said, both streams one after the other, and whether it ended well.
+pub struct Ran { ok: bool, code: u32, out: str }
+/// A program to be run: the words of its call, the folder, and what its environment has besides what is there now.
+pub struct Call { words: Vec<str>, at: str, env: Vec<Var> }
+/// A name and its value in an environment; no value takes the name away.
+pub struct Var { name: str, value: Option<str> }
+
+pub fn var(name: str, value: str) -> Var { Var { name: name.clone(), value: .Some(value.clone()) } }
+pub fn without(name: str) -> Var { Var { name: name.clone(), value: .None } }
+
+pub fn slash(path: str) -> str { path.replace("\\", "/") }
+/// The same path as Windows writes it.
+pub fn win(path: str) -> str { std.path.normalize(slash(path)).replace("/", "\\") }
+/// The whole path of something that is named from here.
+pub fn full(path: str) -> str needs { std.sys.Fs } fails { Stop } {
+    if std.path.is_abs_in(.Windows, path) { return slash(std.path.normalize(slash(path))) }
+    let here = try { std.sys.Fs.resolve(".")? } catch { _ => stop<str>("cannot tell in which folder this runs")? }
+    slash(std.path.normalize("${slash(here)}/${slash(path)}"))
+}
+
+pub fn is_there(path: str) -> bool needs { std.sys.Fs } { try { std.sys.Fs.exists(path)? } catch { _ => false } }
+
+pub fn read(path: str) -> str needs { std.sys.Fs } fails { Stop } {
+    try { std.sys.Fs.read_text(path)?.replace("\r", "") } catch {
+        std.sys.IoError { .. } => stop<str>("cannot read $path")?
+        std.Malformed { .. } => stop<str>("$path is not text")?
+    }
+}
+
+/// The names in a folder, sorted; none when the folder is not there.
+pub fn names(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = []
+    try { for e in std.sys.Fs.list(dir)? { all.push(e.name.clone()) } } catch { _ => all.clear() }
+    all.sort()
+    all
+}
+
+/// Writes a file and makes the folders for it. It leaves a file alone that says the same already, and answers whether it changed.
+pub fn write(path: str, text: str) -> bool needs { std.sys.Fs } fails { Stop } {
+    let same = try { std.sys.Fs.read_text(path)? == text } catch { _ => false }
+    if same { return false }
+    folder(std.path.parent(path) ?? ".")?
+    try { std.sys.write_text(path, text)? } catch { _ => stop<()>("cannot write $path")? }
+    true
+}
+pub fn folder(path: str) needs { std.sys.Fs } fails { Stop } { try { std.sys.Fs.make_dir_all(path)? } catch { _ => stop<()>("cannot make the folder $path")? } }
+/// Takes a file or a whole folder away; nothing happens when there is none.
+pub fn remove(path: str) needs { std.sys.Fs } fails { Stop } {
+    if !is_there(path) { return }
+    try { std.sys.Fs.remove_tree(path)? } catch { _ => stop<()>("cannot take $path away")? }
+}
+
+pub fn say(line: str) needs { std.sys.Stdio } { try { std.sys.Stdio.write_out("$line\n")? } catch { _ => () } }
+
+priv fn command_of(c: Call) -> std.sys.Command needs { std.sys.Env } {
+    let cmd = std.sys.command(c.words[0])
+    for w in c.words[1..c.words.len()] { std.sys.arg(mut cmd, w) }
+    std.sys.in_dir(mut cmd, c.at)
+    let env: Vec<str> = []
+    let upper = [std.text.ascii_upper_str(v.name) for v in c.env]
+    for (name, value) in std.sys.Env.vars() { if !upper.contains(std.text.ascii_upper_str(name)) { env.push("$name=$value") } }
+    for v in c.env { if v.value is .Some(x) { env.push("${v.name}=$x") } }
+    cmd.env = .Some(env)
+    cmd
+}
+priv fn ran(o: std.sys.Output) -> Ran {
+    let code: u32 = match o.status { .Code { code } => code.to_u32(), .Signal { number } => 128 + number.to_u32(), .Unknown => 255 }
+    Ran { ok: code == 0, code, out: "${o.stdout}${o.stderr}".replace("\r", "") }
+}
+/// Runs a program to its end.
+pub fn run(c: Call) -> Ran needs { std.sys.Process, std.sys.Env } fails { Stop } {
+    try { ran(std.sys.Process.run_status(command_of(c))?) } catch { _ => stop<Ran>("cannot start ${c.words[0]}")? }
+}
+/// Runs several beside each other, `at_once` at most, and answers in the order of the calls.
+pub fn run_all(calls: [Call], at_once: u64) -> Vec<Ran> needs { std.sys.Process, std.sys.Env } fails { Stop } {
+    let all: Vec<std.sys.Command> = [command_of(c) for c in calls]
+    try { [ran(o) for o in std.sys.run_batch(all, at_once)?] } catch { _ => stop<Vec<Ran>>("cannot start ${calls[0].words[0]}")? }
+}
+
+/// What nearly every part of the command needs of the computer.
+bundle Here = { std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemEnv, std.sys.SystemStdio }

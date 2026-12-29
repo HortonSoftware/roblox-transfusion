@@ -1,0 +1,11 @@
+/// A copy of the framework and one game in which every test of the game is a function, so that plain Luau can play it. There the game is always called `game`.
+namespace played
+
+/// Makes the copy anew in the folder `to`. `only_copy`: without turning the tests into functions. Answers how many tests there are.
+pub fn copy(root: str, home: str, name: str, to: str, only_copy: bool) -> u32 needs { sys.Here } fails { sys.Stop } {
+    let words: Vec<str> = ["bun", "$root/framework/tools/played.ts", home.clone(), name.clone(), to.clone()]
+    if only_copy { words.push("names") }
+    let r = sys.run(sys.Call { words, at: root.clone(), env: [] })?
+    if !r.ok { return sys.stop<u32>(r.out.trim())? }
+    (std.num.parse_u64(r.out.split(" ")[0]) ?? 0).to_u32()
+}

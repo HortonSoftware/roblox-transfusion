@@ -1,0 +1,23 @@
+namespace sys
+
+test "a file is written once, with its folders, and read without carriage returns" {
+    provide { std.sys.MemFs } {
+        assert write("a/b/c.txt", "one\r\ntwo")?
+        assert !write("a/b/c.txt", "one\r\ntwo")?
+        assert read("a/b/c.txt")? == "one\ntwo" && names("a") == ["b"] && names("nowhere").is_empty()
+        remove("a")?
+        assert !is_there("a/b/c.txt")
+        assert (try read("a/b/c.txt")).is_err()
+    }
+}
+test "paths" { assert win("C:/a/../b/c.txt") == "C:\\b\\c.txt" && slash("C:\\b\\c") == "C:/b/c" }
+test "a program runs in its folder, with what its environment is given and without what it is not" {
+    provide { std.sys.Host } {
+        let r = run(Call { words: ["cmd.exe", "/c", "echo %ONE%-%TWO%-%ALLUSERSPROFILE%&cd&exit 3"], at: "C:/Windows", env: [var("ONE", "1"), without("AllUsersProfile"), var("TWO", "2 b")] })?
+        assert r.out == "1-2 b-%ALLUSERSPROFILE%\nC:\\Windows\n" && r.code == 3 && !r.ok
+        let all = run_all([Call { words: ["cmd.exe", "/c", "echo $n"], at: "C:/Windows", env: [] } for n in 0u32..5u32], 2)?
+        assert [x.out.clone() for x in all] == ["0\n", "1\n", "2\n", "3\n", "4\n"]
+        assert (try run(Call { words: ["no-such-program"], at: ".", env: [] })).is_err()
+        assert full("a/../b")?.ends_with("/b") && full("C:\\x\\y")? == "C:/x/y"
+    }
+}

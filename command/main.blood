@@ -1,0 +1,80 @@
+/// `blood run -- WHAT GAME ["words"]`: the one command of this repo. GAME is a folder in games/. What is made on the way stands in .cache/games/GAME.
+namespace transfusion
+
+const USAGE: str = """
+blood run -- new NAME              a new game, games/NAME, as a copy of games/hello
+blood run -- check GAME            writes the joining code, then Blood checks everything
+blood run -- list GAME             what every function is, and what it changes
+blood run -- fields GAME           what every kind of thing has, what it costs to send, and when a player feels it
+blood run -- quick GAME ["words"]  plays the tests as Blood itself: those with the words in their name, or all. Seconds after an edit
+blood run -- test GAME ["words"]   plays them as the Luau that Roblox gets; a value in a line that fails says why it is so
+blood run -- diff GAME OLD         plays all tests on two versions, and says where and why they begin to differ; OLD is another folder of this repo
+blood run -- release GAME          writes down what saves look like from now on; a test run refuses what would lose any of it
+blood run -- build GAME [checks]   writes games/GAME/.out, a project that gate delivers into Studio
+"""
+const KNOWN: str = " check list fields quick test diff release build "
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let words = std.os.args()
+        let from = std.sys.Clock.now()
+        let code = try { go(words)? } catch {
+            sys.Stop { why } => {
+                std.sys.Stdio.eprintln(why)
+                1
+            }
+        }
+        // a wrong call has done nothing that took time
+        if code != 2 && words.len() > 1 && words[0] != "new" { sys.say("(${std.text.fmt_f64_fixed((std.sys.Clock.now() - from).to_f64() / 1000000000.0, 1)} s)") }
+        code
+    }
+}
+
+priv fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
+    let what = word(words, 0)
+    let name = word(words, 1)
+    let more = word(words, 2)
+    let w = parts.where_we_are()?
+    if what == "new" { return starter.make(w, name)? }
+    let itself = name == "framework" && (what == "check" || what == "quick")
+    if what == "" || !KNOWN.contains(" $what ") || !(itself || w.games().contains(name)) {
+        std.sys.Stdio.eprintln("${USAGE.trim()}\nthe games are: ${std.text.join(w.games(), ", ")}")
+        return 2
+    }
+    if what == "diff" && (more == "" || !sys.is_there("${sys.full(more)?}/games/$name")) {
+        std.sys.Stdio.eprintln("blood run -- diff $name OLD\nOLD is a folder with the old version of this repo; `git worktree add --detach ../old` makes one of the last commit")
+        return 2
+    }
+    let g = plays.Game { at: if itself { "framework/place" } else { "games/$name" }, cache: w.cache(name), name: name.clone(), w: w.clone() }
+    let game = "${w.home}/${g.at}"
+    if what == "list" { return said(weave.list(w.root, game)?) }
+    if what == "check" || what == "quick" { tools.need_tools(w.root)? } else { tools.need_compiler(w.root)? }
+    if !itself {
+        let r = weave.write(w.root, game)?
+        if said(r) != 0 { return 1 }
+    }
+    match what {
+        "check" => check(g)?
+        "quick" => plays.quick(g, more)?
+        "test" => plays.as_luau(g, more)?
+        "fields" => plays.fields(g)?
+        "release" => plays.release(g)?
+        "diff" => plays.diff(g, sys.full(more)?)?
+        _ => if deliver.build(w, name, more == "checks")? { 0 } else { 1 }
+    }
+}
+priv fn word(words: [str], i: u64) -> str { if i < words.len() { words[i].clone() } else { "" } }
+priv fn said(r: weave.Woven) -> u8 needs { std.sys.Stdio } {
+    if r.ok {
+        sys.say(r.said)
+        return 0
+    }
+    sys.say("the build stops here; nothing was written\n${r.said}")
+    1
+}
+/// Blood checks the game and the framework, all of it.
+priv fn check(g: plays.Game) -> u8 needs { sys.Here } fails { sys.Stop } {
+    let r = sys.run(sys.Call { words: [tools.blood(), "check", "--all-errors"], at: parts.workspace_of(g.w, g.name, g.cache)?, env: parts.env_for(g.cache)? })?
+    sys.say(r.out.trim())
+    if r.ok { 0 } else { 1 }
+}

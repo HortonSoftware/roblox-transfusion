@@ -1,0 +1,81 @@
+/// What the commands share: where things are, the copy of a game that Blood sees, and all printed Luau as one file.
+namespace parts
+
+/// The framework with its compiler in it, and the folder whose `games` are meant. In this repo both are the same; a game may stand in a repo of its own.
+pub struct Where { root: str, home: str }
+
+/// The nearest folder from here upwards that holds a framework.
+pub fn where_we_are() -> Where needs { std.sys.Fs } fails { sys.Stop } {
+    let at = sys.full(".")?
+    loop {
+        if sys.is_there("$at/framework/place/package.blood") { return Where { root: at.clone(), home: at.clone() } }
+        let up = std.path.parent(at) ?? at.clone()
+        if up == at { return sys.stop<Where>("this folder is not in a repo with the framework")? }
+        at = sys.slash(up)
+    }
+}
+/// The games of a repo: folders in games/ with a package.blood.
+pub fn Where.games(w: Where) -> Vec<str> needs { std.sys.Fs } { [g.clone() for g in sys.names("${w.home}/games") if sys.is_there("${w.home}/games/$g/package.blood")] }
+pub fn Where.game(w: Where, name: str) -> str { "${w.home}/games/$name" }
+/// What is made on the way for a game: nothing in it has to be kept.
+pub fn Where.cache(w: Where, name: str) -> str { "${w.home}/.cache/games/$name" }
+
+/// What Blood needs to know when it works on one game. Blood refuses a cache of its own inside a git checkout, but not one that is there because the
+/// app data are.
+pub fn env_for(cache: str) -> Vec<sys.Var> needs { std.sys.Fs, std.sys.Env } fails { sys.Stop } {
+    for d in ["home", "tmp"] { sys.folder("$cache/$d")? }
+    [
+        sys.without("BLOOD_CACHE_DIR")
+        sys.var("LOCALAPPDATA", sys.win("$cache/home"))
+        sys.var("BLOOD_JOBS", std.sys.Env.var("BLOOD_JOBS") ?? "4")
+        sys.var("BLOOD_TOOLCHAIN", "local")
+        sys.var("BLOOD_OFFLINE", "1")
+        sys.var("NO_COLOR", "1")
+        sys.var("TMP", sys.win("$cache/tmp"))
+        sys.var("TEMP", sys.win("$cache/tmp"))
+    ]
+}
+
+/// Makes `to` hold the same .blood files as `from`, without the tests if so wanted, and touches only what differs.
+priv fn same(from: str, to: str, tests: bool) needs { std.sys.Fs } fails { sys.Stop } {
+    sys.folder(to)?
+    let now = [f.clone() for f in sys.names(from) if f.ends_with(".blood") && (tests || !f.ends_with("_tests.blood"))]
+    for f in sys.names(to) { if !now.contains(f) { sys.remove("$to/$f")? } }
+    for f in now { let _ = sys.write("$to/$f", sys.read("$from/$f")?)? }
+}
+/// The names of a Blood workspace are one list, so two games with a `Door` each cannot stand in one. So every game is checked in a workspace of its
+/// own: the framework and this game, in the same folders as here, so that messages name the files that you edit. `framework` is the framework alone.
+pub fn workspace_of(w: Where, name: str, cache: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    let ws = "$cache/ws"
+    let itself = name == "framework"
+    let members: Vec<str> = ["framework/place", "framework/stage"]
+    if !itself { members.push("games/$name") }
+    // the framework's own tests have types of their own, and a game may use the same names
+    for m in members { same(if m.starts_with("games/") { "${w.home}/$m" } else { "${w.root}/$m" }, "$ws/$m", itself || m.starts_with("games/"))? }
+    let _ = sys.write("$ws/workspace.blood", "Workspace { members: [${std.text.join(["\"$m\"" for m in members], ", ")}] }\n")?
+    ws
+}
+
+/// All printed files of `dir` as the beginning of one Luau file, in which `need("door")` gives what door.luau gives. One file, because Luau's own
+/// `require` finds nothing in a folder whose path has a letter past ASCII. `do -- door` stands in front of the first line of a module, so that a line
+/// of this file leads back to one of door.luau.
+pub fn in_one(dir: str) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } {
+    let out = ["local make, made = {}, {}", "local function need(name: string) if made[name] == nil then made[name] = make[name]() end return made[name] end"]
+    for f in sys.names(dir) {
+        if !f.ends_with(".luau") { continue }
+        let n = f[0..f.len() - 5]
+        out.push("make[\"$n\"] = function()")
+        out.push("do -- $n")
+        let lines = [module_line(l) for l in sys.read("$dir/$f")?.split("\n")]
+        out.push(std.text.join(lines, "\n"))
+        out.push("end end")
+    }
+    out
+}
+/// A line of a module on its own as a line of the one file: `require("./door")` is `need("door")`, a type is nobody else's, and what a file says to
+/// Luau at its top (`--!strict`) goes.
+priv fn module_line(line: str) -> str {
+    if line.starts_with("--!") { return "" }
+    let l = if line.starts_with("export type") { line[7..line.len()].clone() } else { line.clone() }
+    l.replace("require(\"./", "need(\"")
+}

@@ -1,0 +1,11 @@
+/// `build GAME`: writes games/GAME/.out, a project that gate delivers into Studio. In it stand the printed game, the engine's side with the functions of
+/// this game's types, and the place. It stops with a sentence, and the old .out stays, when something would not load in Roblox or does not fit the place.
+namespace deliver
+
+/// Answers whether it is built; what there is to say it has said.
+pub fn build(w: parts.Where, name: str, with_checks: bool) -> bool needs { sys.Here } fails { sys.Stop } {
+    let code = "const { build } = await import('${w.root}/framework/tools/build.ts'); process.exit(await build('$name', '${w.cache(name)}', $with_checks) ? 0 : 1)"
+    let r = sys.run(sys.Call { words: ["bun", "-e", code], at: w.root.clone(), env: [] })?
+    sys.say(r.out.trim())
+    r.ok
+}

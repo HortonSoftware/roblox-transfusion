@@ -1,0 +1,24 @@
+/// The verbs that play a game or ask it something: quick, test, diff, fields, release.
+namespace plays
+
+/// A game and what is made on the way for it. `at` is its folder as messages name it, `games/gym` or `framework/place`.
+pub struct Game { w: parts.Where, name: str, at: str, cache: str }
+
+/// The tests as Blood itself plays them, those with `words` in their name or all. Seconds after an edit.
+pub fn quick(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } { old(g, "quick", words)? }
+/// The tests as the Luau that Roblox gets, and why a line fails.
+pub fn as_luau(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } { old(g, "test", words)? }
+/// All tests on two versions of the game: where they begin to differ, and why. `other` is another folder of this repo.
+pub fn diff(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop } { old(g, "diff", other)? }
+/// What every kind of thing has, what it costs to send, and when a player feels it.
+pub fn fields(g: Game) -> u8 needs { sys.Here } fails { sys.Stop } { old(g, "fields", "")? }
+/// Writes down what saves look like from now on, in saves.lock.
+pub fn release(g: Game) -> u8 needs { sys.Here } fails { sys.Stop } { old(g, "release", "")? }
+
+priv fn old(g: Game, what: str, more: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+    let words: Vec<str> = ["bun", "${g.w.root}/blood.ts", what.clone(), g.name.clone()]
+    if more != "" { words.push(more.clone()) }
+    let r = sys.run(sys.Call { words, at: g.w.root.clone(), env: [] })?
+    sys.say(r.out.trim())
+    r.code.to_u8()
+}

@@ -1,0 +1,8 @@
+/// The command of this repo: `blood run -- WHAT GAME`. It begins in command/main.blood.
+Package {
+    name: "transfusion"
+    entry: "transfusion.main"
+    src: "command"
+    toolchain: "0.0.25"
+    deps: [Dep { name: "regex", source: .Blood, caps: [] }]
+}

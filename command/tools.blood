@@ -1,0 +1,47 @@
+/// Where the tools from outside are, and how they get here. Nothing is installed: what every checkout can use is kept once on this computer.
+namespace tools
+
+pub fn shared() -> str needs { std.sys.Env } { sys.slash(std.sys.Env.var("ROBLOX_BLOOD_SHARED") ?? "${std.sys.Env.var("USERPROFILE") ?? "."}/.cache/roblox-blood") }
+pub fn blood() -> str needs { std.sys.Env } { "${shared()}/tools/blood-0.0.25/bin/blood.exe" }
+pub fn std_store() -> str needs { std.sys.Env } { "${shared()}/tools/blood-0.0.25/share/blood/std-store" }
+pub fn luau() -> str needs { std.sys.Env } { "${shared()}/tools/luau-0.751/luau.exe" }
+pub fn luau_compile() -> str needs { std.sys.Env } { "${shared()}/tools/luau-0.751/luau-compile.exe" }
+/// The finished compiler of this checkout.
+pub fn bin(root: str) -> str { "$root/compiler/bin" }
+
+/// Blood and Luau themselves, as they were released, once for this computer.
+pub fn need_tools(root: str) needs { sys.Here } fails { sys.Stop } { let _ = old(root, "await t.need_tools()")? }
+/// Sees to it that compiler/bin is the build of the sources beside it: as it is, else one of this computer's finished builds, else built now.
+pub fn need_compiler(root: str) needs { sys.Here } fails { sys.Stop } { let _ = old(root, "await t.need_compiler()")? }
+/// `env` with what Blood needs to build a program: a C compiler and a linker, those on the PATH or zig's. Nothing when this computer has none; then
+/// Blood's own machine plays the tests, and nobody has to install anything.
+pub fn env_to_build(root: str, env: [sys.Var]) -> Option<Vec<sys.Var>> needs { sys.Here } fails { sys.Stop } {
+    if std.sys.Env.var("BLOOD_CC").is_some() { return .Some([v.clone() for v in env]) }
+    let said = try { old(root, "for (const [k, v] of Object.entries(await t.need_linker())) console.log('@@' + k + '=' + v)")? } catch { _ => return .None }
+    let all = [v.clone() for v in env]
+    for l in said.split("\n") {
+        if !l.starts_with("@@") { continue }
+        let at = l.find("=") ?? continue
+        all.push(sys.var(l[2..at].clone(), l[at + 1..l.len()].clone()))
+    }
+    .Some(all)
+}
+/// The place in Blood that a line of printed Luau came from, `game/door.blood:12`, by the .map beside the Luau file.
+pub fn blood_line(map: str, line: u32) -> Option<str> needs { std.sys.Fs } fails { sys.Stop } {
+    let file = ""
+    let at = ""
+    if !sys.is_there(map) { return .None }
+    for row in sys.read(map)?.split("\n") {
+        if row.starts_with("# ") { file = row[2..row.len()].trim().clone(); continue }
+        let two = row.split(" ")
+        if two.len() < 2 { continue }
+        let luau = std.num.parse_u64(two[0]) ?? break
+        if luau > line.to_u64() { break }
+        at = "$file:${two[1]}"
+    }
+    if at == "" { .None } else { .Some(at) }
+}
+priv fn old(root: str, code: str) -> str needs { sys.Here } fails { sys.Stop } {
+    let r = sys.run(sys.Call { words: ["bun", "-e", "const t = await import('$root/compiler/tools.ts'); try { $code } catch (e) { console.log(e.message); process.exit(1) }"], at: root.clone(), env: [] })?
+    if r.ok { r.out } else { sys.stop<str>(r.out.trim())? }
+}

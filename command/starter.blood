@@ -1,0 +1,9 @@
+/// `new NAME`: a new game, as a copy of games/hello under a name of its own. So the pattern is a game too, and is checked and played like every other.
+namespace starter
+
+/// Makes the game and lets Blood check it. Answers the exit code; what there is to say it has said.
+pub fn make(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+    let r = sys.run(sys.Call { words: ["bun", "${w.root}/blood.ts", "new", name.clone()], at: w.root.clone(), env: [] })?
+    sys.say(r.out.trim())
+    r.code.to_u8()
+}
