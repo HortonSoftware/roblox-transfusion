@@ -91,7 +91,15 @@ if (what === "list") { console.log(await weave(game, ["list"])); done(0) }
 if (what === "build") { const { build } = await import("./build"); console.log(await weave(game)); done(await build(name, cache, words === "checks") ? 0 : 1) }
 if (!itself) console.log(await weave(game))
 if (what === "check") { const r = await check(); console.log(r.out.trim()); done(r.ok ? 0 : 1) }
-if (what === "quick") { const r = await run([blood, "test", "--engine", clang ? "native" : "vm", ...(words ? ["-k", words] : []), at], workspace_of(name, cache)); console.log(r.out.trim().replace(/^query-v2.*\n/, "").replace(/ \(depth \d+, \w+\) \w+$/gm, "")); done(r.ok ? 0 : 1) }
+if (what === "quick") {
+  const play = async (engine: string, only: string) => { const r = await run([blood, "test", "--engine", engine, ...(only ? ["-k", only] : []), at], workspace_of(name, cache)); return { ok: r.ok, out: r.out.trim().replace(/^query-v2.*\n/, "").replace(/ \(depth \d+, \w+\) \w+$/gm, "") } }
+  const r = await play(clang ? "native" : "vm", words); console.log(r.out)
+  // A test that looks for the bad case by itself runs only in Blood's own machine.
+  const left = [...r.out.matchAll(/^refused (.+): [^:]*require VM execution$/gm)].map(m => m[1]), rest = await Promise.all(left.map(t => play("vm", t)))
+  for (const [k, one] of rest.entries()) console.log(`in Blood's own machine: ${one.ok ? "ok" : "FAILED"} ${left[k]}${one.ok ? "" : `\n${one.out}`}`)
+  const else_fine = r.ok || left.length > 0 && r.out.includes(" failed=0 ") && r.out.includes(` refused=${left.length}`)
+  done(else_fine && rest.every(one => one.ok) ? 0 : 1)
+}
 if (what === "fields") { const s = { name: "", root, game, dir: `${cache}/now` }; await copy(s); await print(s); console.log("Everybody who plays can read all of this, also what somebody keeps in their save.\n" + await need([luau, "-O2", `${s.dir}/played.luau`, "-a", "fields"])); done(0) }
 const lock = `${game}/saves.lock`, released = existsSync(lock) ? readFileSync(lock, "utf8").replace(/\r/g, "").split("\n").filter(l => l && !l.startsWith("#")).join("; ") : ""
 if (what === "release") { const s = { name: "", root, game, dir: `${cache}/now` }; await copy(s); await print(s)
