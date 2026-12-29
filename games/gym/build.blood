@@ -3,6 +3,8 @@
 /// Everything a player can ask for. A key, a prompt or a button in the place asks by this name.
 @derive(Copy, Word)
 pub enum Ask {
+    /// Begin.
+    Begin
     /// Open.
     Open
     /// A flare, once in half a minute; leaving and coming back does not shorten it.
@@ -26,6 +28,7 @@ pub enum Ask {
 /// Everything there is.
 @derive(Place)
 pub struct World {
+    desks: Things<Desk>
     crawlers: Things<Crawler>
     nests: Things<Nest>
     doors: Things<Door>
@@ -52,6 +55,11 @@ pub struct World {
 @derive(Cell) @Cell(class: "TextLabel") pub struct TextLabel { text: str = "" }
 
 namespace world
+
+fn ask_briefing_begin(all_pilots: Things<Pilot>, mut all_desks: Things<Desk>, hand: Hand, step: Step) fails { No } {
+    let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
+    all_desks.about(hand) { mut it => briefing.begin(by, mut it)? }?
+}
 
 fn ask_door_open(all_pilots: Things<Pilot>, mut all_doors: Things<Door>, the_mission: Mission, hand: Hand, step: Step) fails { No } {
     let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
@@ -87,6 +95,14 @@ fn ask_stand_put_back(all_pilots: Things<Pilot>, mut all_exhibits: Things<Exhibi
     all_exhibits.about(hand) { mut it => stand.put_back(by, mut it, all_mechs, step)? }?
 }
 
+fn run_briefing_briefing(mut w: World, step: Step) {
+    for row in w.scenes.named("Briefing") {
+        let it = w.scenes.lend(row)
+        play_scene(mut w, mut it, step.now) { mut s => try briefing.briefing(mut s) }
+        w.scenes.back(row, it)
+    }
+}
+
 fn run_harbour_harbour(mut w: World, step: Step) {
     for row in w.scenes.named("Harbour") {
         let it = w.scenes.lend(row)
@@ -109,6 +125,10 @@ fn run_mission_first_contact(mut w: World, step: Step) {
         play_scene(mut w, mut it, step.now) { mut s => try mission.first_contact(mut s, step) }
         w.scenes.back(row, it)
     }
+}
+
+fn run_briefing_on_air(mut all_desks: Things<Desk>, step: Step) {
+    all_desks.run_each { mut it => briefing.on_air(mut it, step) }
 }
 
 fn run_crawler_swarm(mut all_crawlers: Things<Crawler>, all_mechs: Things<Mech>, step: Step) {
@@ -165,7 +185,7 @@ fn show_shop(w: World, me: Who, step: Step) -> Rec {
 }
 
 impl Game for World {
-    fn rules() -> Vec<str> { ["mech.drive", "mech.glow", "kaiju.hunt", "crawler.swarm", "door.swing", "mission.enlist", "mission.first_contact", "harbour.armour", "harbour.harbour", "harbour.nerves", "fire.burn", "fire.bounty", "the exhibits"] }
+    fn rules() -> Vec<str> { ["mech.drive", "mech.glow", "kaiju.hunt", "crawler.swarm", "door.swing", "mission.enlist", "mission.first_contact", "harbour.armour", "harbour.harbour", "harbour.nerves", "fire.burn", "fire.bounty", "briefing.on_air", "briefing.briefing", "the exhibits"] }
     fn run(mut w: Self, rule: u32, step: Step) {
         match rule {
             0 => run_mech_drive(mut w.mechs, step)
@@ -180,10 +200,13 @@ impl Game for World {
             9 => run_harbour_nerves(mut w, step)
             10 => run_fire_burn(mut w.crawlers, mut w.mechs, step)
             11 => run_fire_bounty(mut w.pilots, w.crawlers, step)
+            12 => run_briefing_on_air(mut w.desks, step)
+            13 => run_briefing_briefing(mut w, step)
             _ => for spot in w.exhibits.left_alone(step) { Place.home_in(mut w, spot) }
         }
     }
     fn ask(mut w: Self, hand: Hand, ask: str, step: Step) {
+        if ask == "Begin" { let _ = try ask_briefing_begin(w.pilots, mut w.desks, hand, step) }
         if ask == "Open" { let _ = try ask_door_open(w.pilots, mut w.doors, w.mission, hand, step) }
         if ask == "Flare" { let _ = try ask_mech_flare(mut w.pilots, mut w.mechs, hand, step) }
         if ask == "Board" { let _ = try ask_mech_board(w.pilots, mut w.mechs, hand, step) }
@@ -200,6 +223,7 @@ impl Game for World {
         out
     }
     fn why(w: Self, hand: Hand, ask: str, step: Step) -> str {
+        if ask == "Begin" { let all_desks = w.desks.again(); return refusal(try ask_briefing_begin(w.pilots, mut all_desks, hand, step)) }
         if ask == "Open" { let all_doors = w.doors.again(); return refusal(try ask_door_open(w.pilots, mut all_doors, w.mission, hand, step)) }
         if ask == "Flare" { let all_pilots = w.pilots.again(); let all_mechs = w.mechs.again(); return refusal(try ask_mech_flare(mut all_pilots, mut all_mechs, hand, step)) }
         if ask == "Board" { let all_mechs = w.mechs.again(); return refusal(try ask_mech_board(w.pilots, mut all_mechs, hand, step)) }
@@ -221,6 +245,7 @@ impl Game for World {
     fn screen_kinds() -> Vec<Kind> { [screen_kind<Hud>(), screen_kind<Shop>()] }
     fn asks() -> Vec<str> { [name_of(a) for a in all_of<Ask>()] }
     fn about(ask: str) -> str {
+        if ask == "Begin" { return "Desk" }
         if ask == "Open" { return "Door" }
         if ask == "Flare" { return "Mech" }
         if ask == "Board" { return "Mech" }
