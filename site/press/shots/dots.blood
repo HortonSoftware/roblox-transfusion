@@ -12,7 +12,7 @@ pub struct Screen { cells: Vec<u8>, cols: u64, rows: u64, wide: u64, high: u64, 
 const BLACK: [f64; 3] = [10.0, 10.0, 10.0]
 
 /// One pixel: of the dot that lies there, of the black behind it, or in between where the dot ends.
-priv fn pixel(s: Screen, x: u64, y: u64) -> [u8; 3] {
+fn pixel(s: Screen, x: u64, y: u64) -> [u8; 3] {
     // Every second row is shifted by half a dot.
     let down = (y.to_f64() + 0.5) * PIXEL
     let row = std.f64.floor(down + 0.5)
@@ -71,7 +71,7 @@ pub fn Screen.png(s: Screen) -> Vec<u8> {
     chunk(mut file, "IEND", [])
     file.into_vec()
 }
-priv fn chunk(mut file: std.bytes.Bytes, name: str, data: [u8]) {
+fn chunk(mut file: std.bytes.Bytes, name: str, data: [u8]) {
     file.push_u32_be(data.len().to_u32())
     let from = file.len()
     file.push_str(name)

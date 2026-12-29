@@ -35,7 +35,9 @@ priv fn draw(names: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { NoPict
     std.sys.Fs.make_dir_all(to)?
     let models = Models.new()
     for n in if names.is_empty() { all() } else { names.clone() } {
-        std.sys.Fs.write("$to/$n.png", still(models, n).png())?
+        let picture = still(models, n)
+        // The page shows the name itself until the first print is there.
+        std.sys.Fs.write("$to/$n.png", if n.starts_with("name") { picture.small() } else { picture.png() })?
         std.sys.Stdio.write_out("site/.cache/stills/$n.png\n")?
     }
 }

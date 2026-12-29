@@ -172,7 +172,9 @@ pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web
 }
 
 /// Where in the bag, in its own pixels, a finger on its button is.
-priv fn hero_in_bag(p: web.PointerEvent) -> (f32, f32) { (38.0 + (p.x / p.width).to_f32() * 160.0, 62.0 + (p.y / p.height).to_f32() * 232.0) }
+priv fn hero_in_bag(p: web.PointerEvent) -> (f32, f32) {
+    (bricks.POUCH_X + (p.x / p.width).to_f32() * bricks.POUCH_WIDE, bricks.POUCH_Y + (p.y / p.height).to_f32() * bricks.POUCH_HIGH)
+}
 
 /// Most of it falls while one still sees the bag, however long the page is, and at the end of the page a quarter is left.
 priv fn hero_level(s: HeroState) -> f32 { 1.0 - 0.45 * std.f32.clamp(s.top.to_f32() / 900.0, 0.0, 1.0) - 0.29 * std.f32.clamp(s.read, 0.0, 1.0) }
@@ -198,30 +200,11 @@ pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut c
         if s.bag.step(dt) { moves = true }
         if s.toy.step(dt) { moves = true }
     }
-    s.bag.full = s.level.x
-    s.toy.print()
-    let turn = hero_hang(mut s)
+    s.bag.hang.full = s.level.x
+    s.toy.print(s.bag.hang)
     s.sheet.show_tones(s.toy.wall.finish(), mut cmds)
     if !s.shown { s.shown = true; cmds.set_style_sel(".x-hero .still", "visibility", "hidden") }
-    cmds.set_style_sel(".x-hero .label", "transform", turn)
+    cmds.set_style_sel(".x-hero .label", "transform", s.bag.label_turn(s.toy.bag_pixel()))
     if moves { s.sheet.wake(mut cmds) }
     false
-}
-
-/// Hangs the bag over its brick, with a piece of line into the stud, and says how its label is turned.
-priv fn hero_hang(mut s: HeroState) -> str {
-    let (x, y) = s.toy.stud()
-    let size = s.toy.size * (if s.toy.narrow { 0.72f32 } else { 1.28f32 }) / 232.0
-    let end = y - s.toy.size * (if s.toy.narrow { 0.16f32 } else { 0.34f32 })
-    if s.bag.size != size { s.bag.resize(size) }
-    let (w, h) = ((236.0 * size / PITCH).to_u64(), (316.0 * size / PITCH).to_u64())
-    let top = (end - 294.0 * size) / PITCH
-    // Its rows must stay the rows of the picture, because every other one is shifted.
-    let row = (std.f32.floor(top / 2.0) * 2.0).to_i64()
-    let left = std.f32.round((x - 118.0 * size) / PITCH).to_i64()
-    let cells = s.bag.print(w, h)
-    s.toy.wall.over(cells, w, h, left, row)
-    let from = (x + s.bag.aside(312.0) * size) / PITCH
-    s.toy.wall.tube(from, row.to_f32() + 312.0 * size / PITCH, x / PITCH, y / PITCH, s.toy.size * 0.16 / PITCH, 2.4)
-    s.bag.label_turn()
 }

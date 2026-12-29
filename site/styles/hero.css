@@ -1,7 +1,7 @@
 /* The top of the page. The name is as wide as the column, on a phone in three rows; --b is how wide one brick is, and everything over the
    picture is measured in it. Below it on a desk two columns, and the line runs down between them. */
 .hero { container-type:inline-size; position:relative; padding-bottom:calc(var(--pad) + 40px) }
-.name { --b:calc(100cqi/11); --u:calc(var(--b)*.005517); position:relative; height:calc(3.64*var(--b) + 54px); margin-top:-22px; margin-bottom:8px; user-select:none }
+.name { --b:calc(100cqi/11); --u:calc(var(--b)*.006034); position:relative; height:calc(3.64*var(--b) + 54px); margin-top:-22px; margin-bottom:8px; user-select:none }
 .name h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
 .name .print { position:absolute; inset:0; overflow:visible }
 .name .still img { position:absolute; left:0; bottom:0; display:block; width:100%; height:auto }
@@ -42,7 +42,7 @@
 .bag .squeeze:active { cursor:grabbing }
 
 @media (min-width:900px) {
-  .hero { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:clamp(72px,8vw,120px); align-items:start }
+  .hero:not(.lost) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:clamp(72px,8vw,120px); align-items:start }
   .name { grid-column:1/-1 }
 }
 @media (max-width:1100px) { .name .spout { left:calc(.5*var(--b)) } }
