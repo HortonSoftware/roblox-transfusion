@@ -5,9 +5,10 @@ namespace site
 /// How fast a brick falls, and how fast one goes up that was pressed: bricks a second.
 priv const TOY_FALLS: f32 = 30.0
 priv const TOY_HOPS: f32 = 3.9
-/// How long the wave takes from one brick to the next, and after how many seconds it has left the last one.
+/// How long the wave takes from one brick to the next, how long it holds there, and after how many seconds it has come to the last one.
 priv const TOY_NEXT: f32 = 0.05
-priv const TOY_WAVE: f32 = 1.4
+priv const TOY_HOLDS: f32 = 0.34
+priv const TOY_WAVE: f32 = 0.9
 
 @derive(Copy)
 priv struct ToyBrick {
@@ -15,6 +16,7 @@ priv struct ToyBrick {
     v: f32 = 0.0                 // how fast it rises
     waits: f32 = -1.0            // so many seconds until it hops; below 0: it does not
     far: f32 = 0.0               // how many bricks the blood has run before it comes here
+    runs: f32 = 0.0              // how much of it runs here now, 0 to 1
     out: Spring = Spring {}
     roll: Spring = Spring {}
 }
@@ -114,10 +116,14 @@ pub fn Toy.step(mut t: Toy, dt: f32) -> bool {
     }
     if t.wave < TOY_WAVE { t.wave += dt; moves = true }
     for i in 0..t.all.len() {
-        let since = t.wave - t.all[i].far * TOY_NEXT
-        let pulse = smooth(since / 0.13) * (1.0 - smooth((since - 0.22) / 0.55))
-        t.all[i].b.hot = pulse
-        t.all[i].b.level = bricks.REST + (1.0 - bricks.REST) * pulse
+        let q = t.all[i]
+        let since = t.wave - q.far * TOY_NEXT
+        // It comes at once and goes slowly. A second press while it is here keeps it here, so that no hurry makes the letters flash.
+        q.runs = std.f32.max(q.runs - dt * 1.7, if since < TOY_HOLDS { smooth(since / 0.13) } else { 0.0 })
+        if q.runs > 0.0 { moves = true }
+        q.b.hot = smooth(q.runs)
+        q.b.level = bricks.REST + (1.0 - bricks.REST) * q.b.hot
+        t.all[i] = q
     }
     if t.look.0.step(t.aim.0, 0.5, dt) { moves = true }
     if t.look.1.step(t.aim.1, 0.5, dt) { moves = true }

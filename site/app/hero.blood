@@ -41,8 +41,8 @@ pub fn hero_new(_init: str) -> HeroState {
 priv fn hero_still(mut v: web.View<HeroMsg>) {
     v.picture { v =>
         v.class("still"); v.aria_hidden()
-        v.source { v => v.attr("srcset", "name-phone.png"); v.attr("media", "(max-width:640px)") }
-        v.img("name.png", "") { v => v.attr("fetchpriority", "high") }
+        v.source { v => v.attr("srcset", "name-phone.png"); v.attr("media", "(max-width:640px)"); v.attr("width", "358"); v.attr("height", "350") }
+        v.img("name.png", "") { v => v.attr("width", "1200"); v.attr("height", "451"); v.attr("fetchpriority", "high") }
     }
 }
 
@@ -153,8 +153,8 @@ pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web
             s.bag.press(x, y); pressed = true
         }
         .Move => { if !s.bag.held { return false }; let (x, y) = hero_in_bag(web.PointerEvent.parse(ev.value)); s.bag.drag(x, y) }
-        .Point => { let p = web.PointerEvent.parse(ev.value); s.toy.point(p.x.to_f32(), p.y.to_f32()) }
-        .Poke => { let p = web.PointerEvent.parse(ev.value); s.toy.point(p.x.to_f32(), p.y.to_f32()); s.toy.poke(p.x.to_f32(), p.y.to_f32()) }
+        .Point => { let (x, y) = hero_on_wall(s, web.PointerEvent.parse(ev.value)); s.toy.point(x, y) }
+        .Poke => { let (x, y) = hero_on_wall(s, web.PointerEvent.parse(ev.value)); s.toy.point(x, y); s.toy.poke(x, y) }
         .Leave => s.toy.leave()
         .KeyDown => {
             let key = web.KeyEvent.parse(ev.value)
@@ -172,6 +172,9 @@ pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web
     s.sheet.wake(mut cmds)
     pressed
 }
+
+/// Where in the picture a pointer over the bricks is: their box is as wide, and ends where the picture ends.
+priv fn hero_on_wall(s: HeroState, p: web.PointerEvent) -> (f32, f32) { (p.x.to_f32(), s.toy.high + (p.y - p.height).to_f32()) }
 
 /// Where in the bag, in its own pixels, a finger on its button is.
 priv fn hero_in_bag(p: web.PointerEvent) -> (f32, f32) {
