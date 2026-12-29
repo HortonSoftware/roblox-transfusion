@@ -26,7 +26,7 @@ const making = `${cache}/built`
 process.on("exit", () => { rmSync(making, { recursive: true, force: true }); rmSync(lock, { force: true }) })
 if (waited && is_built(out)) process.exit(0)
 try {
-  if (free_gb() < 16) throw new Stop(`only ${free_gb().toFixed(1)} GB are free, and a first build may need 5`)
+  if (free_gb() < 5) throw new Stop(`only ${free_gb().toFixed(1)} GB are free, and a first build may need 5`)
   rmSync(making, { recursive: true, force: true })
   mkdirSync(making, { recursive: true })
   const say = sources_say()

@@ -118,8 +118,8 @@ const visual_c = async () => {
 /** A C compiler and a linker under the names Blood looks for. Both are zig's: shim/forward.c hands the call on. */
 export const need_linker = async () => {
   const zig = Bun.which("zig"), vc = await visual_c(), to = `${cache}/shim`, lacks: string[] = []
-  if (!zig) lacks.push("zig 0.17, on the PATH:\n    winget install zig.zig\n    or https://ziglang.org/download")
-  if (!vc) lacks.push(`Microsoft's C++ build tools with the Windows SDK:\n    winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"\n    or https://visualstudio.microsoft.com/visual-cpp-build-tools, workload "Desktop development with C++"`)
+  if (!zig) lacks.push("zig 0.17, on the PATH:\n    winget install zig.zig --version 0.17.0\n    or https://ziglang.org/download")
+  if (!vc) lacks.push(`Microsoft's C++ build tools with the Windows SDK:\n    winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"\n    or https://visualstudio.microsoft.com/visual-cpp-build-tools, workload "Desktop development with C++"`)
   if (!zig || !vc) throw new Stop(`the compiler from Blood to Luau is built on your computer, once, and this is missing for it:\n${lacks.map(l => `  ${l}`).join("\n")}\nThen open a new terminal and run the same command again.`)
   const zig_env = { ZIG_GLOBAL_CACHE_DIR: win(`${cache}/zig`), ZIG_LOCAL_CACHE_DIR: win(`${cache}/zig`) }
   mkdirSync(to, { recursive: true })
@@ -202,7 +202,7 @@ export const need_compiler = async () => {
     try { utimesSync(`${kept}/built.txt`, new Date(), new Date()) } catch {}
     return
   }
-  console.error("The compiler from Blood to Luau is built now, out of its sources. The first time on a computer that takes minutes, later ones well under a minute.")
+  console.error("The compiler from Blood to Luau is built now, out of its sources. The first time on a computer that takes about a quarter of an hour, later ones well under a minute.")
   const made = Bun.spawn(["bun", `${here}/build.ts`], { stdout: 2, stderr: 2 })
   if (await made.exited !== 0 || !is_built(bin, say)) throw new Stop("the compiler does not build")
 }
