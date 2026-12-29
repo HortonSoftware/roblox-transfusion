@@ -49,16 +49,17 @@ priv fn v3_of(a: shapes.At) -> V3 { V3 { x: a.x, y: a.y, z: a.z } }
 priv fn block_of(q: shapes.Piece) -> Block {
     let down = std.f32.PI / 180.0
     let turn = Turn.spin(q.turn.y * down).with(Turn.nod(q.turn.x * down)).with(Turn.lean(q.turn.z * down))
-    let (shade, ink, glow) = coat(q.coat)
-    Block { shape: match q.form { .Block => .Box, .Wedge => .Wedge, .Rod => .Rod, .Ball => .Ball }, size: v3_of(q.size), at: v3_of(q.at), turn, shade, ink, glow }
+    let (shade, ink, glow, gloss) = coat(q.coat)
+    Block { shape: match q.form { .Block => .Box, .Wedge => .Wedge, .Rod => .Rod, .Ball => .Ball }, size: v3_of(q.size), at: v3_of(q.at), turn, shade, ink, glow, gloss }
 }
-/// How light each coat is in print, its ink, and whether it gives light. Red paint is grey until `Print.paint` lets it be red.
-priv fn coat(c: shapes.Coat) -> (f32, Ink, bool) {
+/// How light each coat is in print, its ink, whether it gives light, and its gloss. Red paint is grey until `Print.paint` lets it be red.
+priv fn coat(c: shapes.Coat) -> (f32, Ink, bool, f32) {
     match c {
-        .Shell => (0.86, .Paper, false), .Trim => (0.5, .Paper, false)
-        .Frame => (0.1, .Paper, false), .Steel => (0.46, .Paper, false), .Rubber => (0.03, .Paper, false)
-        .Red => (0.55, .Paint, false), .Blood => (0.6, .Red, true), .Glass => (0.3, .Paper, false)
-        .Lamp => (1.0, .Paper, true), .Ember => (0.9, .Red, true)
-        .Hide => (0.14, .Paper, false), .Scale => (0.3, .Paper, false), .Stone => (0.06, .Paper, false), .Horn => (0.7, .Paper, false), .Crack => (1.0, .Paper, true)
+        .Shell => (0.86, .Paper, false, 0.6), .Trim => (0.5, .Paper, false, 0.5)
+        .Frame => (0.1, .Paper, false, 0.4), .Steel => (0.46, .Paper, false, 1.0), .Rubber => (0.03, .Paper, false, 0.1)
+        .Red => (0.55, .Paint, false, 0.8), .Blood => (0.6, .Red, true, 0.0), .Glass => (0.3, .Paper, false, 1.0)
+        .Lamp => (1.0, .Paper, true, 0.0), .Ember => (0.9, .Red, true, 0.0)
+        .Hide => (0.14, .Paper, false, 0.15), .Scale => (0.3, .Paper, false, 0.3), .Stone => (0.06, .Paper, false, 0.2)
+        .Horn => (0.7, .Paper, false, 0.5), .Crack => (1.0, .Paper, true, 0.0)
     }
 }

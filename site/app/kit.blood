@@ -159,11 +159,11 @@ void main() {
   if (int(col) >= size.x || int(row) >= size.y || col < 0.0) { ink = vec4(0); return; }
   vec4 c = texelFetch(cells, ivec2(col, row), 0);
   vec2 whole = screen * px, near = smoothstep(vec2(0), vec2(1), min(vec2(col, row), whole - vec2(col, row)) / max(fade, vec2(0.001)));
-  float t = c.r * near.x * near.y * (1.0 + 0.16 * (hash(uvec2(col, row)) * 2.0 - 1.0));
+  float tone = c.r * near.x * near.y, t = tone * (1.0 + 0.18 * (1.0 - tone) * (hash(uvec2(col, row)) * 2.0 - 1.0));
   if (t < 0.014) { ink = vec4(0); return; }
   float side = min(1.08, sqrt(t));
   vec2 cover = clamp((0.5 * side - abs(vec2(u - col, at.y - row))) / px + 0.5, 0.0, min(1.0, side / px));
-  float a = (t >= 0.97 ? 1.0 : cover.x * cover.y) * min(1.0, 3.0 * t), hot = smoothstep(0.7, 1.1, t);
+  float a = mix(cover.x * cover.y, 1.0, smoothstep(0.6, 1.0, t)) * min(1.0, 3.0 * t), hot = smoothstep(0.7, 1.1, t);
   vec3 paper = mix(vec3(238, 236, 230), vec3(255, 254, 252), hot) / 255.0, red = mix(vec3(220, 31, 58), vec3(255, 77, 97), hot) / 255.0;
   ink = vec4(mix(paper, red, c.g) * a, a);
 }"
