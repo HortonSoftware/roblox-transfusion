@@ -82,11 +82,11 @@ const SAVES_UP: press.Turn = press.Turn { x: press.V3 { y: 1.0 }, y: press.V3 { 
 priv fn saves_box(x: f32, y: f32, z: f32, wide: f32, high: f32, deep: f32, shade: f32) -> press.Block { press.Block { size: press.v3(wide, high, deep), at: press.v3(x, y, z), shade } }
 priv fn saves_post(x: f32, z: f32, from: f32, to: f32, wide: f32, shade: f32) -> press.Block { press.Block { shape: .Rod, size: press.v3(to - from, wide, wide), at: press.v3(x, (from + to) * 0.5, z), turn: SAVES_UP, shade } }
 
-/// A power fist: the right one of the mech, on its wrist, with its knuckles up.
+/// A power fist: the right one of the mech, that comes towards whoever looks. Without its piston, the longest piece of it.
 pub fn saves_fist() -> Vec<press.Block> {
     let mech = press.Body.new(shapes.scout())
-    let up = press.Pose { at: press.v3(0.0, 1.75, 0.0), turn: press.Turn.nod(std.f32.HALF_PI) }
-    [press.Block { at: up.of(b.at), turn: up.turn.with(b.turn), ..b } for b in mech.model(mech.limb("RightFist"), 0.8)]
+    let here = press.Pose { at: press.v3(0.0, 2.35, 0.0), turn: press.Turn.spin(2.65).with(press.Turn.nod(0.5)) }
+    [press.Block { at: here.of(b.at), turn: here.turn.with(b.turn), ..b } for b in mech.model(mech.limb("RightFist"), 1.22) if b.size.x < 4.5]
 }
 /// The plate that is the game: with studs along its front, and the tap that the hose begins at. `light` goes to 0 when its server dies.
 priv fn saves_plate(light: f32) -> Vec<press.Block> {
@@ -171,9 +171,9 @@ pub fn SavesState.paint(mut s: SavesState, mut cmds: web.Cmds<SavesMsg>) {
     s.sheet.ink.put(saves_cabinet(p.drawer, std.f32.max(0.0, s.drawer.x), awake), press.Pose { at: p.safe })
     s.right.print(mut s.sheet.ink, p.safe.add(press.v3(0.0, 10.0, 0.4)), mix(0.5, 0.98, awake))
     // The goods stand where the first digit was.
-    for (k, at, light) in [(s.grown.0.x, p.plate.add(press.v3(-4.4, 1.0, -1.6)), power), (s.grown.1.x, p.safe.add(press.v3(-6.0, 10.0, 1.2)), mix(0.5, 1.0, awake))] {
+    for (k, at, light) in [(s.grown.0.x, p.plate.add(press.v3(-4.9, 1.0, -1.6)), power), (s.grown.1.x, p.safe.add(press.v3(-6.4, 10.0, 1.2)), mix(0.5, 1.0, awake))] {
         if k < 0.03 { continue }
-        for side in 0u32..2u32 { s.sheet.ink.put(saves_grown(s.fist, std.f32.min(1.15, k * 1.15), light), press.Pose { at: at.add(press.v3(if side == 0 { -1.6 } else { 1.6 }, 0.0, 0.0)) }) }
+        s.sheet.ink.put(saves_grown(s.fist, std.f32.min(1.0, k), light), press.Pose { at })
     }
     // The player: on the plate, or before it, or on their way out of the light.
     let (seat, on) = (std.f32.clamp(s.seat.x, 0.0, 1.0), p.plate.add(press.v3(-10.0, 1.0, 1.4)))
@@ -181,7 +181,7 @@ pub fn SavesState.paint(mut s: SavesState, mut cmds: web.Cmds<SavesMsg>) {
     if there > 0.03 {
         let dim: Vec<press.Block> = []
         for b in s.peg { dim.push(press.Block { shape: b.shape, size: b.size, at: b.at, turn: b.turn, shade: mix(-0.13, b.shade, there), ink: b.ink }) }
-        s.sheet.ink.put(dim, press.Pose { at })
+        s.sheet.ink.put(dim, press.Pose { at, turn: press.Turn.spin(-2.3) })
     }
     s.hose(p)
     for x in s.spilt {
@@ -218,9 +218,10 @@ priv fn SavesState.hose(mut s: SavesState, p: SavesSpots) {
     let hose = 0.86f32
     let at = if u <= hose { saves_at(p, u / hose) } else { let f = (u - hose) / (1.0 - hose); p.b.add(press.v3(0.0, -4.0 * f * f, 0.4 * f)) }
     let next = saves_at(p, std.f32.min(1.0, u / hose + 0.02))
-    let wide: f32 = if red { 1.75 } else { 1.0 }
+    let wide: f32 = if red { 2.0 } else { 1.0 }
     let way = if u <= hose { next.sub(at) } else { press.v3(0.0, -1.0, 0.0) }
-    s.sheet.ink.put([press.Block { shape: .Ball, size: press.v3(wide * 1.45, wide, wide), at: press.V3 {}, shade: if red { 0.75 } else { 1.2 }, ink: if red { .Red } else { .Paper } }], press.Pose { at, turn: saves_along(way) })
+    let drop = press.Block { shape: .Ball, size: press.v3(wide * 1.45, wide, wide), at: press.V3 {}, shade: if red { 0.5 } else { 1.2 }, ink: if red { .Red } else { .Paper }, gloss: 1.0 }
+    s.sheet.ink.put([drop], press.Pose { at, turn: saves_along(way) })
 }
 /// The turn that lays a rod along a way.
 priv fn saves_along(way: press.V3) -> press.Turn {
