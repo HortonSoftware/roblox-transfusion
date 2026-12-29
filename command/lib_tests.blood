@@ -9,13 +9,14 @@ fn said() -> str needs { std.sys.Fs } {
 
 test "lib: a game takes the tools that its package.blood names" {
     provide { std.sys.MemFs } {
-        let fetched = "Dep { name: \"json\", source: .Path(\"x\") }], test_deps: [Dep { name: \"stage\" }"
-        lay("games/town", "Dep { name: \"place\" }, Dep { name: \"doors\" },\n    $fetched")?
+        // neither what Blood fetches by itself nor what only the tests need
+        let others = "Dep { name: \"json\", source: .Path(\"x\") }], test_deps: [Dep { name: \"puppets\" }"
+        lay("games/town", "Dep { name: \"place\" }, Dep { name: \"doors\" },\n    $others")?
         assert said().starts_with("games/town/package.blood: there is no tool `doors`, a folder lib/doors with a package.blood in it;")
         lay("lib/doors", "Dep { name: \"place\" }, Dep { name: \"words\" }")?
         assert said() == "games/town/package.blood: the tool `doors` needs `words`; write `Dep { name: \"words\" }` into `deps` as well"
         lay("lib/words", "Dep { name: \"place\" }")?
-        lay("games/town", "Dep { name: \"place\" }, Dep { name: \"words\" }, Dep { name: \"doors\" }")?
+        lay("games/town", "Dep { name: \"place\" }, Dep { name: \"stage\" }, Dep { name: \"words\" }, Dep { name: \"doors\" }, $others")?
         assert said() == "words doors" && folders_of("home", "home/games/town")? == ["home/lib/words", "home/lib/doors"]
     }
 }

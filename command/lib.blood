@@ -11,7 +11,7 @@ pub fn tools_of(home: str, game: str) -> Vec<Tool> needs { std.sys.Fs } fails { 
     let here = "$game/package.blood".replace("$home/", "")
     let out: Vec<Tool> = []
     for name in named {
-        if name == "place" { continue }
+        if name == "place" || name == "stage" { continue }
         let folder = "$home/lib/$name"
         if !sys.is_there("$folder/package.blood") {
             let instead = "lay it there, or take `$name` out of `deps`"
