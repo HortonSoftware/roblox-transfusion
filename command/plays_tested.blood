@@ -125,28 +125,14 @@ priv fn below(text: str) needs { sys.Here } { sys.say("$MARGIN${indent(text, MAR
 
 /// Why a play failed: the sentence, the line of Blood, where the scenes stood, and why the values that the line speaks of are what they are.
 priv fn explain(g: Game, s: Side, p: Play, seeds: bool) needs { sys.Here } fails { sys.Stop, Over } {
-    // `played.luau:812: the sentence`, then the rest of the sentence, then who called: `played.luau:900 function run_test`
-    let (said, more, at): (str, Vec<str>, Vec<u64>) = ("", [], [])
-    for i in 0..p.err.len() {
-        let l = behind(p.err[i], "played.luau:")
-        if i == 0 {
-            let two = l.splitn(": ", 2)
-            said = if two.len() == 2 && is_number(two[0]) { at.push(std.num.parse_u64(two[0]) ?? 0); two[1].clone() } else { l }
-            continue
-        }
-        let number = l.split(" ")[0].clone()
-        if is_number(number) { at.push(std.num.parse_u64(number) ?? 0) } else if l != "" && !l.starts_with("[C]") { more.push(l) }
-    }
-    if said == "trap: assertion_failed" || said == "assertion failed!" { said = "this did not hold" }
+    let (said, at) = sentence_and_callers(p.err)
     // the line itself, and which lines of the game called it
     let places: Vec<str> = []
     for n in at {
         let place = blame(g, s, n)?
         if places.is_empty() || (place.starts_with("${g.at}/") && !places.contains(place)) { places.push(place) }
     }
-    let lines: Vec<str> = ["${if seeds { "seed ${p.seed}: " } else { "" }}$said"]
-    lines.append_move(move more)
-    lines.push(std.text.join(places, "\ncalled from "))
+    let lines: Vec<str> = ["${if seeds { "seed ${p.seed}: " } else { "" }}$said", std.text.join(places, "\ncalled from ")]
     lines.append_cloned(p.stand)
     below(std.text.join(lines, "\n"))
     // the same play once more, and it says why those values are what they are
@@ -156,10 +142,20 @@ priv fn explain(g: Game, s: Side, p: Play, seeds: bool) needs { sys.Here } fails
         if again.seed == p.seed && again.name == p.name { for w in again.whys { below(w) } }
     }
 }
-/// What stands behind the first `mark` in a line, or all of it.
-priv fn behind(line: str, mark: str) -> str {
-    let at = line.find(mark) ?? return line.clone()
-    line[at + mark.len()..line.len()].clone()
+/// `played.luau:812: the sentence`, then the rest of the sentence, then who called: `played.luau:900 function run_test`. Answers the sentence and the
+/// numbers of the lines.
+priv fn sentence_and_callers(err: Vec<str>) -> (str, Vec<u64>) {
+    let (said, at): (Vec<str>, Vec<u64>) = ([], [])
+    for i in 0..err.len() {
+        let two = try err[i].split_once("played.luau:")
+        let behind = if two is .Ok(t) { t.after.clone() } else { "" }
+        let number = behind[0..std.text.skip_bytes(behind, 0, std.text.is_ascii_digit)].clone()
+        if number != "" { at.push(std.num.parse_u64(number) ?? 0) }
+        if i == 0 { said.push(behind.strip_prefix("$number: ") ?? err[0].clone()) }
+        else if number == "" && err[i] != "" && !err[i].starts_with("[C]") { said.push(err[i].clone()) }
+    }
+    if said.len() > 0 && (said[0] == "trap: assertion_failed" || said[0] == "assertion failed!") { said[0] = "this did not hold" }
+    (std.text.join(said, "\n"), at)
 }
 /// A line of played.luau as the line of Blood that it comes from, `games/gym/play_tests.blood:12: assert ..`; as it is when that is one of the
 /// framework.
