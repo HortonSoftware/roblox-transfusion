@@ -149,10 +149,14 @@ priv fn thing_mech(mut s: ThingState, name: str, ago: f32, dt: f32) -> press.V3 
         }
         // Where it was.
         "boosted" => s.mech.outline(mut s.sheet.ink, press.Pose {}, .Red)
-        "hurt" => if ago < 0.2 { s.sheet.ink.tint(.Red); s.mech.body.put(mut s.sheet.ink); s.sheet.ink.tint(.Paper) }
+        "hurt" => {
+            if ago < 0.2 { s.sheet.ink.tint(.Red); s.mech.body.put(mut s.sheet.ink); s.sheet.ink.tint(.Paper) }
+            s.mech.air(mut s.sheet.ink, 23.0)
+        }
         "flared" => {
             let at = s.mech.flare_at(23.0)
             if ago < 5.0 { s.sheet.ink.put(s.flare, press.Pose { at }, false) }
+            s.mech.air(mut s.sheet.ink, 23.0)
             return at
         }
         "heat" => thing_fire(mut s, press.v3(0.0, 0.0, -0.6), 5.6, 13.5, ago)
