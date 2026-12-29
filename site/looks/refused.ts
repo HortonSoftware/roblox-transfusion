@@ -16,7 +16,7 @@ export default async (p: Page) => {
     p.equal(await high(), all, `the height of tab ${i}`)
     await p.picture(`${i}`, "#refused")
     await p.click(".x-refused .now .cure .stamp")
-    await p.until(`${says} === "nothing comes back."`, 3000)
+    await p.until(`${says} === "no message. it is right now."`, 3000)
     p.equal(await p.eval(`document.querySelectorAll(".x-refused .now .one-of > :not(.away) .bad").length`), 0, `red lines after the cure in tab ${i}`)
     p.equal(await high(), all, `the height of tab ${i}, put right`)
     if (i === 1) await p.picture("right", "#refused")

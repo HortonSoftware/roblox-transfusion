@@ -14,7 +14,7 @@ import { BANDS, SITE } from "./bands"
 const site = import.meta.dir.replace(/\\/g, "/"), cache = `${site}/.cache`
 export const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 
-const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "application/javascript; charset=utf-8", wasm: "application/wasm", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", woff2: "font/woff2", xml: "application/xml", txt: "text/plain; charset=utf-8", json: "application/json" }
+const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "application/javascript; charset=utf-8", wasm: "application/wasm", svg: "image/svg+xml", png: "image/png", webp: "image/webp", jpg: "image/jpeg", woff2: "font/woff2", xml: "application/xml", txt: "text/plain; charset=utf-8", json: "application/json" }
 export function serve(dist: string) {
   const zipped = new Map<string, Uint8Array<ArrayBuffer>>()
   const give = (path: string, status: number, zip: boolean) => {
@@ -73,8 +73,8 @@ export class Page {
     return false
   }
   text(sel: string): Promise<string> { return this.eval(`document.querySelector(${JSON.stringify(sel)})?.innerText ?? "(no ${sel})"`) }
-  /** Notes when the text of `sel` does not hold `part`, waiting for it for two seconds. */
-  says(sel: string, part: string) { return this.until(`(document.querySelector(${JSON.stringify(sel)})?.innerText ?? "").includes(${JSON.stringify(part)})`, 2000) }
+  /** Notes when the text of `sel` does not hold `part`, waiting for it. */
+  says(sel: string, part: string) { return this.until(`(document.querySelector(${JSON.stringify(sel)})?.innerText ?? "").includes(${JSON.stringify(part)})`) }
   equal(is: unknown, should: unknown, what = "") { if (JSON.stringify(is) !== JSON.stringify(should)) this.wrong.push(`${what} is ${JSON.stringify(is)}, not ${JSON.stringify(should)}`) }
 
   /** Where something is in the window, after it was scrolled into it. */

@@ -5,7 +5,8 @@
 .x-hero .start { margin-top:1.9em }
 .name svg { display:block; width:min(308px,100%); height:auto; overflow:visible; color:var(--red); filter:url(#ink); user-select:none }
 .name text { fill:var(--ground); font-family:var(--word) }
-.lead { max-width:68ch; margin-top:2.2em; text-wrap:pretty }
+.what { max-width:68ch; margin-top:2.2em; color:var(--title); text-wrap:pretty }
+.lead { max-width:68ch; margin-top:1.1em; text-wrap:pretty }
 .warn { margin-top:1.4em; max-width:62ch; color:#8f8f8f; text-wrap:balance }
 .warn + .warn { margin-top:0 }
 .warn .hot { color:var(--hot) }
@@ -47,7 +48,7 @@
 @media (max-width:760px) {
   .hero { padding-top:44px; padding-bottom:calc(2*var(--pad) + 20px) }
   .name svg { width:min(308px,88%) }
-  .lead { margin-top:1.8em }
+  .what { margin-top:1.8em }
   .box { padding:1.1em } .box .copy { right:1.1em } .box .copied { right:.8em }
   .x-hero .under { display:flow-root; position:relative; min-height:462px }
   .x-hero .needs { padding-left:1.1em }

@@ -94,7 +94,7 @@ pub fn luau_draw(s: LuauState, mut v: web.View<LuauMsg>) {
         }
         v.p { v =>
             v.class("honest")
-            v.text("the compiler refuses what Luau cannot do, such as whole numbers past 2^53. it has been wrong: in its last exam one of 30 new scenes came out wrong without a word. that is mended. the next new program may find another.")
+            v.text("the compiler refuses what Luau cannot do, such as whole numbers past 2^53. it has been wrong: in its last exam one of 30 new scenes came out wrong without a word. that is mended. the last digit of a sine still differs now and then, and the next new program may find another fault.")
         }
     }
 }

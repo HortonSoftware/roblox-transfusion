@@ -24,7 +24,7 @@ pub fn time(which: u32, w: u32, h: u32, frames: u32) -> u32 {
 }
 
 struct Models { gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju, crawler: Vec<press.Block>, peg: Vec<press.Block>, plate: Vec<press.Block>, flare: Vec<press.Block> }
-fn Models.new() -> Models { Models { gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), crawler: press.crawler(.Paper), peg: press.peg(.Paper), plate: press.plate(.Red), flare: press.flare() } }
+fn Models.new() -> Models { Models { gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare() } }
 
 fn Models.print(m: Models, mut p: press.Print, which: u32, t: f32) {
     let sway = std.f32.sin(t) * 3.0

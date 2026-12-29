@@ -5,7 +5,8 @@ namespace site
 pub fn lamp_rail(mut v: web.View<web.NoMsg>) {
     words(mut v, "a whole game", [
         "the starter has 37 lines: lamp 17, player 11, screen 9. all of them stand here, and the ones that run light up.",
-        "what plays here is the game's own code in our small stand-in for Roblox. Roblox itself gets the Luau.",
+        "there is no networking and no saving in them. the framework does both.",
+        "it is the game's own code that plays here, in a small stand-in for Roblox. Roblox gets it as Luau.",
     ])
     source(mut v, "games/hello/lamp.blood", 1)
 }
@@ -182,7 +183,7 @@ pub fn lamp_draw(s: LampState, mut v: web.View<LampMsg>) {
     }
     v.div { v =>
         v.class("screens"); v.aria("live", "polite")
-        for (what, says) in [("on your screen", s.mine.clone()), ("on Ben's screen", s.bens.clone()), ("in the store", s.kept.clone())] {
+        for (what, says) in [("on your screen", s.mine.clone()), ("on Ben's screen", s.bens.clone()), ("in the data store", s.kept.clone())] {
             v.p { v => v.text(what); v.strong { v => v.text(if says == "" { "nothing" } else { says }) } }
         }
         v.p { v =>

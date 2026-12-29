@@ -52,7 +52,7 @@ const GYM_LINE: (f64, f64) = (70.0, 15.0)
 pub fn gym_new(_init: str) -> GymState {
     GymState {
         sheet: Sheet.new(".x-gym .stage"), hall: press.hall(), door: press.Door.new(), terminal: press.terminal(), desk: press.desk(), board: press.board(), mech: press.Mech.new(), kaiju: press.Kaiju.new()
-        me: press.peg(.Red), mate: press.peg(.Paper), burning: press.flare(), a: gym_open()
+        me: press.player(.Red), mate: press.player(.Paper), burning: press.flare(), a: gym_open()
         focus: press.v3(0.0, 0.0, -20.0), walks: GymGait.new(), hunts: GymGait.new(), trail: [], words: GymWords { asks: [] }, stick: (0.0, 0.0), pushed: (0.0, 0.0)
     }
 }
@@ -558,7 +558,7 @@ priv fn GymState.pads(mut s: GymState, mut cmds: web.Cmds<GymMsg>) {
     let (right, low) = (s.sheet.port.size.width.to_f32(), s.sheet.port.size.height.to_f32())
     gym_round(mut tones, w, h, 78.0, low - 84.0, 50.0, false, false)
     gym_round(mut tones, w, h, 78.0 + s.stick.0 * 30.0, low - 84.0 + s.stick.1 * 30.0, 22.0, true, s.on_stick)
-    for (x, y) in [(50.0f32, 146.0f32), (112.0, 84.0), (50.0, 58.0)] { gym_round(mut tones, w, h, right - x, low - y, 37.0, false, false) }
+    for (x, y) in [(50.0f32, 146.0f32), (119.0, 102.0), (50.0, 58.0)] { gym_round(mut tones, w, h, right - x, low - y, 37.0, false, false) }
     s.sheet.show_tones(tones, mut cmds)
 }
 /// A stud seen from above, in tones: a ring, or a full round.

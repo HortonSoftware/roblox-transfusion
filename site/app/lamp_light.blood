@@ -162,14 +162,16 @@ priv fn lamp_seam(x: f32, thin: f32) -> f32 {
     if off < thin { 0.4 } else { 1.0 }
 }
 
-/// A peg, as the press has it: a foot, a body, a collar and a head.
+/// Somebody who plays: two legs, two arms, a body and a head.
 priv fn LampLight.peg(mut l: LampLight, e: LampEye, see: LampSee, p: LampPeg) {
     if p.here <= 0.01 { return }
     let up = p.hop
-    l.ball(e, see, press.v3(p.x, 0.26 + up, p.z), press.v3(1.25, 0.3, 1.25), p.red, p.here)
-    l.ball(e, see, press.v3(p.x, 1.9 + up, p.z), press.v3(0.95, 2.3, 0.95), p.red, p.here)
-    l.ball(e, see, press.v3(p.x, 3.2 + up, p.z), press.v3(0.88, 0.2, 0.88), p.red, p.here)
-    l.ball(e, see, press.v3(p.x, 4.05 + up, p.z), press.v3(0.95, 0.95, 0.95), p.red, p.here)
+    for side in [-1.0f32, 1.0] {
+        l.ball(e, see, press.v3(p.x + side * 0.5, 0.95 + up, p.z), press.v3(0.48, 1.05, 0.5), p.red, p.here)
+        l.ball(e, see, press.v3(p.x + side * 1.2, 2.75 + up, p.z), press.v3(0.36, 1.05, 0.42), p.red, p.here)
+    }
+    l.ball(e, see, press.v3(p.x, 2.75 + up, p.z), press.v3(0.95, 1.25, 0.7), p.red, p.here)
+    l.ball(e, see, press.v3(p.x, 4.4 + up, p.z), press.v3(0.76, 0.76, 0.76), p.red, p.here)
 }
 
 /// A ball, longer one way or another. Around it a line of dark, so that it stands off from what is behind it.

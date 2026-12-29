@@ -4,7 +4,7 @@
 namespace site
 
 pub fn scenes_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "scenes, top to bottom", ["a film, a question to everybody, an answer. one function, read like a page.", "what a scene looks at, it has to ask in a beat first. the build refuses the rest, and says so."])
+    words(mut v, "scenes, top to bottom", ["a cutscene, a question to everybody, an answer. one function, read like a page.", "the game goes on while a scene waits. so what an `if` looks at, `s.note` writes down first. the build refuses the rest, and says so."])
     source(mut v, "games/gym/briefing.blood", 18)
 }
 
@@ -186,7 +186,7 @@ priv fn scenes_code(s: ScenesState, mut v: web.View<ScenesMsg>) {
             for i in 0..lines.len() {
                 let now = i == at || (at > answer && at < answer + 3 && (i == answer || i == answer + 3))
                 v.span { v =>
-                    v.class(if now { if i == at { "row now here" } else { "row now" } } else if i < at { "row was" } else { "row" })
+                    v.class(if now { if i == at { "row now here" } else { "row now" } } else if i < at && !(at == answer + 2 && i == answer + 1) { "row was" } else { "row" })
                     // Where it can wait, a press lets the scene play on to it, or begin again and play to it.
                     if i == first || lines[i].contains("s.say(\"") || lines[i].contains("s.choose(") || (i > answer && i < answer + 3) {
                         v.button { v => v.type_attr("button"); v.class("line"); v.on_click(ScenesMsg.Beat(i.to_u32())); code_line(mut v, lines[i], .Blood, "", now) }
@@ -216,7 +216,7 @@ priv fn scenes_memory(s: ScenesState, mut v: web.View<ScenesMsg>) {
             }
         }
     }
-    v.p { v => v.class("result"); v.aria("live", "polite"); v.text(if s.renewed == "" || s.renewed != s.waits { "" } else { "new code has come. it goes on at the same line." }) }
+    v.p { v => v.class("result"); v.aria("live", "polite"); v.text(if s.renewed == "" || s.renewed != s.waits { "" } else { "the code came in anew. it goes on at the same line." }) }
 }
 
 pub fn scenes_init(mut s: ScenesState, mut cmds: web.Cmds<ScenesMsg>) { s.sheet.fade = (0.01, 0.01); s.sheet.begin(mut cmds) }

@@ -221,7 +221,7 @@ pub fn newer_draw(s: NewerState, mut v: web.View<NewerMsg>) {
         }
         v.div { v =>
             v.class("moment")
-            v.p { v => v.class("try"); v.text("the whole game as text, ${s.lines} lines. here are the ones about Ada: only time and place move.") }
+            v.p { v => v.class("try"); v.text("the whole game as text, ${s.lines} lines. here are the ones about Ada, cut short. of these, only time and place move.") }
             v.pre { v => v.class(if s.came < 1.0 { "code went" } else { "code" }); for (text, moves) in s.moment { v.span { v => v.class(if moves { "n" } else { "p" }); v.text(text) } } }
         }
     }

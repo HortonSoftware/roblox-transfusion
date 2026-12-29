@@ -3,7 +3,7 @@
 namespace site
 
 pub fn shop_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "asks that say no", ["an ask is what a player wants. it can say no, in words.", "the button shows the words. the server runs the same function before anything changes."])
+    words(mut v, "asks that say no", ["a player asks, and a function answers. it can say no, and the button shows why.", "the server runs the same function before anything changes."])
     source(mut v, "games/gym/shop.blood", 18)
 }
 
@@ -69,7 +69,9 @@ priv fn shop_read(mut s: ShopState) -> bool {
 
 /// The line of the function that speaks: the one with the words of the no, or the two that take the credits.
 priv fn shop_line(s: ShopState, line: str, why: str) -> bool {
-    if why == "" { return s.bought < 2.0 && (line.contains("credits -=") || line.contains("owns.add")) }
+    // In the shop itself "You have it" comes at once: for a moment the lines that ran stay lit before it.
+    if s.bought < 2.0 && (s.at == 0 || why == "") { return line.contains("credits -=") || line.contains("owns.add") }
+    if why == "" { return false }
     line.contains(if why.starts_with("You need") { "You need" } else { "\"$why\"" })
 }
 
@@ -82,8 +84,8 @@ pub fn shop_draw(s: ShopState, mut v: web.View<ShopMsg>) {
     }
     panel(mut v, "shop", s.at) { v =>
         one_of(mut v, s.at, 2) { v, i =>
-            if i == 0 { try_line(mut v, "you are the red one, with 200 credits. the ring is as far as the terminal reaches.", "press the floor, then buy.") }
-            else { try_line(mut v, "a changed game sends the ask from anywhere. only its name can be sent.", "send it anyway.") }
+            if i == 0 { try_line(mut v, "you are the red one, and begin with 200 credits. the ring is as far as the terminal reaches.", "press the floor, then buy.") }
+            else { try_line(mut v, "a changed game sends the ask from anywhere. only its name can be sent. what is too fast or too far, your function has to say.", "send it anyway.") }
         }
         sheet_with(mut v, "bay", "The shop of the gym from above, and you in it") { v => v.button { v => v.type_attr("button"); v.class("floor"); v.aria_label("Walk to the terminal"); v.on_pointer_down(.Walk); v.on_keydown(.Near) } }
         v.div { v =>

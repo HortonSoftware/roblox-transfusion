@@ -9,7 +9,7 @@ export default async function (p: Page) {
   const phone = p.kind === "phone", calm = p.kind === "calm"
 
   // First the blood has come only so far. Nobody else broadcasts here, so it goes by how far one has read.
-  await p.until(`${line}.includes("of it is in")`)
+  await p.until(`${line}.includes("of the blood is in")`)
   await p.eval(`document.body.style.paddingBottom = "1800px"`)
   await wait(1700)
   await p.scroll(30)

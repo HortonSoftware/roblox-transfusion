@@ -7,17 +7,19 @@ pub fn yet_rail(mut v: web.View<web.NoMsg>) {
 }
 
 const NOT_YET: [str; 8] = [
-    "no phone.", "no live server.", "no real data store.", "no more than two players.", "no purchases with Robux.", "no teleports.", "not on a Mac.", "no game larger than 474 lines.",
+    "not tried on a phone.", "not tried on a live server.", "not tried with a real data store.", "not tried with more than two players."
+    "no game yet of more than 474 lines.", "no purchases with Robux.", "no teleports.", "not on a Mac."
 ]
 /// A number, and what it is.
-const NUMBERS: [(str, str); 7] = [
+const NUMBERS: [(str, str); 8] = [
     ("37 lines", "the starter: a lamp, a player, a screen."),
     ("474 lines", "the gym, without its tests."),
-    ("39 tests, 60 s", "all of the gym's tests as Luau, on a busy PC."),
+    ("40 tests, 104 s", "all of the gym's tests as Luau, on a busy PC."),
     ("24 of 24", "checks of the gym in Roblox Studio, with one player."),
     ("0.017 s", "from the push to the mech moving, there."),
     ("0.28 ms, 0.20 ms", "a step on the server, and on the device."),
     ("155 of 190", "check programs come out right as Luau. 34 are refused, one stops."),
+    ("15 min, once", "the first build for Roblox makes the compiler too, with 6 GB of memory."),
 ]
 /// A picture in public/roblox, what it shows, and the same for somebody who cannot see it.
 const SEEN: [(str, str, str); 6] = [
@@ -40,7 +42,7 @@ pub fn yet_body(mut v: web.View<web.NoMsg>) {
         v.class("counts")
         for n in NUMBERS { v.dt { v => v.text(n.0) }; v.dd { v => v.text(n.1) } }
     }
-    v.p { v => v.class("try"); v.text("pictures of Roblox Studio, playing the gym. what plays on this page is a small stand-in for it.") }
+    v.p { v => v.class("try"); v.text("pictures of Roblox Studio: five of the gym, the last of the starter. what plays on this page is a small stand-in for it.") }
     v.div { v =>
         v.class("seen")
         for p in SEEN {

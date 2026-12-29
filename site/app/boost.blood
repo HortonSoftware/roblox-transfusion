@@ -205,7 +205,7 @@ priv fn boost_says(s: BoostState) -> str {
 pub fn boost_draw(s: BoostState, mut v: web.View<BoostMsg>) {
     v.div { v =>
         v.class("top")
-        tabs(mut v, "boost", "The line to the server", ["good line", "bad line", "the server says no"], s.at, { i => BoostMsg.Tab(i) }, .Key)
+        tabs(mut v, "boost", "The line to the server", ["good ping", "bad ping", "the server says no"], s.at, { i => BoostMsg.Tab(i) }, .Key)
         act(mut v, if s.slow { "full speed" } else { "slow" }, .Slow)
     }
     panel(mut v, "boost", s.at) { v =>

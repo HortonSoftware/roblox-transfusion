@@ -27,10 +27,10 @@ export default async (p: Page) => {
     await p.picture(`${i + 1}`)
   }
   // A page that grows: the line is laid again.
-  await p.eval(`document.querySelector(".band").style.paddingBottom = "400px"`)
+  await p.eval(`document.querySelector(".band, section").style.paddingBottom = "400px"`)
   await sleep(1200)
   await holds("on a longer page")
-  await p.eval(`document.querySelector(".band").style.paddingBottom = ""`)
+  await p.eval(`document.querySelector(".band, section").style.paddingBottom = ""`)
   await sleep(600)
   // With the last band in the middle of the window all of it is in the mech.
   if (await p.eval(`!!document.querySelector("#gym .inlet")`)) {

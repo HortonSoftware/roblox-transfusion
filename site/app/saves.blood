@@ -5,7 +5,7 @@ namespace site
 
 pub fn saves_rail(mut v: web.View<web.NoMsg>) {
     words(mut v, "saves that hold", [
-        "name the fields that a player keeps. the rest is done: a store that does not answer, a store that lies, a server that dies."
+        "name the fields that a player keeps. the rest is done: a data store that does not answer, one that lies, a server that dies."
         "a server that dies loses what it had not written yet. it writes every half minute."
         "a real data store has not seen this yet: in Studio the saves stay in memory."
     ])
@@ -105,7 +105,7 @@ priv fn saves_begin(at: u32) -> SavesState {
         here: "", reads: "", store: "", says: "", no: "", count: "", held: .None, next: .None, lit: false, calm: false
         left: SavesBricks { grown: Vec.filled<f32>(45, 0.0), number: 0, some: false }, right: SavesBricks { grown: Vec.filled<f32>(45, 0.0), number: 0, some: false }
         inside: false, fists: (false, false), grown: (Spring {}, Spring {}), power: Spring { x: 1.0 }, awake: Spring {}, hit: 9.0, seat: Spring {}, there: Spring { x: 1.0 }, drawer: Spring {}
-        peg: press.peg(.Red), fist: saves_fist(), spilt: [], told: ("", "", ""), stale: true, again: true
+        peg: press.player(.Red), fist: saves_fist(), spilt: [], told: ("", "", ""), stale: true, again: true
     }
     // In the second and the third story the player is in the game already.
     if at > 0 { for _ in 0u32..30u32 { s.a.step() } }
@@ -329,7 +329,7 @@ pub fn saves_draw(s: SavesState, mut v: web.View<SavesMsg>) {
                 v.div { v => v.class("hands"); act(mut v, "end the server", .Crash, dead) }
             }
             v.div { v =>
-                v.p { v => v.aria("live", "polite"); v.text("in the store"); v.strong { v => v.text(s.store) } }
+                v.p { v => v.aria("live", "polite"); v.text("in the data store"); v.strong { v => v.text(s.store) } }
                 v.p { v => v.class("count"); if s.held is .None { v.text(s.count) } }
                 v.div { v =>
                     v.class("hands ways"); v.role("group"); v.aria_label("The data store")

@@ -52,8 +52,8 @@ priv fn hero_name() -> web.SafeHtml {
 
 priv fn hero_stamp(mut v: web.View<HeroMsg>, word: str, to: str) { v.a(to) { v => v.class("stamp"); v.text(word) } }
 
-/// What goes into the clipboard: a line for an agent, or two for a terminal.
-priv fn hero_command(at: u32) -> str { if at == 0 { "Set up $HERO_REPO and read its guide." } else { "git clone $HERO_REPO\ncd roblox-transfusion && bun blood.ts new harbour" } }
+/// What goes into the clipboard: a line for an agent, or three for a terminal, each a command of its own, because not every shell knows `&&`.
+priv fn hero_command(at: u32) -> str { if at == 0 { "Set up $HERO_REPO and read its guide." } else { "git clone $HERO_REPO\ncd roblox-transfusion\nblood run -- new harbour" } }
 
 /// The address of the repository. A narrow screen breaks it behind a slash.
 priv fn hero_address(mut v: web.View<HeroMsg>) { v.span { v => v.class("url"); v.text("https://github.com/"); v.wbr(); v.text("StephenSHorton/"); v.wbr(); v.text("roblox-transfusion") } }
@@ -65,7 +65,8 @@ priv fn hero_box(mut v: web.View<HeroMsg>, at: u32) {
         v.span { v =>
             v.class("said")
             v.span { v => v.text(if at == 0 { "Set up " } else { "git clone " }); hero_address(mut v) }
-            v.span { v => v.text(if at == 0 { "and read its guide." } else { "cd roblox-transfusion && bun blood.ts new harbour" }) }
+            v.span { v => v.text(if at == 0 { "and read its guide." } else { "cd roblox-transfusion" }) }
+            if at == 1 { v.span { v => v.text("blood run -- new harbour") } }
         }
         v.span { v => v.class("copy"); v.text("copy") }
         v.span { v => v.class("copied"); v.aria_hidden(); v.span { v => v.class("stamp"); v.text("copied") } }
@@ -105,13 +106,14 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
     v.header { v =>
         v.class("hero"); v.id("hero")
         v.h1 { v => v.class("name"); v.span { v => v.class("unseen"); v.text("Roblox Transfusion") }; v.raw_html(hero_name()) }
+        v.p { v => v.class("what"); v.text("a free framework for Roblox games written in Blood, a new programming language.") }
         v.p { v =>
             v.class("lead")
             v.text("give a Roblox game "); hero_stamp(mut v, "whole blood", "#lamp"); v.text("."); v.br()
             v.text("a thing is a "); hero_stamp(mut v, "struct", "#thing"); v.text(". what it does is a "); hero_stamp(mut v, "function", "#shop"); v.text("."); v.br()
             v.text("it goes in as "); hero_stamp(mut v, "luau", "#luau"); v.text(".")
         }
-        v.p { v => v.class("warn"); v.span { v => v.class("hot"); v.text("unofficial.") }; v.text(" made by neither Roblox nor Anomaly.") }
+        v.p { v => v.class("warn"); v.span { v => v.class("hot"); v.text("unofficial.") }; v.text(" made by neither Roblox nor Anomaly, the makers of Blood.") }
         v.p { v => v.class("warn"); v.text("early. played in Roblox Studio by one and by two players, never on a live server.") }
         v.div { v =>
             v.class("start")
@@ -119,7 +121,7 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
             panel(mut v, "start", s.at) { v => one_of(mut v, s.at, 2) { v, i => hero_box(mut v, i) } }
             v.div { v =>
                 v.class("under")
-                v.p { v => v.class("needs"); v.text("it needs Windows, git and bun.") }
+                v.p { v => v.class("needs"); v.text("it needs Windows, git and Blood, with Clang and Microsoft's C++ build tools.") }
                 v.p { v =>
                     v.class("keys")
                     v.a("#gym") { v => v.class("key"); v.text("Play the gym") }

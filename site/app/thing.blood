@@ -3,9 +3,8 @@
 namespace site
 
 pub fn thing_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "a thing is a struct", ["give a model in Studio a tag, and a struct with the same name.", "each field is the child with its name, or a value you can change in Properties while the game runs."])
+    words(mut v, "a thing is a struct", ["give a model in Studio a tag, and a struct with the same name.", "each field is the model itself, the child with its name, or a value you can change in Properties while the game runs.", "everybody can read what stands on an instance. a field is no place for a secret."])
     source(mut v, "games/gym/mech.blood", 3)
-    v.p { v => v.class("stand-in"); v.text("what plays here is the game's own code in our small stand-in for Roblox. Roblox itself gets the Luau.") }
 }
 
 @derive(Copy, Eq, Show)
@@ -100,7 +99,7 @@ priv fn thing_bits() -> Vec<Vec<ThingBit>> {
         bit("model", "Model", false, "a word on the model. this is the place as the tests write it.", f, 0.3, "Model=\"Scout\"", THING_PLACE)
         bit("health", "Health", false, "a number on the model. at 0 the mech is a wreck and throws its pilot out.", f, 0.3, "mech.health <= 0.0", THING_DRIVE)
         bit("boosted", "Boosted", false, "when it last boosted. for 0.3 seconds it goes ahead and nowhere else.", -1.2, 0.22, "mech.boosted.ago(step)", THING_DRIVE)
-        bit("flared", "Flared", false, "when it last fired a flare. again after 30 seconds.", f, 0.12, "mech.flared.mark(step)", THING_FLARE)
+        bit("flared", "Flared", false, "when it last fired a flare. its pilot waits 30 seconds for the next.", f, 0.12, "mech.flared.mark(step)", THING_FLARE)
         bit("heat", "Lit", false, "whatever has a heat can burn. 5 seconds after it was lit it is gone.", f, 0.3, "heat.lit.ago(step)", THING_BURN)
         bit("swung", "Swung", false, "when it last swung a fist. again after 0.4 seconds.", f, 0.3, "mech.swung.again(step, 0.4)?", punched)
         bit("hurt", "Hurt", false, "when a kaiju last ran into it. again after 2 seconds.", -0.6, 0.3, "m.hurt.mark(step)", thing_cut(THING_HUNT, ["pub fn", ".Charging => mechs", "m.hurt"]))
@@ -119,7 +118,7 @@ priv fn thing_bits() -> Vec<Vec<ThingBit>> {
         bit("stay", "Stay", false, "how many seconds it stays open.", 2.7, 0.22, "door.stay", thing_cut(THING_SWING, ["pub fn", ".Open if"]))
     ]
     let crawler: Vec<ThingBit> = [
-        bit("body", "Crawler", true, "the model itself. it runs at the nearest pilot, 14 studs a second.", f, 0.4, "c.body.run", thing_cut(THING_SWARM, ["pub fn", "let .Some", "else {"]))
+        bit("body", "Crawler", true, "the model itself. it runs at the nearest mech with a pilot in it, 14 studs a second.", f, 0.4, "c.body.run", thing_cut(THING_SWARM, ["pub fn", "let .Some", "else {"]))
         bit("squashed", "Squashed", false, "when a mech walked over it.", f, 0.4, "c.squashed.mark(step)", thing_cut(THING_SWARM, ["pub fn", "c.squashed"]))
         bit("heat", "Lit", false, "the same field as the mech has, and it burns in the same way.", f, 0.4, "heat.lit.ago(step)", THING_BURN)
     ]
