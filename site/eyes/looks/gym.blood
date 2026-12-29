@@ -121,7 +121,7 @@ priv fn sees_the_server(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop 
 }
 /// A fight to its end, one way or the other, with nothing but the button that punches; and another one after it.
 priv fn fights(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
-    let kaiju = "parseInt(${told("#gym .state strong:last-of-type")})"
+    let kaiju = "parseInt(${told("#gym .state span:nth-of-type(2) strong")})"
     p.watch()?
     let left = 90u32
     while left > 0 && !p.eval<bool>(has("#gym", "over"))? {
@@ -134,7 +134,7 @@ priv fn fights(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     eyes.say("the end: ${p.eval<str>(LINE)?} ${p.eval<f64>(kaiju)?}")
     eyes.rest(900)
     p.picture("over")?
-    p.says("#gym .get", "play again")?
+    p.equal(p.eval<str>(told("#gym .get"))?, "play again", "the button when it is over")
     p.click("#gym .get")?
     p.until("${has("#gym", "plays")} && $kaiju === 300")?
 }

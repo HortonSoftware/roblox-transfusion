@@ -97,10 +97,10 @@ pub struct Fight {
 
 pub fn Fight.new() -> Fight {
     let (around, over) = (hall(), hall_over())
-    // Without the boards of the gym, also the one beside its desk: in a fight they are black walls before it.
-    let bare = [b for b in desk() if b.at.z < 4.0]
+    // Without the boards of the gym, the one beside its desk and the wall behind its terminal: they would stand between the eye and the fight.
+    let (sells, tells) = ([b for b in terminal() if b.at.z > -4.0], [b for b in desk() if b.at.z < 4.0])
     let things: Vec<(Vec<Block>, V3, V3)> = [
-        (terminal(), v3(-100.0, 0.0, -30.0), v3(-100.0, 0.0, -40.0)), (bare, v3(38.0, 0.0, -22.0), v3(32.0, 0.0, -14.0))
+        (sells, v3(-100.0, 0.0, -30.0), v3(-100.0, 0.0, -40.0)), (tells, v3(38.0, 0.0, -22.0), v3(32.0, 0.0, -14.0))
     ]
     for (blocks, at, to) in things {
         let pose = Pose.facing(at, to)
