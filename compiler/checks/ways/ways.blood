@@ -1,0 +1,53 @@
+/// More places where a type answers `Show`, `Eq` or `Ord` in its own way: in the library, in pairs and maps, for enums.
+namespace ways
+
+/// Shown as a share, equal by tens, the bigger one first.
+type Share = u32 where self <= 100
+impl Show for Share { fn show(x: Self, mut s: str) { let n: u32 = x; s.push("$n%") } }
+impl Eq for Share { fn eq(a: Self, b: Self) -> bool { let x: u32 = a; let y: u32 = b; x / 10 == y / 10 } }
+impl Ord for Share {
+    fn cmp(a: Self, b: Self) -> Ordering { let x: u32 = a; let y: u32 = b; if x > y { .Less } else if x < y { .Greater } else { .Equal } }
+    fn unordered(v: Self) -> bool { false }
+}
+fn share(n: u32) -> Share { Share.check(n) ?? 0 }
+fn shares(all: [u32]) -> Vec<Share> { [share(n) for n in all] }
+fn said(all: [Share]) -> str { std.text.join(["$s" for s in all], " ") }
+
+
+/// An enum that is equal in its own way.
+enum Team { Red, Blue, Any }
+impl Eq for Team { fn eq(a: Self, b: Self) -> bool { if a is .Any || b is .Any { return true }; a is .Red && b is .Red || a is .Blue && b is .Blue } }
+impl Show for Team { fn show(x: Self, mut s: str) { s.push(match x { .Red => "R", .Blue => "B", .Any => "*" }) } }
+
+pub fn a1_dedup() -> str { let all = shares([11, 12, 25, 31, 39, 12]); all.dedup(); said(all) }
+pub fn a2_index_of() -> str { let all = shares([11, 25, 39]); "${all.index_of(share(31)) ?? 99} ${all.index_of(share(55)) ?? 99}" }
+pub fn a3_least_and_most() -> str { "${std.num.min(share(10), share(20))} ${std.num.max(share(10), share(20))} ${std.num.clamp(share(50), share(90), share(60))}" }
+pub fn a4_by_a_key() -> str { let all: Vec<(str, u32)> = [("a", 10), ("b", 30), ("c", 20)]; all.sort_by_key({ x => share(x.1) }); std.text.join([x.0.clone() for x in all], "") }
+pub fn a5_lists_in_order() -> str { let all: Vec<Vec<Share>> = [shares([10, 20]), shares([10, 30]), shares([40])]; all.sort(); std.text.join(["$x" for x in all], " ") }
+pub fn a6_pairs() -> str { let a = (share(31), 5u32); let b = (share(39), 5u32); let all: Vec<(Share, u32)> = [a, b]; "$a ${a == b} ${all.contains((share(35), 5))}" }
+pub fn a7_matched() -> str { let said: Vec<str> = []; for s in shares([30, 31, 70]) { said.push(match s { 30 => "thirty", 31 => "one more", _ => "other" }) }; std.text.join(said, " ") }
+pub fn a8_a_team() -> str { let all: Vec<Team> = [.Red, .Blue]; "${Team.Red == Team.Blue} ${Team.Red == Team.Any} ${all.contains(.Any)} ${all[0]} $all" }
+pub fn b1_in_a_map() -> str { let m: Map<str, Share> = Map.new(); m.insert("a", share(31)); let n: Map<str, Share> = Map.new(); n.insert("a", share(39)); "${m.lookup("a") ?? share(0)} ${m == n} $m" }
+pub fn b2_deep_options() -> str { let a: Vec<Option<Share>> = [.Some(share(31)), .None]; let b: Vec<Option<Share>> = [.Some(share(39)), .None]; "${a == b} ${a.contains(.Some(share(32)))} ${a[0]} $a" }
+
+/// Nothing is before or after a rank of 0.
+type Rank = u32 where self <= 100
+impl Eq for Rank { fn eq(a: Self, b: Self) -> bool { let x: u32 = a; let y: u32 = b; x == y } }
+impl Ord for Rank {
+    fn cmp(a: Self, b: Self) -> Ordering { let x: u32 = a; let y: u32 = b; if x < y { .Less } else if x > y { .Greater } else { .Equal } }
+    fn unordered(v: Self) -> bool { let n: u32 = v; n == 0 }
+}
+fn rank(n: u32) -> Rank { Rank.check(n) ?? 1 }
+fn below<T: Ord>(a: T, b: T) -> bool { a < b }
+fn at_most<T: Ord>(a: T, b: T) -> bool { a <= b }
+pub fn b3_out_of_order() -> str { "${below(rank(1), rank(2))} ${below(rank(0), rank(2))} ${below(rank(2), rank(0))} ${at_most(rank(0), rank(0))} ${at_most(rank(3), rank(3))}" }
+
+/// A length, shown with its unit and equal when it is close.
+type Far = f64 where self >= 0.0
+impl Show for Far { fn show(x: Self, mut s: str) { let n: f64 = x; s.push("${n}m") } }
+impl Eq for Far { fn eq(a: Self, b: Self) -> bool { let x: f64 = a; let y: f64 = b; (x - y).abs() < 0.5 } }
+fn far(n: f64) -> Far { Far(n) }
+fn alike<T: Eq>(a: T, b: T) -> bool { a == b }
+pub fn b4_a_length() -> str { let all: Vec<Far> = [far(1.0), far(2.5)]; "${far(1.5)} ${alike(far(1.0), far(1.25))} ${alike(far(1.0), far(2.0))} ${all.contains(far(2.25))} $all" }
+
+test "all" { assert "${a1_dedup()}; ${a2_index_of()}; ${a3_least_and_most()}; ${a4_by_a_key()}; ${a5_lists_in_order()}; ${a6_pairs()}; ${a7_matched()}; ${a8_a_team()}; ${b1_in_a_map()}; ${b2_deep_options()}; ${b3_out_of_order()}; ${b4_a_length()}" == "11% 25% 31% 12%; 2 99; 20% 10% 60%; bca; [40%] [10%, 30%] [10%, 20%]; (31%, 5) true true; thirty one more other; false true true R [R, B]; 31% true [a: 31%]; true true Option.Some { value: 31% } [Option.Some { value: 31% }, Option.None]; true false false false true; 1.5m true false true [1.0m, 2.5m]" }

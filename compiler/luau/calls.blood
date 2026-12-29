@@ -133,6 +133,7 @@ fn is_nearest(name: str) -> bool { name == "std.num.min" || name == "std.num.max
 fn Shop.fitted(mut s: Shop, p: tree.Program, name: str, types: [u32], proofs: [u32], ret: u32, w: Swap) -> Swap {
     let text = w.text.clone()
     let bare = types.len() == 0 || s.is_bare(p, types[0])
+    let by_itself = s.own_among(p, proofs)
     let path = if bare { Option<str>.Some("") } else { s.key_path(p, types[0]) }
     let key = if path is .Some(way) { "$1$way" } else { "rt.key($1)" }
     let place = if path is .Some(way) { "function(k) return k$way end" } else { "rt.key" }
@@ -146,12 +147,12 @@ fn Shop.fitted(mut s: Shop, p: tree.Program, name: str, types: [u32], proofs: [u
         "std.buf.pop" => if s.careful { text = "rt.sure(table.remove($0))" }
         "std.buf.get" => if s.careful { text = "rt.sure($0[$1 + 1])" }
         "std.buf.set" => if s.careful { text = "rt.set_at($0, $1 + 1, @2)" }
-        "std.Vec.contains" => if !bare { text = "rt.has($0, $1, ${s.answers(p, proofs, "eq")})" }
-        "std.Vec.index_of" => if !bare { text = "rt.index_of($0, $1, ${s.answers(p, proofs, "eq")})" }
-        "std.slice.eq" => if !bare { text = "rt.same($0, $1, ${s.answers(p, proofs, "eq")})" }
-        "std.Vec.dedup" => if !bare { text = "rt.dedup($0, ${s.answers(p, proofs, "eq")})" }
+        "std.Vec.contains" => if !bare || by_itself is .Some { text = "rt.has($0, $1, ${s.answers(p, proofs, "eq")})" }
+        "std.Vec.index_of" => if !bare || by_itself is .Some { text = "rt.index_of($0, $1, ${s.answers(p, proofs, "eq")})" }
+        "std.slice.eq" => if !bare || by_itself is .Some { text = "rt.same($0, $1, ${s.answers(p, proofs, "eq")})" }
+        "std.Vec.dedup" => if !bare || by_itself is .Some { text = "rt.dedup($0, ${s.answers(p, proofs, "eq")})" }
         "std.Vec.sort" | "std.slice.sort" => if s.order_of(p, types[0], proofs) is .Some(order) { text = "rt.sort_by($0, $order)" }
-        "std.num.clamp" => if s.order_of(p, types[0], proofs) is .Some(order) { if order != "rt.compare" { let seen: Set<u32> = Set.new(); if s.may_be_odd(p, types[0], mut seen) { s.gap("std.num.clamp of values that can hold a float that is no number") }; text = "rt.clamp($0, $1, $2, $order)" } } else if s.types.at(types[0]) is .Str { text = "rt.clamp($0, $1, $2)" }
+        "std.num.clamp" => if s.order_of(p, types[0], proofs) is .Some(order) { if order != "rt.compare" { let seen: Set<u32> = Set.new(); if s.may_be_odd(p, types[0], mut seen) || for h in proofs { if s.says_unordered(p, h) { break true } } else { false } { s.gap("std.num.clamp of values that can hold a float that is no number") }; text = "rt.clamp($0, $1, $2, $order)" } } else if s.types.at(types[0]) is .Str { text = "rt.clamp($0, $1, $2)" }
         "std.Vec.append_copy" | "std.Vec.append_cloned" => if !s.is_fixed(p, types[0]) { text = "rt.append($0, rt.copy($1))" }
         "std.slice.cmp" => if s.order_of(p, types[0], proofs) is .Some(order) { text = "rt.compare_lists($0, $1, $order)" }
         "std.Map.index_of" | "std.Map.index_of_opt" | "std.seek" => if !bare { text = text.replace("$1", key) }
@@ -192,6 +193,7 @@ fn Shop.fitted(mut s: Shop, p: tree.Program, name: str, types: [u32], proofs: [u
         "std.Map.entries" => if !s.is_fixed(p, types[0]) || !s.is_fixed(p, types[1]) { text = "rt.copy(rt.entries($0))" }
         _ => {}
     }
+    if by_itself is .Some(trait) && !text.contains("⟦") && !name.starts_with("std.Map.") && !name.starts_with("std.Set.") { s.gap("$name of a type that writes its own `$trait`") }
     // `nil` cannot say both "nothing there" and "there, and empty".
     if s.option_of(p, ret) is .Some(held) && held.boxed { text = text.replace("rt.get(", "rt.get_boxed(").replace("rt.remove(", "rt.remove_boxed("); if text.starts_with("rt.shift_remove(") || text.starts_with("rt.swap_in(") { s.gap("$name of values that can be nil") } }
     Swap { how: w.how, text, fails: w.fails, waits: w.waits }
@@ -275,6 +277,7 @@ fn uses(text: str, n: u64) -> u32 {
 /// What puts two values of a type in order as Blood does. Nothing when Luau's own `<` says the same, which
 /// it does for whole numbers and texts only: an enum goes by the order it was written in, not by its letters.
 fn Shop.order_of(mut s: Shop, p: tree.Program, ty: u32, proofs: [u32]) -> Option<str> {
+    if s.own_among(p, proofs) is .Some { return .Some(s.answers(p, proofs, "cmp")) }
     let on = ty
     while s.types.at(on) is .Named { def, .. } { if p.defs[def.to_u64()].item is .Refined { base, .. } { on = base } else { break } }
     match s.types.at(on) {
@@ -286,6 +289,41 @@ fn Shop.order_of(mut s: Shop, p: tree.Program, ty: u32, proofs: [u32]) -> Option
 }
 
 fn Shop.is_bare(mut s: Shop, p: tree.Program, ty: u32) -> bool { s.kind(p, ty) is .Plain | .Word { .. } }
+
+/// Whether a proof names an impl that the program wrote by hand. A type of its own over a number or a text is that number or
+/// text in the tree, and an enum without fields is a word in Luau: only the proof says that it is shown, equal or in order in
+/// its own way, so whoever takes the short way for a plain value asks this first.
+pub fn Shop.is_own(s: Shop, p: tree.Program, held: u32) -> bool {
+    let .Impl { def, .. } = s.held[held.to_u64()] else { return false }
+    let d = p.defs[def.to_u64()]
+    let .Impl { ops, .. } = d.item else { return false }
+    if d.name.starts_with("std.") { return false }
+    // What `@derive` writes stands on no line of the file.
+    for f in ops { if f.root is .Some(e) && d.exprs[e.to_u64()].line != 0 { return true } }
+    false
+}
+
+/// The trait among these proofs that a type of the program answers in its own way.
+fn Shop.own_among(s: Shop, p: tree.Program, proofs: [u32]) -> Option<str> {
+    for h in proofs {
+        if !s.is_own(p, h) { continue }
+        let .Impl { def, .. } = s.held[h.to_u64()] else { continue }
+        let .Impl { of, .. } = p.defs[def.to_u64()].item else { continue }
+        match p.defs[of.to_u64()].name { "std.Eq" => return .Some("Eq"), "std.Ord" => return .Some("Ord"), "std.Show" => return .Some("Show"), _ => {} }
+    }
+    .None
+}
+
+/// Whether an impl in this proof says of some values that they have no place in the order.
+pub fn Shop.says_unordered(s: Shop, p: tree.Program, held: u32) -> bool {
+    let .Impl { def, inner, .. } = s.held[held.to_u64()] else { return false }
+    for i in inner { if s.says_unordered(p, i) { return true } }
+    let d = p.defs[def.to_u64()]
+    let .Impl { ops, .. } = d.item else { return false }
+    if d.name.starts_with("std.") { return false }
+    for f in ops { if f.name == "unordered" && f.root is .Some(root) && !only_asks(d, root) { return true } }
+    false
+}
 
 /// The function that an impl gives for one of its trait's operations.
 fn Shop.answers(mut s: Shop, p: tree.Program, proofs: [u32], op: str) -> str {
@@ -631,29 +669,30 @@ fn Page.method(mut o: Page, p: tree.Program, mut s: Shop, of: u32, op: u32, proo
     let asked = p.defs[of.to_u64()].name.clone()
     let on = if args.len() > 0 { o.ty_of(p, mut s, args[0].value) } else { NOWHERE }
     let row = if on == NOWHERE { tree.Ty.Unit } else { s.types.get(on) }
+    let whole = o.proof(p, mut s, proof)
+    let own = s.is_own(p, whole)
     if asked == "std.Show" {
         let onto = o.value(p, mut s, args[1].value)
         let text = o.shown(p, mut s, args[0].value, proof)
-        if row is .Bool { text = call_text("tostring", [text]) }
+        if row is .Bool && !own { text = call_text("tostring", [text]) }
         let words = if p.defs[o.frame.def.to_u64()].exprs[args[0].value.to_u64()].node is .Lit { lit: .Str { value } } { Option<str>.Some(value.clone()) } else { Option<str>.None }
         return Ready { text, outs: [onto.place()], gives: false, sets: .Some(".."), words }
     }
     if asked == "std.Clone" { return plain(o.copy_of(p, mut s, args[0].value)) }
-    if asked == "std.Eq" {
+    if asked == "std.Eq" && !own {
         let simple = row is .Str | .Int { .. } | .Float { .. } | .Bool || s.kind(p, on) is .Word { .. }
         if s.kind(p, on) is .List { item } {
             let pair = o.values(p, mut s, [args[0].value, args[1].value])
-            if s.is_bare(p, item) { return plain(call_text("rt.same_list", pair)) }
-            let whole = o.proof(p, mut s, proof)
             let inner: Vec<u32> = if s.held[whole.to_u64()] is .Impl { inner: rows, .. } { rows.clone() } else { [] }
+            if s.is_bare(p, item) && s.own_among(p, inner) is .None { return plain(call_text("rt.same_list", pair)) }
             pair.push(atom(s.answers(p, inner, "eq")))
             return plain(call_text("rt.same_list", pair))
         }
         if simple { let pair = o.values(p, mut s, [args[0].value, args[1].value]); return plain(infix(pair[0], "==", pair[1], COMPARE)) }
     }
     let does = if p.defs[of.to_u64()].item is .Trait { ops, .. } && op.to_u64() < ops.len() { ops[op.to_u64()].clone() } else { "" }
-    if asked == "std.Ord" && does == "cmp" && args.len() == 2 && s.is_bare(p, on) && !(row is .Named { .. }) { return plain(call_text(if row is .Bool { "rt.compare_flags" } else { "rt.compare" }, o.values(p, mut s, [args[0].value, args[1].value]))) }
-    let held = o.proof(p, mut s, proof)
+    if asked == "std.Ord" && does == "cmp" && args.len() == 2 && !own && s.is_bare(p, on) && !(row is .Named { .. }) { return plain(call_text(if row is .Bool { "rt.compare_flags" } else { "rt.compare" }, o.values(p, mut s, [args[0].value, args[1].value]))) }
+    let held = whole
     let found = s.held[held.to_u64()].clone()
     let .Impl { def, types, inner } = move found else { s.gap("$asked for a type with no impl of it"); return plain(atom("nil")) }
     let .Impl { ops, self_ty, .. } = p.defs[def.to_u64()].item else { s.gap("$asked answered by ${p.defs[def.to_u64()].name}"); return plain(atom("nil")) }
@@ -731,8 +770,9 @@ fn Page.nearest(o: Page, p: tree.Program, mut s: Shop, name: str, on: u32, proof
     let low = name.ends_with("min")
     let word = if low { "min" } else { "max" }
     let how = How.Value { tight: ATOM }
-    if s.types.at(on) is .Int { .. } { return Swap { how, text: "math.$word($0, $1)" } }
-    if s.types.at(on) is .Float { .. } {
+    let own = s.own_among(p, proofs) is .Some
+    if !own && s.types.at(on) is .Int { .. } { return Swap { how, text: "math.$word($0, $1)" } }
+    if !own && s.types.at(on) is .Float { .. } {
         let bits = name.starts_with("std.f64.")
         for i in 0..2u64 {
             let x = number_of(p, p.defs[o.frame.def.to_u64()], args[i].value) ?? continue
@@ -743,7 +783,7 @@ fn Page.nearest(o: Page, p: tree.Program, mut s: Shop, name: str, on: u32, proof
         return Swap { how, text: if bits { "rt.$word($0, $1)" } else { "rt.first_$word($0, $1)" } }
     }
     let seen: Set<u32> = Set.new()
-    if s.may_be_odd(p, on, mut seen) { s.gap("$name of values that can hold a float that is no number") }
+    if s.may_be_odd(p, on, mut seen) || for h in proofs { if s.says_unordered(p, h) { break true } } else { false } { s.gap("$name of values that can hold a float that is no number") }
     Swap { how, text: if s.order_of(p, on, proofs) is .Some(order) { "rt.first_$word($0, $1, $order)" } else { "rt.first_$word($0, $1)" } }
 }
 

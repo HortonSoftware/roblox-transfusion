@@ -4,6 +4,7 @@ const ADVICE: [RegExp, string][] = [
   [/^waiting while a lock is held/, "wait outside of the block given to `with_mutex`"],
   [/^a lock around a function that is not written in place/, "write the block in place: `with_mutex(at, { m => .. })`"],
   [/with a closure that can fail$/, "write the loop yourself: a block given to this library function cannot fail"],
+  [/ of a type that writes its own /, "write the loop out, and compare or show the values there"],
   [/^a map or set whose key says itself what is equal/, "derive `Eq` and `Hash` for the key, and make the key what counts, such as `word.lower()`"],
   [/^a list of `\(\)`/, "count them: a number says as much as a list of `()`"],
   [/^the answer of .* also stands in a list$|, with an `Option` of a type that also stands in a list$/, "write in Blood what you need of this library function"],

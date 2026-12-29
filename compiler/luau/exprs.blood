@@ -416,12 +416,12 @@ fn Page.ordered(mut o: Page, p: tree.Program, mut s: Shop, op: tree.BinOp, lhs: 
     let on = o.ty_of(p, mut s, args[0].value)
     // Where the program says `<`, the join made this call: the graph has nothing at it.
     let operator = for f in d.facts { if f.node == lhs { break false } } else { true }
-    let bare = s.types.at(on) is .Str | .Int { .. } || operator && s.types.at(on) is .Float { .. }
-    if !bare { let seen: Set<u32> = Set.new(); if !operator || !s.may_be_odd(p, on, mut seen) { return .None } }
+    let held = o.proof(p, mut s, proof)
+    let bare = !s.is_own(p, held) && (s.types.at(on) is .Str | .Int { .. } || operator && s.types.at(on) is .Float { .. })
+    if !bare { let seen: Set<u32> = Set.new(); if !operator || !s.may_be_odd(p, on, mut seen) && !s.says_unordered(p, held) { return .None } }
     let word = match (variants[variant.to_u64()].name, op is .Eq) { ("Less", true) => "<", ("Greater", true) => ">", ("Greater", false) => "<=", ("Less", false) => ">=", _ => return .None }
     let pair = o.values(p, mut s, [args[0].value, args[1].value])
     if bare { return .Some(infix(pair[0], word, pair[1], COMPARE)) }
-    let held = o.proof(p, mut s, proof)
     pair.push(atom(quoted(word)))
     pair.push(atom(s.answers(p, [held], "cmp")))
     pair.push(atom(s.answers(p, [held], "unordered")))
@@ -466,7 +466,7 @@ fn has_own_unordered(p: tree.Program, def: u32) -> bool {
     false
 }
 
-fn only_asks(d: tree.Def, e: u32) -> bool {
+pub fn only_asks(d: tree.Def, e: u32) -> bool {
     let x = d.exprs[e.to_u64()]
     match x.node {
         .Lit { lit: .Bool { value } } => !value
@@ -879,9 +879,10 @@ fn Page.is_text(o: Page, p: tree.Program, mut s: Shop, call: u32) -> bool {
 fn Page.shown(mut o: Page, p: tree.Program, mut s: Shop, x: u32, proof: u32) -> Text {
     let ty = o.ty_of(p, mut s, x)
     let row = s.types.get(ty)
+    let own = proof != NOWHERE && { let h = o.proof(p, mut s, proof); s.is_own(p, h) }
     match row {
-        .Str | .Int { .. } | .Bool => o.value(p, mut s, x)
-        .Float { bits } => { let t = o.value(p, mut s, x); atom(if bits == 32 { "rt.text32(${t.text})" } else { "rt.f64(${t.text})" }) }
+        .Str | .Int { .. } | .Bool if !own => o.value(p, mut s, x)
+        .Float { bits } if !own => { let t = o.value(p, mut s, x); atom(if bits == 32 { "rt.text32(${t.text})" } else { "rt.f64(${t.text})" }) }
         _ => {
             let held = o.proof(p, mut s, proof)
             let found = s.held[held.to_u64()].clone()

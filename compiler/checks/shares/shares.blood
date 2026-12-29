@@ -1,0 +1,44 @@
+namespace shares
+
+/// Not more than 100. Shown as a share, equal by tens, the bigger one first.
+type Share = u32 where self <= 100
+
+impl Show for Share { fn show(x: Self, mut s: str) { let n: u32 = x; s.push("$n%") } }
+impl Eq for Share { fn eq(a: Self, b: Self) -> bool { let x: u32 = a; let y: u32 = b; x / 10 == y / 10 } }
+impl Ord for Share {
+    fn cmp(a: Self, b: Self) -> Ordering { let x: u32 = a; let y: u32 = b; if x > y { .Less } else if x < y { .Greater } else { .Equal } }
+    fn unordered(v: Self) -> bool { false }
+}
+
+/// A name, the same in small and in big letters.
+type Name = str where self.len() > 0
+impl Show for Name { fn show(x: Self, mut s: str) { let n: str = x.clone(); s.push("<$n>") } }
+impl Eq for Name { fn eq(a: Self, b: Self) -> bool { let x: str = a.clone(); let y: str = b.clone(); x.lower() == y.lower() } }
+
+@derive(Show, Eq) struct Tool { name: Name, worn: Share }
+
+fn share(n: u32) -> Share { Share.check(n) ?? 0 }
+fn named(n: str) -> Name { Name(n.clone()) }
+fn say<T: Show>(x: T) -> str { "<$x>" }
+fn same<T: Eq>(a: T, b: T) -> bool { a == b }
+fn less<T: Ord>(a: T, b: T) -> bool { a < b }
+
+pub fn a1_in_a_text() -> str { let s = share(30); "$s worn" }
+pub fn a2_of_a_field() -> str { let t = Tool { name: named("Axe"), worn: share(40) }; "${t.worn} worn ${t.name}" }
+pub fn a3_derived_show() -> str { let t = Tool { name: named("Axe"), worn: share(40) }; "$t" }
+pub fn a4_generic_show() -> str { "${say(share(50))} ${say(named("x"))}" }
+pub fn a5_in_a_list() -> str { let all: Vec<Share> = [share(1), share(2)]; std.text.join(["$s" for s in all], " ") }
+pub fn a6_the_list() -> str { let all: Vec<Share> = [share(1), share(2)]; "$all" }
+pub fn a7_an_option() -> str { let one: Option<Share> = .Some(share(3)); "$one" }
+pub fn a8_equal() -> str { "${share(31) == share(39)} ${share(31) != share(39)} ${share(31) == share(41)}" }
+pub fn a9_equal_names() -> str { "${named("Axe") == named("aXE")} ${named("Axe") != named("aXE")} ${named("a") == named("b")}" }
+pub fn b1_generic_equal() -> str { "${same(share(31), share(39))} ${same(named("Axe"), named("AXE"))}" }
+pub fn b2_derived_equal() -> str { "${Tool { name: named("Axe"), worn: share(31) } == Tool { name: named("AXE"), worn: share(35) }}" }
+pub fn b3_less() -> str { "${share(10) < share(20)} ${share(20) < share(10)} ${share(10) >= share(20)} ${less(share(10), share(20))}" }
+pub fn b4_sorted() -> str { let all: Vec<Share> = [share(10), share(30), share(20)]; all.sort(); std.text.join(["$s" for s in all], " ") }
+pub fn b5_shown_as_the_number() -> str { let n: u32 = share(12); let s: str = named("Axe").clone(); "$n $s" }
+pub fn b6_contains() -> str { let all: Vec<Share> = [share(10), share(30)]; "${all.contains(share(35))} ${all.contains(share(45))}" }
+pub fn b7_option_equal() -> str { let (a, b): (Option<Share>, Option<Share>) = (.Some(share(31)), .Some(share(39))); "${a == b}" }
+pub fn b8_list_equal() -> str { let (a, b): (Vec<Share>, Vec<Share>) = ([share(31)], [share(39)]); "${a == b}" }
+
+test "all" { assert "${a1_in_a_text()}; ${a2_of_a_field()}; ${a3_derived_show()}; ${a4_generic_show()}; ${a5_in_a_list()}; ${a6_the_list()}; ${a7_an_option()}; ${a8_equal()}; ${a9_equal_names()}; ${b1_generic_equal()}; ${b2_derived_equal()}; ${b3_less()}; ${b4_sorted()}; ${b5_shown_as_the_number()}; ${b6_contains()}; ${b7_option_equal()}; ${b8_list_equal()}" == "30% worn; 40% worn <Axe>; Tool { name: Axe, worn: 40 }; <50%> <<x>>; 1% 2%; [1%, 2%]; Option.Some { value: 3% }; false true false; false true false; true true; false; true false false false; 30% 20% 10%; 12 Axe; true false; true; true" }
