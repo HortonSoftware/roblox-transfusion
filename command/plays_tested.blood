@@ -46,10 +46,11 @@ priv fn told_by(s: Side, ran: [sys.Ran]) -> Played fails { Over } {
     plays.sort_by { a, b => if a.which == b.which { a.seed.cmp(b.seed) } else { a.which.cmp(b.which) } }
     Played { plays: move plays, seen: move seen }
 }
-/// The end of a text, so many bytes of it or a few more.
-priv fn tail(text: str, bytes: u64) -> str {
-    if text.len() <= bytes { return text.clone() }
-    text[text.floor_char_boundary(text.len() - bytes)..text.len()].clone()
+/// The end of a text, so many letters of it or all.
+priv fn tail(text: str, letters: u64) -> str {
+    let from = text.len()
+    for _ in 0..letters { if from > 0 { from = text.char_start_before(from) } }
+    text[from..text.len()].clone()
 }
 
 /// `@@ 12 0 35 ok it rains` begins a play, and what the test left to say stands in the lines behind it.
