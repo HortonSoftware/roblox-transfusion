@@ -27,7 +27,7 @@ fn beast_picture(mut p: press.Print, name: str) {
         "beast-walking" => (press.v3(-34.0, 7.0, -24.0), press.v3(0.0, 7.4, 2.0), 38.0, "beast-walk", 2.35)
         "beast-roaring" => (press.v3(-36.0, 5.0, -20.0), press.v3(0.0, 11.0, 1.0), 40.0, "beast-roar", 1.0)
         "beast-striking" => (press.v3(-17.0, 4.0, -42.0), press.v3(0.0, 13.0, 0.0), 44.0, "beast-stomp", 0.46)
-        "beast-running" => (press.v3(-30.0, 6.0, -26.0), press.v3(0.0, 7.0, 1.0), 38.0, "beast-charge", 0.84)
+        "beast-running" => (press.v3(-30.0, 3.0, -28.0), press.v3(0.0, 6.4, 1.0), 38.0, "beast-charge", 0.72)
         "beast-sitting" => (press.v3(-24.0, 8.0, -33.0), press.v3(0.0, 7.4, 1.0), 36.0, "beast-stunned", 1.0)
         "beast-fallen" => (press.v3(-26.0, 12.0, -31.0), press.v3(1.0, 5.0, 1.0), 38.0, "beast-dies", 2.8)
         _ => (press.v3(-25.0, 9.0, -32.0), press.v3(0.6, 8.3, 1.0), 35.0, "", 0.0)
@@ -66,7 +66,7 @@ priv fn beast_strip_times(name: str) -> Option<[f32; 8]> {
         "beast-stomp" => .Some([0.0, 0.18, 0.34, 0.5, 0.57, 0.64, 0.9, 1.4])
         "beast-stunned" => .Some([0.0, 0.08, 0.2, 0.5, 1.0, 1.7, 2.5, 3.0])
         "beast-hurt" => .Some([0.0, 0.05, 0.1, 0.17, 0.27, 0.4, 0.6, 1.0])
-        "beast-dies" => .Some([0.0, 0.5, 0.9, 1.15, 1.35, 1.5, 1.7, 2.6])
+        "beast-dies" => .Some([0.0, 0.5, 0.9, 1.15, 1.35, 1.5, 2.0, 3.0])
         _ => .None
     }
 }

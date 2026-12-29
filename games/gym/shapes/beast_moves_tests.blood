@@ -83,6 +83,8 @@ test "what carries the kaiju stands still, and nothing of it goes into the floor
 }
 
 test "the kaiju's bends are numbers, and the same for the same fight" {
+    let limbs = beast()
+    assert limbs[JAW].name == "Jaw" && limbs[TAIL].name == "Tail1" && limbs[PLATE].name == "Plate1" && limbs[LIGHT].name == "HipsLight"
     let (one, other) = (BeastMoves.new(), BeastMoves.new())
     for now in beast_fight(0.043) {
         one.see(now, 0.043)

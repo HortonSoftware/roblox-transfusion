@@ -485,9 +485,10 @@ priv fn trembles(roared: f32, late: f32) -> f32 {
     std.f32.smoothstep(0.35, 0.55, t) * (1.0 - std.f32.smoothstep(1.4, 1.8, t)) * std.f32.sin(t * 84.0)
 }
 
-/// Its light flickers when it has fallen, and goes out.
+/// When it has fallen its light goes out, comes back twice, and is gone. Slowly: more than three flashes a second on a page hurt some people.
 priv fn lit(now: BeastSeen) -> bool {
-    now.temper != .Dead || now.since < 1.6 || (now.since < 2.5 && std.f32.sin(now.since * now.since * 13.0) > 0.0)
+    let t = now.since
+    now.temper != .Dead || t < 1.6 || (t > 1.8 && t < 2.15) || (t > 2.5 && t < 2.65)
 }
 /// Far under the floor.
 priv const GONE: Bend = Bend { shift: At { y: -60.0 } }
