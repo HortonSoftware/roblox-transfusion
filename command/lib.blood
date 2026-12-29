@@ -2,22 +2,21 @@
 /// namespace: `doors`. Which ones a game takes stands in its package.blood: `deps: [Dep { name: "place" }, Dep { name: "doors" }]`.
 namespace lib
 
-/// `deps`: the packages that it needs, `place` and other tools.
+/// `deps`: the other tools that it needs.
 pub struct Tool { name: str, folder: str, deps: Vec<str> }
 
 /// The tools of the game in the folder `game`, in the order of its package.blood. `home`: the folder that has `lib` in it.
 pub fn tools_of(home: str, game: str) -> Vec<Tool> needs { std.sys.Fs } fails { sys.Stop } {
-    let named = deps_in(sys.read("$game/package.blood")?)?
+    let named = deps_of(game)
     let here = "$game/package.blood".replace("$home/", "")
     let out: Vec<Tool> = []
     for name in named {
-        if name == "place" || name == "stage" { continue }
         let folder = "$home/lib/$name"
         if !sys.is_there("$folder/package.blood") {
             let instead = "lay it there, or take `$name` out of `deps`"
             sys.stop<()>("$here: there is no tool `$name`, a folder lib/$name with a package.blood in it; $instead")?
         }
-        out.push(Tool { name: name.clone(), deps: deps_in(sys.read("$folder/package.blood")?)?, folder })
+        out.push(Tool { name: name.clone(), deps: deps_of(folder), folder })
     }
     // what joins a game and its tools stands in the game, and may speak of all of them
     for t in out {
@@ -30,14 +29,22 @@ pub fn tools_of(home: str, game: str) -> Vec<Tool> needs { std.sys.Fs } fails { 
 }
 pub fn folders_of(home: str, game: str) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } { [t.folder.clone() for t in tools_of(home, game)?] }
 
-/// The names in `deps: [Dep { name: "place" }]`. Not those in `test_deps`, and none with a `source`: such a package Blood fetches by itself.
-priv fn deps_in(package: str) -> Vec<str> fails { sys.Stop } {
-    let found = pattern.of(r"\bdeps: \[([^\]]*)\]")?.all(package)
-    if found.is_empty() { return [] }
-    [d.all[1].clone() for d in pattern.of("\\{\\s*name: \"(\\w+)\"\\s*\\}")?.all(found[0].all[1])]
+/// The tools in the `deps` of a package.blood: all but the framework's own two. Not those in `test_deps`, and none with a `source`: such a package
+/// Blood fetches by itself.
+pub fn deps_of(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let text = (sys.read("$folder/package.blood") ?? "").replace("test_deps: [", "")
+    let at = text.find("deps: [") ?? return []
+    let deps: str = text[at..text.find_from("]", at) ?? text.len()].clone()
+    let all = deps.split("name: \"")
+    [d.split("\"")[0].clone() for d in all[1..all.len()] if !d.contains("source:") && !d.starts_with("place\"") && !d.starts_with("stage\"")]
 }
-/// The package.blood and the workspace.blood of a copy.
-pub fn package(name: str, deps: Vec<str>) -> str {
-    "Package { name: \"$name\", caps: [], deps: [${std.text.join(["Dep { name: \"$d\" }" for d in deps], ", ")}] }\n"
+/// A tool, what it needs, and what that needs.
+pub fn with_deps(home: str, name: str) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = [name.clone()]
+    let i: u64 = 0
+    while i < all.len() {
+        for d in deps_of("$home/lib/${all[i]}") { if !all.contains(d) { all.push(d.clone()) } }
+        i += 1
+    }
+    all
 }
-pub fn workspace(members: Vec<str>) -> str { "Workspace { members: [${std.text.join(["\"$m\"" for m in members], ", ")}] }\n" }

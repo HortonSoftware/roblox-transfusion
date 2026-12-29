@@ -125,15 +125,15 @@ test "a field and its group together may have a name of fifty letters" {
     assert too_long(kind_of<Banner>("banners", false)) is .Some(why) && why.starts_with("Banner: the name `WhatStandsOnItInGoldenLettersAndWhoever")
 }
 
-@derive(Thing) pub struct Hatch { body: Body, @Thing(optional: true) prompt: Prompt, lamp: Lamp }
+@derive(Thing) pub struct Skylight { body: Body, @Thing(optional: true) prompt: Prompt, lamp: Lamp }
 
 test "a prompt may be missing where its field says so, and a lamp may not" {
     let (keys, out): (Vec<Key>, Vec<str>) = ([], [])
-    Hatch.keys(mut keys)
+    Skylight.keys(mut keys)
     assert listing([k.name.clone() for k in keys if k.optional]) == "Prompt:ActionText"
-    let nodes = nodes_of("Workspace\n  Cellar Model #Hatch\n")
-    thing_misfits(nodes, nodes[1], kind_of<Hatch>("hatches", false), mut out)
-    assert listing(out) == "Workspace.Cellar: Hatch needs a SpotLight called `Lamp`; add the line `Lamp SpotLight` under it"
+    let nodes = nodes_of("Workspace\n  Cellar Model #Skylight\n")
+    thing_misfits(nodes, nodes[1], kind_of<Skylight>("skylightes", false), mut out)
+    assert listing(out) == "Workspace.Cellar: Skylight needs a SpotLight called `Lamp`; add the line `Lamp SpotLight` under it"
 }
 
 namespace try_tool

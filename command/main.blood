@@ -11,6 +11,12 @@ blood run -- test GAME ["words"]   plays them as the Luau that Roblox gets; a va
 blood run -- diff GAME OLD         plays all tests on two versions, and says where and why they begin to differ; OLD is another folder of this repo
 blood run -- release GAME          writes down what saves look like from now on; a test run refuses what would lose any of it
 blood run -- build GAME [checks]   writes games/GAME/.out, a project that gate delivers into Studio
+blood run -- begin FOLDER          a git repo of its own for a new game, named like the folder
+
+In such a repo, where the name of the only game may be left out:
+blood run -- take                  the newest framework; `take framework TAG` a certain one
+blood run -- take TOOL ADDRESS TAG a tool from another git repo, into lib/TOOL; later `take TOOL` brings its newest version
+blood run -- drop TOOL             takes it out again
 """
 const KNOWN: str = " check list fields quick test diff release build "
 
@@ -24,7 +30,7 @@ pub fn run(words: [str]) -> u8 needs { sys.Here } {
         }
     }
     // a wrong call has done nothing that took time
-    if code != 2 && words.len() > 1 && words[0] != "new" { sys.say("(${std.text.fmt_f64_fixed((std.sys.Clock.now() - from).to_f64() / 1000000000.0, 1)} s)") }
+    if code != 2 && words.len() > 0 && KNOWN.contains(" ${words[0]} ") { sys.say("(${std.text.fmt_f64_fixed((std.sys.Clock.now() - from).to_f64() / 1000000000.0, 1)} s)") }
     code
 }
 
@@ -33,8 +39,20 @@ priv fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
     let name = word(words, 1)
     let more = word(words, 2)
     let w = parts.where_we_are()?
-    if what == "new" { return starter.make(w, name)? }
-    let itself = name == "framework" && (what == "check" || what == "quick")
+    match what {
+        "new" => return starter.make(w, name)?
+        "begin" => return starter.begin(w, name)?
+        "take" => return take.run(w, words)?
+        "drop" => return take.drop(w, name)?
+        _ => ()
+    }
+    let itself = name == "framework" && w.root == w.home && (what == "check" || what == "quick")
+    // where there is one game only, its name may be left out: `check`, `quick "lamp"`
+    let goes_on = name == "" || what == "quick" || what == "test" || what == "diff" || (what == "build" && name == "checks")
+    if w.games().len() == 1 && !itself && !w.games().contains(name) && goes_on {
+        more = name
+        name = w.games()[0].clone()
+    }
     if what == "" || !KNOWN.contains(" $what ") || !(itself || w.games().contains(name)) {
         std.sys.Stdio.eprintln("${USAGE.trim()}\nthe games are: ${std.text.join(w.games(), ", ")}")
         return 2

@@ -3,15 +3,15 @@
 namespace played
 
 /// Makes the copy anew in the folder `to`. `only_copy`: without turning the tests into functions. Answers how many tests there are.
-pub fn copy(root: str, home: str, name: str, to: str, only_copy: bool) -> u32 needs { sys.Here } fails { sys.Stop } {
+pub fn copy(w: parts.Where, name: str, to: str, only_copy: bool) -> u32 needs { sys.Here } fails { sys.Stop } {
     sys.remove(to)?
-    for part in ["place", "stage"] {
-        for f in blood_files("$root/framework/$part") { if !f.ends_with("_tests.blood") { same("$root/framework/$part/$f", "$to/$part/$f")? } }
-    }
-    let tools = lib.tools_of(home, "$home/games/$name")?
+    let (home, tools) = (w.home.clone(), w.tools(name)?)
+    for part in ["place", "stage"] { without_tests("$home/${w.own(part)}", "$to/$part")? }
     for t in tools {
-        for f in blood_files(t.folder) { if !f.ends_with("_tests.blood") { same("${t.folder}/$f", "$to/lib/${t.name}/$f")? } }
-        let _ = sys.write("$to/lib/${t.name}/package.blood", lib.package(t.name, t.deps))?
+        without_tests(t.folder, "$to/lib/${t.name}")?
+        let deps: Vec<str> = ["place"]
+        deps.append_move([d.clone() for d in t.deps])
+        let _ = sys.write("$to/lib/${t.name}/package.blood", parts.package(t.name, deps))?
     }
     let tests: Vec<Test> = []
     for f in blood_files("$home/games/$name") {
@@ -32,11 +32,14 @@ pub fn copy(root: str, home: str, name: str, to: str, only_copy: bool) -> u32 ne
     let _ = sys.write("$to/game/all_played.blood", all_played(tests))?
     let (deps, members): (Vec<str>, Vec<str>) = (["place", "stage"], ["place", "stage", "game"])
     for t in tools { deps.push(t.name.clone()); members.push("lib/${t.name}") }
-    let _ = sys.write("$to/game/package.blood", lib.package("game", deps))?
-    let _ = sys.write("$to/workspace.blood", lib.workspace(members))?
+    let _ = sys.write("$to/game/package.blood", parts.package("game", deps))?
+    let _ = sys.write("$to/workspace.blood", parts.workspace(members))?
     tests.len().to_u32()
 }
 priv fn blood_files(dir: str) -> Vec<str> needs { sys.Here } { [f.clone() for f in sys.names(dir) if f.ends_with(".blood")] }
+priv fn without_tests(from: str, to: str) needs { sys.Here } fails { sys.Stop } {
+    for f in blood_files(from) { if !f.ends_with("_tests.blood") { same("$from/$f", "$to/$f")? } }
+}
 /// The same file in another folder, byte for byte.
 priv fn same(from: str, to: str) needs { sys.Here } fails { sys.Stop } {
     sys.folder(std.path.parent(to) ?? ".")?

@@ -51,7 +51,7 @@ To play a game in Roblox you also need Studio and [gate](https://github.com/Step
 |---|---|
 | Play the tests of a small game | `blood run -- quick hello` |
 | Change something | `games/gym/mech.blood`, then `blood run -- quick gym "mech"` plays the tests with that word, seconds later |
-| Begin a game of your own | `blood run -- new harbour` |
+| Begin a game of your own | `blood run -- begin ../harbour`: a git repo beside this one, in which all these commands work |
 | Play the gym in Roblox | `blood run -- build gym`, then gate, into a place of your own: its number goes into `games/gym/default.project.json`, at `servePlaceIds` (`framework/GUIDE.md`, "Into Roblox") |
 
 `framework/GUIDE.md` is how a game is written. `framework/README.md` has every command. The gym is the exhibit: a mech, a training

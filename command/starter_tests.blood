@@ -1,0 +1,15 @@
+namespace starter
+
+test "what can be the name of a game or a tool" {
+    assert unfit("harbour") == "" && unfit("lava_run") == "" && unfit("go2") == ""
+    for bad in ["Harbour", "x", "2go", "lava-run", "place", "start", ""] { assert unfit(bad) != "" }
+}
+test "a repo begins only in a folder with nothing in it" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("begin")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let to = "${sys.slash(dir.path())}/harbour"
+        let _ = sys.write("$to/notes.txt", "mine")?
+        assert begin(parts.Where { root: "nowhere", home: "nowhere" }, to)? == 2 && sys.names(to) == ["notes.txt"]
+    }
+}

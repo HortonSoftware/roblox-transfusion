@@ -1,0 +1,5 @@
+# Line feeds everywhere: the commands write them, and Git for Windows would show what they wrote as changed.
+* text=auto eol=lf
+games/*/world/**/*.rbxm -text diff=gate-world -merge
+games/*/world/terrain/*.vox -text diff=gate-world -merge
+games/*/world/units/*.built.json -merge

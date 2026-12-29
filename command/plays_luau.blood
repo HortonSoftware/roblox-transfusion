@@ -8,7 +8,7 @@ priv fn as_it_stands(g: Game) -> Side { Side { name: "after", w: g.w.clone(), ga
 /// Sees to it that played.luau is there. It is made again only when the Blood in it, the compiler or these tools have changed. Answers the changes
 /// that go nowhere, a sentence each.
 priv fn in_luau(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop, Over } {
-    let _ = played.copy(s.w.root, s.w.home, g.name, "${s.dir}/copy", false)?
+    let _ = played.copy(s.w, g.name, "${s.dir}/copy", false)?
     let (mark, number) = ("${s.dir}/played.luau.made", number_of(g, s)?)
     if sys.is_there(mark) && sys.is_there("${s.dir}/played.luau") {
         let was = sys.read(mark)?

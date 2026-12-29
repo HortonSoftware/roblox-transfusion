@@ -1,0 +1,71 @@
+namespace take
+
+/// A new git repo in a folder of its own.
+priv fn repo(at: str) -> str needs { sys.Here } fails { sys.Stop } {
+    sys.folder(at)?
+    let _ = fetch.git(["init", "-q"], at)?
+    at.clone()
+}
+/// Writes files into a repo and commits everything, with a tag when there is one.
+priv fn commit(at: str, files: [(str, str)], tag: str) needs { sys.Here } fails { sys.Stop } {
+    for f in files { let _ = sys.write("$at/${f.0}", f.1)? }
+    let _ = fetch.git(["add", "-A"], at)?
+    let _ = fetch.git(["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "--allow-empty", "-m", "more"], at)?
+    if tag != "" { let _ = fetch.git(["tag", tag.clone()], at)? }
+}
+priv fn tools(w: parts.Where) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } { [t.name.clone() for t in w.tools("harbour")?] }
+const FILE: str = "lib/doors/doors.blood"
+priv fn doors(word: str, least: str) -> str {
+    "namespace doors\n\npub fn word() -> str { \"$word\" }\n\n/// Seconds.\npub fn least() -> f64 { $least }\n"
+}
+
+test "a tool is taken with what it needs, changed here, joined with a newer version, and dropped" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("take")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let at = sys.slash(dir.path())
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("ROBLOX_BLOOD_SHARED", "$at/shared")?) } {
+            let (box, home) = (repo("$at/box")?, repo("$at/harbour")?)
+            let (one, two) = (parts.package("doors", ["place", "words"]), parts.package("words", ["place"]))
+            commit(box, [("lib/doors/package.blood", one), (FILE, doors("Open", "2.0")), ("lib/doors/doors_tests.blood", "?")], "")?
+            commit(box, [("lib/words/package.blood", two), ("lib/words/words.blood", "namespace words\n")], "v0.9.0")?
+            let (w, bare) = (parts.Where { root: "$at/framework", home: home.clone() }, parts.package("harbour", ["place"]))
+            fetch.write(home, [])?
+            commit(home, [("games/harbour/package.blood", bare.clone())], "")?
+
+            // the newest version, with what it needs, without its tests; and the game names it
+            assert run(w, ["take", "doors", "file:///$box"])? == 0
+            assert sys.names("$home/lib/doors") == ["doors.blood", "package.blood"] && sys.is_there("$home/lib/words/words.blood")
+            assert [f.name.clone() for f in fetch.rows(home)?] == ["doors", "words"] && tools(w)? == ["doors", "words"]
+            commit(home, [(FILE, doors("Enter", "2.0"))], "")?
+
+            // v0.10.0 is newer than v0.9.0, and has changed something else than was changed here
+            commit(box, [(FILE, doors("Open", "3.0"))], "v0.10.0")?
+            assert run(w, ["take", "doors"])? == 0
+            assert sys.read("$home/$FILE")? == doors("Enter", "3.0")
+
+            // what git does not have yet is not touched
+            commit(box, [(FILE, doors("Go in", "3.0"))], "v0.11.0")?
+            let said = try run(w, ["take", "doors"])
+            assert said is .Err(e) && e.why.contains("Commit it first") && sys.read("$home/$FILE")? == doors("Enter", "3.0")
+            commit(home, [], "")?
+
+            // the same line in both: both stand there, and the file and the line are said
+            let was = fetch.rows(home)?.find { r => r.name == "doors" }
+            let open = laid(home, change_to(home, fetch.version("doors", "file:///$box", "")?, was)?)?
+            assert open.len() == 1 && open[0].starts_with("$FILE:3: you and v0.11.0 have changed the same lines")
+            let both = "<<<<<<< yours\npub fn word() -> str { \"Enter\" }\n=======\npub fn word() -> str { \"Go in\" }\n"
+            assert sys.read("$home/$FILE")?.contains(both)
+            commit(home, [], "")?
+
+            // nothing leads out of lib, whatever a foreign repo names
+            commit(box, [("lib/bad/package.blood", parts.package("bad", ["place", "../../box"]))], "v0.12.0")?
+            let bad = try run(w, ["take", "bad", "file:///$box"])
+            assert bad is .Err(e) && e.why.contains("can be no name of a tool") && !sys.is_there("$home/lib/bad")
+
+            assert (try drop(w, "words")) == .Err(sys.Stop { why: "lib/doors needs words; drop doors first" })
+            assert drop(w, "doors")? == 0 && !sys.is_there("$home/lib/doors") && tools(w)? == ["words"]
+            assert drop(w, "words")? == 0 && sys.read("$home/games/harbour/package.blood")? == bare
+        }
+    }
+}

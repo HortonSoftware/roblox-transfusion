@@ -2,13 +2,10 @@
 /// computer, Blood and Luau as they were released, and the last finished builds of the compiler (compiler.blood).
 namespace tools
 
-pub fn shared() -> str needs { std.sys.Env } {
-    sys.slash(std.sys.Env.var("ROBLOX_BLOOD_SHARED") ?? "${std.sys.Env.var("USERPROFILE") ?? "."}/.cache/roblox-blood")
-}
-pub fn blood() -> str needs { std.sys.Env } { "${shared()}/tools/blood-0.0.25/bin/blood.exe" }
-pub fn std_store() -> str needs { std.sys.Env } { "${shared()}/tools/blood-0.0.25/share/blood/std-store" }
-pub fn luau() -> str needs { std.sys.Env } { "${shared()}/tools/luau-0.751/luau.exe" }
-pub fn luau_compile() -> str needs { std.sys.Env } { "${shared()}/tools/luau-0.751/luau-compile.exe" }
+pub fn blood() -> str needs { std.sys.Env } { "${sys.shared()}/tools/blood-0.0.25/bin/blood.exe" }
+pub fn std_store() -> str needs { std.sys.Env } { "${sys.shared()}/tools/blood-0.0.25/share/blood/std-store" }
+pub fn luau() -> str needs { std.sys.Env } { "${sys.shared()}/tools/luau-0.751/luau.exe" }
+pub fn luau_compile() -> str needs { std.sys.Env } { "${sys.shared()}/tools/luau-0.751/luau-compile.exe" }
 /// The finished compiler of this checkout.
 pub fn bin(root: str) -> str { "$root/compiler/bin" }
 
@@ -51,7 +48,7 @@ const NO_RUNTIME: str = """
 
 /// It is made whole in a folder of its own, and moved to its place then.
 priv fn need_release(r: Release) needs { sys.Here } fails { sys.Stop } {
-    let at = "${shared()}/tools/${r.name}"
+    let at = "${sys.shared()}/tools/${r.name}"
     if sys.is_there("$at/${r.has}") { return }
     let making = "$at.${std.sys.Process.pid()}.new"
     sys.remove(making)?
