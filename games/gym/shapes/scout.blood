@@ -17,42 +17,57 @@ priv fn scout_upright() -> Vec<Limb> {
     out
 }
 
-/// How each limb is bent from upright to its rest, in degrees: nod, spin, lean.
-priv fn scout_rest(name: str) -> At {
+/// How each limb is bent from upright to its rest; a foot, from the way the mech looks.
+priv fn scout_rest(name: str) -> Bend {
     match name {
-        "LeftThigh" => at(24.0, 6.0, -5.0), "RightThigh" => at(24.0, -6.0, 5.0)
-        "LeftShin" => at(-44.0, 0.0, 0.0), "RightShin" => at(-44.0, 0.0, 0.0)
-        "LeftArm" => at(-14.0, 0.0, -9.0), "RightArm" => at(-22.0, 0.0, 9.0)
-        "LeftFore" => at(4.0, -10.0, 8.0), "RightFore" => at(-16.0, 7.0, -9.0)
-        "LeftFist" => at(8.0, 0.0, 0.0)
-        _ => At {}
+        "LeftThigh" => degrees(24.0, 6.0, -5.0), "RightThigh" => degrees(24.0, -6.0, 5.0)
+        "LeftShin" | "RightShin" => degrees(-44.0, 0.0, 0.0)
+        "LeftFoot" => degrees(0.0, 9.0, 0.0), "RightFoot" => degrees(0.0, -9.0, 0.0)
+        "LeftArm" => degrees(-14.0, 0.0, -9.0), "RightArm" => degrees(-22.0, 0.0, 9.0)
+        "LeftFore" => degrees(4.0, -10.0, 8.0), "RightFore" => degrees(-16.0, 7.0, -9.0)
+        "LeftFist" => degrees(8.0, 0.0, 0.0)
+        _ => Bend {}
     }
 }
+priv fn degrees(nod: f32, spin: f32, lean: f32) -> Bend { Bend { nod: nod / DEGREE, spin: spin / DEGREE, lean: lean / DEGREE } }
 /// The two halves of each ram, a barrel and the rod in it: each looks at the hinge of the other.
 priv const SCOUT_RAMS: [(str, str); 3] = [("LeftRam", "LeftRod"), ("RightRam", "RightRod"), ("ElbowRam", "ElbowRod")]
 
+/// The mech as it was built and as it rests: what `scout_moves` works with.
+pub struct ScoutRig {
+    names: Vec<str>
+    /// The number of the limb that each hangs on, and its hinge while the mech is upright.
+    on: Vec<u64>
+    hinges: Vec<At>
+    /// Where its hinge is at rest, and how it is turned from upright.
+    places: Vec<At>
+    turns: Vec<Turned>
+}
 /// Bends the limbs into their rest. The feet end flat on the floor.
-priv fn scout_rested(limbs: Vec<Limb>) -> Vec<Limb> {
-    let turns: Vec<Turned> = []
-    let places: Vec<At> = []
+priv fn scout_rig(limbs: [Limb]) -> ScoutRig {
     let names: Vec<str> = [l.name.clone() for l in limbs]
-    for i in 0..limbs.len() {
-        if i == 0 { turns.push(Turned {}); places.push(limbs[0].hinge); continue }
-        let on = scout_index(names, limbs[i].on)
-        places.push(places[on].add(turns[on].of(limbs[i].hinge.sub(limbs[on].hinge))))
-        let r = scout_rest(names[i]).mul(1.0 / DEGREE)
-        turns.push(if names[i].ends_with("Foot") { Turned.of_bend(Bend { spin: if names[i] == "LeftFoot" { 0.16 } else { -0.16 } }) }
-            else { turns[on].with(Turned.of_bend(Bend { nod: r.x, spin: r.y, lean: r.z })) })
+    let r = ScoutRig { on: [scout_index(names, l.on) for l in limbs], hinges: [l.hinge for l in limbs], places: [limbs[0].hinge], turns: [Turned {}], names }
+    for i in 1..limbs.len() {
+        let on = r.on[i]
+        r.places.push(r.places[on].add(r.turns[on].of(r.hinges[i].sub(r.hinges[on]))))
+        let own = Turned.of_bend(scout_rest(r.names[i]))
+        r.turns.push(if r.names[i].ends_with("Foot") { own } else { r.turns[on].with(own) })
     }
     for ram in SCOUT_RAMS {
-        let (a, b) = (scout_index(names, ram.0), scout_index(names, ram.1))
-        let (was, is) = (limbs[b].hinge.sub(limbs[a].hinge), places[b].sub(places[a]))
-        for i in [a, b] { turns[i] = Turned.between(was, is) }
+        let (a, b) = (scout_index(r.names, ram.0), scout_index(r.names, ram.1))
+        let turn = Turned.between(r.hinges[b].sub(r.hinges[a]), r.places[b].sub(r.places[a]))
+        r.turns[a] = turn
+        r.turns[b] = turn
     }
+    r
+}
+priv fn scout_rested(limbs: Vec<Limb>) -> Vec<Limb> {
+    let r = scout_rig(limbs)
     let out: Vec<Limb> = []
     for i in 0..limbs.len() {
-        let pieces = [scout_moved(Piece { at: p.at.sub(limbs[i].hinge), ..p }, places[i], turns[i]) for p in limbs[i].pieces]
-        out.push(Limb { name: names[i].clone(), on: limbs[i].on.clone(), hinge: places[i], pieces })
+        let l = limbs[i].clone()
+        let pieces = [scout_moved(Piece { at: p.at.sub(l.hinge), ..p }, r.places[i], r.turns[i]) for p in l.pieces]
+        out.push(Limb { hinge: r.places[i], pieces, ..l })
     }
     out
 }

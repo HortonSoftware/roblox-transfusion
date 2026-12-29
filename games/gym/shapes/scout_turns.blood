@@ -46,6 +46,16 @@ pub fn Turned.between(from: At, to: At) -> Turned {
     let k = 1.0 / (1.0 + c)
     Turned { x: at(c + k * v.x * v.x, k * v.x * v.y + v.z, k * v.x * v.z - v.y), y: at(k * v.x * v.y - v.z, c + k * v.y * v.y, k * v.y * v.z + v.x), z: at(k * v.x * v.z + v.y, k * v.y * v.z - v.x, c + k * v.z * v.z) }
 }
+/// The turn that brings the bone `was`, which hangs down, onto the way `is`, with its right side towards `right`.
+pub fn Turned.bone(was: At, is: At, right: At) -> Turned {
+    let a0 = was.mul(1.0 / was.length())
+    let r0 = at(1.0, 0.0, 0.0).sub(a0.mul(a0.x))
+    let r = r0.mul(1.0 / r0.length())
+    let (c0, a1) = (r.cross(a0), is.mul(1.0 / std.f32.max(is.length(), 0.000_1)))
+    let to = Turned { x: right, y: a1, z: right.cross(a1) }
+    to.with(Turned { x: r, y: a0, z: c0 }.back())
+}
+
 test "the shortest turn from one way to another" {
     let (a, b) = (at(1.0, 2.0, -0.5), at(-0.3, 1.0, 2.0))
     let c = Turned.between(a, b).of(a.mul(1.0 / a.length()))
