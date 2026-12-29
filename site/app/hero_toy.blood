@@ -20,6 +20,7 @@ priv struct ToyBrick {
     runs: f32 = 0.0              // how much of it runs here now, 0 to 1
     out: Spring = Spring {}
     roll: Spring = Spring {}
+    lean: Spring = Spring {}     // of the blood in its letter
 }
 
 pub struct Toy {
@@ -107,14 +108,18 @@ pub fn Toy.step(mut t: Toy, dt: f32) -> bool {
                 let hard = -q.v
                 q.b.up = 0.0
                 q.v = if hard > 1.5 { hard * 0.24 } else { 0.0 }
+                q.lean.v += if i % 2 == 0 { 0.5 * hard } else { -0.5 * hard }
                 if hard > 2.5 { struck.push((q.b.col, q.b.row, hard)) }
             }
         }
         let over = t.over is .Some(o) && o == i
         if q.out.step(if over { 0.32 } else { 0.0 }, 0.22, dt) { moves = true }
         if q.roll.step(0.0, 0.3, dt) { moves = true }
+        swings(mut q.lean, 0.42, 4.5, dt)
+        if std.f32.abs(q.lean.x) < 0.004 && std.f32.abs(q.lean.v) < 0.06 { q.lean = Spring {} } else { moves = true }
         q.b.out = q.out.x
         q.b.roll = q.roll.x
+        q.b.lean = q.lean.x
         // Blood comes at once and goes slowly, so that no hurry at the bag makes the letters flash.
         if q.comes >= 0.0 { moves = true; q.comes -= dt; if q.comes < 0.0 { q.stays = TOY_STAYS } }
         if q.stays > 0.0 { q.stays -= dt; q.runs = std.f32.min(1.0, q.runs + dt / 0.13) } else { q.runs = std.f32.max(0.0, q.runs - dt * 1.7) }
@@ -128,7 +133,9 @@ pub fn Toy.step(mut t: Toy, dt: f32) -> bool {
             let q = t.all[i]
             let beside = q.b.row == row && std.f32.abs(q.b.col - col) == 1.0
             let above = q.b.row == row + 1.0 && q.b.col == col
-            if (beside || above) && q.b.up == 0.0 && q.v == 0.0 && q.waits < 0.0 { t.all[i].v = hard * 0.22 }
+            if !(beside || above) || q.b.up > 0.0 || q.v > 0.0 || q.waits >= 0.0 { continue }
+            t.all[i].v = hard * 0.4
+            t.all[i].roll.v += 0.7 * (col - q.b.col)
         }
     }
     if t.look.0.step(t.aim.0, 0.5, dt) { moves = true }
