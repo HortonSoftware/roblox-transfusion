@@ -1,5 +1,6 @@
 /// `luau TREE OUT_DIR [--fast] [--careful] [--unchecked] [--names] [--native BLOOD_TYPE=LUAU_TYPE].. [--host OP=LUAU].. [--root NAME]..`: prints
-/// a typed tree as Luau modules. `luau --kept` lists the standard functions it answers itself.
+/// a typed tree as Luau modules. `luau --kept` lists the standard functions it answers itself. `luau TREE --lost` prints nothing and
+/// names the changes that go nowhere (`lost.blood`).
 namespace luau
 
 struct Trouble { why: str }
@@ -11,6 +12,7 @@ fn print_all(a: Vec<str>) -> str needs { std.sys.Fs } fails { Trouble } {
     let program = tree.Program.load(bytes) ?? fail Trouble { why: "${a[0]} is not a typed tree of this version" }
     if a.len() > 2 && a[1] == "--tree" { return program.dump(a[2]) }
     if a[1] == "--doubts" { return all_doubts(program) }
+    if a[1] == "--lost" { let shop = Shop { types: tree.Types.from_rows(program.types.clone()) }; return std.text.join(shop.lost(program), "\n") }
     if a.len() == 4 && a[1] == "--break" { return measured(program, std.num.parse_u64(a[2]) ?? 1, (std.num.parse_u64(a[3]) ?? 100).to_u32()) }
     // A broken tree on purpose: `--broken KIND NAME NODE SEED`, after TREE and OUT_DIR.
     if a.len() > 6 && a[2] == "--broken" { program = put_in(move program, std.num.parse_u64(a[3]) ?? 0, a[4], (std.num.parse_u64(a[5]) ?? 0).to_u32(), std.num.parse_u64(a[6]) ?? 0) }

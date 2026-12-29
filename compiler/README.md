@@ -54,6 +54,12 @@ end
 
 An operation of a layer, a trait or an impl is `NAME.op`. Do not ship what `--names` prints: it is a little slower.
 
+## For tools: changes that go nowhere
+
+A second name for something is a copy of it as soon as it is changed: after `let e = w.list[0]` and `e.hp -= 1` the list is as it was,
+and Blood does not say so. `compiler/bin/print.exe TREE --lost`, with the tree that `--tree` keeps, names every such place and prints
+no Luau. `bun blood.ts test` asks for it.
+
 ## New checks
 
 A set is a folder with one Blood file of functions `pub fn a1_words() -> str`. `bun compiler/checks/answers.ts FOLDER` lets Blood

@@ -11,6 +11,7 @@
 // exam/: 100 small programs and two tools with 30 scenes each, by four writers who never saw the compiler. They were its exams; now they are
 //   checks like the others. A new exam needs new programs. tool4 is tool3 after its writer did what the compiler said at every refusal.
 // refused/: what blood2luau.ts has to refuse, with the line and the exit code.
+// lost/: ten changes that go nowhere, which `print.exe TREE --lost` has to name, and five that look like them.
 // Exit code 0 when nothing is wrong but what KNOWN names.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -99,7 +100,12 @@ const named = `${cache}/checks/named`, gave = await run(["bun", `${here}/blood2l
 if (gave.code === 0) writeFileSync(`${named}/run.luau`, `local names = require("./names")\nlocal less, lent = names["lent.less"][1], names["lent.a2_number_lent"][1]\nless[1][less[2]] = function(n) return n end\nprint(lent[1][lent[2]]())`)
 const said = gave.code === 0 ? (await run([luau, "run.luau"], named)).text : gave.text
 expect("--names", said.trim() === "Mech { hp: 10, name: m } Mech { hp: 10, name: m }", { code: gave.code, text: said, wrote: "" })
+// --lost: the changes that go nowhere, and no others.
+const nowhere = `${cache}/checks/lost`, kept_tree = await run(["bun", `${here}/blood2luau.ts`, `${checks}/lost`, nowhere, "--tree", `${nowhere}.tree`, "--tools", tools, "lost.all"], cache)
+const lost = kept_tree.code === 0 ? (await run([`${tools}/print.exe`, win(`${nowhere}.tree`), "--lost"], cache)).text : kept_tree.text
+const names_in = (t: string, re: RegExp) => [...t.matchAll(re)].map(m => m[1]).sort().join(" ")
+expect("--lost", names_in(lost, /^(?:LOST|UNUSED|ONLY LOOKED AT): lost\.(\w+) line/gm) === names_in(readFileSync(`${checks}/lost/lost.blood`, "utf8"), /^fn ((?:lost|seen)_\w+)/gm), { code: kept_tree.code, text: lost, wrote: "" })
 bad += faults.length
-console.log(`10 calls of the command: ${10 - faults.length} do what README.md says${faults.length ? `\n${faults.join("\n")}` : ""}`)
+console.log(`11 calls of the command: ${11 - faults.length} do what README.md says${faults.length ? `\n${faults.join("\n")}` : ""}`)
 console.log(`${bad ? `${bad} wrong` : "nothing wrong but what is known"} (${((performance.now() - from) / 1000).toFixed(0)} s)`)
 process.exit(bad ? 1 : 0)

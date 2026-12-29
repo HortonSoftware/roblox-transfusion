@@ -1,0 +1,202 @@
+/// Changes that go nowhere. Blood copies a value that is given a second name and then changed, so
+/// `let e = w.list[0]` and `e.hp -= 1` leaves the list as it was and nobody is told. This looks for
+/// a name that is changed in place and whose value no one uses again. Nothing is printed for it: `print.exe TREE --lost`.
+namespace luau
+
+/// What happens to a name.
+@derive(Copy, Eq)
+enum Did { PartRead, Lent, Given, Changed, ChangedAndAsked }
+
+@derive(Copy)
+struct Deed { slot: u32, when: u32, loops: u32, did: Did }
+
+/// `asked`: the copy was written out with `.clone()`.
+struct Born { slot: u32, when: u32, loops: u32, lent: bool, asked: bool, line: u32 }
+
+struct Walk { clock: u32 = 0, deeds: Vec<Deed> = [], born: Vec<Born> = [] }
+
+fn Walk.note(mut w: Walk, slot: u32, loops: u32, did: Did) { w.clock += 1; w.deeds.push(Deed { slot, when: w.clock, loops, did }) }
+
+fn Walk.birth(mut w: Walk, slot: u32, loops: u32, lent: bool, asked: bool, line: u32) { w.clock += 1; w.born.push(Born { slot, when: w.clock, loops, lent, asked, line }) }
+
+/// A place is read for one part of it.
+fn Walk.part(mut w: Walk, p: tree.Program, d: tree.Def, e: u32, loops: u32) {
+    if d.exprs[e.to_u64()].node is .Local { slot } { w.note(slot, loops, .PartRead) } else { w.go(p, d, e, loops) }
+}
+
+/// The indexes inside a place that is written.
+fn Walk.path(mut w: Walk, p: tree.Program, d: tree.Def, e: u32, loops: u32) {
+    match d.exprs[e.to_u64()].node {
+        .Field { base, .. } => w.path(p, d, base, loops)
+        .Item { base, index } => { w.path(p, d, base, loops); w.go(p, d, index, loops) }
+        .Move { value } => w.path(p, d, value, loops)
+        .Local { .. } => {}
+        _ => w.go(p, d, e, loops)
+    }
+}
+
+/// The names a pattern makes out of a value.
+fn Walk.names(mut w: Walk, p: tree.Program, d: tree.Def, pat: u32, value: u32, loops: u32) {
+    if d.pats[pat.to_u64()].node is .Tuple { items } && d.exprs[value.to_u64()].node is .Tuple { items: values } && items.len() == values.len() {
+        for i in 0..items.len() { w.names(p, d, items[i], values[i], loops) }
+        return
+    }
+    let slots: Vec<u32> = []
+    bound_by(d, pat, mut slots)
+    let lent = from_place(p, d, value)
+    let asked = copied(p, d, value)
+    let line = d.exprs[value.to_u64()].line
+    for s in slots { w.birth(s, loops, lent, asked, line) }
+}
+
+/// Whether a value is a place that still belongs to something else.
+fn from_place(p: tree.Program, d: tree.Def, e: u32) -> bool {
+    let x = d.exprs[e.to_u64()]
+    match x.node {
+        .Local { .. } | .Field { .. } | .Item { .. } => !(x.how is .Move) || root_of(d, e) is .Some(_) && !(x.node is .Local { .. })
+        .If { yes, no, .. } => from_place(p, d, yes) || from_place(p, d, no)
+        .Block { tail: .Some(t), .. } => from_place(p, d, t)
+        .IfNone { value, other } | .Or { value, other } => from_place(p, d, value) || from_place(p, d, other)
+        .Pass { value } => from_place(p, d, value)
+        _ => still_held(p, d, e)
+    }
+}
+
+/// The same for a value that no place names: a constant, or what a function answers a view of.
+fn still_held(p: tree.Program, d: tree.Def, e: u32) -> bool {
+    let x = d.exprs[e.to_u64()]
+    match x.node {
+        .Local { .. } | .Field { .. } | .Item { .. } => !(x.how is .Move | .View | .Mut)
+        .Ref { def } => p.defs[def.to_u64()].item is .Const { .. }
+        .Call { callee, .. } => match callee {
+            .Def { def } => swap_lends(p.defs[def.to_u64()].name) || p.defs[def.to_u64()].item is .Fn { func } && func.lends
+            .Builtin { name, .. } => swap_lends(name)
+            .Service { service, op } => p.defs[service.to_u64()].item is .Service { ops, .. } && op.to_u64() < ops.len() && ops[op.to_u64()].lends
+            _ => false
+        }
+        _ => { for i in givers(x.node) { if still_held(p, d, i) { return true } }; false }
+    }
+}
+
+/// Whether a function does more than change what it is lent.
+fn says_more(p: tree.Program, callee: tree.Callee) -> bool {
+    match callee {
+        .Def { def } => p.defs[def.to_u64()].item is .Fn { func } && (func.needs.len() > 0 || func.fails.len() > 0 || func.forwards)
+        .Service { .. } | .Local { .. } => true
+        _ => false
+    }
+}
+
+/// Whether a value is a written `.clone()` of a place.
+fn copied(p: tree.Program, d: tree.Def, e: u32) -> bool {
+    if d.exprs[e.to_u64()].how is .Copy { return true }
+    match d.exprs[e.to_u64()].node {
+        .Call { callee: .Def { def }, .. } => p.defs[def.to_u64()].label == "clone" || p.defs[def.to_u64()].label == "to_vec" || p.defs[def.to_u64()].label == "to_owned"
+        .Call { callee: .Builtin { name, .. }, .. } => name.ends_with("clone") || name.ends_with("to_vec")
+        .Call { callee: .Method { .. }, args, .. } => args.len() == 1
+        _ => false
+    }
+}
+
+fn Walk.go(mut w: Walk, p: tree.Program, d: tree.Def, e: u32, loops: u32) {
+    let x = d.exprs[e.to_u64()]
+    match x.node {
+        .Local { slot } => w.note(slot, loops, .Given)
+        .Field { base, .. } => w.part(p, d, base, loops)
+        .Item { base, index } => { w.part(p, d, base, loops); w.go(p, d, index, loops) }
+        .Slice { base, start, end } => { w.part(p, d, base, loops); w.go(p, d, start, loops); w.go(p, d, end, loops) }
+        .Assign { place, value } => {
+            w.go(p, d, value, loops)
+            if d.exprs[place.to_u64()].node is .Local { .. } { return }
+            w.path(p, d, place, loops)
+            if root_of(d, place) is .Some(slot) { w.note(slot, loops, .Changed) }
+        }
+        .Call { callee, args, .. } => {
+            for a in args {
+                match a.mode {
+                    .View => if d.exprs[a.value.to_u64()].node is .Local { slot } { w.note(slot, loops, .Lent) } else { w.go(p, d, a.value, loops) }
+                    .Mut => w.path(p, d, a.value, loops)
+                    .Move => w.go(p, d, a.value, loops)
+                }
+            }
+            // A call that answers, fails, asks for a service or changes something else has used it.
+            let muts = 0u32
+            for a in args { if a.mode is .Mut { muts += 1 } }
+            let quiet = p.types[x.ty.to_u64()] is .Unit | .Never && muts == 1 && !says_more(p, callee)
+            for a in args { if a.mode is .Mut { if root_of(d, a.value) is .Some(slot) { w.note(slot, loops, if quiet { .Changed } else { .ChangedAndAsked }) } } }
+        }
+        .Let { slot, value, body } => {
+            w.go(p, d, value, loops)
+            w.birth(slot, loops, from_place(p, d, value), copied(p, d, value), d.exprs[value.to_u64()].line)
+            w.go(p, d, body, loops)
+        }
+        .LetPat { pat, value, other, body } => {
+            w.go(p, d, value, loops)
+            if other is .Some(o) { w.go(p, d, o, loops) }
+            w.names(p, d, pat, value, loops)
+            w.go(p, d, body, loops)
+        }
+        .For { source, pat, body, other } => {
+            match source {
+                .Range { start, end } => { w.go(p, d, start, loops); w.go(p, d, end, loops) }
+                .Each { mode, list } => {
+                    if mode is .Mut { w.path(p, d, list, loops) } else { w.part(p, d, list, loops); w.names(p, d, pat, list, loops + 1) }
+                    w.go(p, d, body, loops + 1)
+                    if mode is .Mut { if root_of(d, list) is .Some(slot) { w.note(slot, loops, .Changed) } }
+                    if other is .Some(o) { w.go(p, d, o, loops) }
+                    return
+                }
+                .Pull { from, .. } => w.go(p, d, from, loops)
+            }
+            w.go(p, d, body, loops + 1)
+            if other is .Some(o) { w.go(p, d, o, loops) }
+        }
+        .Is { value, pat } => { w.go(p, d, value, loops); w.names(p, d, pat, value, loops) }
+        .Match { on, arms } => {
+            w.go(p, d, on, loops)
+            for a in arms { w.names(p, d, a.pat, on, loops); if a.guard is .Some(g) { w.go(p, d, g, loops) }; w.go(p, d, a.body, loops) }
+        }
+        .Loop { inits, body, .. } => { for i in inits { w.go(p, d, i, loops) }; w.go(p, d, body, loops + 1) }
+        .Closure { body, .. } => w.go(p, d, body, loops + 1)
+        _ => { for i in parts(x.node) { w.go(p, d, i, loops) } }
+    }
+}
+
+/// One line for each such name: `LOST: market.pick_up line 12: `k``. `LOST` and `UNUSED`: nobody looks at it again. `ONLY LOOKED AT`:
+/// only parts of it are read after the change. The library is left out.
+pub fn Shop.lost(mut s: Shop, p: tree.Program) -> Vec<str> {
+    let out: Vec<str> = []
+    let changed = 0u32
+    for d in p.defs {
+        if d.name.starts_with("std.") { continue }
+        let funcs: Vec<tree.Func> = match d.item { .Fn { func } => [func.clone()], .Layer { ops, .. } => ops.clone(), .Impl { ops, .. } => ops.clone(), _ => [] }
+        for f in funcs {
+            let .Some(root) = f.root else { continue }
+            let w = Walk {}
+            w.go(p, d, root, 0)
+            for b in w.born {
+                let last: Option<Deed> = .None
+                let deep = false
+                for x in w.deeds { if x.slot == b.slot && x.did is .Changed | .ChangedAndAsked { last = .Some(x); if x.loops > b.loops { deep = true } } }
+                let .Some(end) = last else { continue }
+                if s.comes_back(p, d.locals[b.slot.to_u64()].ty) { continue }
+                changed += 1
+                let looks = 0u32
+                let given = false
+                for x in w.deeds {
+                    if x.slot != b.slot { continue }
+                    if x.when <= end.when && !(deep && x.loops > b.loops) { continue }
+                    match x.did { .Given => { given = true }, .PartRead | .Lent => { looks += 1 }, _ => {} }
+                }
+                if given { continue }
+                if end.did is .ChangedAndAsked { looks += 1 }
+                if b.line == 0 { continue }
+                let kind = if looks == 0 { if b.lent || b.asked { "LOST" } else { "UNUSED" } } else if b.lent && !b.asked { "ONLY LOOKED AT" } else { "" }
+                if kind.is_empty() { continue }
+                out.push("$kind: ${d.name} line ${b.line}: `${d.locals[b.slot.to_u64()].name}`")
+            }
+        }
+    }
+    out.push("$changed names changed in place")
+    out
+}

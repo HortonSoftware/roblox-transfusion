@@ -1,0 +1,35 @@
+/// Changes that go nowhere, because a second name for something is a copy of it. `print.exe TREE --lost` has to name every function
+/// here that starts with `lost`, and with `seen`, which only looks at its copy; and none that starts with `kept`.
+namespace lost
+
+@derive(Copy)
+pub struct Spot { x: i32 = 0, y: i32 = 0 }
+pub struct Enemy { hp: i32 = 10, spot: Spot = Spot {}, tags: Vec<u32> = [] }
+pub struct World { hero: Enemy = Enemy {}, list: Vec<Enemy> = [Enemy {}, Enemy {}], boss: Option<Enemy> = .Some(Enemy {}) }
+
+fn Enemy.hurt(mut e: Enemy) { e.hp -= 1 }
+
+fn lost_field(mut w: World) { let e = w.hero; e.hp -= 1 }
+fn lost_place(mut w: World) { let e = w.list[0]; e.hurt() }
+fn lost_small(mut w: World) { let s = w.hero.spot; s.x += 1 }
+fn lost_in_a_loop(mut w: World) { for i in 0..w.list.len() { let e = w.list[i]; e.hp -= 1 } }
+fn lost_payload(mut w: World) { let .Some(b) = w.boss else { return }; b.hp -= 1 }
+fn lost_either(mut w: World) { let e = if w.hero.hp > 0 { w.hero } else { w.list[0] }; e.hp -= 1 }
+fn lost_whole(mut w: World) { let v = w; v.hero.hp -= 1 }
+fn lost_clone(mut w: World) { let e = w.list[0].clone(); e.hp -= 1 }
+
+fn seen_field(w: World) -> i32 { let e = w.hero; e.hp -= 1; e.hp }
+fn seen_name(e: Enemy) -> i32 { let c = e; c.hp -= 1; c.hp }
+
+fn kept_in_place(mut w: World) { w.hero.hp -= 1; w.list[0].hurt(); for e in mut w.list { e.hp -= 1 } }
+fn kept_put_back(mut w: World) { let s = w.hero.spot; s.x += 1; w.hero.spot = s }
+fn kept_answered(w: World) -> Spot { let s = w.hero.spot; s.x += 1; s }
+fn kept_counted(w: World) -> i32 { let n = 0; for e in w.list { if e.hp > 0 { n += 1 } }; n }
+fn kept_clone(w: World) -> i32 { let e = w.hero.clone(); e.hp -= 1; e.hp }
+
+pub fn all() -> i32 {
+    let w = World {}
+    lost_field(mut w); lost_place(mut w); lost_small(mut w); lost_in_a_loop(mut w); lost_payload(mut w); lost_either(mut w); lost_whole(mut w); lost_clone(mut w)
+    kept_in_place(mut w); kept_put_back(mut w)
+    seen_field(w) + seen_name(w.hero) + kept_answered(w).x + kept_counted(w) + kept_clone(w)
+}

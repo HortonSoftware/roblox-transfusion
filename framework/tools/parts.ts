@@ -45,9 +45,9 @@ export function workspace_of(name: string, cache: string, from = root) {
 }
 
 /// Blood to Luau by the compiler of this repo: everything that the functions `roots` reach, one file for each page of Blood, in `out`.
-/// Beside them stands names.luau, every printed function by its Blood name: the tests are played through it.
-export async function to_luau(project: string, out: string, roots: string[]): Promise<{ ok: boolean; said: string }> {
-  const r = await run(["bun", `${root}/compiler/blood2luau.ts`, project, out, "--names", ...roots], root)
+/// Beside them stands names.luau, every printed function by its Blood name: the tests are played through it. `tree` gets the typed tree.
+export async function to_luau(project: string, out: string, tree: string, roots: string[]): Promise<{ ok: boolean; said: string }> {
+  const r = await run(["bun", `${root}/compiler/blood2luau.ts`, project, out, "--names", "--tree", tree, ...roots], root)
   return { ok: r.ok, said: r.out }
 }
 
