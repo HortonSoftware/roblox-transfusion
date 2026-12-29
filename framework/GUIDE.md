@@ -182,7 +182,7 @@ A test plays like a person, by the names in the place.
 
 **While you work:** `bun blood.ts quick gym "words"` plays the tests with these words in their name, two to seven seconds after an edit. It plays them as Blood itself. `test` plays the Luau that Roblox gets: it takes ten to twenty seconds for one, and it explains a failed line as above.
 
-**Before you hand in:** `bun blood.ts test gym` without words plays everything and ends with what no test has seen: an ask nobody got, a refusal nobody heard, a rule that never changed anything, a beat no scene came to. `bun blood.ts diff gym OLD` plays every test on the old and the new version and says where they first go another way, and why. "exactly as before" is what a clean-up must say.
+**Before you hand in:** `bun blood.ts test gym` without words plays everything and ends with what no test has seen: an ask nobody got, a refusal nobody heard, a rule that never changed anything, a beat no scene came to. `bun blood.ts diff gym ../old` plays every test on the old version, a folder that `git worktree add --detach ../old` makes of the last commit, and on the new one, and says where they first go another way, and why. "exactly as before" is what a clean-up must say.
 
 ## Into Roblox
 

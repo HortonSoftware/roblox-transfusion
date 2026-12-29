@@ -20,6 +20,7 @@ const have = async (need: () => Promise<void>) => { try { await need() } catch (
 if (what === "new") { await have(need_tools); const why = (await import("./new")).make(name); if (why) console.error(why); process.exit(why ? 2 : 0) }
 const itself = name === "framework" && ["check", "quick"].includes(what)
 if (!KNOWN.includes(what) || !(games().includes(name) || itself)) { console.error(`bun blood.ts new|${KNOWN.join("|")} GAME\nthe games are: ${games().join(", ")}`); process.exit(2) }
+if (what === "diff" && (!words || !existsSync(`${full(words)}/games/${name}`))) { console.error(`bun blood.ts diff ${name} OLD\nOLD is a folder with the old version of this repo; \`git worktree add --detach ../old\` makes one of the last commit`); process.exit(2) }
 const cache = `${root}/.cache/games/${name}`, at = itself ? "framework/place" : `games/${name}`, game = `${root}/${at}`
 const env = env_for(cache), run = (cmd: string[], cwd = root, with_env = env) => start(cmd, cwd, with_env)
 const from = performance.now(), done = (code: number): never => { console.log(`(${((performance.now() - from) / 1000).toFixed(1)} s)`); process.exit(code) }

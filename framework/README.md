@@ -11,7 +11,7 @@ A game is a Roblox place and a few Blood files. How to write one: `GUIDE.md`. Fr
 | `bun blood.ts list gym` | what every function is, and what it changes |
 | `bun blood.ts fields gym` | what every kind of thing has, and what it costs to send |
 | `bun blood.ts release gym` | writes down what saves look like from now on |
-| `bun blood.ts diff gym OLD` | plays all tests on two versions and says where they first go another way |
+| `bun blood.ts diff gym ../old` | plays all tests on two versions and says where they first go another way. The old one is a folder: `git worktree add --detach ../old` makes it of the last commit |
 | `bun blood.ts build gym` | writes `games/gym/.out`, a project that gate delivers into Studio |
 
 | Folder | What it is |
