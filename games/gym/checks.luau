@@ -127,11 +127,8 @@ function Do.mission()
 		p.Parent = workspace
 		p:AddTag("Spot")
 	end
-	local shots, mission, scene = Instance.new("Folder"), Instance.new("Configuration"), Instance.new("Configuration")
-	shots.Name = "Shots"
-	shots:SetAttribute("Harbour", CFrame.lookAt(at + Vector3.new(30, 14, 30), at))
-	shots:SetAttribute("Eye", CFrame.lookAt(at + Vector3.new(0, 10, -60), at))
-	shots.Parent = workspace
+	local mission, scene = Instance.new("Configuration"), Instance.new("Configuration")
+	workspace.Shots:SetAttribute("Harbour", CFrame.lookAt(at + Vector3.new(30, 14, 30), at))
 	mission.Name, scene.Name, scene.Parent = "Mission", "Harbour", mission
 	mission:AddTag("Mission")
 	scene:AddTag("Scene")
@@ -169,6 +166,19 @@ local function play()
 	local function flat(v) return Vector3.new(v.X, 0, v.Z) end
 	local function speed(tag) return flat(one(tag).PrimaryPart.AssemblyLinearVelocity).Magnitude end
 	local function n(v) return string.format("%.1f", v) end
+	local function button(name)
+		for _, d in me.PlayerGui.Hud:GetDescendants() do if d:IsA("GuiButton") and d:GetAttribute("Asks") == name then return d end end
+		return nil
+	end
+	local function hears(line, seconds)
+		local radio = me.PlayerGui.Hud.Radio
+		must(until_true(function() return radio.Text == line end, seconds), `the radio says "{radio.Text}" and not "{line}"`)
+	end
+	--- In a film.
+	local function camera_at(shot)
+		local to = workspace.Shots:GetAttribute(shot).Position
+		must(until_true(function() return (workspace.CurrentCamera.CFrame.Position - to).Magnitude < 0.1 end, 5), `the camera does not stand at "{shot}"`)
+	end
 	--- Goes to a thing, looks at its prompt and presses it.
 	local function use(thing, away)
 		local prompt, camera = thing:FindFirstChildWhichIsA("ProximityPrompt", true), workspace.CurrentCamera
@@ -504,18 +514,29 @@ local function play()
 		must(me:GetAttribute("Credits") == 270, `they have {me:GetAttribute("Credits")} credits`)
 		return shelf
 	end, 80)
+	check("the briefing: a film, a question, an answer", function()
+		local desk, camera = one("Desk"), workspace.CurrentCamera
+		local air = desk:FindFirstChild("Air", true)
+		must(air.Text == "", `above the desk stands "{air.Text}" before it begins`)
+		must(not button("Skip").Visible and not button("StandBridge").Visible, "there are buttons for a film and a vote before there is one")
+		must(use(desk, desk.PrimaryPart.CFrame:VectorToWorldSpace(Vector3.new(0, 0, 5))), "the prompt was not triggered")
+		hears("Pilots, this is your hangar.", 3)
+		camera_at("Hall")
+		must(until_true(function() return air.Text == "ON AIR" end, 1), `above the desk stands "{air.Text}"`)
+		hears("That one is for practice. Tonight a bigger one comes.", 5)
+		camera_at("Eye")
+		must(button("Skip").Visible, "there is no button to skip the film")
+		hears("Bridge or docks? Where do we stand?", 5)
+		must(until_true(function() return camera.CameraType == Enum.CameraType.Custom end, 1), "the camera does not come back to them")
+		must(until_true(function() return button("StandBridge").Visible and button("StandDocks").Visible and not button("Skip").Visible end, 2), "there are no buttons to vote with")
+		Blood.Ask:FireServer("StandDocks")
+		-- With two players the other one does not vote, and the time runs out.
+		hears("The docks, then. There is room to fight.", 16)
+		must(until_true(function() return air.Text == "" end, 7), "it does not end")
+	end, 45)
 	check("the second mission: a film, a vote, two chapters, the reward", function()
 		if #Players:GetPlayers() > 1 then return "left out, it is played by one" end
 		local hud, camera, had, from = me.PlayerGui.Hud, workspace.CurrentCamera, me:GetAttribute("Credits"), os.clock()
-		local function button(name)
-			for _, d in hud:GetDescendants() do if d:IsA("GuiButton") and d:GetAttribute("Asks") == name then return d end end
-			return nil
-		end
-		local function hears(line, seconds) must(until_true(function() return hud.Radio.Text == line end, seconds), `the radio says "{hud.Radio.Text}" and not "{line}"`) end
-		local function stands_at(shot)
-			local to = workspace.Shots:GetAttribute(shot).Position
-			must(until_true(function() return (camera.CFrame.Position - to).Magnitude < 0.1 end, 5), `the camera does not stand at "{shot}"`)
-		end
 		--- Beside the kaiju, with a blow whenever one is ready, until it is so.
 		local function fight(so, seconds)
 			return until_true(function()
@@ -527,14 +548,13 @@ local function play()
 				return nil
 			end, seconds)
 		end
-		must(not button("Skip").Visible and not button("StandBridge").Visible, "there are buttons for a film and a vote before there is one")
 		ask("mission")
 		must(use(one("Mech"), Vector3.new(6, 0, 0)), "the prompt was not triggered")
 		hears("Harbour control to all pilots: radar is dead.", 8)
-		stands_at("Harbour")
+		camera_at("Harbour")
 		hears("Something is standing in the water.", 5)
 		must(button("Skip").Visible, "there is no button to skip it")
-		stands_at("Eye")
+		camera_at("Eye")
 		Blood.Ask:FireServer("Skip")
 		hears("Bridge or docks? Where do we stand?", 1)
 		must(until_true(function() return camera.CameraType == Enum.CameraType.Custom end, 1), "the camera does not come back to them")

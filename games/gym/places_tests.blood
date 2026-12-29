@@ -106,6 +106,17 @@ Workspace :AuthorityMode="Server"
       Face SurfaceGui
         Sign TextLabel :Text="Power fists hit twice as hard. With Coolant you boost every 2 seconds."
     Terminal Model #Terminal @-100,3,-30
+  BriefingSpot Model #Exhibit @38,3,-22 Reach=30 Wait=5
+    Board Part
+      Face SurfaceGui
+        Sign TextLabel :Text="A film, a question to everybody, and an answer."
+    Desk Model #Desk @38,3,-22
+      Air TextLabel
+      Prompt ProximityPrompt :ActionText="Begin" Asks="Begin"
+    Briefing Configuration #Scene
+  Shots Folder
+    Hall Part @-38,27,44
+    Eye Part @8,9,-52
 """
 
 const SHARED: str = """

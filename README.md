@@ -26,7 +26,7 @@ and the count is there again on the next server.
 
 | | |
 |---|---|
-| Play the gym | open the place "Blood Proof" in Studio and press Play: a mech, a training kaiju, a hangar door, a shop |
+| Play the gym | open the place "Blood Proof" in Studio and press Play: a mech, a training kaiju, a hangar door, a shop, a briefing |
 | Change something | `games/gym/mech.blood`, then `bun blood.ts quick gym "mech"` plays the tests with that word, seconds later |
 | See it in Roblox | `bun blood.ts build gym`, then gate (`framework/GUIDE.md`, "Into Roblox") |
 | Begin a game of your own | `bun blood.ts new harbour` |

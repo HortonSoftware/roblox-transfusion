@@ -146,7 +146,7 @@ One function from top to bottom. It runs from its top in every step. What is beh
 - `s.wait("a while", 2.0)?` lets time pass. `s.both({ mut s => try cut(mut s) }, { mut s => try hold(mut s) })?` plays two strands beside each other and goes on when both are over. A part of a scene is a plain `fn part(mut s: Story<World>, ..) fails { Later }`, called with `part(mut s)?`.
 - What a beat does is a plain helper on the world: `fn World.begin(mut w: World, step: Step) { w.crawlers.home(); .. }`.
 - In the place a scene is a line, `Convoy Configuration #Scene`. In Properties `Waits` says at which beat it stands. Type a chapter into `Chapter` and it begins there; type a beat into `Hurry` and it plays on to it without waiting.
-- `s.choose` asks everybody who is here. When only some may answer: an ask for each answer that refuses the others, a field on the pilot for what they said, and a beat that waits with `s.within`. An ask that only a scene offers cannot be tried in the gym; name it in `wild_tests.blood` beside `Skip`.
+- `s.choose` asks everybody who is here. When only some may answer: an ask for each answer that refuses the others, a field on the pilot for what they said, and a beat that waits with `s.within`. A small scene to begin with is `games/gym/briefing.blood`: a film for who stands at the desk, a question to everybody, an answer, and from the beginning again.
 - What outlives an evening is a field in `Kept` that a beat writes: which film one has seen, which chapter one has reached.
 - A second scene runs beside it on its own clock.
 

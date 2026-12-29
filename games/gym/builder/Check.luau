@@ -14,6 +14,7 @@ local FREE = {
 	{ "the way through the door", Vector3.new(89, 0.1, -46), Vector3.new(111, 13.4, -12) },
 	{ "the place of the kaiju", Vector3.new(-12, 0.1, -92), Vector3.new(12, 16, -48) },
 	{ "the place in front of the terminal", Vector3.new(-106, 0.1, -28), Vector3.new(-94, 8, -10) },
+	{ "the place in front of the desk", Vector3.new(34, 0.1, -20.5), Vector3.new(38, 8, -17) },
 	{ "the place where one comes in", Vector3.new(13, 0.5, -1), Vector3.new(27, 10, 13) },
 }
 
@@ -93,7 +94,7 @@ end
 -- ---------------------------------------------------------------- how it hangs together
 
 local function things(problems)
-	for _, tag in { "Mech", "Kaiju", "Door", "Terminal", "Exhibit" } do
+	for _, tag in { "Mech", "Kaiju", "Door", "Terminal", "Desk", "Exhibit" } do
 		for _, model in CollectionService:GetTagged(tag) do
 			local path, root = model:GetFullName(), model.PrimaryPart
 			if not root or root.Name ~= "Root" then

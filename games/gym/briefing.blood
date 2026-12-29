@@ -1,0 +1,35 @@
+//! A scene to try in the gym: a film, a question to everybody, and an answer. The second mission begins in the same way.
+
+/// Where a briefing is begun.
+@derive(Thing)
+pub struct Desk { body: Body, on: bool, air: TextLabel }
+
+namespace briefing
+
+/// Begin.
+pub fn begin(by: Pilot, mut desk: Desk) fails { No } {
+    if desk.on { fail because("It has begun") }
+    desk.on = true
+}
+
+/// The words above it, for as long as it runs.
+pub fn on_air(mut desk: Desk, _: Step) { desk.air.text = if desk.on { "ON AIR" } else { "" } }
+
+/// The film is for those who stand at the desk, the question for everybody.
+pub fn briefing(mut s: Story<World>) fails { Later } {
+    s.until("somebody begins it") { w => w.desks.any { d => d.on } }?
+    let crew = s.note("who stands there") { w => [p.who for p in w.pilots.all() if w.desks.any({ d => d.body.near(p.body.at, 25.0) })] }
+    s.film(crew) { mut s =>
+        s.look("Hall")
+        s.say("Pilots, this is your hangar.", 3.5)?
+        s.look("Eye")
+        s.say("That one is for practice. Tonight a bigger one comes.", 3.5)?
+    }?
+    let stand: Stand = s.choose("Bridge or docks? Where do we stand?", 15.0)?
+    s.say(match stand {
+        .Bridge => "The bridge, then. It has to come past us."
+        .Docks => "The docks, then. There is room to fight."
+    }, 5.0)?
+    s.once("it is over") { mut w => w.desks.each { mut d => d.on = false } }
+    s.again()?
+}

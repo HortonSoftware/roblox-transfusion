@@ -122,6 +122,28 @@ test "an exhibit puts back what was left behind" {
     assert s.spot("Mech") == Vector3.new(0.0, 3.0, -20.0)
 }
 
+test "the briefing: a film for who stands there, a question to all, and an answer" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ada = s.join("Ada"); let ben = s.join("Ben"); s.run(0.5)
+    let _ = s.walk(ada, s.spot("Desk").add(Vector3.new(0.0, 0.0, 6.0)))
+    assert s.use(ada, "Desk") == ""
+    s.run(0.5)
+    assert s.sees(ada) == "Hall" && s.sees(ben) == "" && s.reads(ben, "Radio") == "Pilots, this is your hangar."
+    assert s.text("Desk", "Air:Text") == "ON AIR" && s.use(ada, "Desk") == "It has begun"
+    assert s.run_until(5.0) { s => s.sees(ada) == "Eye" }
+    assert s.click(ben, "Skip") == "Nothing to skip" && s.click(ada, "Skip") == ""
+    s.run(0.5)
+    assert s.sees(ada) == "" && s.reads(ada, "Radio") == "Bridge or docks? Where do we stand?"
+    assert s.click(ada, "ToDocks") == "" && s.click(ben, "ToDocks") == ""
+    s.run(0.5)
+    assert s.reads(ben, "Radio") == "The docks, then. There is room to fight."
+    s.run(6.0)
+    assert s.text("Desk", "Air:Text") == ""
+    // Once more, and nobody answers: it is the first one in the list.
+    assert s.use(ada, "Desk") == ""
+    assert s.run_until(30.0) { s => s.reads(ada, "Radio") == "The bridge, then. It has to come past us." }
+}
+
 test "a stand is put back by who asks at its board, but not while somebody drives" {
     let s = Stage.open<World>(gym(), Net.good(), 1)
     let ada = s.join("Ada"); let ben = s.join("Ben"); s.run(0.5)

@@ -1,9 +1,9 @@
--- Builds the gym: a hangar with a mech, a training kaiju, a hangar door and a terminal. Run it in Edit:
+-- Builds the gym: a hangar with a mech, a training kaiju, a hangar door, a terminal and a briefing. Run it in Edit:
 --     local copy = path.to.builder:Clone(); local said = require(copy).build(); copy:Destroy(); return said
 -- (a clone, because `require` remembers what it read before). It takes away what it made before and makes it all again,
 -- the same every time. It touches only the names in MADE.
 --
--- Look: colours and materials. Parts: the helpers. Hall: the building. Mech, Kaiju, Door, Terminal: the things.
+-- Look: colours and materials. Parts: the helpers. Hall: the building. Mech, Kaiju, Door, Terminal, Desk: the things.
 -- Stands: where the things stand, with their boards. Gym: what the game asks for. Check: what is wrong with the result.
 local Looks = require(script.Look)
 local Parts = require(script.Parts)
@@ -13,7 +13,7 @@ local check = require(script.Check)
 local L = Looks.Look
 
 -- Everything the builder makes, by its name in Workspace. Each of them is a unit for gate.
-local MADE = { "Spawn", "WallNorth", "WallSouth", "Hall", "MechSpot", "DoorSpot", "ShopSpot" }
+local MADE = { "Spawn", "WallNorth", "WallSouth", "Hall", "MechSpot", "DoorSpot", "ShopSpot", "BriefingSpot", "Shots" }
 
 -- Where one comes in, and what one looks at then: the mech on the left, the kaiju to the right of it.
 local SPAWN, SEES = Vector3.new(20, 0, 6), Vector3.new(0, 0, -39)
@@ -33,6 +33,18 @@ local function spawn()
 	end
 end
 
+-- What the film of the briefing looks from, and at.
+local SHOTS = {
+	{ "Hall", Vector3.new(-38, 27, 44), Vector3.new(6, 2, -50) },
+	{ "Eye", Vector3.new(8, 9, -52), Vector3.new(1, 10.8, -61.5) },
+}
+local function shots()
+	local kit = Parts.kit(Parts.make("Folder", "Shots", workspace))
+	for _, shot in SHOTS do
+		kit:put("Part", shot[1], L.unseen, Vector3.one, CFrame.lookAt(shot[2], shot[3]))
+	end
+end
+
 local builder = {}
 
 function builder.build(): { made: number, problems: { string } }
@@ -46,6 +58,7 @@ function builder.build(): { made: number, problems: { string } }
 	buildHall(workspace)
 	spawn()
 	buildStands()
+	shots()
 	local roots, made = {}, 0
 	for _, name in MADE do
 		local root = workspace:FindFirstChild(name)

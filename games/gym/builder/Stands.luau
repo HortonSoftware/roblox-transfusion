@@ -1,10 +1,11 @@
--- The three stands: what one can try, and beside it a board that says which keys there are.
+-- The four stands: what one can try, and beside it a board that says which keys there are.
 local Looks = require(script.Parent.Look)
 local Parts = require(script.Parent.Parts)
 local buildMech = require(script.Parent.Mech)
 local buildKaiju = require(script.Parent.Kaiju)
 local buildDoor = require(script.Parent.Door)
 local buildTerminal = require(script.Parent.Terminal)
+local buildDesk = require(script.Parent.Desk)
 local L, Ink = Looks.Look, Looks.Ink
 local V = Vector3.new
 local Y, Z = Vector3.yAxis, Vector3.zAxis
@@ -12,6 +13,7 @@ local Y, Z = Vector3.yAxis, Vector3.zAxis
 local MECH, KAIJU = V(0, 3, -20), V(0, 3, -70)
 local KAIJU_FACES = Z -- at the mech and at who comes in; the game turns it as soon as it walks
 local DOOR, SHOP = V(100, 3, -30), V(-100, 3, -30)
+local DESK, DESK_FACES = V(38, 3, -22), V(-0.6, 0, 0.8) -- at who comes in
 local WIDE, HIGH = 12.4, 6.6 -- a board; its letters are read from 25 studs
 local STILL = { CanCollide = false, CanQuery = false, CastShadow = false }
 
@@ -99,4 +101,9 @@ return function()
 	local shopSpot = stand("ShopSpot", SHOP, 30)
 	board(shopSpot, "SUPPLY", "Power fists hit twice as hard. With Coolant you boost every 2 seconds.", V(SHOP.X - 14, 7.4, SHOP.Z - 7), Z, false)
 	buildTerminal(shopSpot, SHOP)
+
+	local briefingSpot = stand("BriefingSpot", DESK, 30)
+	local desk = buildDesk(briefingSpot, DESK, DESK_FACES)
+	board(briefingSpot, "BRIEFING", "A film, a question to everybody, and an answer.", desk * V(-7, 6.6, -5), DESK_FACES, true)
+	Parts.make("Configuration", "Briefing", briefingSpot):AddTag("Scene")
 end

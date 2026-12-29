@@ -12,9 +12,8 @@ test "a changed client among them breaks none either" (seed: u64) {
     s.wild(20.0, true)
 }
 
-/// The vote and the film belong to the story, which has a place of its own.
 test "whatever the game lets a player do can be tried in the gym" {
-    let left = [ask.clone() for ask in Game.asks<World>() if !ask.starts_with("Stand") && ask != "Skip"]
+    let left = Game.asks<World>()
     // The dice can miss something in one minute. What three games miss is missing.
     for seed in 1u64..4u64 {
         let s = Stage.open<World>(gym(), Net.good(), seed)
