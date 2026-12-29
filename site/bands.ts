@@ -3,8 +3,8 @@
 
 export const SITE = {
   base: "roblox-transfusion",
-  origin: "https://stephenshorton.github.io",
-  repo: "https://github.com/StephenSHorton/roblox-transfusion",
+  origin: "https://hortonsoftware.github.io",
+  repo: "https://github.com/HortonSoftware/roblox-transfusion",
 }
 
 /// One WebAssembly file each. All public names of a Blood workspace are one list, so two games cannot stand in one of them:

@@ -1,6 +1,6 @@
 # The page
 
-<https://stephenshorton.github.io/roblox-transfusion/>, written in Blood with blood-web. Every exhibit is an island of WebAssembly, and
+<https://hortonsoftware.github.io/roblox-transfusion/>, written in Blood with blood-web. Every exhibit is an island of WebAssembly, and
 in most of them the gym really runs: the same `games/gym/*.blood`, in the pretend Roblox that also plays the tests. `docs/` is what
 this folder builds, and GitHub serves it as it is.
 

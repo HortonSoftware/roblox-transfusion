@@ -19,7 +19,7 @@ pub struct HeroState {
     shown: bool
 }
 
-priv const HERO_REPO: str = "https://github.com/StephenSHorton/roblox-transfusion"
+priv const HERO_REPO: str = "https://github.com/HortonSoftware/roblox-transfusion"
 /// Requests of this island. 1 and 2 belong to the sheet.
 priv const HERO_READ: u32 = 10
 priv const HERO_QUIET: u32 = 12
@@ -56,7 +56,7 @@ priv fn hero_stamp(mut v: web.View<HeroMsg>, word: str, to: str) { v.a(to) { v =
 priv fn hero_command(at: u32) -> str { if at == 0 { "Set up $HERO_REPO and read its guide." } else { "git clone $HERO_REPO\ncd roblox-transfusion\nblood run -- new harbour" } }
 
 /// The address of the repository. A narrow screen breaks it behind a slash.
-priv fn hero_address(mut v: web.View<HeroMsg>) { v.span { v => v.class("url"); v.text("https://github.com/"); v.wbr(); v.text("StephenSHorton/"); v.wbr(); v.text("roblox-transfusion") } }
+priv fn hero_address(mut v: web.View<HeroMsg>) { v.span { v => v.class("url"); v.text("https://github.com/"); v.wbr(); v.text("HortonSoftware/"); v.wbr(); v.text("roblox-transfusion") } }
 
 /// The whole box is the key that copies.
 priv fn hero_box(mut v: web.View<HeroMsg>, at: u32) {
