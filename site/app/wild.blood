@@ -356,4 +356,6 @@ priv fn WildState.print(mut s: WildState, dt: f32) {
         s.sheet.ink.tint(.Paper)
     }
     s.cast.beams(mut s.sheet.ink, l)
+    // Here a ring can hurt three mechs in one second. Nothing may flash that often: it can give somebody a fit.
+    s.sheet.ink.flash(press.V3 {}, 1.0, 0.0)
 }

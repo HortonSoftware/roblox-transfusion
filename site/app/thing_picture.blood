@@ -187,26 +187,32 @@ priv fn thing_mech(mut s: ThingState, name: str, ago: f32, dt: f32) -> press.V3 
     mark
 }
 
-/// Flames of red cubes: tongues all around it, wide at the foot, that lick up, grow thin and go out.
+/// Flames of red light all around it: tongues that lick up and bend, and sparks over them. Called when all is put.
 priv fn thing_fire(mut s: ThingState, at: press.V3, wide: f32, tall: f32, ago: f32) {
     let k = smooth(ago / 1.4) * (1.0 - smooth((ago - 4.5) / 0.5))
     if k <= 0.0 { return }
-    let cubes: Vec<press.Block> = []
-    for i in 0u32..210u32 {
+    for i in 0u32..15 {
         let n = i.to_f32()
-        let (one, two) = (std.f32.fract(n * 0.754_9), std.f32.fract(n * 0.569_8))
-        let up = std.f32.fract(ago * (0.65 + 0.5 * one) + n * 0.618)
-        // Eleven tongues, each as high as it likes at this moment.
-        let tongue = i % 11
-        let high = tall * k * (0.45 + 0.3 * one + 0.25 * std.f32.sin(ago * 5.0 + tongue.to_f32() * 2.4))
-        let a = (tongue.to_f32() + 0.5 * (two - 0.5) * (1.0 - up)) * std.f32.TAU / 11.0
-        let r = wide * (0.8 + 0.25 * two) * (1.0 - 0.42 * up * up)
-        let size = wide * 0.24 * (1.0 - up) * (0.55 + 0.45 * one) * (0.4 + 0.6 * k)
-        if size < 0.02 * wide { continue }
-        let here = press.v3(r * std.f32.cos(a), 0.5 * size + up * high, r * std.f32.sin(a))
-        cubes.push(press.Block { size: press.v3(size, size, size), at: here, turn: press.Turn.spin(n + ago * 2.0), ink: .Red, shade: 0.7, glow: true })
+        let (one, two) = (std.f32.fract(n * 0.618), std.f32.fract(n * 0.755))
+        let high = tall * k * (0.4 + 0.6 * one + 0.2 * std.f32.sin(ago * 7.0 + n * 2.4))
+        let (sin, cos) = std.f32.sin_cos((n + 0.6 * two) * std.f32.TAU / 15.0)
+        // From its tip, where it is thin and dark, to its foot. The bends run up it.
+        let way: Vec<press.V3> = []
+        for j in 0u32..11 {
+            let up = 1.0 - j.to_f32() / 10.0
+            let bend = wide * 0.2 * up * std.f32.sin(ago * 8.0 - up * 6.0 + n * 1.9)
+            let r = wide * (0.72 + 0.35 * two) * (1.0 - 0.45 * up * up)
+            way.push(at.add(press.v3(cos * r - sin * bend, up * high, sin * r + cos * bend)))
+        }
+        s.sheet.ink.ribbon(way, wide * 0.26, 0.95 * k, .Red)
     }
-    s.sheet.ink.put(cubes, press.Pose { at }, false)
+    for i in 0u32..60 {
+        let n = i.to_f32()
+        let up = std.f32.fract(ago * (0.5 + 0.4 * std.f32.fract(n * 0.755)) + n * 0.618)
+        let (sin, cos) = std.f32.sin_cos(n * 2.4 + ago)
+        let here = at.add(press.v3(cos, 0.0, sin).mul(wide * (0.95 - 0.5 * up))).add(press.v3(0.0, up * tall * 1.2 * k, 0.0))
+        s.sheet.ink.spark(here.sub(press.v3(0.0, tall * 0.035, 0.0)), here, 2.0 * (1.0 - up), .Red)
+    }
 }
 
 /// The ring stands at the crag that breaks off next: at each fifth of its health it loses one.
