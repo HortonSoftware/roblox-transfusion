@@ -140,7 +140,7 @@ priv const TAIL: u64 = 17
 priv const PLATE: u64 = 23
 /// The middle of the weight at the end of its tail, and how thick the tail is where each of its stones ends.
 priv const WEIGHT: At = At { x: 0.0, y: 2.0, z: 21.4 }
-priv const THICK: [f32; 6] = [2.0, 1.7, 1.45, 1.2, 1.0, 2.0]
+priv const THICK: [f32; 6] = [2.1, 1.8, 1.5, 1.25, 1.05, 2.0]
 
 pub fn BeastMoves.see(mut m: BeastMoves, now: BeastSeen, dt: f32) {
     let dt = std.f32.clamp(dt, 0.0, 0.1)
@@ -396,7 +396,7 @@ priv fn BeastMoves.reaches(mut m: BeastMoves, i: u64, now: BeastSeen, limp: bool
     if l.air == 0.0 && !limp && to.sub(root).length() > longest(rest) { m.legs[i].from = l.at; m.legs[i].air = 0.001 }
     let (first, second) = beast_reach(rest, root, on.turn, to, if i < 2 { 2.4 } else { 1.9 })
     // The hand lies flat on the floor. On its way it hangs, and held in the air it is a fist at the end of the arm.
-    let flat = second.back().with(Turned.of_bend(Bend { nod: -0.3 * std.f32.sin(std.f32.PI * l.air), spin: l.faces - m.heading })).bend()
+    let flat = second.back().with(Turned.of_bend(Bend { nod: -0.2 * std.f32.sin(std.f32.PI * l.air), spin: l.faces - m.heading })).bend()
     m.bends[l.upper] = on.turn.back().with(first).bend()
     m.bends[l.upper + 2] = first.back().with(second).bend()
     m.bends[l.upper + 4] = Bend { nod: std.f32.lerp(flat.nod, 0.3, l.held), spin: flat.spin * (1.0 - l.held), lean: flat.lean * (1.0 - l.held) }

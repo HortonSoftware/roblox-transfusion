@@ -219,12 +219,12 @@ priv fn beast_picture(mut p: press.Print, name: str) -> bool {
         "beast-side" => alone(mut p, body, press.v3(-48.0, 9.0, 4.0), press.v3(0.0, 7.6, 4.0), 32.0)
         "beast-back" => alone(mut p, body, press.v3(-22.0, 15.0, 42.0), press.v3(0.0, 6.4, 3.0), 34.0)
         "beast-head" => alone(mut p, body, press.v3(-11.0, 10.4, -26.0), press.v3(-0.8, 11.4, -7.0), 38.0)
-        "beast-low" => alone(mut p, body, press.v3(-11.0, 1.4, -22.0), press.v3(0.6, 8.8, -2.0), 56.0)
+        "beast-low" => alone(mut p, body, press.v3(-13.0, 1.4, -25.0), press.v3(0.2, 9.4, -2.0), 56.0)
         // As the one who plays sees it.
         "beast-player" => alone(mut p, body, press.v3(5.0, 14.0, -42.0), press.v3(0.0, 7.0, 0.0), 46.0)
         // Its great moments, as large as they go.
-        "beast-roaring" => at_its_height(mut p, "beast-roar", 1.0, press.v3(-19.0, 5.0, -38.0), press.v3(0.0, 11.0, 0.0), 40.0)
-        "beast-striking" => at_its_height(mut p, "beast-stomp", 0.46, press.v3(-24.0, 5.0, -35.0), press.v3(0.0, 11.6, 0.0), 42.0)
+        "beast-roaring" => at_its_height(mut p, "beast-roar", 1.0, press.v3(-17.0, 4.0, -38.0), press.v3(0.0, 11.4, 0.0), 40.0)
+        "beast-striking" => at_its_height(mut p, "beast-stomp", 0.46, press.v3(-17.0, 4.0, -42.0), press.v3(0.0, 13.0, 0.0), 44.0)
         "beast-running" => at_its_height(mut p, "beast-charge", 0.84, press.v3(-30.0, 6.0, -26.0), press.v3(0.0, 7.0, 1.0), 38.0)
         "beast-sitting" => at_its_height(mut p, "beast-stunned", 1.0, press.v3(-24.0, 8.0, -33.0), press.v3(0.0, 7.4, 1.0), 36.0)
         "beast-fallen" => at_its_height(mut p, "beast-dies", 2.8, press.v3(-26.0, 12.0, -31.0), press.v3(1.0, 5.0, 1.0), 38.0)
@@ -292,9 +292,9 @@ priv fn at_its_height(mut p: press.Print, name: str, when: f32, from: press.V3, 
     body.bend(press.Pose {}, moves.bends())
     alone(mut p, body, from, to, fov)
 }
-/// Eight moments of a movement side by side, seen from its left, each on a slab of floor.
+/// Eight moments of a movement side by side, seen from its left and from so low that one sees what goes into the floor.
 priv fn beast_strip(mut p: press.Print, name: str, when: [f32; 8]) -> bool {
-    p.begin(press.Eye { at: press.v3(-300.0, 52.0, -40.0), look: press.v3(0.0, -4.0, 1.5), fov: 15.6, clear: 500.0, dark: 900.0 })
+    p.begin(press.Eye { at: press.v3(-300.0, 12.0, -52.0), look: press.v3(0.0, -4.0, 3.0), fov: 16.4, clear: 500.0, dark: 900.0 })
     let body = press.Body.new(shapes.beast())
     let moves = shapes.BeastMoves.new()
     let slab: [press.Block; 1] = [press.Block { size: press.v3(18.0, 0.2, 32.0), at: press.v3(0.0, -0.1, 5.0), shade: 0.05 }]

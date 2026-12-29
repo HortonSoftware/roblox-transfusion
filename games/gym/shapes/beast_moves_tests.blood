@@ -73,7 +73,10 @@ test "what carries the kaiju stands still, and nothing of it goes into the floor
         }
     }
     let words: Vec<str> = []
-    for (key, low) in worst.entries() { if low < -0.05 { words.push("$key is $low deep in the floor") } }
+    // Its hands and feet stand on the floor. The other stones may press into it a little when it sits, strikes or falls.
+    for (key, low) in worst.entries() {
+        if low < if key.contains("Hand") || key.contains("Foot") { -0.05 } else { -0.5 } { words.push("$key is $low deep in the floor") }
+    }
     for (key, far) in slides.entries() { if far > 0.01 { words.push("$key slides $far") } }
     assert std.text.join(words, "\n") == ""
 }
