@@ -101,15 +101,21 @@ priv fn thing_bits() -> Vec<Vec<ThingBit>> {
         bit("boosted", "Boosted", false, "when it last boosted. for 0.3 seconds it goes ahead and nowhere else.", -1.2, 0.22, "mech.boosted.ago(step)", THING_DRIVE)
         bit("flared", "Flared", false, "when it last fired a flare. its pilot waits 30 seconds for the next.", f, 0.12, "mech.flared.mark(step)", THING_FLARE)
         bit("heat", "Lit", false, "whatever has a heat can burn. 5 seconds after it was lit it is gone.", f, 0.3, "heat.lit.ago(step)", THING_BURN)
+        bit("throw", "Thrown", false, "when it was last thrown back. for half a second it flies, wherever its pilot pushes.", f, 0.3, "throw.is_on(step)", THING_FLY)
         bit("swung", "Swung", false, "when it last swung a fist. again after 0.4 seconds.", f, 0.3, "mech.swung.again(step, 0.4)?", punched)
-        bit("hurt", "Hurt", false, "when a kaiju last ran into it. again after 2 seconds.", -0.6, 0.3, "m.hurt.mark(step)", thing_cut(THING_HUNT, ["pub fn", ".Charging => mechs", "m.hurt"]))
+        bit("swing", "Swing", false, "which blow that was. every third is worth double.", f, 0.3, "mech.is_heavy()", thing_cut(THING_PUNCH, ["pub fn", "mech.is_heavy()", "let power"]))
+        bit("hurt", "Hurt", false, "when something last hurt it. a charge does that once.", -0.6, 0.3, "m.hurt.mark(step)", thing_cut(THING_HUNT, ["pub fn", ".Charging => mechs", "m.hurt"]))
+        bit("ringed", "Ringed", false, "when the last ring began that has reached it. each one hurts it once.", -0.6, 0.3, "m.ringed = k.stomp.stomped", thing_cut(THING_RING, ["pub fn", "m.ringed ="]))
     ]
     let kaiju: Vec<ThingBit> = [
         bit("body", "Kaiju", true, "the model itself. it walks 10 studs a second, and charges with 70.", -0.75, 0.24, "k.body.run(to, 70.0)", thing_cut(THING_HUNT, ["pub fn", "run(to, 10.0)", "run(to, 70.0)"]))
         bit("full", "Full", false, "what its health began with.", -0.75, 0.24, "k.full", thing_cut(THING_SHOW, ["pub fn", "hud.kaiju"]))
-        bit("health", "Health", false, "a blow takes 10 of it, or 20 with Power fists.", -0.75, 0.24, "k.health = (k.health - power)", blow.clone())
+        bit("health", "Health", false, "a blow takes 10 of it, 20 with Power fists, and every third twice as much.", -0.75, 0.24, "k.health = (k.health - power)", blow.clone())
         bit("spare", "Spare", false, "blows do not take its health below this.", -0.75, 0.24, "max(k.spare)", blow)
         bit("mood", "Mood", false, "what it does, and since when.", -0.95, 0.2, "k.mood.go(.Charging, step)", thing_cut(THING_HUNT, ["pub fn", ".Roaring if", ".Stunned if"]))
+        bit("dazed", "Dazed", false, "for so many seconds it is stunned: 3 by a wall, 2 by a heavy blow into its roar.", -0.95, 0.2, "k.dazed", thing_cut(THING_HUNT, ["pub fn", "k.stun(3.0", ".Stunned if"]))
+        bit("stomp", "Stomped", false, "when it last struck the floor. how far the ring is follows from that.", -0.75, 0.24, "k.stomp.meets(m, step)", thing_cut(THING_RING, ["pub fn", "k.stomp.meets"]))
+        bit("throw", "Thrown", false, "when a heavy blow last threw it back. the mech has the same field.", -0.75, 0.24, "throw.is_on(step)", THING_FLY)
     ]
     let door: Vec<ThingBit> = [
         bit("body", "Door", true, "the model itself. it never closes on somebody who stands in it.", 2.7, 0.22, "door.body.at", thing_cut(THING_SWING, ["pub fn", "let blocked", ".Closing if blocked"]))
@@ -249,6 +255,8 @@ priv fn thing_name(s: ThingState) -> str {
         "Model" => "$what  \"Scout\""
         "Health" | "Spare" | "Stay" => what
         "Full" => "$what  300"
+        "Swing" => "$what  2"
+        "Dazed" => "$what  3"
         "Mood" => "$what  ${["Walking", "Roaring", "Charging", "Stunned"][thing_mood(s.now).0]}"
         "Leaf" => "$what  ${["Closed", "Opening", "Open", "Closing"][thing_leaf(s.now, 3.0).0]}"
         _ => "$what  ${std.text.fmt_f32_fixed(12.0 + s.last, 1)}"

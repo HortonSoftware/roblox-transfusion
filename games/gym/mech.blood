@@ -8,9 +8,9 @@ pub struct Mech {
     model: str = "Scout"
     health: f64 = 100.0
     boosted: Moment, flared: Moment
-    heat: Heat
-    swung: Moment
-    hurt: Moment
+    heat: Heat, throw: Throw
+    swung: Moment, swing: u32
+    hurt: Moment, ringed: Moment
 }
 
 namespace mech
@@ -41,13 +41,17 @@ pub fn boost(by: Pilot, mut mech: Mech, step: Step) fails { No } {
 
 /// A swing. The pilot sees it at once; only the server has the kaiju to hurt.
 pub fn punch(by: Pilot, mut mech: Mech, mut kaiju: Things<Kaiju>, mut plates: Things<Plate>, step: Step) fails { No } {
+    let next = mech.next_blow(step)
     mech.swung.again(step, 0.4)?
-    let power = if by.kept.owns.has(.Power) { 20.0 } else { 10.0 }
+    mech.swing = next
+    let (times, further): (f64, f64) = if mech.is_heavy() { (blow.TIMES, blow.FURTHER) } else { (1.0, 0.0) }
+    let power = times * if by.kept.owns.has(.Power) { 20.0 } else { 10.0 }
     // While a kaiju still has a plate, only its plates give way.
-    kaiju.near(mech.body.at, REACH) { mut k =>
+    kaiju.near(mech.body.at, REACH + further) { mut k =>
+        k.feels(mech, step)
         if k.health > k.spare && plates.none({ p => p.health > 0.0 && p.body.part_of(k.body) }) { k.health = (k.health - power).max(k.spare) }
     }
-    plates.near(mech.body.at, REACH) { mut p => p.health = (p.health - power).max(0.0) }
+    plates.near(mech.body.at, REACH + further) { mut p => p.health = (p.health - power).max(0.0) }
 }
 
 /// Walks where its pilot pushes, and only ahead in a boost. A wreck throws its pilot out.

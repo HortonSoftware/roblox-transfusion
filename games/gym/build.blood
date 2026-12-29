@@ -127,6 +127,11 @@ fn run_mission_first_contact(mut w: World, step: Step) {
     }
 }
 
+fn run_blow_fly(mut all_kaiju: Things<Kaiju>, mut all_mechs: Things<Mech>, step: Step) {
+    all_kaiju.run_each { mut it => blow.fly(mut it.body, it.throw, step) }
+    all_mechs.run_each { mut it => blow.fly(mut it.body, it.throw, step) }
+}
+
 fn run_briefing_on_air(mut all_desks: Things<Desk>, step: Step) {
     all_desks.run_each { mut it => briefing.on_air(mut it, step) }
 }
@@ -168,6 +173,14 @@ fn run_mission_enlist(mut the_mission: Mission, all_mechs: Things<Mech>, step: S
     mission.enlist(mut the_mission, all_mechs, step)
 }
 
+fn run_stomp_rear(mut all_kaiju: Things<Kaiju>, all_mechs: Things<Mech>, step: Step) {
+    all_kaiju.run_each { mut it => stomp.rear(mut it, all_mechs, step) }
+}
+
+fn run_stomp_ring(mut all_mechs: Things<Mech>, all_kaiju: Things<Kaiju>, step: Step) {
+    all_mechs.run_each { mut it => stomp.ring(mut it, all_kaiju, step) }
+}
+
 fn law_mech_one_seat(all_pilots: Things<Pilot>, all_mechs: Things<Mech>, _: Step, mut out: Vec<str>) {
     for it in all_pilots.all() { if mech.one_seat(it, all_mechs) is .Broken(why) { out.push("mech.one_seat: $why") } }
 }
@@ -185,23 +198,26 @@ fn show_shop(w: World, me: Who, step: Step) -> Rec {
 }
 
 impl Game for World {
-    fn rules() -> Vec<str> { ["mech.drive", "mech.glow", "kaiju.hunt", "crawler.swarm", "door.swing", "mission.enlist", "mission.first_contact", "harbour.armour", "harbour.harbour", "harbour.nerves", "fire.burn", "fire.bounty", "briefing.on_air", "briefing.briefing", "the exhibits"] }
+    fn rules() -> Vec<str> { ["mech.drive", "mech.glow", "kaiju.hunt", "stomp.rear", "stomp.ring", "blow.fly", "crawler.swarm", "door.swing", "mission.enlist", "mission.first_contact", "harbour.armour", "harbour.harbour", "harbour.nerves", "fire.burn", "fire.bounty", "briefing.on_air", "briefing.briefing", "the exhibits"] }
     fn run(mut w: Self, rule: u32, step: Step) {
         match rule {
             0 => run_mech_drive(mut w.mechs, step)
             1 => run_mech_glow(mut w.mechs, step)
             2 => run_kaiju_hunt(mut w.kaiju, mut w.mechs, step)
-            3 => run_crawler_swarm(mut w.crawlers, w.mechs, step)
-            4 => run_door_swing(mut w.doors, w.pilots, step)
-            5 => { let the_mission = w.mission.clone(); run_mission_enlist(mut the_mission, w.mechs, step); if w.mission_at.is_mine() { w.mission = the_mission } }
-            6 => run_mission_first_contact(mut w, step)
-            7 => run_harbour_armour(mut w.plates, step)
-            8 => run_harbour_harbour(mut w, step)
-            9 => run_harbour_nerves(mut w, step)
-            10 => run_fire_burn(mut w.crawlers, mut w.mechs, step)
-            11 => run_fire_bounty(mut w.pilots, w.crawlers, step)
-            12 => run_briefing_on_air(mut w.desks, step)
-            13 => run_briefing_briefing(mut w, step)
+            3 => run_stomp_rear(mut w.kaiju, w.mechs, step)
+            4 => run_stomp_ring(mut w.mechs, w.kaiju, step)
+            5 => run_blow_fly(mut w.kaiju, mut w.mechs, step)
+            6 => run_crawler_swarm(mut w.crawlers, w.mechs, step)
+            7 => run_door_swing(mut w.doors, w.pilots, step)
+            8 => { let the_mission = w.mission.clone(); run_mission_enlist(mut the_mission, w.mechs, step); if w.mission_at.is_mine() { w.mission = the_mission } }
+            9 => run_mission_first_contact(mut w, step)
+            10 => run_harbour_armour(mut w.plates, step)
+            11 => run_harbour_harbour(mut w, step)
+            12 => run_harbour_nerves(mut w, step)
+            13 => run_fire_burn(mut w.crawlers, mut w.mechs, step)
+            14 => run_fire_bounty(mut w.pilots, w.crawlers, step)
+            15 => run_briefing_on_air(mut w.desks, step)
+            16 => run_briefing_briefing(mut w, step)
             _ => for spot in w.exhibits.left_alone(step) { Place.home_in(mut w, spot) }
         }
     }
