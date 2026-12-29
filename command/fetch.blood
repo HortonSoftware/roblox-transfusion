@@ -1,0 +1,142 @@
+/// What comes from other repos: a version of one is fetched once for this computer, by the user's own git, and stays as it is. And how a game in a repo
+/// of its own starts the command: its lib/start is this file, sys.blood and start.blood, and lib/from.txt names the version of the framework.
+namespace fetch
+
+/// A row of lib/from.txt: `framework` or the name of a tool, the git address, the tag and the commit that it came from, and the number of what was laid
+/// there, by which one sees whether somebody has changed it.
+@derive(Eq)
+pub struct From { name: str, address: str, tag: str, commit: str, laid: str = "-" }
+
+const HEAD: str = """
+    # What stands beside this file came from other repos: its name, the git address, the tag, the commit, and the number of what was laid here.
+    # Written by `blood run -- take` and `drop`.
+    """
+
+pub fn rows(home: str) -> Vec<From> needs { std.sys.Fs } fails { sys.Stop } {
+    let all: Vec<From> = []
+    for line in sys.read("$home/lib/from.txt")?.split("\n") {
+        if line.trim() == "" || line.starts_with("#") { continue }
+        all.push(row_in(line) ?? sys.stop<From>("lib/from.txt: this is no row of NAME ADDRESS TAG COMMIT NUMBER: $line")?)
+    }
+    all
+}
+/// An address may have blanks in it.
+priv fn row_in(line: str) -> Option<From> {
+    let w = line.split(" ")
+    if w.len() < 5 || w[w.len() - 2].len() < 40 { return .None }
+    let n = w.len() - 3
+    .Some(From { name: w[0].clone(), address: std.text.join(w.slice(1, n), " "), tag: w[n].clone(), commit: w[n + 1].clone(), laid: w[n + 2].clone() })
+}
+pub fn write(home: str, all: Vec<From>) needs { std.sys.Fs } fails { sys.Stop } {
+    let lines = ["${f.name} ${f.address} ${f.tag} ${f.commit} ${f.laid}" for f in all]
+    lines.sort()
+    let _ = sys.write("$home/lib/from.txt", "$HEAD\n${std.text.join(lines, "\n")}\n")?
+}
+/// The version of the framework that the games of this repo are made with.
+pub fn framework(home: str) -> From needs { std.sys.Fs } fails { sys.Stop } {
+    rows(home)?.find { f => f.name == "framework" } ?? sys.stop<From>("lib/from.txt has no row `framework`")?
+}
+
+/// What git answers. It uses the user's own settings, so it may read what they may read.
+pub fn git(words: Vec<str>, at: str) -> str needs { sys.Here } fails { sys.Stop } {
+    let all: Vec<str> = ["git"]
+    for w in words { all.push(w.clone()) }
+    // where it lacks a password it shall say so, and not wait for one
+    let r = sys.run(sys.Call { words: all, at: at.clone(), env: [sys.var("GIT_TERMINAL_PROMPT", "0")] })?
+    if r.ok { r.out } else { sys.stop<str>("git ${words[0]} says: ${r.out.trim()}")? }
+}
+
+priv struct Tag { name: str, commit: str }
+/// The version of a repo that has this tag; without one the newest, by the numbers in tags like `v0.5.0`.
+pub fn version(name: str, address: str, tag: str) -> From needs { sys.Here } fails { sys.Stop } {
+    let all = tags_in(git(["ls-remote", "--tags", "--sort=-version:refname", "--", address.clone()], ".")?)
+    for t in all {
+        if t.name == tag || (tag == "" && is_numbered(t.name)) {
+            return From { name: name.clone(), address: address.clone(), tag: t.name.clone(), commit: t.commit.clone() }
+        }
+    }
+    let few = [t.name.clone() for t in all.slice(0, std.num.min(all.len(), 8))]
+    let has = if few.is_empty() { "it has no tags at all" } else { "its newest are ${std.text.join(few, ", ")}" }
+    sys.stop<From>("$address has no tag ${if tag == "" { "with a number, like v0.5.0" } else { tag.clone() }}; $has")?
+}
+/// `COMMIT TAB refs/tags/v1`. A tag that has words of its own stands there twice, and the row with `^{}` behind its name has the commit.
+priv fn tags_in(said: str) -> Vec<Tag> {
+    let all: Vec<Tag> = []
+    for line in said.split("\n") {
+        let two = std.text.split_once(line, "\trefs/tags/") ?? continue
+        let name = two.after.strip_suffix("^{}") ?? two.after.clone()
+        if all.find_index({ t => t.name == name }) is .Some(i) {
+            if name != two.after { all[i].commit = two.before.clone() }
+        } else { all.push(Tag { name, commit: two.before.clone() }) }
+    }
+    all
+}
+priv fn is_numbered(tag: str) -> bool {
+    let n = tag.strip_prefix("v") ?? tag.clone()
+    n != "" && std.text.skip_bytes(n, 0, { b => std.text.is_ascii_digit(b) || b == '.' }) == n.len()
+}
+
+/// Where a version stands on this computer. Its name is short, because paths on Windows may not be long.
+priv fn folder_of(f: From) -> str needs { std.sys.Env } { "${sys.shared()}/repos/${f.commit[0..12]}" }
+/// The folder of a version on this computer, fetched when it is not there yet.
+pub fn have(f: From) -> str needs { sys.Here } fails { sys.Stop } { have_from(f, f.address)? }
+/// The same, from another place where this version is to be had.
+pub fn have_from(f: From, address: str) -> str needs { sys.Here } fails { sys.Stop } {
+    let at = folder_of(f)
+    if sys.is_there(at) { return at }
+    sys.say("fetching ${f.name} ${f.tag} from $address")
+    let making = "$at.${std.sys.Process.pid()}.new"
+    sys.remove(making)?
+    sys.folder(making)?
+    defer { let _ = try sys.remove(making) }
+    let _ = git(["init", "-q"], making)?
+    if (try git(["fetch", "-q", "--depth", "1", "--", address.clone(), f.commit.clone()], making)) is .Err(first) {
+        // a server that gives out no single commits still gives its tags
+        if (try git(["fetch", "-q", "--depth", "1", "--", address.clone(), "refs/tags/${f.tag}"], making)).is_err() { fail first }
+        if git(["rev-parse", "FETCH_HEAD^{commit}"], making)?.trim() != f.commit {
+            fail sys.Stop { why: "the tag ${f.tag} of $address is another commit now than ${f.commit}, which lib/from.txt names" }
+        }
+    }
+    let _ = git(["-c", "core.autocrlf=false", "checkout", "-q", "FETCH_HEAD"], making)?
+    sys.remove("$making/.git")?
+    // another process may have been quicker
+    if (try std.sys.Fs.rename(making, at)).is_err() && !sys.is_there(at) { fail sys.Stop { why: "cannot make the folder $at" } }
+    at
+}
+
+/// `blood run -- WORDS` in a game's repo: the command of the version that lib/from.txt names does it.
+pub fn run(words: [str]) -> u8 needs { sys.Here } {
+    try { start(framework(".")?, words, ".")? } catch {
+        sys.Stop { why } => {
+            std.sys.Stdio.eprintln(why)
+            1
+        }
+    }
+}
+/// Starts the command of a version in the folder `at`, and answers its exit code. The first time on this computer it is built.
+pub fn start(f: From, words: [str], at: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+    let program = "${have(f)?}/command.exe"
+    if !sys.is_there(program) { build(program)? }
+    let cmd = std.sys.command(program)
+    for w in words { std.sys.arg(mut cmd, w) }
+    std.sys.in_dir(mut cmd, at)
+    cmd.stdout = .Inherit
+    cmd.stderr = .Inherit
+    let r = try { std.sys.Process.run_status(cmd)? } catch { _ => sys.stop<std.sys.Output>("cannot start $program")? }
+    match r.status { .Code(code) => code, _ => 255 }
+}
+/// Whether the program that runs is the command of this version.
+pub fn is_this(f: From) -> bool needs { sys.Here } {
+    let program = try { std.sys.Process.self_path()? } catch { _ => return false }
+    sys.slash(program).starts_with("${folder_of(f)}/")
+}
+/// Into the folder of its sources, by the Blood that the framework brought to this computer, else by the one that runs this.
+priv fn build(program: str) needs { sys.Here } fails { sys.Stop } {
+    sys.say("building the command of this version, once for this computer")
+    let own = "${sys.shared()}/tools/blood-0.0.25/bin/blood.exe"
+    let making = program.replace("command.exe", "making${std.sys.Process.pid()}.exe")
+    let words: Vec<str> = [if sys.is_there(own) { own } else { "blood" }, "build", "start.main", "--dev", "-o", sys.win(making)]
+    let r = sys.run(sys.Call { words, at: std.path.parent(program) ?? ".", env: [] })?
+    if !r.ok { fail sys.Stop { why: "the command does not build:\n${r.out.trim()}" } }
+    if (try std.sys.Fs.rename(making, program)).is_err() && !sys.is_there(program) { fail sys.Stop { why: "cannot write $program" } }
+}

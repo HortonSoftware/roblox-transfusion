@@ -56,7 +56,7 @@ priv fn refuse(what: str, why: Vec<str>) -> Delivery fails { sys.Stop } { sys.st
 
 /// The game and its border as a workspace that the compiler can print: no tests, no stage, the place's text as a page of the game.
 priv fn copy_of(w: parts.Where, name: str, copy: str) needs { sys.Here } fails { sys.Stop } {
-    let _ = played.copy(w.root, w.home, name, copy, true)?
+    let _ = played.copy(w, name, copy, true)?
     let places = "$copy/game/places_tests.blood"
     if !sys.is_there(places) { return sys.stop<()>("games/$name/places_tests.blood is missing: it holds the place as text")? }
     let text = sys.read(places)?
@@ -69,10 +69,18 @@ priv fn copy_of(w: parts.Where, name: str, copy: str) needs { sys.Here } fails {
     }
     sys.remove("$copy/stage")?
     let _ = sys.write("$copy/border/border.blood", sys.read("${w.root}/framework/engine/border.blood")?)?
-    let _ = sys.write("$copy/game/package.blood", "Package { name: \"game\", caps: [], deps: [Dep { name: \"place\" }] }\n")?
-    let deps = "[Dep { name: \"place\" }, Dep { name: \"game\" }]"
-    let _ = sys.write("$copy/border/package.blood", "Package { name: \"border\", caps: [], deps: $deps }\n")?
-    let _ = sys.write("$copy/workspace.blood", "Workspace { members: [\"place\", \"game\", \"border\"] }\n")?
+    let members: Vec<str> = ["place"]
+    for t in w.tools(name) {
+        // without its tests a tool needs no stage
+        let needs: Vec<str> = ["place"]
+        needs.append_move(parts.needs_of("${w.home}/lib/$t"))
+        let _ = sys.write("$copy/$t/package.blood", parts.package(t, needs))?
+        members.push(t.clone())
+    }
+    let _ = sys.write("$copy/game/package.blood", parts.package("game", members))?
+    let _ = sys.write("$copy/border/package.blood", parts.package("border", ["place", "game"]))?
+    members.append_move(["game", "border"])
+    let _ = sys.write("$copy/workspace.blood", parts.workspace(members))?
 }
 
 /// Prints what the border reaches, and the place's text, into `dir`/printed.

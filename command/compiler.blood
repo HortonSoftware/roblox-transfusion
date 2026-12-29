@@ -49,7 +49,7 @@ priv fn is_built(dir: str, say: str) -> bool needs { std.sys.Fs } {
     (sys.read("$dir/built.txt") ?? "").trim() == say
 }
 /// The finished builds of this computer, each in a folder with the number of its sources as the name.
-priv fn builds() -> str needs { std.sys.Env } { "${tools.shared()}/compiler" }
+priv fn builds() -> str needs { std.sys.Env } { "${sys.shared()}/compiler" }
 
 /// Sees to it that compiler/bin is the build of the sources beside it: as it is, else one of this computer's finished builds, else built now.
 pub fn need(root: str) needs { sys.Here } fails { sys.Stop } {

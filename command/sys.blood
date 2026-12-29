@@ -44,6 +44,17 @@ pub fn names(dir: str) -> Vec<str> needs { std.sys.Fs } {
     all
 }
 
+/// The nearest folder from here upwards that has one of these in it.
+pub fn upwards(one_of: [str]) -> Option<str> needs { std.sys.Fs } fails { Stop } {
+    let at = full(".")?
+    loop {
+        for f in one_of { if is_there("$at/$f") { return .Some(at) } }
+        let up = std.path.parent(at) ?? return .None
+        if up == at { return .None }
+        at = slash(up)
+    }
+}
+
 /// Writes a file and makes the folders for it. It leaves a file alone that says the same already, and answers whether it changed.
 pub fn write(path: str, text: str) -> bool needs { std.sys.Fs } fails { Stop } {
     let same = try { std.sys.Fs.read_text(path)? == text } catch { _ => false }
@@ -58,6 +69,11 @@ pub fn folder(path: str) needs { std.sys.Fs } fails { Stop } { try { std.sys.Fs.
 pub fn remove(path: str) needs { std.sys.Fs } fails { Stop } {
     if !is_there(path) { return }
     try { std.sys.Fs.remove_tree(path)? } catch { _ => stop<()>("cannot take $path away")? }
+}
+
+/// What every checkout on this computer can use is kept once, here: Blood and Luau, finished builds of the compiler, and what was fetched.
+pub fn shared() -> str needs { std.sys.Env } {
+    slash(std.sys.Env.var("ROBLOX_BLOOD_SHARED") ?? "${std.sys.Env.var("USERPROFILE") ?? "."}/.cache/roblox-blood")
 }
 
 pub fn say(line: str) needs { std.sys.Stdio } { try { std.sys.Stdio.write_out("$line\n")? } catch { _ => () } }

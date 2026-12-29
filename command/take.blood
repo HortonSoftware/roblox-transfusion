@@ -1,0 +1,224 @@
+/// `take` and `drop`, in the repo of a game: what comes from other repos is laid into lib, and belongs to this repo from then on. It may be changed
+/// here: a newer version is joined with the changes, as git joins two branches. lib/from.txt says where everything came from.
+namespace take
+
+/// `take`: the newest framework. `take framework v0.5.0`: this one. `take doors ADDRESS v0.1.0`: a tool. `take doors`: the newest of it.
+pub fn run(w: parts.Where, words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
+    need_repo_of_game(w)?
+    let rows = fetch.rows(w.home)?
+    let name = if words.len() > 1 { words[1].clone() } else { "framework" }
+    let was = rows.find { r => r.name == name }
+    let f = wished(name, words, was)?
+    if was is .Some(r) { if r.commit == f.commit {
+        sys.say("$name is at ${r.tag} already")
+        return 0
+    } }
+    // every version lays itself: only it knows what belongs to it
+    if name == "framework" && !fetch.is_this(f) { return fetch.start(f, ["take", name, f.address.clone(), f.tag.clone()], w.home)? }
+
+    // whatever can be refused is refused before anything is written
+    let all = [change_to(w.home, fetch.From { name: n.clone(), ..f.clone() }, rows.find { r => r.name == n })? for n in with_needs(w.home, f, rows)?]
+    let open: Vec<str> = []
+    for c in all {
+        open.append_move(laid(w.home, c)?)
+        rows.retain { r => r.name != c.f.name }
+        rows.push(fetch.From { laid: number(c.new), ..c.f.clone() })
+        sys.say("lib/${c.f.name}: ${if c.was == "" { "" } else { "${c.was} -> " }}${c.f.tag}, ${c.new.len()} files")
+    }
+    fetch.write(w.home, rows)?
+    if name != "framework" { sys.say(named_in_game(w, name)?) }
+    for one in open { sys.say(one) }
+    if open.is_empty() { 0 } else { 1 }
+}
+priv fn need_repo_of_game(w: parts.Where) fails { sys.Stop } {
+    if w.root == w.home { fail sys.Stop { why: "`take` and `drop` work in a repo that a game has for itself; `blood run -- begin ../harbour` makes one" } }
+}
+/// Which version of what the words of the call mean. A word with `/` or `:` in it is an address, and any other a tag.
+priv fn wished(name: str, words: [str], was: Option<fetch.From>) -> fetch.From needs { sys.Here } fails { sys.Stop } {
+    if name != "framework" && starter.unfit(name) != "" { fail sys.Stop { why: "blood run -- take ${starter.unfit(name)}" } }
+    let rest = if words.len() > 2 { words[2..] } else { [] }
+    let is_address = rest.len() > 0 && (rest[0].contains("/") || rest[0].contains(":") || rest[0].contains("\\"))
+    let tags = if is_address { rest[1..] } else { rest }
+    let address = if is_address { rest[0].clone() } else if was is .Some(r) { r.address.clone() } else {
+        sys.stop<str>("lib/from.txt has no $name yet: blood run -- take $name ADDRESS [TAG], with the address of a git repo that has it in lib/$name")?
+    }
+    // a folder of this computer
+    if !address.contains(":") { address = sys.full(address)? }
+    fetch.version(name, address, if tags.len() > 0 { tags[0].clone() } else { "" })?
+}
+/// The tool and what it needs, from the same version of the same repo. What this repo has of its own, or from somewhere else, stays as it is.
+priv fn with_needs(home: str, f: fetch.From, rows: Vec<fetch.From>) -> Vec<str> needs { sys.Here } fails { sys.Stop } {
+    let all: Vec<str> = [f.name.clone()]
+    if f.name == "framework" { return all }
+    let at = fetch.have(f)?
+    if sys.is_there("$home/lib/${f.name}") && !(rows.any { r => r.name == f.name }) {
+        fail sys.Stop { why: "lib/${f.name} is there already, and is no tool from another repo: lib/from.txt does not name it" }
+    }
+    let i = 0u64
+    while i < all.len() {
+        let folder = "$at/lib/${all[i]}"
+        if !sys.is_there("$folder/package.blood") {
+            let has = [t.clone() for t in sys.names("$at/lib") if sys.is_there("$at/lib/$t/package.blood") && t != "place" && t != "stage"]
+            fail sys.Stop { why: "${f.address} has no lib/${all[i]} in ${f.tag}. Its tools are: ${std.text.join(has, ", ")}" }
+        }
+        for n in parts.needs_of(folder) {
+            let is_other = sys.is_there("$home/lib/$n") && !(rows.any { r => r.name == n && r.address == f.address })
+            if !all.contains(n) && !is_other { all.push(n.clone()) }
+        }
+        i += 1
+    }
+    all
+}
+
+/// A version that is about to be laid: its files, those that are here, and those of the version that was laid here last. All by their paths in lib,
+/// `doors/doors.blood`.
+priv struct Change { f: fetch.From, was: str, new: Map<str, Vec<u8>>, here: Map<str, Vec<u8>>, old: Map<str, Vec<u8>> }
+
+priv fn change_to(home: str, f: fetch.From, was: Option<fetch.From>) -> Change needs { sys.Here } fails { sys.Stop } {
+    let (new, here) = (files_of(f.name, fetch.have(f)?)?, files_here(f.name, home)?)
+    let .Some(w) = was else { return Change { f: f.clone(), was: "", new, here, old: Map.new() } }
+    // when nobody has changed it, what is here is the old version
+    let old = here.clone()
+    if number(here) != w.laid {
+        need_committed(home, f.name)?
+        old = files_of(f.name, fetch.have(w)?)?
+    }
+    Change { f: f.clone(), was: w.tag.clone(), new, here, old }
+}
+/// The files of a version. The tests of a tool stay in its own repo: they have a place and players of their own.
+priv fn files_of(name: str, at: str) -> Map<str, Vec<u8>> needs { std.sys.Fs } fails { sys.Stop } {
+    let all: Map<str, Vec<u8>> = Map.new()
+    if name != "framework" { gather("$at/lib/$name", name, false, mut all)?; return all }
+    for part in ["place", "stage"] { gather("$at/framework/$part", part, false, mut all)? }
+    all.insert("GUIDE.md", content("$at/framework/GUIDE.md")?)
+    all.insert("start/start.blood", content("$at/framework/repo/lib/start/start.blood")?)
+    for f in ["fetch", "sys"] { all.insert("start/$f.blood", content("$at/command/$f.blood")?) }
+    all
+}
+priv fn files_here(name: str, home: str) -> Map<str, Vec<u8>> needs { std.sys.Fs } fails { sys.Stop } {
+    let all: Map<str, Vec<u8>> = Map.new()
+    for part in in_lib(name) {
+        if part.contains(".") { if sys.is_there("$home/lib/$part") { all.insert(part.clone(), content("$home/lib/$part")?) } } else { gather("$home/lib/$part", part, true, mut all)? }
+    }
+    all
+}
+/// What the framework or a tool has in lib.
+priv fn in_lib(name: str) -> Vec<str> { if name == "framework" { ["place", "stage", "start", "GUIDE.md"] } else { [name.clone()] } }
+/// All files in a folder and in those below it.
+priv fn gather(dir: str, name: str, tests: bool, mut all: Map<str, Vec<u8>>) needs { std.sys.Fs } fails { sys.Stop } {
+    let entries = try { std.sys.Fs.list(dir)? } catch { _ => return }
+    for e in entries {
+        if e.kind is .Dir { gather("$dir/${e.name}", "$name/${e.name}", tests, mut all)? }
+        else if tests || !e.name.ends_with("_tests.blood") { all.insert("$name/${e.name}", content("$dir/${e.name}")?) }
+    }
+}
+/// Text without carriage returns, for git may have put them there; everything else as it is.
+priv fn content(file: str) -> Vec<u8> needs { std.sys.Fs } fails { sys.Stop } {
+    let all = try { std.sys.Fs.read(file)? } catch { _ => sys.stop<Vec<u8>>("cannot read $file")? }
+    if all.contains(0) { all } else { [b for b in all if b != '\r'] }
+}
+priv fn put(file: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { sys.Stop } {
+    sys.folder(std.path.parent(file) ?? ".")?
+    try { std.sys.Fs.write(file, bytes)? } catch { _ => sys.stop<()>("cannot write $file")? }
+}
+priv fn number(files: Map<str, Vec<u8>>) -> str {
+    let paths = files.keys()
+    paths.sort()
+    let h = std.crypto.Sha256.new()
+    for p in paths {
+        h.update("$p\n")
+        h.update(files.lookup(p) ?? [])
+    }
+    std.enc.hex_32(h.finish())[0..16].clone()
+}
+/// What somebody has changed here must be in git before this command touches it: then nothing of it can get lost.
+priv fn need_committed(home: str, name: str) needs { sys.Here } fails { sys.Stop } {
+    let words: Vec<str> = ["status", "--porcelain", "--"]
+    for part in in_lib(name) { words.push("lib/$part") }
+    if fetch.git(words, home)?.trim() == "" { return }
+    fail sys.Stop { why: "you have changed $name in lib, and git does not have that yet. Commit it first, then nothing of it can get lost" }
+}
+
+/// Writes a version into lib, together with what was changed here. Answers what is left to be settled by hand, a line each.
+priv fn laid(home: str, c: Change) -> Vec<str> needs { sys.Here } fails { sys.Stop } {
+    let open: Vec<str> = []
+    let paths = c.new.keys()
+    for p in c.old.keys_view() { if !c.new.contains(p) { paths.push(p.clone()) } }
+    for p in paths {
+        let (old, here, new) = (c.old.lookup(p), c.here.lookup(p), c.new.lookup(p))
+        if new == old || new == here { continue }
+        if here == old {
+            // nobody has touched this one here
+            if new is .Some(bytes) { put("$home/lib/$p", bytes)? } else { sys.remove("$home/lib/$p")? }
+            continue
+        }
+        let .Some(mine) = here else { open.push("lib/$p: you took it away, and ${c.f.tag} has changed it; it stays away"); continue }
+        let .Some(theirs) = new else { open.push("lib/$p: ${c.f.tag} has it no more, and you have changed it; it stays"); continue }
+        open.append_move(joined(home, p, c, old ?? [], mine, theirs)?)
+    }
+    open
+}
+/// Both have changed a file: git joins the two, and where it cannot, both stand there between its marks.
+priv fn joined(home: str, path: str, c: Change, old: Vec<u8>, mine: Vec<u8>, theirs: Vec<u8>) -> Vec<str> needs { sys.Here } fails { sys.Stop } {
+    let dir = "$home/.cache/take"
+    put("$dir/mine", mine)?
+    put("$dir/old", old)?
+    put("$dir/theirs", theirs)?
+    let words: Vec<str> = ["git", "merge-file", "-q", "-L", "yours", "-L", c.was.clone(), "-L", c.f.tag.clone(), "mine", "old", "theirs"]
+    let r = sys.run(sys.Call { words, at: dir.clone(), env: [] })?
+    // its answer is how many places do not go together; from 128 on it could not do it at all
+    if r.code > 127 { return ["lib/$path: you and ${c.f.tag} have both changed it, and it is no text; yours stays"] }
+    let both = content("$dir/mine")?
+    put("$home/lib/$path", both.clone())?
+    if r.code == 0 {
+        sys.say("lib/$path: your changes and those of ${c.f.tag} are both in it")
+        return []
+    }
+    let lines = std.sys.decode_utf8_lossy(both).split("\n")
+    let why = "you and ${c.f.tag} have changed the same lines. Both stand there, yours first; keep what is right, and take the marks out"
+    ["lib/$path:${i + 1}: $why" for i in 0..lines.len() if lines[i].starts_with("<<<<<<< ")]
+}
+
+/// A game names its tools in its package.blood. Where there is one game only this is written for it. Answers what there is to say.
+priv fn named_in_game(w: parts.Where, name: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    let (games, dep) = (w.games(), "Dep { name: \"$name\" }")
+    if games.any({ g => parts.needs_of(w.game(g)).contains(name) }) { return "now `blood run -- check`" }
+    let two = std.text.split_once(if games.len() == 1 { sys.read("${w.game(games[0])}/package.blood")? } else { "" }, PLACE) ??
+        return "a game that uses it names it in the deps of its package.blood: $dep"
+    let _ = sys.write("${w.game(games[0])}/package.blood", "${two.before}$PLACE, $dep${two.after}")?
+    "games/${games[0]}/package.blood names it now; `blood run -- check` says what the game still lacks"
+}
+const PLACE: str = "Dep { name: \"place\" }"
+
+/// `drop doors`: takes a tool out again.
+pub fn drop(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+    need_repo_of_game(w)?
+    let rows = fetch.rows(w.home)?
+    let tools = [r.name.clone() for r in rows if r.name != "framework"]
+    if !tools.contains(name) { fail sys.Stop { why: "blood run -- drop TOOL. The tools from other repos are: ${std.text.join(tools, ", ")}" } }
+    let users = [t.clone() for t in sys.names("${w.home}/lib") if parts.needs_of("${w.home}/lib/$t").contains(name)]
+    if !users.is_empty() { fail sys.Stop { why: "lib/${users[0]} needs $name; drop ${users[0]} first" } }
+    let f = rows.find { r => r.name == name }
+    if f is .Some(r) { if number(files_here(name, w.home)?) != r.laid { need_committed(w.home, name)? } }
+    sys.remove("${w.home}/lib/$name")?
+    rows.retain { r => r.name != name }
+    fetch.write(w.home, rows)?
+    sys.say("lib/$name is gone")
+    for g in w.games() {
+        let file = "${w.game(g)}/package.blood"
+        let text = sys.read(file)?
+        if sys.write(file, text.replace(", Dep { name: \"$name\" }", "").replace("Dep { name: \"$name\" }, ", ""))? { sys.say("games/$g/package.blood names it no more") }
+    }
+    for t in tools {
+        let is_used = w.games().any { g => w.tools(g).contains(t) }
+        if t != name && !is_used { sys.say("no game uses lib/$t now; `blood run -- drop $t` takes it out as well") }
+    }
+    0
+}
+
+/// The framework's own folders in the lib of a new repo, and lib/from.txt.
+pub fn first(home: str, f: fetch.From) needs { sys.Here } fails { sys.Stop } {
+    let c = change_to(home, f, .None)?
+    let _ = laid(home, c)?
+    fetch.write(home, [fetch.From { laid: number(c.new), ..f.clone() }])?
+}

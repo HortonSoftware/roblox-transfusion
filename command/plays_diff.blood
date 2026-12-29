@@ -11,7 +11,7 @@ pub fn diff(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop } {
 priv struct Fork { play: u64, step: u64, path: str, key: str, how: str }
 
 priv fn compared(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop, Over } {
-    let w = parts.Where { root: other.clone(), home: other.clone() }
+    let w = parts.Where { root: g.w.root.clone(), home: other.clone() }
     let sides = [Side { name: "before", w, game: "$other/${g.at}", dir: "${g.cache}/before" }, as_it_stands(g)]
     let joined = weave.write(g.w.root, sides[0].game)?
     if !joined.ok { fail Over { said: "the build stops here; nothing was written\n${joined.said}" } }

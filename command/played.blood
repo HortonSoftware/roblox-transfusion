@@ -3,10 +3,14 @@
 namespace played
 
 /// Makes the copy anew in the folder `to`. `only_copy`: without turning the tests into functions. Answers how many tests there are.
-pub fn copy(root: str, home: str, name: str, to: str, only_copy: bool) -> u32 needs { sys.Here } fails { sys.Stop } {
+pub fn copy(w: parts.Where, name: str, to: str, only_copy: bool) -> u32 needs { sys.Here } fails { sys.Stop } {
     sys.remove(to)?
-    for part in ["place", "stage"] {
-        for f in blood_files("$root/framework/$part") { if !f.ends_with("_tests.blood") { same("$root/framework/$part/$f", "$to/$part/$f")? } }
+    let home = w.home.clone()
+    let members: Vec<str> = []
+    for folder in w.beside(name) {
+        let part = std.path.file_name(folder) ?? folder.clone()
+        for f in blood_files("$home/$folder") { if !f.ends_with("_tests.blood") { same("$home/$folder/$f", "$to/$part/$f")? } }
+        members.push(part)
     }
     let tests: Vec<Test> = []
     for f in blood_files("$home/games/$name") {
@@ -25,8 +29,9 @@ pub fn copy(root: str, home: str, name: str, to: str, only_copy: bool) -> u32 ne
     }
     if only_copy { return 0 }
     let _ = sys.write("$to/game/all_played.blood", all_played(tests))?
-    let _ = sys.write("$to/game/package.blood", "Package { name: \"game\", caps: [], deps: [Dep { name: \"place\" }, Dep { name: \"stage\" }] }\n")?
-    let _ = sys.write("$to/workspace.blood", "Workspace { members: [\"place\", \"stage\", \"game\"] }\n")?
+    let _ = sys.write("$to/game/package.blood", parts.package("game", members))?
+    members.push("game")
+    let _ = sys.write("$to/workspace.blood", parts.workspace(members))?
     tests.len().to_u32()
 }
 priv fn blood_files(dir: str) -> Vec<str> needs { sys.Here } { [f.clone() for f in sys.names(dir) if f.ends_with(".blood")] }

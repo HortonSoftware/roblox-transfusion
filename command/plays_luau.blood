@@ -8,7 +8,7 @@ priv fn as_it_stands(g: Game) -> Side { Side { name: "after", w: g.w.clone(), ga
 /// Sees to it that played.luau is there. It is made again only when the Blood in it, the compiler or these tools have changed. Answers the changes
 /// that go nowhere, a sentence each.
 priv fn in_luau(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop, Over } {
-    let _ = played.copy(s.w.root, s.w.home, g.name, "${s.dir}/copy", false)?
+    let _ = played.copy(s.w, g.name, "${s.dir}/copy", false)?
     let (mark, number) = ("${s.dir}/played.luau.made", number_of(g, s)?)
     if sys.is_there(mark) && sys.is_there("${s.dir}/played.luau") {
         let was = sys.read(mark)?
@@ -23,7 +23,9 @@ priv fn in_luau(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop, Ov
 priv fn number_of(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop } {
     let h = std.crypto.Sha256.new()
     h.update(sys.read("${tools.bin(g.w.root)}/built.txt")?)
-    for dir in ["${s.dir}/copy/place", "${s.dir}/copy/stage", "${s.dir}/copy/game", "${g.w.root}/framework/tools", "${g.w.root}/command"] {
+    let folders = ["${s.dir}/copy/$part" for part in sys.names("${s.dir}/copy")]
+    folders.append_move(["${g.w.root}/framework/tools", "${g.w.root}/command"])
+    for dir in folders {
         for f in sys.names(dir) {
             if !f.ends_with(".blood") && !f.ends_with(".luau") { continue }
             h.update(f)

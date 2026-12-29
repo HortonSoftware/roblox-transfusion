@@ -1,18 +1,40 @@
 /// What the commands share: where things are, the copy of a game that Blood sees, and all printed Luau as one file.
 namespace parts
 
-/// The framework with its compiler in it, and the folder whose `games` are meant. In this repo both are the same; a game may stand in a repo of its own.
+/// `home` is the folder whose `games` are meant, and `root` the framework with its compiler. In the framework's own repo both are the same. A repo of a
+/// game has in `lib` what came from others, and lib/from.txt names the version of the framework, which stands once on this computer.
 pub struct Where { root: str, home: str }
 
-/// The nearest folder from here upwards that holds a framework.
-pub fn where_we_are() -> Where needs { std.sys.Fs } fails { sys.Stop } {
-    let at = sys.full(".")?
-    loop {
-        if sys.is_there("$at/framework/place/package.blood") { return Where { root: at.clone(), home: at.clone() } }
-        let up = std.path.parent(at) ?? at.clone()
-        if up == at { return sys.stop<Where>("this folder is not in a repo with the framework")? }
-        at = sys.slash(up)
+pub fn where_we_are() -> Where needs { sys.Here } fails { sys.Stop } {
+    let home = sys.upwards(["lib/from.txt", "framework/place/package.blood"])? ??
+        sys.stop<str>("this folder is not in the framework's repo, and not in one of a game that begins with `blood run -- begin FOLDER` there")?
+    let root = if sys.is_there("$home/lib/from.txt") { fetch.have(fetch.framework(home)?)? } else { home.clone() }
+    Where { root, home }
+}
+/// Where the repo has `place`, `stage` or `GUIDE.md`: in `framework`, or in `lib` when it is the repo of a game.
+pub fn Where.own(w: Where, part: str) -> str needs { std.sys.Fs } { if sys.is_there("${w.home}/lib/$part") { "lib/$part" } else { "framework/$part" } }
+/// The tools of a game: the folders in lib that its package.blood names, and those that they name in turn.
+pub fn Where.tools(w: Where, name: str) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = []
+    let next = needs_of(w.game(name))
+    while (try next.pop()) is .Ok(t) {
+        if all.contains(t) || !sys.is_there("${w.home}/lib/$t/package.blood") { continue }
+        next.append_move(needs_of("${w.home}/lib/$t"))
+        all.push(t)
     }
+    all.sort()
+    all
+}
+/// The folders that a game is written with, as this repo has them: the framework's two, then its tools.
+pub fn Where.beside(w: Where, name: str) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = [w.own("place"), w.own("stage")]
+    for t in w.tools(name) { all.push("lib/$t") }
+    all
+}
+/// The packages that the package.blood of a folder names, without the framework's own two.
+pub fn needs_of(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let named = (sys.read("$folder/package.blood") ?? "").split("Dep { name: \"")
+    [n.split("\"")[0].clone() for n in named[1..named.len()] if !n.starts_with("place\"") && !n.starts_with("stage\"")]
 }
 /// The games of a repo: folders in games/ with a package.blood.
 pub fn Where.games(w: Where) -> Vec<str> needs { std.sys.Fs } { [g.clone() for g in sys.names("${w.home}/games") if sys.is_there("${w.home}/games/$g/package.blood")] }
@@ -36,6 +58,12 @@ pub fn env_for(cache: str) -> Vec<sys.Var> needs { std.sys.Fs, std.sys.Env } fai
     ]
 }
 
+/// The package.blood of a folder in a copy.
+pub fn package(name: str, needs: Vec<str>) -> str {
+    "Package { name: \"$name\", caps: [], deps: [${std.text.join(["Dep { name: \"$n\" }" for n in needs], ", ")}] }\n"
+}
+pub fn workspace(members: Vec<str>) -> str { "Workspace { members: [${std.text.join(["\"$m\"" for m in members], ", ")}] }\n" }
+
 /// Makes `to` hold the same .blood files as `from`, without the tests if so wanted, and touches only what differs.
 priv fn same(from: str, to: str, tests: bool) needs { std.sys.Fs } fails { sys.Stop } {
     sys.folder(to)?
@@ -44,15 +72,16 @@ priv fn same(from: str, to: str, tests: bool) needs { std.sys.Fs } fails { sys.S
     for f in now { let _ = sys.write("$to/$f", sys.read("$from/$f")?)? }
 }
 /// The names of a Blood workspace are one list, so two games with a `Door` each cannot stand in one. So every game is checked in a workspace of its
-/// own: the framework and this game, in the same folders as here, so that messages name the files that you edit. `framework` is the framework alone.
+/// own: the framework, this game and its tools, in the same folders as here, so that messages name the files that you edit. `framework` is the
+/// framework alone.
 pub fn workspace_of(w: Where, name: str, cache: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
     let ws = "$cache/ws"
     let itself = name == "framework"
-    let members: Vec<str> = ["framework/place", "framework/stage"]
+    let members = w.beside(name)
     if !itself { members.push("games/$name") }
-    // the framework's own tests have types of their own, and a game may use the same names
-    for m in members { same(if m.starts_with("games/") { "${w.home}/$m" } else { "${w.root}/$m" }, "$ws/$m", itself || m.starts_with("games/"))? }
-    let _ = sys.write("$ws/workspace.blood", "Workspace { members: [${std.text.join(["\"$m\"" for m in members], ", ")}] }\n")?
+    // the tests of the framework and of tools have types of their own, and a game may use the same names
+    for m in members { same("${w.home}/$m", "$ws/$m", itself || m.starts_with("games/"))? }
+    let _ = sys.write("$ws/workspace.blood", workspace(members))?
     ws
 }
 

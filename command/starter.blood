@@ -1,30 +1,23 @@
 /// `new NAME`: a new game, as a copy of games/hello under a name of its own. So the pattern is a game too, and is checked and played like every
-/// other.
+/// other. `begin FOLDER`: the same in a git repo of its own.
 namespace starter
 
 /// What the build writes by itself, or what belongs to one place only.
 const NOT_COPIED: str = " build.blood order.txt saves.lock default.project.json "
 /// Names that the workspace of a game uses already.
-const TAKEN: str = " framework place stage play game border test tests "
+const TAKEN: str = " framework place stage start play game border test tests "
 
 /// Makes the game and lets Blood check it. Answers the exit code; what there is to say it has said.
 pub fn make(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop } {
     tools.need_tools(w.root)?
-    let to = w.game(name)
-    let why = if !fits(name) { "blood run -- new NAME: a name in small letters, two to 24 of them, like `harbour` or `lava_run`" }
-        else if TAKEN.contains(" $name ") { "`$name` is a word of the framework; take another name" }
-        else if sys.is_there(to) { "games/$name is there already" }
+    let why = if unfit(name) != "" { "blood run -- new ${unfit(name)}" }
+        else if sys.is_there(w.game(name)) { "games/$name is there already" }
         else { "" }
     if why != "" {
         std.sys.Stdio.eprintln(why)
         return 2
     }
-    let from = "${w.root}/games/hello"
-    for e in try { std.sys.Fs.list(from)? } catch { _ => sys.stop<Vec<std.sys.DirEntry>>("there is no $from to copy")? } {
-        if e.kind is .Dir || NOT_COPIED.contains(" ${e.name} ") { continue }
-        let text = sys.read("$from/${e.name}")?.replace("hello", name).replace("HELLO", std.text.ascii_upper_str(name))
-        let _ = sys.write("$to/${e.name}", text)?
-    }
+    copied("${w.root}/games/hello", w.game(name), name)?
     if !checked(w, name)? {
         std.sys.Stdio.eprintln("games/$name is made, but Blood refuses it; most likely it does not like the name")
         return 2
@@ -34,15 +27,25 @@ pub fn make(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop
         games/$name is a game: a lamp that players switch, and a count that is saved.
           blood run -- quick $name    plays its tests, seconds after an edit
           blood run -- build $name    makes it into a project for Studio
-        Begin with games/$name/lamp.blood. How everything is written: framework/GUIDE.md
+        Begin with games/$name/lamp.blood. How everything is written: ${w.own("GUIDE.md")}
         """)
     0
 }
-/// Small letters, digits and `_`, a letter first: it is a namespace, a folder and the name of a function.
-priv fn fits(name: str) -> bool {
-    if name.len() < 2 || name.len() > 24 || !std.text.is_ascii_lower(name.byte(0)) { return false }
-    for b in std.bytes.of_str(name) { if !std.text.is_ascii_lower(b) && !std.text.is_ascii_digit(b) && b != '_' { return false } }
-    true
+/// Why this can be no name of a game or a tool; nothing when it can. It is a namespace, a folder and the name of a function.
+pub fn unfit(name: str) -> str {
+    let small = std.bytes.of_str(name).all { b => std.text.is_ascii_lower(b) || std.text.is_ascii_digit(b) || b == '_' }
+    if name.len() < 2 || name.len() > 24 || !small || !std.text.is_ascii_lower(name.byte(0)) {
+        return "NAME: a name in small letters, two to 24 of them, like `harbour` or `lava_run`"
+    }
+    if TAKEN.contains(" $name ") { "$name: that is a word of the framework; take another name" } else { "" }
+}
+/// The files of a folder in another one, with `hello` as the name that they get.
+priv fn copied(from: str, to: str, name: str) needs { std.sys.Fs } fails { sys.Stop } {
+    for e in try { std.sys.Fs.list(from)? } catch { _ => sys.stop<Vec<std.sys.DirEntry>>("there is no $from to copy")? } {
+        if e.kind is .Dir || NOT_COPIED.contains(" ${e.name} ") { continue }
+        let text = sys.read("$from/${e.name}")?.replace("hello", name).replace("HELLO", std.text.ascii_upper_str(name))
+        let _ = sys.write("$to/${e.name}", text)?
+    }
 }
 
 /// What `check` does with every game.
@@ -59,3 +62,47 @@ priv fn checked(w: parts.Where, name: str) -> bool needs { sys.Here } fails { sy
     sys.say(r.out.trim())
     r.ok
 }
+
+/// A git repo with one game, that needs nothing beside it: lib has the framework's words, and a small program that brings the commands. What the repo
+/// itself begins with is framework/repo.
+pub fn begin(w: parts.Where, folder: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+    let to = sys.full(folder)?
+    let name = std.path.file_name(to) ?? ""
+    let why = if folder == "" || unfit(name) != "" { "blood run -- begin FOLDER, like ../harbour. Its last word is the name of the game: ${unfit(name)}" }
+        else if sys.names(to).any({ f => f != ".git" }) { "$folder has something in it already; `begin` wants a new folder, or a repo with nothing in it" }
+        else { "" }
+    if why != "" {
+        std.sys.Stdio.eprintln(why)
+        return 2
+    }
+    tools.need_tools(w.root)?
+    let f = version_of(w)?
+    let root = fetch.have_from(f, "file:///${w.root}")?
+    sys.folder(to)?
+    if !sys.is_there("$to/.git") { let _ = fetch.git(["init", "-q"], to)? }
+    copied("$root/framework/repo", to, name)?
+    take.first(to, f)?
+    copied("$root/games/hello", "$to/games/$name", name)?
+    // its own command does the rest, as from now on
+    if fetch.start(f, ["check", name.clone()], to)? != 0 { fail sys.Stop { why: "$folder is made, but its game is refused" } }
+    sys.say("""
+
+        $folder is a git repo with a game, games/$name, and all that it needs. In it:
+          blood run -- quick          plays its tests, seconds after an edit
+          blood run -- build          makes it into a project for Studio
+          blood run -- take           brings a newer framework, and `take doors ADDRESS` a tool of others
+        Commit it, then begin with games/$name/lamp.blood. How everything is written: lib/GUIDE.md
+        """)
+    0
+}
+/// The version of the framework that is the ground of a new repo. In the framework's own repo it is the last commit.
+priv fn version_of(w: parts.Where) -> fetch.From needs { sys.Here } fails { sys.Stop } {
+    if w.root != w.home { return fetch.framework(w.home)? }
+    let address = git(w, ["remote", "get-url", "origin"]) ?? "file:///${w.root}"
+    if git(w, ["status", "--porcelain"])? != "" { sys.say("the new repo gets the framework of the last commit; what is not committed here is not in it") }
+    if !address.starts_with("file:") && git(w, ["branch", "-r", "--contains", "HEAD"])? == "" {
+        sys.say("the last commit is not at $address yet; until it is, the new repo works on this computer only")
+    }
+    fetch.From { name: "framework", address, tag: git(w, ["describe", "--tags", "--always"])?, commit: git(w, ["rev-parse", "HEAD"])? }
+}
+priv fn git(w: parts.Where, words: Vec<str>) -> str needs { sys.Here } fails { sys.Stop } { fetch.git(words, w.root)?.trim() }
