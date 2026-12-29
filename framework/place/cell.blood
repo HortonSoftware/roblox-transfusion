@@ -7,10 +7,11 @@
 /// is kept, `all` or, when it is empty, nobody. `field`: where the value stands in the struct, `leaf.since`, so that the
 /// engine's side goes straight there. `time`: a time of this server's clock. `words`: the names that may stand there, one
 /// of them or, with `many`, any of them, or, with `counts`, how many of each. `long`: it can have more letters than an
-/// attribute may, so it stands in a StringValue with this name under the instance.
+/// attribute may, so it stands in a StringValue with this name under the instance. `optional`: its child may be missing.
 pub struct Key {
     name: str, zero: Val, class: str = "", cue: str = "", saved: u32 = 0, seen: str = "", time: bool = false
     field: str = "", card: Vec<Key> = [], words: Vec<str> = [], many: bool = false, counts: bool = false, long: bool = false
+    optional: bool = false
 }
 /// It reaches the device of the player who keeps it, and no other one.
 pub fn Key.is_private(k: Key) -> bool { k.saved > 0 && k.seen != "all" }
@@ -44,13 +45,15 @@ pub fn Reader.next(mut r: Reader) -> Val {
     if i < r.vals.len() { r.vals[i].clone() } else { .Unset }
 }
 
-pub struct CellAt { pub saved: i64 = 0, pub seen: str = "", pub class: str = "" }
+pub struct CellAt { pub saved: i64 = 0, pub seen: str = "", pub class: str = "", pub under: bool = false }
 
 /// A type a field of a thing may have. Derive it on a struct to use the struct as a group of fields.
 /// `@Cell(saved: 2)`: the group is what a player keeps, in its second shape. It reaches only their own device; with
 /// `@Cell(saved: 2, seen: "all")` it reaches everybody's, as a level that stands over a head has to.
 /// `@Cell(class: "SpotLight")`: its fields are properties of a child of this Roblox class, and the field of the thing
 /// that has this type names the child.
+/// `@Cell(under: true)`: the name of the field stands in front of its attributes, `FuelCredits`, so a thing can have two of
+/// them. A group below a `namespace`, one of a tool, always has it so.
 @deriver(derive_cell, attrs: CellAt)
 pub trait Cell {
     fn keys(name: str, mut out: Vec<Key>);

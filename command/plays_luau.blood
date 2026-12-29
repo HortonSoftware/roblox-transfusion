@@ -23,7 +23,9 @@ priv fn in_luau(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop, Ov
 priv fn number_of(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop } {
     let h = std.crypto.Sha256.new()
     h.update(sys.read("${tools.bin(g.w.root)}/built.txt")?)
-    for dir in ["${s.dir}/copy/place", "${s.dir}/copy/stage", "${s.dir}/copy/game", "${g.w.root}/framework/tools", "${g.w.root}/command"] {
+    let dirs: Vec<str> = ["${s.dir}/copy/place", "${s.dir}/copy/stage", "${g.w.root}/framework/tools", "${g.w.root}/command"]
+    for (copy, _) in edited(g, s) { dirs.push(copy.clone()) }
+    for dir in dirs {
         for f in sys.names(dir) {
             if !f.ends_with(".blood") && !f.ends_with(".luau") { continue }
             h.update(f)
@@ -31,6 +33,13 @@ priv fn number_of(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop }
         }
     }
     std.enc.hex_32(h.finish())
+}
+
+/// The folders of the copy with the code of the game and its tools, and where somebody edits each of them: `games/gym`, `lib/doors`.
+priv fn edited(g: Game, s: Side) -> Vec<(str, str)> needs { sys.Here } {
+    let out = [("${s.dir}/copy/game", g.at.clone())]
+    for t in sys.names("${s.dir}/copy/lib") { out.push(("${s.dir}/copy/lib/$t", "lib/$t")) }
+    out
 }
 
 /// What the player of tests calls in the copy.
@@ -90,11 +99,11 @@ priv fn nowhere(g: Game, s: Side, tree: str) -> str needs { sys.Here } fails { s
     let out: Vec<str> = []
     for l in said.split("\n") {
         let one = lost_in(l) ?? continue
-        let file = home_of(s, one.fn_name)? ?? continue
-        let code = sys.read("${s.game}/$file")?.split("\n").get(one.line - 1) ?? ""
+        let file = home_of(g, s, one.fn_name)? ?? continue
+        let code = sys.read("${s.w.home}/$file")?.split("\n").get(one.line - 1) ?? ""
         let looked = if one.how == "LOST" { "" } else { "; it is only looked at afterwards" }
         let instead = "Change the thing itself, without the name `${one.what}` in between; or write `.clone()`, use the copy, and nobody will ask"
-        out.push("${g.at}/$file:${one.line}: `${one.what}` is a copy, and what is changed in it goes nowhere$looked. $instead\n    ${code.trim()}")
+        out.push("$file:${one.line}: `${one.what}` is a copy, and what is changed in it goes nowhere$looked. $instead\n    ${code.trim()}")
     }
     std.text.join(out, "\n")
 }
@@ -107,15 +116,18 @@ priv fn lost_in(said: str) -> Option<Lost> {
     if at.len() != 2 || !is_number(at[1]) || p[2].len() < 3 { return .None }
     .Some(Lost { how: p[0].clone(), fn_name: at[0].clone(), line: std.num.parse_u64(at[1]) ?? return .None, what: p[2][1..p[2].len() - 1].clone() })
 }
-/// The file of the game in which a function stands, `mech.drive` or `Mech.speed`. None when it is one of the framework.
-priv fn home_of(s: Side, fn_name: str) -> Option<str> needs { sys.Here } fails { sys.Stop } {
-    let two = fn_name.split(".")
-    if two.len() != 2 { return .None }
-    for f in sys.names("${s.dir}/copy/game") {
-        if !f.ends_with(".blood") || f == "all_played.blood" { continue }
-        let lines = sys.read("${s.dir}/copy/game/$f")?.split("\n")
-        let ours = lines.any({ l => begins(l, fn_name) }) || (lines.contains("namespace ${two[0]}") && lines.any({ l => begins(l, two[1]) }))
-        if ours { return .Some(f.replace("_played.", "_tests.")) }
+/// The file in which a function stands, `games/gym/mech.blood` for `mech.drive` or `Mech.speed`, `lib/doors/doors.blood` for `doors.Door.creak`.
+/// None when it is one of the framework.
+priv fn home_of(g: Game, s: Side, fn_name: str) -> Option<str> needs { sys.Here } fails { sys.Stop } {
+    let dot = fn_name.find(".") ?? return .None
+    let (ns, name): (str, str) = (fn_name[0..dot].clone(), fn_name[dot + 1..fn_name.len()].clone())
+    for (copy, folder) in edited(g, s) {
+        for f in sys.names(copy) {
+            if !f.ends_with(".blood") || f == "all_played.blood" { continue }
+            let lines = sys.read("$copy/$f")?.split("\n")
+            let ours = lines.any({ l => begins(l, fn_name) }) || (lines.contains("namespace $ns") && lines.any({ l => begins(l, name) }))
+            if ours { return .Some("$folder/${f.replace("_played.", "_tests.")}") }
+        }
     }
     .None
 }

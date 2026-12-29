@@ -10,6 +10,8 @@ fn Wrong.add(mut w: Wrong, place: str, words: Vec<str>) {
 
 fn refusals(g: Game) -> Vec<str> {
     let wrong = Wrong { lines: [] }
+    check_tools(g, mut wrong)
+    check_kinds(g, mut wrong)
     check_roles(g, mut wrong)
     check_attributes(g, mut wrong)
     check_refusals(g, mut wrong)
@@ -18,10 +20,12 @@ fn refusals(g: Game) -> Vec<str> {
     wrong.lines.append_move(g.story.wrong.lines.clone())
     check_places(g, mut wrong)
     check_calls(g, mut wrong)
-    check_parts(g, mut wrong)
+    let lacking = check_player(g, mut wrong)
+    check_parts(g, lacking, mut wrong)
+    check_twice(g, mut wrong)
     check_alone(g, mut wrong)
     check_helpers(g, mut wrong)
-    check_laws(g, mut wrong)
+    check_looks(g, mut wrong)
     check_one_and_all(g, mut wrong)
     check_asks(g, mut wrong)
     check_classes(g, mut wrong)
@@ -30,7 +34,59 @@ fn refusals(g: Game) -> Vec<str> {
     wrong.lines
 }
 
-/// Whatever is `pub` below `namespace` is there for the build; a function that it cannot place would never run, and nobody would hear of it.
+/// A tool goes by one word, and it stands there before any game does.
+fn check_tools(g: Game, mut wrong: Wrong) {
+    for p in g.pages {
+        let .Some(tool) = tool_of(p.name) else { continue }
+        if p.ns.is_empty() || p.ns == tool { continue }
+        wrong.add(p.place(p.ns_at), ["everything in a tool stands in one namespace, which has the tool's name: write `namespace $tool`"])
+    }
+    for c in g.strangers {
+        wrong.add(c.at, [
+            "`${c.class}` is a class of Roblox, and the build writes those for a game, not for a tool. Write what this one touches of it:"
+            "`@derive(Cell) @Cell(class: \"${c.class}\") pub struct ${c.class} { .. }`"
+        ])
+    }
+    for f in g.of(.Upgrade) {
+        if tool_of(f.file).is_none() { continue }
+        wrong.add(f.place(), [
+            "`${f.params[0].name}` counts the saves of a game, which a tool does not know;"
+            "old saves are mended in the game's own `upgrade`"
+        ])
+    }
+}
+/// The tag says what an instance is, every kind has a name in the world, and a screen goes by the name of its struct. The game's own stand in
+/// front of those of its tools, and give way.
+fn check_kinds(g: Game, mut wrong: Wrong) {
+    let k = g.kinds
+    let screens: Vec<Type> = [t.clone() for t in k.types if t.derives.contains("Screen")]
+    for i in 0..screens.len() {
+        for j in 0..i {
+            let (mine, other) = (screens[j].clone(), screens[i].clone())
+            if short(mine.name) != short(other.name) { continue }
+            wrong.add(mine.place(), [
+                "`${mine.name}` and `${other.name}` (${other.place()}) would both fill in the screen `${short(mine.name)}`;"
+                "call this one something else"
+            ])
+        }
+    }
+    for i in 0..k.all.len() {
+        for j in 0..i {
+            let (mine, other) = (k.all[j].clone(), k.all[i].clone())
+            let .Some(t) = k.find(mine) else { continue }
+            let both = "`$mine` and `$other` (${if k.find(other) is .Some(o) { o.place() } else { "the framework's" }})"
+            if k.tag(mine) == k.tag(other) {
+                let instead = if t.one { "`@Thing(tag: \"..\")`" } else { "`@Thing(tag: \"..\", many: \"..\")`" }
+                wrong.add(t.place(), ["$both both have the tag ${t.tag}, and an instance could be either; give this one another: $instead"])
+            } else if k.field(mine) == k.field(other) {
+                let instead = if t.one { "call this struct something else" } else { "say it otherwise for this one: `@Thing(many: \"..\")`" }
+                wrong.add(t.place(), ["$both are both called `${k.field(mine)}` in the world; $instead"])
+            }
+        }
+    }
+}
+/// Whatever is `pub` below `namespace` is there for the build; a function that it cannot place would never run, and nobody would hear of it. One of
+/// a tool is there for the code of a game to call, and `list` names it.
 fn check_roles(g: Game, mut wrong: Wrong) {
     let k = g.kinds
     for f in g.fns {
@@ -42,12 +98,19 @@ fn check_roles(g: Game, mut wrong: Wrong) {
         ])
     }
     for f in g.fns {
-        let rule = f.role is .Some(.Rule)
-        if !rule && !(f.role is .Some(.Law)) { continue }
-        let takes = if rule { "a rule, and a rule takes things, `Things<..>`, parts" } else { "a law, and a law takes things, `Things<..>`" }
-        for p in f.params {
-            if p.ty == "Step" || k.is_kind(p.ty) || table(p.ty).is_some() || (rule && k.is_part(p.ty)) { continue }
-            wrong.add(f.place(), ["`${f.full()}` is $takes and `step: Step`; there is no `${p.ty}` to give it (`${p.name}`)"])
+        let what = match f.role {
+            .Some(.Rule) => "a rule"
+            .Some(.Law) => "a law"
+            .Some(.Screen) => "a screen"
+            _ => continue
+        }
+        for p in f.wants() {
+            let of_all = every(p.ty) is .Some(part) && k.is_part(part)
+            if p.ty == "Step" || k.is_kind(p.ty) || table(p.ty).is_some() || k.is_part(p.ty) || of_all { continue }
+            wrong.add(f.place(), [
+                "`${f.full()}` is $what, and $what takes things, `Things<..>`, parts, `Every<..>` of a part and `step: Step`;"
+                "there is no `${p.ty}` to give it (`${p.name}`)"
+            ])
         }
     }
 }
@@ -88,6 +151,8 @@ fn check_methods(g: Game, mut wrong: Wrong) {
             if of.is_empty() || !std.text.is_ascii_upper(of.byte(0)) || !l.text.matches_at(dot, ".") { continue }
             let name = word_at(l.text, dot + 1)
             if name.is_empty() || !l.text.matches_at(dot + 1 + name.len(), "(") { continue }
+            // a type below `namespace` has its methods there too
+            if g.kinds.find("${p.ns}.$of").is_some() { continue }
             wrong.add(p.place(l.at), ["`$of.$name` is a method, and those stand above the line `namespace ${p.ns}`"])
         }
     }
@@ -205,23 +270,25 @@ fn calls(line: str, what: str) -> bool {
         at += 1
     }
 }
-/// A rule for parts runs for every thing that has all of them.
-fn check_parts(g: Game, mut wrong: Wrong) {
+/// A rule for parts runs for every thing that has all of them, and a law looks at each. `lacking`: what the player lacks was said already.
+fn check_parts(g: Game, lacking: Vec<str>, mut wrong: Wrong) {
     let k = g.kinds
-    for f in g.of(.Rule) {
+    for f in g.fns {
         let parts = parts_of(f, k)
-        if parts.is_empty() { continue }
+        if parts.is_empty() || !(f.role is .Some(.Rule) | .Some(.Law)) { continue }
         let names = std.text.join(["`${p.ty}`" for p in parts], " and ")
-        if f.having.is_empty() { wrong.add(f.place(), ["`${f.full()}` runs for every thing that has $names, and nothing has"]) }
-        for kind in f.having {
-            for p in parts {
-                let two = k.fields(kind, p.ty)
-                if two.len() < 2 { continue }
-                wrong.add(f.place(), [
-                    "`$kind` has ${two.len()} fields of the type `${p.ty}` (${std.text.join(two, ", ")}),"
-                    "so nothing says which one `${f.full()}` means"
-                ])
-            }
+        let goes = if f.role is .Some(.Rule) { "runs for" } else { "looks at" }
+        if f.one() is .Some(one) {
+            wrong.add(f.place(), [
+                "`${f.full()}` is about one `$one` and takes $names too, and nothing says whose; take `Things<$one>`,"
+                "then it $goes every thing that has $names"
+            ])
+            continue
+        }
+        if f.having.is_empty() && !parts.any({ p => lacking.contains(p.ty) }) {
+            let fields = std.text.join([field_for(p.ty) for p in parts if k.find(p.ty).is_some()], " and ")
+            let instead = if fields == "" { "" } else { "; write $fields into whatever should have it" }
+            wrong.add(f.place(), ["`${f.full()}` $goes every thing that has $names, and nothing has$instead"])
         }
         for p in f.params {
             let all = table(p.ty).is_some()
@@ -231,6 +298,58 @@ fn check_parts(g: Game, mut wrong: Wrong) {
                 "without `mut` it sees them as they were before it began"
             ])
         }
+    }
+}
+/// The field that a part wants: `keys: doors.Keys`.
+fn field_for(part: str) -> str { "`${snake(short(part))}: $part`" }
+/// An ask takes parts of whoever asks, and a screen of whoever looks. So a tool says what it needs of a player, and the game gives it. Gives back
+/// the parts that the player lacks.
+fn check_player(g: Game, mut wrong: Wrong) -> Vec<str> {
+    let k = g.kinds
+    let .Some(player) = k.find(k.player) else { return [] }
+    // which functions want a part that the player lacks: one sentence for each part
+    let lacking: Map<str, Vec<str>> = Map.new()
+    for f in g.fns {
+        if !(f.role is .Some(.Ask) | .Some(.Screen)) { continue }
+        for p in parts_of(f, k) {
+            let ways = k.ways(k.player, p.ty)
+            if f.role is .Some(.Ask) && f.params[0].ty == k.player {
+                if !ways.is_empty() { wrong.add(f.place(), ["`${p.name}: ${p.ty}` is a part of `by`; leave it out and write `by.${ways[0]}`"]) }
+                continue
+            }
+            if ways.is_empty() { lacking.push_entry(p.ty.clone(), "`${f.full()}`") }
+        }
+    }
+    let out: Vec<str> = []
+    for (part, names) in lacking.entries() {
+        let what = std.text.join(names, " and ")
+        wrong.add(player.place(), ["`${player.name}` has no `$part`, which a player needs for $what; write the field ${field_for(part)} into it"])
+        out.push(part.clone())
+    }
+    out
+}
+/// A function names a part by its type, so whoever gives it one has one of this type: a sentence for each such pair, whoever wants the part.
+fn check_twice(g: Game, mut wrong: Wrong) {
+    let k = g.kinds
+    for t in k.types {
+        for part in k.parts {
+            let ways = k.ways(t.name, part)
+            if ways.len() < 2 { continue }
+            let wanting: Vec<str> = ["`${f.full()}`" for f in g.fns if f.takes_of(t.name, k) && parts_of(f, k).any({ p => p.ty == part })]
+            if wanting.is_empty() { continue }
+            wrong.add(t.place(), [
+                "`${t.name}` has ${ways.len()} fields of the type `$part` (${std.text.join(ways, ", ")}), and nothing says which one"
+                "${std.text.join(wanting, " and ")} should take; keep one, or give the other a type of its own"
+            ])
+        }
+    }
+}
+/// The parts that the function takes come from things of this kind.
+fn Func.takes_of(f: Func, kind: str, k: Kinds) -> bool {
+    match f.role {
+        .Some(.Ask) => kind == k.player && f.params[0].ty != k.player
+        .Some(.Screen) => kind == k.player
+        _ => f.having.contains(kind)
     }
 }
 /// A kind given alone: the only one there is when its struct says so, else the one that the function is about.
@@ -282,11 +401,17 @@ fn is_used(everything: str, name: str) -> bool {
     let .Some(made) = find_word(everything, name) else { return false }
     find_word(everything[made + name.len()..everything.len()], name).is_some()
 }
-fn check_laws(g: Game, mut wrong: Wrong) {
-    for f in g.of(.Law) {
-        for p in f.params {
+/// A law and a screen change nothing, and what `Every<..>` holds are copies.
+fn check_looks(g: Game, mut wrong: Wrong) {
+    for f in g.fns {
+        if f.role.is_none() { continue }
+        for p in f.wants() {
             if !p.changes { continue }
-            wrong.add(f.place(), ["`${f.full()}` is a law, and a law only looks: take `${p.name}: ${p.ty}` without `mut`"])
+            let why = if f.role is .Some(.Law) { "`${f.full()}` is a law, and a law only looks" }
+                else if f.role is .Some(.Screen) { "`${f.full()}` is a screen, and a screen only shows" }
+                else if every(p.ty).is_some() { "what `${f.full()}` changes in copies goes nowhere" }
+                else { continue }
+            wrong.add(f.place(), ["$why: take `${p.name}: ${p.ty}` without `mut`"])
         }
     }
 }
@@ -308,14 +433,25 @@ fn check_asks(g: Game, mut wrong: Wrong) {
     let k = g.kinds
     for f in g.of(.Ask) {
         for p in f.params.view_of()[1..f.params.len()] {
-            if p.ty == "Step" || k.is_kind(p.ty) || table(p.ty).is_some() || k.is(p.ty, "Word") { continue }
+            if p.ty == "Step" || k.is_kind(p.ty) || table(p.ty).is_some() || every(p.ty).is_some() || k.is(p.ty, "Word") { continue }
+            if k.is_part(p.ty) && (f.params[0].ty != k.player || !k.ways(k.player, p.ty).is_empty()) { continue }
             wrong.add(f.place(), [
                 "`${p.name}: ${p.ty}` would come from a player's device;"
                 "an ask may carry only a list of names (`@derive(Word)`), so there is nothing in it to check"
             ])
         }
     }
-    for f in g.of(.Ask) {
+    let asks = g.of(.Ask)
+    for i in 0..asks.len() {
+        for j in 0..i {
+            let (mine, other) = (asks[j].clone(), asks[i].clone())
+            if mine.verb != other.verb { continue }
+            wrong.add(mine.place(), [
+                "`${mine.full()}` and `${other.full()}` (${other.place()}) would both be the ask `${mine.verb}`; call this one something else"
+            ])
+        }
+    }
+    for f in asks {
         let lists: Vec<str> = ["`${p.name}: ${p.ty}`" for p in f.params if k.is(p.ty, "Word")]
         if lists.len() < 2 { continue }
         wrong.add(f.place(), [
@@ -329,7 +465,7 @@ fn check_classes(g: Game, mut wrong: Wrong) {
 }
 /// What a scene lets players ask has a name too, and so has an ask of the game.
 fn check_scene_asks(g: Game, mut wrong: Wrong) {
-    for c in g.story.choices { clash(g, c.list, " (${c.at})", mut wrong) }
+    for c in g.story.choices { clash(g, c.verb, " (${c.at})", mut wrong) }
     if g.story.films { clash(g, "Skip", ", to skip a film", mut wrong) }
 }
 fn clash(g: Game, name: str, why: str, mut wrong: Wrong) {

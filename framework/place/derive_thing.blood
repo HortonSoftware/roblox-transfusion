@@ -30,7 +30,9 @@ priv fn plan_cell(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Re
     if seen != "" && seen != "all" { fail no("", "`seen` can only be \"all\". Without it only the player who keeps it gets it") }
     if seen != "" && version == 0 { fail no("", "everything is seen by all, but what a player keeps: `seen` goes beside `saved`") }
     let class = std.meta.attr_str(std.meta.def_attrs(s, s.target), "class", "")?
-    let fns = fields_of(mut b, s, if class == "" { "group" } else { "child" }, [])?
+    // What stands below a namespace belongs to a tool, which cannot know what else is on a thing of the game that takes it.
+    let under = std.meta.attr_bool(std.meta.def_attrs(s, s.target), "under")? || std.meta.def_info(s, s.target).path.contains(".")
+    let fns = fields_of(mut b, s, if class != "" { "child" } else if under { "under" } else { "group" }, [])?
     let (out, n) = (std.meta.param(mut b, 1), whole(mut b, version.to_u32()))
     for f in mut fns {
         if f.name == "keys" {
@@ -54,11 +56,13 @@ pub fn keys_at<T: Cell>(name: str, field: str, mut out: Vec<Key>) {
     Cell.keys<T>(name, mut out)
     for i in from..out.len() { out[i].field = if out[i].field == "" { field.clone() } else { "$field.${out[i].field}" } }
 }
+/// The child of this field may be missing.
+pub fn may_lack(field: str, mut out: Vec<Key>) { for k in mut out { if k.field.starts_with("$field.") { k.optional = true } } }
 /// A property of the child `Lamp`: `Lamp:Brightness`.
 pub fn of_child(child: str, property: str) -> str { "$child:$property" }
 
 /// The four functions both derives share. A thing's `keys` has no name before it. A group's has one, and
-/// uses it when its fields are properties of a child.
+/// uses it when its fields are properties of a child or stand under the name of the group: `KeysTried`.
 priv fn fields_of(
     mut b: std.meta.Builder, s: std.meta.Schema, how: str, move more: Vec<std.meta.ImplFn>,
 ) -> Vec<std.meta.ImplFn> fails { std.meta.Refused } {
@@ -78,8 +82,13 @@ priv fn fields_of(
         let (field, ty) = (f.name.clone(), f.ty)
         let key = if how == "thing" { std.meta.attr_str(f.attrs, "at", pascal(field))? } else { pascal(field) }
         if key.len() > 50 { fail no(field, "has a name over 50 letters; Roblox would not send it") }
-        let name = if how == "child" { quote { of_child($first, $key) } } else { quote { $key } }
+        let name = match how {
+            "child" => quote { of_child($first, $key) }
+            "under" => quote { joined($first, $key) }
+            _ => quote { $key }
+        }
         keys.push(quote { keys_at::<$ty>($name, $field, mut $keys_out) })
+        if how == "thing" && std.meta.attr_bool(f.attrs, "optional")? { keys.push(quote { may_lack($field, mut $keys_out) }) }
         puts.push(quote { $cell.put::<$ty>($first.$field, mut $second) })
         let taken = quote { $cell.take::<$ty>(mut $first, $second.$field) }
         takes.push(std.meta.FieldInit { name: field.clone(), value: taken })

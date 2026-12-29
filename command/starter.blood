@@ -47,7 +47,7 @@ priv fn fits(name: str) -> bool {
 
 /// What `check` does with every game.
 priv fn checked(w: parts.Where, name: str) -> bool needs { sys.Here } fails { sys.Stop } {
-    let woven = weave.write(w.root, w.game(name))?
+    let woven = weave.write(w.root, w.game(name), lib.folders_of(w.home, w.game(name))?)?
     if !woven.ok {
         sys.say("the build stops here; nothing was written\n${woven.said}")
         return false

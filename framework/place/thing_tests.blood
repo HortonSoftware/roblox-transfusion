@@ -81,7 +81,19 @@ test "a thing with two seats: the first one drives, and who jumps out leaves the
 test "two groups of one type in a thing would write over each other, and it says so" {
     let out: Vec<str> = []
     same_key_twice(kind_of<Tank>("tanks", false), mut out)
-    assert out.len() == 3 && out[0] == "Tank: `fuel.credits` and `spare.credits` would both stand at `Credits`, and one would write over the other; give one of them another name"
+    assert out.len() == 3 && out[0].starts_with("Tank: `fuel.credits` and `spare.credits` would both stand at `Credits`, ")
+    assert out[0].ends_with("; write `@Cell(under: true)` at the struct of `fuel`, and they stand at `FuelCredits` and `SpareCredits`")
+}
+
+@derive(Cell) @Cell(under: true) pub struct Clang { when: Moment, reach: f64 }
+@derive(Thing) pub struct Anvil { body: Body, hit: Clang, dropped: Clang, ring: try_tool.Ring }
+
+test "a group that says so, and one of a tool, stands under the name of its field" {
+    let (keys, out): (Vec<Key>, Vec<str>) = ([], [])
+    Anvil.keys(mut keys)
+    assert listing([k.name.clone() for k in keys if !k.field.starts_with("body.")]) == "HitWhen, HitReach, DroppedWhen, DroppedReach, RingTried"
+    same_key_twice(kind_of<Anvil>("anvils", false), mut out)
+    assert out.is_empty()
 }
 
 test "whoever runs along the ground falls as before" {
@@ -105,3 +117,26 @@ test "a class of Roblox is a group of properties on the child with the field's n
         "Front:Brightness, Front:Enabled, Back:Brightness, Back:Enabled, LeftHinge:TargetAngle"
     assert keys[4].class == "SpotLight" && keys[8].class == "HingeConstraint" && Wagon.blank().front.brightness == 1.0
 }
+
+@derive(Thing) pub struct Banner { body: Body, what_stands_on_it_in_golden_letters: try_tool.Motto }
+
+test "a field and its group together may have a name of fifty letters" {
+    assert too_long(kind_of<Anvil>("anvils", false)).is_none()
+    assert too_long(kind_of<Banner>("banners", false)) is .Some(why) && why.starts_with("Banner: the name `WhatStandsOnItInGoldenLettersAndWhoever")
+}
+
+@derive(Thing) pub struct Hatch { body: Body, @Thing(optional: true) prompt: Prompt, lamp: Lamp }
+
+test "a prompt may be missing where its field says so, and a lamp may not" {
+    let (keys, out): (Vec<Key>, Vec<str>) = ([], [])
+    Hatch.keys(mut keys)
+    assert listing([k.name.clone() for k in keys if k.optional]) == "Prompt:ActionText"
+    let nodes = nodes_of("Workspace\n  Cellar Model #Hatch\n")
+    thing_misfits(nodes, nodes[1], kind_of<Hatch>("hatches", false), mut out)
+    assert listing(out) == "Workspace.Cellar: Hatch needs a SpotLight called `Lamp`; add the line `Lamp SpotLight` under it"
+}
+
+namespace try_tool
+
+@derive(Cell) pub struct Ring { tried: u32 }
+@derive(Cell) pub struct Motto { and_whoever_wrote_it_long_ago: u32 }

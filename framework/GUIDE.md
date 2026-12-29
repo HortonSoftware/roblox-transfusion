@@ -32,7 +32,7 @@ The field `stay` is the attribute `Stay`. The type of a field says what it is:
 | `Home` | where the builder put it, and which way it faced there | `.at`, `.facing`. Write it behind the `Body`; the place fills it in and your rules read it: a door turns in its frame, a lift comes back to its floor |
 | `Seat` | a seat with the field's name | `.who` sits in it. A thing may have several; who sits in the first one drives |
 | `Hinge` | a hinge with the field's name | `.target_angle` |
-| any class of Roblox: `SpotLight`, `AudioPlayer` .. | the child with the field's name | its properties: `m.lamp.brightness = 8.0`, `m.motor.playback_speed = 1.5` |
+| any class of Roblox: `SpotLight`, `AudioPlayer` .. | the child with the field's name | its properties: `m.lamp.brightness = 8.0`, `m.motor.playback_speed = 1.5`. With `@Thing(optional: true)` in front of the field the child may be missing, and then nothing comes of it |
 
 `blood run -- fields gym` prints every thing with its attributes, what they may hold and who has them when.
 
@@ -45,9 +45,10 @@ The build looks at every `pub fn` behind the line `namespace ..`. `blood run -- 
 | `fn boost(by: Pilot, mut mech: Mech, step: Step) fails { No }` | **an ask**: something a player can want, called `Boost` (`go_home` is `GoHome`). A key, a prompt or a button in the place asks for it by that name |
 | `fn swing(mut door: Door, pilots: Things<Pilot>, step: Step)` | **a rule**: runs by itself in every step, once for each door. Do not call it |
 | `fn burn(mut body: Body, mut heat: Heat, step: Step)` | **a rule for parts**: runs once for everything that has a field of each of these types, whatever kind it is |
+| `fn listen(mut ears: Ears, body: Body, all: Every<Noise>, step: Step)` | the same rule, and it sees **every** `Noise` there is, whatever has it: `for one in all.rows { .. one.body.at .. one.part.reach .. }`. They are copies, as they were before the rule began, also of what is put away (`one.body.here` is false) |
 | `fn harbour(mut s: Story<World>, step: Step) fails { Later }` | **a scene** of the story |
 | `fn show(mut hud: Hud, me: Pilot, ..)` | **a screen** of one player, filled in from nothing in every step |
-| `fn one_seat(p: Pilot, mechs: Things<Mech>) -> Law` | **a law**: what must hold after every step of every test, for each pilot. `must(so, "what is wrong otherwise")`. It only looks |
+| `fn one_seat(p: Pilot, mechs: Things<Mech>) -> Law` | **a law**: what must hold after every step of every test, for each pilot. `must(so, "what is wrong otherwise")`. It only looks. With parts, `(ears: Ears, body: Body)`, for each thing that has them |
 | `fn grow(nest: Nest) -> Vec<Crawler>` | what a procedural model grows in Studio |
 | a plain `fn`, without `pub` | your own helper in this file |
 | `pub fn Kaiju.stun(mut k: Kaiju, seconds: f64, step: Step)` **above** the line `namespace` | a helper for every file: `k.stun(4.0, step)` |
@@ -105,7 +106,7 @@ A new file for a new feature is welcome: start it with `namespace` and a name of
 | You want | You write |
 |---|---|
 | a new kind of thing | a struct with `@derive(Thing)`, and its lines in the place |
-| something that several kinds have, like a heat or a life | a struct with `@derive(Cell)`, `Heat { lit: Moment, burnt: Moment }`, a field `heat: Heat` in each kind, and a rule for parts |
+| something that several kinds have, like a heat or a life | a struct with `@derive(Cell)`, `Heat { lit: Moment, burnt: Moment }`, a field `heat: Heat` in each kind, and a rule for parts. Two of them in one thing need `@Cell(under: true)` at the struct: then `left: Heat` stands at `LeftLit`, and `right: Heat` at `RightLit` |
 | a line on the screen | a field `shield: TextLabel` in `Hud`, `hud.shield.text = ..` in its `show`, and `Shield TextLabel` in the place. What you do not fill in is empty. Two things on one screen need two names, a label and a button too |
 | a screen that is only open sometimes | a field `@Screen(at: ":Enabled") open: bool`, as in `shop.blood`. While it is closed nobody can click or read what is on it: a test reads `""` |
 | a list on the screen | `Cards<Good>` and `shop.goods.card { mut c => .. }` for each row; the card is laid out once in the place |
@@ -114,6 +115,31 @@ A new file for a new feature is welcome: start it with `namespace` and a name of
 | something else a player keeps | a field in `Kept` (`pilot.blood`) |
 | somebody who cannot walk, runs, or dies | a field `humanoid: Humanoid` in the pilot is the one in their figure: a rule sets `p.humanoid.walk_speed` to 0, 16 or 24 from all that slows them, and their own device feels it at once. `p.humanoid.health` is 0 from a death until they come back |
 | another name or another meaning for something saved | raise `saved:`, and mend old saves in `pilot.upgrade`. `games/gym/saves.lock` holds what players have in their saves; a test run refuses what would lose any of it, also what `upgrade` forgets |
+
+## Tools: something finished, for any game
+
+A tool is a folder in `lib` with a package of its own, and one plural word is the name of all of it: `lib/doors`, `namespace doors`. A game takes it with a word in its package.blood, `deps: [Dep { name: "place" }, Dep { name: "doors" }]`. From then on its things, asks, rules, scenes, screens and laws are there as if the game had them in a file of its own, and `list` names them.
+
+- In the place its things have their tag, `Gate Model #Door`, and its asks begin with its name: `Asks="DoorsOpen"`. As with your own, each of them wants a prompt, a key or a button there.
+- In your code its types have its name in front: `fn guard(mut doors: Things<doors.Door>, step: Step)`. A `Door` of your own can stand beside them, with another tag: `@Thing(tag: "Plank", many: "planks")`.
+- **A tool does not know what a player is in your game.** What it needs of one is a part, and you give your player a field for it: `keys: doors.Keys`, in `Kept` when it shall be saved (and old saves are mended in your `upgrade`, also for the tool). Its attributes stand under the name of the field, `KeysRing`. When a part is missing, the build says which line to write.
+
+To write one, put everything below `namespace doors`:
+
+    @derive(Thing) pub struct Door { body: Body, hinge: Hinge, leaf: Phase<Leaf>, lock: str, creak: Noise }
+    @derive(Cell) pub struct Keys { ring: str }
+
+    /// Open.
+    pub fn open(by: Keys, mut door: Door, step: Step) fails { No } {
+        if door.lock != "" && by.ring != door.lock { fail because("You need the ${door.lock}") }
+        door.leaf.go(.Opening, step)
+    }
+
+- `by` is a part of whoever asks, and more of them may stand beside it: `open(by: Body, mut keys: Keys, ..)`. In `fn show(mut panel: Panel, me: Choices)` it is a part of whoever looks.
+- A scene is written for any world: `pub fn knock<W: Place>(mut s: Story<W>, step: Step) fails { Later }`. It plays where a place has `Knock Configuration #Scene`, and a scene of a game can call it: `doors.knock(mut s, step)?`. The buttons of its questions begin with the tool's name as well, `DoorsWayIn`.
+- Of a class of Roblox it writes down what it touches: `@derive(Cell) @Cell(class: "SpotLight") pub struct SpotLight { brightness: f64 }`. For a game the build does that.
+- Its tests stand in a game that takes it, where there is a place to play in. Those in the folder of the tool are not played with a game.
+- Tools do not name each other. What two of them share, like `Noise`, stands in a third one without a `namespace`, with `@Cell(under: true)`, and the package.blood of both names it: `doors` makes noises, `ears` hears them, and the game's own drum is heard too.
 
 ## A scene
 
@@ -212,5 +238,5 @@ In Studio saves stay in the memory of the server, so a test never touches a play
 - `20.0` is an `f64`, `3` a whole number; alone in a `let` it needs its type, `let far: f64 = 0.0`; `n.to_f64()`, `x.to_u32()`. A whole number does not go below 0: that stops. The parts of a `Vector3` are `f32`: `v.y.to_f64()`.
 - A closure in the head of an `if`, `while` or `match` needs parentheses: `if mechs.any({ m => m.health > 0.0 }) {`. A beat that waits stands on a `let` line of its own.
 - `if x is .Some(m) { .. }` binds `m`; or `let .Some(m) = x else { return }` on a line of its own. Put the next question into an `if` of its own, not behind `&&`. There is no `is not`: `!(x is .Unset)`.
-- `match` names every case; the build does not let `_ =>` stand for names of a list, so that a new name is asked about. Text: `"${m.health.ceil().to_u32()} left"`. `if` and `match` are values. Two types or functions cannot have the same name anywhere in the project.
+- `match` names every case; the build does not let `_ =>` stand for names of a list, so that a new name is asked about. Text: `"${m.health.ceil().to_u32()} left"`. `if` and `match` are values. Two types cannot have the same name anywhere in the project, and the framework has some too (`Log`, `Key`, `Part`); one below a line `namespace` may, `shed.Log` for all others.
 - To see something else in a test: `std.test.fail_msg("${x}")`.

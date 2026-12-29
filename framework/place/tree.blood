@@ -193,13 +193,30 @@ priv fn not_ahead(k: Kind) -> Option<str> {
     .None
 }
 
+/// A field and what is in its group make one name, `KeysTried`, and Roblox does not send an attribute whose name is too long.
+fn too_long(k: Kind) -> Option<str> {
+    for key in k.keys {
+        if key.name.len() <= LETTERS || key.name.contains(":") || key.long { continue }
+        let why = "the name `${key.name}` has over $LETTERS letters, and Roblox would not send it"
+        return .Some("${k.tag}: $why; give `${key.field}` shorter words")
+    }
+    .None
+}
+
 /// Two groups of the same type in one thing, say: the second would write over the first.
 fn same_key_twice(k: Kind, mut out: Vec<str>) {
     for i in 0..k.keys.len() { for j in 0..i {
         if k.keys[i].name != k.keys[j].name { continue }
         let (one, two, name) = (k.keys[j].field.clone(), k.keys[i].field.clone(), k.keys[i].name.clone())
-        out.push("${k.tag}: `$one` and `$two` would both stand at `$name`, and one would write over the other; give one of them another name")
+        out.push("${k.tag}: `$one` and `$two` would both stand at `$name`, and one would write over the other; ${told_apart(one, two, name)}")
     } }
+}
+/// Another name does not help two groups of one type: `fuel.credits` and `spare.credits`.
+priv fn told_apart(one: str, two: str, name: str) -> str {
+    let (i, j) = (one.find(".") ?? one.len(), two.find(".") ?? two.len())
+    if i == one.len() || one[i..one.len()] != two[j..two.len()] { return "give one of them another name" }
+    let (a, b) = (one[0..i].clone(), two[0..j].clone())
+    "write `@Cell(under: true)` at the struct of `$a`, and they stand at `${pascal(a)}$name` and `${pascal(b)}$name`"
 }
 
 priv fn below(nodes: Vec<Node>, path: str) -> Option<view Node> from { nodes } {
@@ -263,7 +280,7 @@ priv fn first<T>(all: Vec<T>, fits: |T| -> bool) -> Option<view T> from { all } 
     .None
 }
 /// What of one instance does not fit its kind.
-priv fn thing_misfits(nodes: Vec<Node>, n: Node, k: Kind, mut out: Vec<str>) {
+fn thing_misfits(nodes: Vec<Node>, n: Node, k: Kind, mut out: Vec<str>) {
     for (name, v) in n.vals {
         // Whether a property fits is the business of the engine.
         if name.starts_with(":") { continue }
@@ -281,7 +298,10 @@ priv fn thing_misfits(nodes: Vec<Node>, n: Node, k: Kind, mut out: Vec<str>) {
         let (child, class) = (key.name[0..key.name.find(":") ?? 0].clone(), key.class.clone())
         match inside(nodes, n, child) {
             .Some(c) => if c.class != class { out.push("${c.path} is a ${c.class}; ${k.tag} wants a $class there") }
-            .None => out.push("${n.path}: ${k.tag} needs a $class called `$child`; add the line `$child $class` under it")
+            .None => {
+                let lacks = "${n.path}: ${k.tag} needs a $class called `$child`; add the line `$child $class` under it"
+                if !key.optional && !out.contains(lacks) { out.push(lacks) }
+            }
         }
     }
     // A list on a screen: the card that was laid out by hand has to hold what the code fills in.
@@ -403,6 +423,7 @@ pub fn misfits<G: Place + Game>(text: str) -> Vec<str> {
     for k in kinds {
         if too_heavy(k) is .Some(why) { out.push(move why) }
         if not_ahead(k) is .Some(why) { out.push(move why) }
+        if too_long(k) is .Some(why) { out.push(move why) }
         same_key_twice(k, mut out)
         let found = nodes.count({ n => n.tags.contains(k.tag) })
         if k.one && found > 1 { out.push("$found instances have the tag `${k.tag}`; there can be one") }

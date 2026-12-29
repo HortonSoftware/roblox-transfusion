@@ -15,14 +15,18 @@ fn check_kept(g: Game, mut wrong: Wrong) {
     let readers = readers_of(g, kept)
     for f in on_devices(g) {
         let .Some(p) = page_of(g.pages, f.file) else { continue }
-        for l in looks_in(p.text, f, kept, readers) {
-            if !is_of_another(p.text, f, l, k) { continue }
-            wrong.add(p.place(l.at), [
-                "`${f.full()}` runs on a player's device, and what others keep does not come there: ${l.says} as on their first day."
-                "What all may see goes into a group with `@Cell(saved: 1, seen: \"all\")`, or into a field of `${k.player}` that is not saved"
-            ])
-        }
+        for l in looks_in(p.text, f, kept, readers) { if is_of_another(p.text, f, l, k) { wrong.add(p.place(l.at), not_there(f, l.says, k)) } }
     }
+    for f in g.fns {
+        if !f.runs_on_device(k) { continue }
+        for p in f.params { if every(p.ty) is .Some(part) && k.is_kept(part) { wrong.add(f.place(), not_there(f, "`${p.ty}` has it", k)) } }
+    }
+}
+fn not_there(f: Func, says: str, k: Kinds) -> Vec<str> {
+    [
+        "`${f.full()}` runs on a player's device, and what others keep does not come there: $says as on their first day."
+        "What all may see goes into a group with `@Cell(saved: 1, seen: \"all\")`, or into a field of `${k.player}` that is not saved"
+    ]
 }
 /// `Kept`, with `@Cell(saved: 1)` and nothing about who sees it.
 fn Kinds.is_private(k: Kinds, group: str) -> bool {
@@ -30,10 +34,23 @@ fn Kinds.is_private(k: Kinds, group: str) -> bool {
     let says = std.text.join(attribute(t.marks, "Cell"), "\n")
     says.contains("saved:") && !says.contains("seen:")
 }
+/// A part that stands among what a player keeps: `kept.keys` for `doors.Keys`.
+fn Kinds.is_kept(k: Kinds, part: str) -> bool {
+    let .Some(player) = k.find(k.player) else { return false }
+    let fields = [word_at(way, 0) for way in k.ways(k.player, part)]
+    player.fields.any { f => fields.contains(f.name) && k.is_private(f.ty) }
+}
 /// A device works out ahead its player, what they sit in, and a kind of thing that says how near it has to be.
 fn Kinds.is_ahead(k: Kinds, kind: str) -> bool {
     let .Some(t) = k.find(kind) else { return false }
     kind == k.player || t.fields.any({ f => f.ty == "Seat" }) || std.text.join(attribute(t.marks, "Thing"), "\n").contains("near:")
+}
+fn Func.runs_on_device(f: Func, k: Kinds) -> bool {
+    match f.role {
+        .Some(.Ask) | .Some(.Screen) => true
+        .Some(.Rule) => needs_of(f, k).any({ n => n.changes && k.is_ahead(n.kind) })
+        _ => false
+    }
 }
 fn Func.has_all_players(f: Func, k: Kinds) -> bool { f.params.any({ p => p.ty == "Things<${k.player}>" }) }
 /// An ask about another player: `fn greet(by: Person, other: Person)`.
@@ -43,14 +60,7 @@ fn Func.is_to_another(f: Func, k: Kinds) -> bool { f.role is .Some(.Ask) && f.pa
 fn on_devices(g: Game) -> Vec<Func> {
     let k = g.kinds
     let out: Vec<Func> = []
-    for f in g.fns {
-        let runs = match f.role {
-            .Some(.Ask) | .Some(.Screen) => true
-            .Some(.Rule) => needs_of(f, k).any({ n => n.changes && k.is_ahead(n.kind) })
-            _ => false
-        }
-        if runs && (f.has_all_players(k) || f.is_to_another(k)) { out.push(f.clone()) }
-    }
+    for f in g.fns { if f.runs_on_device(k) && (f.has_all_players(k) || f.is_to_another(k)) { out.push(f.clone()) } }
     let helpers: Vec<Func> = []
     for p in g.pages {
         for f in fns_in(p) { if !f.public && f.has_all_players(k) { helpers.push(f.clone()) } }

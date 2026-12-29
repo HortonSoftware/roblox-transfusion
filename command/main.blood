@@ -45,10 +45,10 @@ priv fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
     }
     let g = plays.Game { at: if itself { "framework" } else { "games/$name" }, cache: w.cache(name), name: name.clone(), w: w.clone() }
     let game = "${w.home}/${g.at}"
-    if what == "list" { return said(weave.list(w.root, game)?) }
+    if what == "list" { return said(weave.list(w.root, game, lib.folders_of(w.home, game)?)?) }
     if what == "check" || what == "quick" { tools.need_tools(w.root)? } else { tools.need_compiler(w.root)? }
     if !itself {
-        let r = weave.write(w.root, game)?
+        let r = weave.write(w.root, game, lib.folders_of(w.home, game)?)?
         if said(r) != 0 { return 1 }
     }
     match what {

@@ -1,8 +1,10 @@
 /// The scenes of a game: what their beats say, what can be chosen in them, and the few mistakes in them that Blood cannot see.
 namespace weave
 
-/// A question that a scene asks: the list of names that it offers, its words, and where it stands.
-struct Choice { list: str, said: str, at: str }
+/// A question that a scene asks: the list of names that it offers, `Stand` or `doors.Way`, the ask that its buttons are for, `Stand` or `DoorsWay`,
+/// its words, and where it stands.
+struct Choice { list: str, verb: str, said: str, at: str }
+fn Choice.verb_with(c: Choice) -> str { "${c.verb}(${c.list})" }
 /// What all scenes of a game say.
 struct Told { scenes: Vec<Scene>, choices: Vec<Choice>, films: bool, wrong: Wrong }
 
@@ -22,7 +24,7 @@ fn reader() -> Reader fails { sys.Stop } {
         told: Told { scenes: [], choices: [], films: false, wrong: Wrong { lines: [] } }
         beats: []
         seen: []
-        declared: pattern.of(r"let \w+: (\w+) = $")?
+        declared: pattern.of(r"let \w+: ([\w.]+) = $")?
         given: pattern.of(r"(?:^|[{(,;\s])(?:mut )?(\w+)(?:, (?:mut )?\w+)* =>")?
         made: pattern.of(r"\b(?:let|for) (?:mut )?\(?(\w+)(?:, (\w+))?")?
         writes: pattern.of(r"(?:^|[;{\n]|=>)\s*(\w+)(?:\.\w+|\[[^\]]*\])*(?:\s*[-+*/]?=(?![=>])|\.(?:push|add|remove|clear|insert)\()")?
@@ -40,9 +42,11 @@ fn read_scenes(pages: Vec<Page>, all: Vec<Func>, k: Kinds) -> Told fails { sys.S
         let scene = Scene { fn_name: f.full(), at: f.place(), name: pascal(f.name), beats: std.mem.take(mut r.beats) }
         let other: Vec<Param> = [p.clone() for p in f.params.view_of()[1..f.params.len()] if p.ty != "Step"]
         if !other.is_empty() {
+            let kind = other[0].kind()
+            if every(kind) is .Some(part) { kind = k.having([part.clone()]).get(0) ?? part }
             r.told.wrong.add(scene.at, [
                 "a scene takes `mut ${f.params[0].name}: $STORY` and `step: Step`, nothing else;"
-                "it gets the world inside its beats: `{ w => w.${k.many(other[0].kind())} .. }`"
+                "it gets the world inside its beats: `{ w => w.${k.many(kind)} .. }`"
             ])
         }
         if r.told.scenes.find_index({ s => s.name == scene.name }) is .Some(i) {
@@ -63,7 +67,7 @@ fn telling(all: Vec<Func>, ns: str, name: str) -> Option<view Func> from { all }
     }
     .None
 }
-fn Func.tells(f: Func) -> bool { !f.params.is_empty() && f.params[0].changes && f.params[0].ty.starts_with(STORY) }
+fn Func.tells(f: Func) -> bool { !f.params.is_empty() && f.params[0].changes && f.params[0].ty.starts_with("Story<") }
 
 /// Reads the body of one function, and behind it those of the parts that it calls.
 fn walk(f: Func, pages: Vec<Page>, all: Vec<Func>, k: Kinds, mut r: Reader) {
@@ -124,7 +128,10 @@ fn hear(c: Call, f: Func, p: Page, k: Kinds, mut r: Reader, mut bare: Vec<u8>) {
     let args = split(p.text[c.open + 1..end])
     let words = if args.is_empty() { [] } else { quoted(args[0]) }
     for w in words { r.beats.push(Said { text: if c.what == "look" { "look: $w" } else { w.clone() }, at: p.place(c.at) }) }
-    if c.what == "choose" { choice(declared(p.text, c.at, r.declared), words.get_cloned(0) ?? "", s, p.place(c.at), k, mut r.told) }
+    if c.what == "choose" {
+        let list = in_full(declared(p.text, c.at, r.declared), f.ns, long_names(k.types))
+        choice(list, words.get_cloned(0) ?? "", s, p.place(c.at), k, mut r.told)
+    }
     let open = after_space(p.text, std.num.min(end + 1, p.text.len()))
     if !BEATS.contains(" ${c.what} ") || !p.text.matches_at(open, "{") { return }
     let shut = closes(p.text, open)
@@ -156,8 +163,13 @@ fn choice(list: str, said: str, s: str, at: str, k: Kinds, mut told: Told) {
     if !k.is(list, "Word") {
         told.wrong.add(at, ["say what can be chosen, a list of names: `let stand: Stand = $s.choose(..)?`"])
     } else if !told.choices.any({ c => c.list == list }) {
-        told.choices.push(Choice { list: list.clone(), said: said.clone(), at: at.clone() })
+        told.choices.push(Choice { list: list.clone(), verb: verb_for(list, k), said: said.clone(), at: at.clone() })
     }
+}
+/// With a list of a tool the ask begins with the tool's name, as all its asks do.
+fn verb_for(list: str, k: Kinds) -> str {
+    let of_tool = k.find(list) is .Some(t) && tool_of(t.file).is_some()
+    if of_tool { std.text.join([pascal(word) for word in list.split(".")], "") } else { short(list) }
 }
 
 /// The names that a beat writes into although they stand outside of it. What is worked out in a beat is gone in the next step, unless the world

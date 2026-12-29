@@ -8,6 +8,11 @@ pub fn copy(root: str, home: str, name: str, to: str, only_copy: bool) -> u32 ne
     for part in ["place", "stage"] {
         for f in blood_files("$root/framework/$part") { if !f.ends_with("_tests.blood") { same("$root/framework/$part/$f", "$to/$part/$f")? } }
     }
+    let tools = lib.tools_of(home, "$home/games/$name")?
+    for t in tools {
+        for f in blood_files(t.folder) { if !f.ends_with("_tests.blood") { same("${t.folder}/$f", "$to/lib/${t.name}/$f")? } }
+        let _ = sys.write("$to/lib/${t.name}/package.blood", lib.package(t.name, t.deps))?
+    }
     let tests: Vec<Test> = []
     for f in blood_files("$home/games/$name") {
         if only_copy || !f.ends_with("_tests.blood") {
@@ -25,8 +30,10 @@ pub fn copy(root: str, home: str, name: str, to: str, only_copy: bool) -> u32 ne
     }
     if only_copy { return 0 }
     let _ = sys.write("$to/game/all_played.blood", all_played(tests))?
-    let _ = sys.write("$to/game/package.blood", "Package { name: \"game\", caps: [], deps: [Dep { name: \"place\" }, Dep { name: \"stage\" }] }\n")?
-    let _ = sys.write("$to/workspace.blood", "Workspace { members: [\"place\", \"stage\", \"game\"] }\n")?
+    let (deps, members): (Vec<str>, Vec<str>) = (["place", "stage"], ["place", "stage", "game"])
+    for t in tools { deps.push(t.name.clone()); members.push("lib/${t.name}") }
+    let _ = sys.write("$to/game/package.blood", lib.package("game", deps))?
+    let _ = sys.write("$to/workspace.blood", lib.workspace(members))?
     tests.len().to_u32()
 }
 priv fn blood_files(dir: str) -> Vec<str> needs { sys.Here } { [f.clone() for f in sys.names(dir) if f.ends_with(".blood")] }
