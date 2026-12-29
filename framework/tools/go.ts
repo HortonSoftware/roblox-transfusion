@@ -11,8 +11,9 @@
 //   build gym checks      the same with games/gym/checks.luau in it, for a copy of the place: named checks while it plays
 //   check framework, quick framework ["words"]   the framework by itself, with its own tests
 // What is made on the way stands in .cache/games/GAME.
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
-import { blood, env_for, full, games, here, luau, root, run as start, to_luau, tools, win, workspace_of } from "./parts"
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { blood_line } from "../../compiler/tools"
+import { blood, env_for, full, games, here, luau, root, run as start, slash, to_luau, tools, win, workspace_of } from "./parts"
 const [what = "", name = "", words = ""] = Bun.argv.slice(2), JOBS = 4, KNOWN = ["check", "list", "fields", "quick", "test", "diff", "release", "build"]
 if (what === "new") { const why = (await import("./new")).make(name); if (why) console.error(why); process.exit(why ? 2 : 0) }
 const itself = name === "framework" && ["check", "quick"].includes(what)
@@ -26,27 +27,35 @@ const check = (from = root, dir = cache) => run([blood, "check", "--all-errors"]
 
 // `root`: the folder of this repo that it is made from; `game`: the folder of the game in it
 type Side = { name: string; root: string; game: string; dir: string }
-// Blood to one Luau file: in a copy every test is a function, the copy is printed, and all of it is joined
-async function print(s: Side) {
-  const dir = `${s.dir}/printed`
-  await need(["bun", `${here}/played.ts`, s.root, name, `${s.dir}/copy`])
-  const made = await to_luau(`${s.dir}/copy`, dir, ["play.run_test", "play.test_names", "play.lines_of", "play.why_then", "play.fields", "play.scenes_of", "play.shape", "play.lost_from"], cache, env)
-  if (!made.ok) { const r = await check(s.root, s.dir); console.log(r.ok ? made.said : r.out.trim()); done(1) }
-  if (made.gaps.length) console.log(made.gaps.join("\n"))
-  await need(["bun", `${here}/play.ts`, dir, `${s.dir}/played.luau`])
+// The game as it stands, in a copy in which every test is a function.
+const copy = (s: Side) => need(["bun", `${here}/played.ts`, s.root, name, `${s.dir}/copy`])
+/// What `make` makes of the copy stands until the Blood in it, the compiler or these tools change; until then it is not made again.
+async function once(s: Side, file: string, make: () => Promise<string>): Promise<string> {
+  const hash = new Bun.CryptoHasher("sha256"), mark = `${file}.made`
+  for (const dir of [`${s.dir}/copy`, `${root}/compiler`, here]) for (const f of (readdirSync(dir, { recursive: true }) as string[]).map(slash).sort()) if (/\.(blood|ts|luau|txt|c)$/.test(f) && !/^(bin|checks)\//.test(f)) hash.update(f).update(readFileSync(`${dir}/${f}`))
+  const now = hash.digest("hex"), was = existsSync(mark) && existsSync(file) ? readFileSync(mark, "utf8") : ""
+  if (was.startsWith(now)) return was.slice(now.length + 1)
+  rmSync(mark, { force: true })
+  const said = await make(); writeFileSync(mark, `${now}\n${said}`); return said
 }
+// Blood to one Luau file: the copy is printed, and all of it is joined
+const print = (s: Side) => once(s, `${s.dir}/played.luau`, async () => {
+  const dir = `${s.dir}/printed`, made = await to_luau(`${s.dir}/copy`, dir, ["play.run_test", "play.test_names", "play.lines_of", "play.why_then", "play.fields", "play.scenes_of", "play.shape", "play.lost_from"])
+  if (!made.ok) { const r = await check(s.root, s.dir); console.log(r.ok ? made.said : r.out.trim()); done(1) }
+  return need(["bun", `${here}/play.ts`, dir, `${s.dir}/played.luau`, `${s.dir}/copy`])
+})
 // changes that go nowhere: `let k = p.kept; k.credits -= 5` changes a copy, and Blood does not say so
-async function lost(s: Side): Promise<string[]> {
+const lost = (s: Side) => once(s, `${s.dir}/lost/program.tree`, async () => {
   const dir = `${s.dir}/lost`; mkdirSync(`${dir}/join`, { recursive: true })
-  const joined = await run([`${tools}/lost/front.exe`, win(`${s.dir}/copy`), win(`${dir}/join`), win(`${tools}/blood/share/blood/std-store`), win(blood), win(`${printer}/kept.txt`), win(`${dir}/program.tree`), "play.run_test", "play.test_names"]); if (!joined.ok) return [`the look for lost changes stopped: ${joined.out.slice(-300)}`]
+  const joined = await run([`${tools}/lost/front.exe`, win(`${s.dir}/copy`), win(`${dir}/join`), win(`${tools}/blood/share/blood/std-store`), win(blood), win(`${printer}/kept.txt`), win(`${dir}/program.tree`), "play.run_test", "play.test_names"]); if (!joined.ok) { console.log(`the look for lost changes stopped: ${joined.out.slice(-300)}`); return done(1) }
   const said = (await run([`${tools}/lost/lost.exe`, win(`${dir}/program.tree`), "--lost", "mine"])).out, out: string[] = [], files = readdirSync(`${s.dir}/copy/game`).filter(f => f.endsWith(".blood") && f !== "all_played.blood").map(f => [f, readFileSync(`${s.dir}/copy/game/${f}`, "utf8")] as const)
-  if (!/names changed in place/.test(said)) return [`the look for lost changes said nothing: ${said.slice(-300)}`]
+  if (!/names changed in place/.test(said)) { console.log(`the look for lost changes said nothing: ${said.slice(-300)}`); return done(1) }
   for (const m of said.matchAll(/^(LOST|ONLY LOOKED AT|UNUSED): (?:(\w+)\.)?(\w+) line (\d+): `(\w+)`$/gm)) { const [, how, ns, name, line, what] = m
     const file = files.find(([, t]) => ns && (new RegExp(`^(?:pub |priv )?fn ${ns}\\.${name}\\b`, "m").test(t) || (new RegExp(`^namespace ${ns}$`, "m").test(t) && new RegExp(`^(?:pub |priv )?fn ${name}\\b`, "m").test(t))))?.[0].replace("_played.", "_tests."); if (!file) continue
     const text = readFileSync(`${s.game}/${file}`, "utf8").split("\n")[+line - 1]?.trim() ?? ""
     out.push(`${at}/${file}:${line}: \`${what}\` is a copy, and what is changed in it goes nowhere${how === "LOST" ? "" : "; it is only looked at afterwards"}. Change the thing itself, without the name \`${what}\` in between; or write \`.clone()\`, use the copy, and nobody will ask\n    ${text}`) }
-  return out
-}
+  return out.join("\n")
+})
 type Play = { which: number; seed: number; ms: number; ok: boolean; name: string; err: string; stand: string[]; lines: string[]; told?: string[]; whys: string[] }
 async function play(s: Side, words = "", record = false, asks: string[][] = []) {
   const parts = await Promise.all(Array.from({ length: JOBS }, (_, i) => run([luau, "-O2", `${s.dir}/played.luau`, "-a", `${i}`, `${JOBS}`, words, record ? "record" : "-", ...asks.flat()])))
@@ -71,13 +80,11 @@ async function unproven() {
   return out
 }
 // a line of the one big file back to the line of Blood
-function blamer(s: Side) { const lines = readFileSync(`${s.dir}/played.luau`, "utf8").split("\n"), blocks: { at: number; name: string }[] = [], sources = new Map<string, string>()
+function blamer(s: Side) { const lines = readFileSync(`${s.dir}/played.luau`, "utf8").split("\n"), blocks: { at: number; name: string }[] = []
   lines.forEach((l, i) => { const m = /^do -- (\w+)$/.exec(l); if (m) blocks.push({ at: i + 1, name: m[1] }) })
-  for (const f of readdirSync(`${s.dir}/copy/game`)) if (f.endsWith("_played.blood") && f !== "all_played.blood") sources.set("game_" + f.replace(".blood", ""), f.replace("_played", "_tests"))
   return (n: number) => { const b = blocks.filter(b => b.at < n).at(-1); if (!b) return ""
-    const map = existsSync(`${s.dir}/printed/${b.name}.map`) ? readFileSync(`${s.dir}/printed/${b.name}.map`, "utf8").split("\n").map(l => l.split(" ").map(Number)).filter(l => l.length === 2) : []
-    const line = map.filter(([a]) => a <= n - b.at).at(-1)?.[1], file = sources.get(b.name)
-    return line && file ? `${at}/${file}:${line}: ${readFileSync(`${s.game}/${file}`, "utf8").split("\n")[line - 1].trim()}` : `${b.name}: ${lines[n - 1].trim()}` } }
+    const m = /^game\/(\w+\.blood):(\d+)$/.exec(blood_line(`${s.dir}/printed/${b.name}.map`, n - b.at) ?? ""), file = m?.[1].replace("_played.", "_tests.")
+    return m && existsSync(`${s.game}/${file}`) ? `${at}/${file}:${m[2]}: ${readFileSync(`${s.game}/${file}`, "utf8").split("\n")[+m[2] - 1].trim()}` : `${b.name}: ${lines[n - 1].trim()}` } }
 const indent = (t: string, by: string) => t.split("\n").join(`\n${by}`)
 
 if (what === "list") { console.log(await weave(game, ["list"])); done(0) }
@@ -85,21 +92,21 @@ if (what === "build") { const { build } = await import("./build"); console.log(a
 if (!itself) console.log(await weave(game))
 if (what === "check") { const r = await check(); console.log(r.out.trim()); done(r.ok ? 0 : 1) }
 if (what === "quick") { const r = await run([blood, "test", "--engine", clang ? "native" : "vm", ...(words ? ["-k", words] : []), at], workspace_of(name, cache)); console.log(r.out.trim().replace(/^query-v2.*\n/, "").replace(/ \(depth \d+, \w+\) \w+$/gm, "")); done(r.ok ? 0 : 1) }
-if (what === "fields") { const s = { name: "", root, game, dir: `${cache}/now` }; await print(s); console.log("Everybody who plays can read all of this, also what somebody keeps in their save.\n" + await need([luau, "-O2", `${s.dir}/played.luau`, "-a", "fields"])); done(0) }
+if (what === "fields") { const s = { name: "", root, game, dir: `${cache}/now` }; await copy(s); await print(s); console.log("Everybody who plays can read all of this, also what somebody keeps in their save.\n" + await need([luau, "-O2", `${s.dir}/played.luau`, "-a", "fields"])); done(0) }
 const lock = `${game}/saves.lock`, released = existsSync(lock) ? readFileSync(lock, "utf8").replace(/\r/g, "").split("\n").filter(l => l && !l.startsWith("#")).join("; ") : ""
-if (what === "release") { const s = { name: "", root, game, dir: `${cache}/now` }; await print(s)
+if (what === "release") { const s = { name: "", root, game, dir: `${cache}/now` }; await copy(s); await print(s)
   if (released) { const gone = await need([luau, `${s.dir}/played.luau`, "-a", "lost", released]); if (gone) { console.log(`not released; players would lose something:\n${gone}`); done(1) } }
   const shape = await need([luau, `${s.dir}/played.luau`, "-a", "shape"]); writeFileSync(lock, `# What the saves of players look like. Written by \`release\`; a test run refuses what would lose any of it.\n${shape.replace(/; /g, "\n")}\n`); console.log(shape); done(0) }
 if (what === "test") {
-  const s = { name: "", root, game, dir: `${cache}/now` }; await print(s)
-  const looking = lost(s), gone = released ? await need([luau, `${s.dir}/played.luau`, "-a", "lost", released]) : ""; if (gone) { console.log(`${at}/saves.lock: players would lose something:\n  ${gone.split("\n").join("\n  ")}`); done(1) }
-  const nowhere = await looking; if (nowhere.length) { console.log(nowhere.join("\n")); done(1) }
+  const s = { name: "", root, game, dir: `${cache}/now` }; await copy(s)
+  const [, nowhere] = await Promise.all([print(s), lost(s)]), gone = released ? await need([luau, `${s.dir}/played.luau`, "-a", "lost", released]) : ""; if (gone) { console.log(`${at}/saves.lock: players would lose something:\n  ${gone.split("\n").join("\n  ")}`); done(1) }
+  if (nowhere) { console.log(nowhere); done(1) }
   const all = await play(s, words), blame = blamer(s), byName = Map.groupBy(all, p => p.name); let bad = 0
   for (const [name, runs] of byName) { const f = runs.find(p => !p.ok); console.log(`${`${Math.round(runs.reduce((n, p) => n + p.ms, 0))}`.padStart(6)} ms  ${f ? "FAIL" : "pass"}  ${name}${runs.length > 1 ? ` (${runs.length} seeds)` : ""}`); if (!f) continue
     bad++
     const [first, ...trace] = f.err.split("\n").map(l => l.replace(/^.*?played\.luau:/, "")), at = /^(\d+): ([\s\S]*)$/.exec(first), places = [...new Set([at?.[1], ...trace.map(l => /^(\d+)( |$)/.exec(l)?.[1])].filter(Boolean).map(n => blame(+n!)))].filter((p, i) => i === 0 || p.startsWith(`${at}/`))
     const more = trace.filter(l => !/^\d+( |$)|^\[C\]|^$/.test(l))
-    console.log(`           ${runs.length > 1 ? `seed ${f.seed}: ` : ""}${(at?.[2] ?? first).replace("assertion failed!", "this did not hold")}${more.length ? indent("\n" + more.join("\n"), "           ") : ""}\n           ${places.join("\n           called from ")}${f.stand.map(l => `\n           ${l}`).join("")}`)
+    console.log(`           ${runs.length > 1 ? `seed ${f.seed}: ` : ""}${(at?.[2] ?? first).replace(/^(?:trap: assertion_failed|assertion failed!)$/, "this did not hold")}${more.length ? indent("\n" + more.join("\n"), "           ") : ""}\n           ${places.join("\n           called from ")}${f.stand.map(l => `\n           ${l}`).join("")}`)
     // the values that the failed lines speak of: the same play once more, and they say why they are what they are
     const spoken = [...new Set(places.flatMap(p => [...p.matchAll(/\bs\.(?:num|get|text|spot)\("([\w.]+)"(?:, "([:\w]+)")?\)/g)].map(v => `${v[1]} ${v[2] ?? "Position"}`)))].map(x => [...x.split(" "), "1000000000"])
     if (spoken.length) for (const p of await play(s, name, false, spoken)) if (p.seed === f.seed && p.name === name) for (const w of p.whys) console.log(`           ${indent(w, "           ")}`) }
@@ -108,7 +115,7 @@ if (what === "test") {
 }
 // two versions side by side
 const sides = [{ name: "before", root: full(words), game: `${full(words)}/${at}`, dir: `${cache}/before` }, { name: "after", root, game, dir: `${cache}/now` }]
-await weave(sides[0].game); await Promise.all(sides.map(print))
+await weave(sides[0].game); await Promise.all(sides.map(copy)); await Promise.all(sides.map(print))
 const [a, b] = await Promise.all(sides.map(s => play(s, "", true))), key = (p: Play) => `${p.name} ${p.seed}`, old = new Map(a.map(p => [key(p), p]))
 // a play that says nothing must never count as a play that goes as before
 for (const [s, all] of [[sides[0], a], [sides[1], b]] as const) for (const p of all) if (!p.told || +p.told[0] !== p.lines.length || (p.told[1] === "stage" && !p.lines.length)) { console.log(`${s.name}: "${p.name}", seed ${p.seed}, was not written down (${p.lines.length} lines of ${p.told?.[0] ?? "?"})${p.err ? `: ${p.err.split("\n")[0]}` : ""}`); done(1) }

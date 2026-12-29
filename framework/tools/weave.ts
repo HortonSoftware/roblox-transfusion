@@ -54,8 +54,6 @@ const at = (f: Fn) => `${f.file}:${f.line}`, of = (k: Kind) => fns.filter(f => k
 for (const t of types.values()) for (const m of t.body.matchAll(/@(\w+)\(/g)) if (!t.derives.includes(m[1])) wrong.push(`${t.file}:${t.line + t.body.slice(0, m.index).split("\n").length - 1}: \`@${m[1]}(..)\` says nothing in \`${t.name}\`, which derives ${t.derives.join(", ")}; write \`@${t.derives.at(-1)}(..)\``)
 // an ask happens whole or not at all: a refusal inside it that is thrown away would leave half of it done
 for (const f of of("ask")) { const t = texts.get(f.file)!, from = t.indexOf(`pub fn ${f.name}(`), body = t.slice(from, t.indexOf("\n}", from)), m = /let _ = try\b/.exec(body); if (m) wrong.push(`${f.file}:${t.slice(0, from + m.index).split("\n").length}: what this refuses is thrown away, and the rest of \`${f.ns}.${f.name}\` would happen all the same; write \`..?\``) }
-// forms that the printer of today gets wrong without a word: refused until it is mended
-for (const [file, t] of texts) t.split("\n").forEach((l, i) => { if (/&&[^|{]*\bis \.\w+\(\s*[a-z]/.test(l.replace(/\/\/.*$/, ""))) wrong.push(`${file}:${i + 1}: a name bound after \`&&\` would be lost in Luau today; put the second question into an \`if\` of its own`) })
 for (const [file, t] of texts) { const ns = /^namespace (\w+)$/m.exec(t); if (!ns) continue
   for (const m of t.slice(ns.index).matchAll(/^pub fn ([A-Z]\w*)\.(\w+)\(/gm)) wrong.push(`${file}:${t.slice(0, ns.index + m.index!).split("\n").length}: \`${m[1]}.${m[2]}\` is a method, and those stand above the line \`namespace ${ns[1]}\``) }
 // `_ =>` in a match over a list of names: a new name would slip through, and nobody would hear of it

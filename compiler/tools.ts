@@ -128,6 +128,7 @@ export const blood_line = (map: string, line: number) => {
   let file = "", at = ""
   for (const row of existsSync(map) ? readFileSync(map, "utf8").split("\n") : []) {
     if (row.startsWith("# ")) { file = row.slice(2).trim(); continue }
+    if (!row) continue
     const [luau, blood] = row.split(" ").map(Number)
     if (!(luau <= line)) break
     at = `${file}:${blood}`

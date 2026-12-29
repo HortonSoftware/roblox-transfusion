@@ -7,19 +7,7 @@ for (const [from, to] of [["framework/place", "place"], ["framework/stage", "sta
   mkdirSync(`${copy}/${to}`, { recursive: true })
   for (const f of readdirSync(`${repo}/${from}`)) if (f.endsWith(".blood") && (to === "game" || !f.endsWith("_tests.blood"))) cpSync(`${repo}/${from}/${f}`, `${copy}/${to}/${f}`)
 }
-// The printer writes `struct Mech` and `namespace mech` into two files that differ only in capitals; Windows keeps one of them.
-const pages = readdirSync(`${copy}/game`).filter(f => f.endsWith(".blood")), read = (f: string) => readFileSync(`${copy}/game/${f}`, "utf8").replace(/\r/g, "")
-const kinds = new Set(pages.flatMap(f => [...read(f).matchAll(/^(?:@[^\n]*?)?\s*pub (?:struct|enum) (\w+)/gm)].map(m => m[1].toLowerCase()))), inside = new Map<string, Set<string>>()
-for (const f of pages) { const t = read(f), ns = /^namespace (\w+)$/m.exec(t)?.[1]
-  if (ns && kinds.has(ns.replace(/_/g, ""))) for (const m of t.slice(t.indexOf(`namespace ${ns}`)).matchAll(/^(?:pub )?(?:fn|const) (\w+)/gm)) { if (!inside.has(ns)) inside.set(ns, new Set()); inside.get(ns)!.add(m[1]) } }
-for (const f of pages) { let t = read(f)
-  for (const [ns, names] of inside) t = t.replace(new RegExp(`^namespace ${ns}$`, "m"), `namespace ${ns}_rules`).replace(new RegExp(`([^\\w.])${ns}\\.(\\w+)\\b(\\(?)`, "g"), (m, a, n, call) => names.has(n) && (call || /^[A-Z][A-Z0-9_]*$/.test(n)) ? `${a}${ns}_rules.${n}${call}` : m)
-  writeFileSync(`${copy}/game/${f}`, t) }
 if (only === "names") process.exit(0)
-// two names of one page that differ only in capitals would be one file on Windows, and one of them would be gone
-for (const part of ["place", "stage", "game"]) for (const f of readdirSync(`${copy}/${part}`).filter(f => f.endsWith(".blood"))) {
-  const t = readFileSync(`${copy}/${part}/${f}`, "utf8").replace(/\r/g, ""), ns = /^namespace (\w+)$/m.exec(t), top = ns ? t.slice(0, ns.index) : t, was = new Map<string, string>()
-  for (const n of [...[...top.matchAll(/^(?:@[^\n]*?\s)?(?:pub |priv )?(?:linear )?(?:struct|enum|trait|const|fn|layer) (\w+)(?!\.)\b/gm)].map(m => m[1]), ...(ns ? [ns[1]] : [])]) { const old = was.get(n.toLowerCase()); if (old && old !== n) { console.error(`${part}/${f}: \`${old}\` and \`${n}\` differ only in capitals, and today's printer would lose one of them on Windows; rename one`); process.exit(1) } was.set(n.toLowerCase(), n) } }
 const names: { name: string; seeds: boolean }[] = []
 for (const f of readdirSync(`${copy}/game`).filter(f => f.endsWith("_tests.blood")).sort()) {
   const t = readFileSync(`${copy}/game/${f}`, "utf8").replace(/\r/g, "").replace(/^test "([^"]+)"(?: \((seed: u64)\))? \{/gm, (_, name, seeds) => { names.push({ name, seeds: !!seeds }); return `fn test_${names.length}(${seeds ? "seed" : "_seed"}: u64) needs { std.test.Asserts } {` })

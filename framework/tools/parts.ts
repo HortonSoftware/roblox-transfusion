@@ -44,20 +44,14 @@ export function workspace_of(name: string, cache: string, from = root) {
   return ws
 }
 
-/// Blood to Luau, the one place that calls the compiler: everything that the functions `roots` reach, as Luau modules in
-/// `out`, with rt.luau beside them. What it could not translate is in `gaps`.
-export async function to_luau(project: string, out: string, roots: string[], cache: string, env: Record<string, string | undefined>): Promise<{ ok: boolean; said: string; gaps: string[] }> {
-  const printer = `${tools}/printer`, join = `${out}.join`
-  for (const d of [join, out]) mkdirSync(d, { recursive: true })
-  for (const f of readdirSync(out)) rmSync(`${out}/${f}`)
-  const joined = await run([`${printer}/front.exe`, win(project), win(join), win(`${tools}/blood/share/blood/std-store`), win(blood), win(`${printer}/kept.txt`), win(`${out}/program.tree`), ...roots], project, env)
-  if (!joined.ok) return { ok: false, said: joined.out, gaps: [] }
-  cpSync(`${printer}/rt.luau`, `${out}/rt.luau`)
-  const printed = await run([`${printer}/print.exe`, win(`${out}/program.tree`), win(out)], project, env)
-  return { ok: printed.ok, said: printed.out, gaps: printed.out.split("\n").filter(l => /not printed/.test(l) && !/^0 /.test(l)) }
+/// Blood to Luau by the compiler of this repo: everything that the functions `roots` reach, one file for each page of Blood, in `out`.
+/// Beside them stands names.luau, every printed function by its Blood name: the tests are played through it.
+export async function to_luau(project: string, out: string, roots: string[]): Promise<{ ok: boolean; said: string }> {
+  const r = await run(["bun", `${root}/compiler/blood2luau.ts`, project, out, "--names", ...roots], root)
+  return { ok: r.ok, said: r.out }
 }
 
-/// The same by the compiler of this repo, for Roblox: one file for each page of Blood, and `Vector3` is the engine's own.
+/// The same for Roblox: `Vector3` is the engine's own.
 export async function print_game(project: string, out: string, roots: string[]): Promise<{ ok: boolean; said: string }> {
   const r = await run(["bun", `${root}/compiler/blood2luau.ts`, project, out, "--native", "Vector3=Vector3", ...roots], root)
   return { ok: r.ok, said: r.out }
