@@ -12,7 +12,7 @@ priv const SEAM: f32 = 0.16
 /// (places on x) and `along` (on z).
 pub fn Print.floor(mut p: Print, pools: [Pool], across: [f32], along: [f32]) {
     if p.eye.y <= 0.0 { return }
-    let mark = p.cells.numbered(Stamp { word: FLAT | BARE }, Face {}).word
+    let mark = p.cells.numbered(Stamp { word: FLAT | BARE }, Face { n: v3(0.0, 1.0, 0.0), paint: 0.5 }).word
     let small = 1.0 / (p.cells.sharp * p.cells.sharp)
     let (dx, dz) = (p.cells.right_way.x * small, p.cells.right_way.z * small)
     let (up_x, up_y, up_z) = (p.cells.down_way.x * small, p.cells.down_way.y * small, p.cells.down_way.z * small)
@@ -111,7 +111,7 @@ priv const ROUND: f32 = 0.3
 /// from there and sinks into the dark on its way. Shadows fall on it.
 pub fn Print.plate_floor(mut p: Print, at: V3, half_x: f32, half_z: f32) {
     if p.eye.y <= STUD * 2.0 { return }
-    let mark = p.cells.numbered(Stamp { word: FLAT | BARE }, Face {}).word
+    let mark = p.cells.numbered(Stamp { word: FLAT | BARE }, Face { n: v3(0.0, 1.0, 0.0), paint: 0.5 }).word
     let small = 1.0 / (p.cells.sharp * p.cells.sharp)
     let (dx, dz) = (p.cells.right_way.x * small, p.cells.right_way.z * small)
     let (up_x, up_y, up_z) = (p.cells.down_way.x * small, p.cells.down_way.y * small, p.cells.down_way.z * small)

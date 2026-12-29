@@ -28,11 +28,11 @@ priv fn means(from: [f32], mut to: [f32], lines: u64, next: u64, n: u64, step: u
     for line in 0..lines {
         let first = line * next
         let sum = f4(0.0)
-        for i in 0..std.num.min(r, n) { sum = sum + std.simd.f32x4.load_slice(from, first + i * step) }
+        for i in 0..std.num.min(r, n) { sum = sum + load(from, first + i * step) }
         for i in 0..n {
-            if i + r < n { sum = sum + std.simd.f32x4.load_slice(from, first + (i + r) * step) }
-            if i > r { sum = sum - std.simd.f32x4.load_slice(from, first + (i - r - 1) * step) }
-            std.simd.f32x4.store_slice(sum * by, mut to, first + i * step)
+            if i + r < n { sum = sum + load(from, first + (i + r) * step) }
+            if i > r { sum = sum - load(from, first + (i - r - 1) * step) }
+            store(sum * by, mut to, first + i * step)
         }
     }
 }
@@ -44,8 +44,8 @@ fn Soft.line(s: Soft, y: u64, mut to: [f32]) {
     let row = v.to_u64()
     let (a, b, t) = (row * s.w * 4, (row + 1) * s.w * 4, f4(v - row.to_f32()))
     for c in 0..s.w {
-        let from = std.simd.f32x4.load_slice(s.at, a + c * 4)
-        std.simd.f32x4.store_slice(from + (std.simd.f32x4.load_slice(s.at, b + c * 4) - from) * t, mut to, c * 4)
+        let from = load(s.at, a + c * 4)
+        store(from + (load(s.at, b + c * 4) - from) * t, mut to, c * 4)
     }
 }
 
@@ -67,13 +67,13 @@ fn Print.gather(mut p: Print) {
         let row = p.cells.row(y)
         let x: u64 = 0
         while x < p.w {
-            let words = std.simd.u32x4.load_slice(p.cells.what, row + x)
-            if std.simd.boolx4.any((words & u4(GLOW)) != none) {
+            let words = load_u(p.cells.what, row + x)
+            if any(((words & u4(GLOW)) != none) | ((words & u4(FLAT | BARE | RED)) == u4(FLAT | RED))) {
                 for k in x..std.num.min(x + 4, p.w) {
                     let (word, near) = (p.cells.what[row + k], p.cells.near[row + k])
-                    if word & GLOW == 0 { continue }
+                    let light = if word & GLOW != 0 { 1.0f32 } else if word & (FLAT | BARE | RED) == FLAT | RED { 0.4 } else { continue }
                     let fade = std.f32.clamp((near - dark) * clear, 0.0, 1.0)
-                    p.air.shine(k, y, near, p.cells.faces[(word >> 16).to_u64()].paint * fade * (1.0 / 16.0), word & RED != 0)
+                    p.air.shine(k, y, near, p.cells.faces[(word >> 16).to_u64()].paint * light * fade * (1.0 / 16.0), word & RED != 0)
                 }
             }
             x += 4
@@ -93,9 +93,9 @@ fn Print.spread(mut p: Print) {
     p.air.blur(far * 2 / 3, far * 2 / 3, 0, h)
     let i: u64 = 0
     while i < close.len() {
-        let v = std.simd.f32x4.load_slice(close, i) * f4(1.0) + std.simd.f32x4.load_slice(p.air.at, i) * f4(6.5)
+        let v = load(close, i) * f4(1.0) + load(p.air.at, i) * f4(6.5)
         // Much light does not become much more.
-        std.simd.f32x4.store_slice(v * f4(1.0 / (1.0 + (std.simd.f32x4.lane(v, 0) + std.simd.f32x4.lane(v, 1)))), mut p.air.at, i)
+        store(v * f4(1.0 / (1.0 + (lane(v, 0) + lane(v, 1)))), mut p.air.at, i)
         i += 4
     }
 }
@@ -119,11 +119,11 @@ fn Print.mirror(mut p: Print) {
         let climb = p.cells.ahead.y + v * p.cells.down_way.y * small
         let x: u64 = 0
         while x < p.w {
-            let words = std.simd.u32x4.load_slice(p.cells.what, row + x)
+            let words = load_u(p.cells.what, row + x)
             let stands = (words != none) & ((words & u4(BARE)) == none)
-            if std.simd.boolx4.any(stands) {
+            if any(stands) {
                 // From a point to its image: down by twice its height.
-                let far = f4(1.0) / std.simd.f32x4.max(std.simd.f32x4.load_slice(p.cells.near, row + x), f4(0.000_01))
+                let far = f4(1.0) / larger(load(p.cells.near, row + x), f4(0.000_01))
                 let high = f4(p.eye.y) + far * f4(climb)
                 let z = far - high * f4(2.0 * p.cells.ahead.y)
                 let by = far / z
@@ -132,8 +132,8 @@ fn Print.mirror(mut p: Print) {
                 let on = std.simd.boolx4.bitmask(stands & (high > f4(0.05)) & (glows | (high < f4(MIRRORED))) & (z > f4(NEAR)) & (u > f4(0.0)) & (w > f4(0.0)) & (u < f4(p.w.to_f32())) & (w < f4(p.h.to_f32())))
                 if on != 0 {
                     let k = f4(1.0) - high * f4(1.0 / MIRRORED)
-                    let faint = std.simd.f32x4.select(glows, f4(30.0) / (f4(18.0) + high), k * k)
-                    let (white, red) = (std.simd.f32x4.load_slice(p.white, row + x) * faint, std.simd.f32x4.load_slice(p.red, row + x) * faint)
+                    let faint = pick(glows, f4(30.0) / (f4(18.0) + high), k * k)
+                    let (white, red) = (load(p.white, row + x) * faint, load(p.red, row + x) * faint)
                     let (cols, rows, near) = (std.simd.u32x4.to_array(whole_of(u * half)), std.simd.u32x4.to_array(whole_of(w * half)), std.simd.f32x4.to_array(f4(1.0) / z))
                     let (whites, reds) = (std.simd.f32x4.to_array(white), std.simd.f32x4.to_array(red))
                     let i: u64 = 0
@@ -168,12 +168,12 @@ fn Print.mirror(mut p: Print) {
         let row = p.cells.row(y)
         let x: u64 = 0
         while x < p.w {
-            let bare = (std.simd.u32x4.load_slice(p.cells.what, row + x) & u4(BARE)) != none
+            let bare = (load_u(p.cells.what, row + x) & u4(BARE)) != none
             let c = x / 2 * 4
             let (white, red) = (std.simd.f32x4.from_array([line[c], line[c + 4], line[c + 4], line[c + 8]]), std.simd.f32x4.from_array([line[c + 1], line[c + 5], line[c + 5], line[c + 9]]))
-            if std.simd.boolx4.any(bare & (white + red > f4(0.004))) {
-                std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(p.white, row + x) + std.simd.f32x4.select(bare, white * shiny, f4(0.0)), mut p.white, row + x)
-                std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(p.red, row + x) + std.simd.f32x4.select(bare, red * shiny, f4(0.0)), mut p.red, row + x)
+            if any(bare & (white + red > f4(0.004))) {
+                store(load(p.white, row + x) + pick(bare, white * shiny, f4(0.0)), mut p.white, row + x)
+                store(load(p.red, row + x) + pick(bare, red * shiny, f4(0.0)), mut p.red, row + x)
             }
             x += 4
         }

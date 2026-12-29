@@ -27,18 +27,18 @@ pub fn Print.puff(mut p: Print, at: V3, wide: f32, thick: f32 = 0.6, light: f32 
         while x < x1 {
             let i = row + x
             let rest = one - f4(v * v) - u * u
-            if std.simd.boolx4.any(rest > zero) {
-                let deep = std.simd.f32x4.sqrt(std.simd.f32x4.max(f4(0.000_1), rest))
+            if any(rest > zero) {
+                let deep = std.simd.f32x4.sqrt(larger(f4(0.000_1), rest))
                 // How much of it lies before what stands there.
-                let far = one / std.simd.f32x4.max(std.simd.f32x4.load_slice(p.cells.near, i), f4(0.000_01))
+                let far = one / larger(load(p.cells.near, i), f4(0.000_01))
                 let half = deep * f4(wide)
-                let before = std.simd.f32x4.max(zero, std.simd.f32x4.min(one, (far - f4(q.z) + half) / (half + half)))
-                let hides = std.simd.f32x4.select(rest > zero, rest * deep * before * f4(thick), zero)
+                let before = larger(zero, smaller(one, (far - f4(q.z) + half) / (half + half)))
+                let hides = pick(rest > zero, rest * deep * before * f4(thick), zero)
                 let left = one - hides
-                let bright = std.simd.f32x4.max(f4(0.16), f4(0.4 + v * sy) + u * sx + deep * sz) * f4(light * fade) * hides
-                std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(p.haze, i) * left + bright, mut p.haze, i)
-                std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(p.haze_red, i) * left, mut p.haze_red, i)
-                std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(p.left, i) * left, mut p.left, i)
+                let bright = larger(f4(0.16), f4(0.4 + v * sy) + u * sx + deep * sz) * f4(light * fade) * hides
+                store(load(p.haze, i) * left + bright, mut p.haze, i)
+                store(load(p.haze_red, i) * left, mut p.haze_red, i)
+                store(load(p.left, i) * left, mut p.left, i)
             }
             u = u + f4(4.0 * by)
             x += 4
