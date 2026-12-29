@@ -1,0 +1,32 @@
+//! How the kaiju moves.
+namespace shapes
+
+/// Three ways at right angles: where a turned thing's own right, up and back point.
+@derive(Copy) struct Axes { x: At = At { x: 1.0 }, y: At = At { y: 1.0 }, z: At = At { z: 1.0 } }
+
+fn At.plus(a: At, b: At) -> At { At { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+fn At.less(a: At, b: At) -> At { At { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+fn At.times(a: At, by: f32) -> At { At { x: a.x * by, y: a.y * by, z: a.z * by } }
+
+/// Turned about y, then x, then z, in radians: as a `Bend` and a part's Orientation have it.
+fn Axes.turned(nod: f32, spin: f32, lean: f32) -> Axes {
+    let ((sn, cn), (ss, cs), (sl, cl)) = (std.f32.sin_cos(nod), std.f32.sin_cos(spin), std.f32.sin_cos(lean))
+    Axes {
+        x: At { x: cs * cl + ss * sn * sl, y: cn * sl, z: cs * sn * sl - ss * cl }
+        y: At { x: ss * sn * cl - cs * sl, y: cn * cl, z: ss * sl + cs * sn * cl }
+        z: At { x: ss * cn, y: -sn, z: cs * cn }
+    }
+}
+fn Axes.of_degrees(a: At) -> Axes { Axes.turned(a.x / DEGREE, a.y / DEGREE, a.z / DEGREE) }
+/// The same turn, as the three angles that make it.
+fn Axes.angles(a: Axes) -> (f32, f32, f32) {
+    (std.f32.asin(std.f32.clamp(-a.z.y, -1.0, 1.0)), std.f32.atan2(a.z.x, a.z.z), std.f32.atan2(a.x.y, a.y.y))
+}
+fn Axes.degrees(a: Axes) -> At {
+    let (nod, spin, lean) = a.angles()
+    At { x: nod * DEGREE, y: spin * DEGREE, z: lean * DEGREE }
+}
+/// What was at `v` before the turn.
+fn Axes.turn(a: Axes, v: At) -> At { a.x.times(v.x).plus(a.y.times(v.y)).plus(a.z.times(v.z)) }
+/// First `b`, then `a`.
+fn Axes.with(a: Axes, b: Axes) -> Axes { Axes { x: a.turn(b.x), y: a.turn(b.y), z: a.turn(b.z) } }
