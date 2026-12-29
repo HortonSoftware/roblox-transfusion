@@ -60,21 +60,23 @@ fn closes(t: str, i: u64) -> u64 {
     }
     t.len()
 }
-/// The pieces between the commas that stand in no bracket. Quotes it does not know: a comma in one divides as well.
+/// The pieces between the commas that stand in no bracket and in no quotes.
 fn split(s: str) -> Vec<str> {
     let out: Vec<str> = []
     let depth: i64 = 0
-    let from: u64 = 0
-    for i in 0..s.len() {
-        match s.byte(i) {
+    let (from, at): (u64, u64) = (0, 0)
+    while at < s.len() {
+        match s.byte(at) {
+            '"' => at = quote_end(s, at)
             '<' | '(' | '[' | '{' => depth += 1
             '>' | ')' | ']' | '}' => depth -= 1
             ',' if depth == 0 => {
-                out.push(s[from..i].trim())
-                from = i + 1
+                out.push(s[from..at].trim())
+                from = at + 1
             }
             _ => {}
         }
+        at += 1
     }
     out.push(s[from..s.len()].trim())
     out.retain { p => !p.is_empty() }

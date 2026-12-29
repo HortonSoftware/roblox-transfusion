@@ -108,7 +108,8 @@ priv fn build_one(p: Program, at: str, making: str, env: Vec<sys.Var>) needs { s
     for f in p.flags { words.push(f.clone()) }
     words.push("-o")
     words.push(sys.win("$making/${p.name}.exe"))
-    let r = sys.run(sys.Call { words, at: at.clone(), env: env.clone() })?
+    // front.exe takes a quarter of an hour on a quick computer
+    let r = sys.run(sys.Call { words, at: at.clone(), env: env.clone(), minutes: 180.0 })?
     if !r.ok { fail sys.Stop { why: "${p.what} does not build:\n${tools.beginning(r.out, 6000)}" } }
 }
 priv fn took(from: u64) -> str { "${std.text.fmt_f64_fixed((std.sync.wait_clock_ns() - from).to_f64() / 1000000000.0, 0)} s" }

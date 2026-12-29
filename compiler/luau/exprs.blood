@@ -677,9 +677,24 @@ fn Page.record(mut o: Page, p: tree.Program, mut s: Shop, e: u32, def: u32, fiel
     match p.defs[def.to_u64()].name { "std.tasks.Cancelled" => return atom("rt.CANCELLED"), "std.tasks.Timeout" => return atom("rt.TIMEOUT"), _ => {} }
     let whole = o.ty_of(p, mut s, e)
     let args: Vec<u32> = if s.types.get(whole) is .Named { args: rows, .. } { rows } else { [] }
+    // A struct that is nothing but its one field is that field, wherever it comes from.
+    if transparent && wanted.len() == 1 {
+        if base is .Some(b) { return o.kept(p, mut s, [b])[0].clone() }
+        if wanted[0].default is .Some(d) { return o.default_of(p, mut s, def, args, d) }
+    }
+    // Blood looks at `..base` when the parts that are written down have been worked out.
+    let before = o.lines.len()
     let from: Option<Text> = if base is .Some(b) { .Some(o.path_of(p, mut s, b, NOWHERE)) } else { .None }
+    if o.lines.len() > before { o.spill(mut given, before) }
     // The order of the declaration reads best, and nobody can tell unless a field's value acts.
     let acts = for t in given { if t.text.contains("(") { break true } } else { false }
+    let native = s.natives.lookup(def)
+    if native is .Some {
+        // An engine's value takes its parts by their place. What would act out of its turn there is worked out before.
+        let late = !as_declared(fields, wanted) || (if from is .Some(b) { !b.fixed } else { false })
+        if acts && late { o.spill(mut given, o.lines.len()) }
+        acts = false
+    }
     let rows: Vec<str> = []
     if s.mixed.contains(def) {
         rows.push("tag = ${quoted(s.word(p, def, .None))}")
@@ -691,7 +706,7 @@ fn Page.record(mut o: Page, p: tree.Program, mut s: Shop, e: u32, def: u32, fiel
         let at = for i in 0..fields.len() { if fields[i].name == w.name { break Option<u64>.Some(i) } } else { Option<u64>.None }
         let text = if at is .Some(i) { if acts { continue }; o.told(p, mut s, fields[i].value, given[i].text) }
         else if from is .Some(b) {
-            let part = "${b.at_least(ATOM)}.${if s.natives.contains(def) { pascal(w.name) } else { field_name(w.name) }}"
+            let part = "${b.at_least(ATOM)}.${if native is .Some { pascal(w.name) } else { field_name(w.name) }}"
             let inner = s.types.fill(w.ty, args)
             // The base keeps its own parts, unless it is given away as a whole.
             if base is .Some(from_e) && o.is_lent(p, s, p.defs[o.frame.def.to_u64()], from_e) && !s.is_fixed(p, inner) { s.copies += 1; "${if s.is_flat(p, inner) { "table.clone" } else { "rt.copy" }}($part)" } else { part }
@@ -701,8 +716,15 @@ fn Page.record(mut o: Page, p: tree.Program, mut s: Shop, e: u32, def: u32, fiel
         plain.push(text.clone())
         rows.push("${field_name(w.name)} = $text")
     }
-    if s.natives.lookup(def) is .Some(name) { return atom("$name.new(${std.text.join(if acts { texts(given) } else { plain }, ", ")})") }
+    if native is .Some(name) { return atom("$name.new(${std.text.join(plain, ", ")})") }
     Text { text: o.boxed(rows), tight: ATOM, record: true }
+}
+
+/// Whether the parts of a literal stand in the order of the declaration, with gaps or without.
+fn as_declared(fields: [tree.Init], wanted: [tree.Field]) -> bool {
+    let n = 0u64
+    for w in wanted { if n < fields.len() && fields[n].name == w.name { n += 1 } }
+    n == fields.len()
 }
 
 /// A field's default, read in the body of its own struct.

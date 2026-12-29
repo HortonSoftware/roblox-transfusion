@@ -1,9 +1,11 @@
-/// A lantern that a rule turns a little in every step.
-@derive(Thing) pub struct Lantern { turns: u32 }
+/// A lantern that a rule turns a little in every step. Another one shares out its oil among the turns.
+@derive(Thing) pub struct Lantern { turns: u32, share: u32 }
 @derive(Place) pub struct Yard { lanterns: Things<Lantern> }
 impl Game for Yard {
-    fn rules() -> Vec<str> { ["lantern.turn"] }
-    fn run(mut y: Self, _rule: u32, _: Step) { y.lanterns.run_each { mut l => l.turns += 1 } }
+    fn rules() -> Vec<str> { ["lantern.turn", "lantern.share"] }
+    fn run(mut y: Self, rule: u32, _: Step) {
+        y.lanterns.run_each { mut l => if rule == 0 { l.turns += 1 } else if l.share > 0 { l.share = 10 / l.turns } }
+    }
     fn ask(mut _y: Self, _hand: Hand, _ask: str, _: Step) {}
     fn broken(_y: Self, _: Step) -> Vec<str> { [] }
     fn why(_y: Self, _hand: Hand, _ask: str, _: Step) -> str { "" }
@@ -16,7 +18,7 @@ impl Game for Yard {
 }
 fn new_yard() -> Yard {
     let y = Place.empty<Yard>()
-    for id in [1u64, 2] { Place.load(mut y, Rec { tag: "Lantern", id, path: "Workspace.Lantern$id", vals: [.Num(0.0)] }, true) }
+    for id in [1u64, 2] { Place.load(mut y, Rec { tag: "Lantern", id, path: "Workspace.Lantern$id", vals: [.Num(0.0), .Num(0.0)] }, true) }
     Place.own(mut y, Who.none())
     y
 }
@@ -39,4 +41,15 @@ test "a rule that stopped at one thing is tried there again after 5, 10, 20 and 
     // It was well for more than a minute: the next time it is out for 5 seconds again.
     note_stop(mut stopped, "lantern.turn", "made up", 1, now + 61.0)
     assert y.turn(now + 65.9, mut stopped) == "0 1" && y.turn(now + 66.0, mut stopped) == "1 1"
+}
+
+test "to ask why something is so stops nothing, though without an earlier change a rule would stop" {
+    let (y, stopped) = (new_yard(), Vec.new<Stop>())
+    y.lanterns.each { mut l => l.share = 20 }
+    let before = rows_of(y)
+    let past = Past { home: [r.same() for r in before] }
+    assert one_step(mut y, at(1.0), mut stopped)
+    past.note(at(1.0), before, rows_of(y))
+    // Had it not turned in this step, there would be nothing to divide by.
+    assert past.why<Yard>(rows_of(y), "Lantern1", "Share") == "Lantern1.Share = 10 since 1 s (was 20): lantern.share\n"
 }

@@ -112,6 +112,12 @@ test "a model by hand has to have what the text names, and only what Roblox know
         ": Hud.Score.Text has to be a string, and it is 7"
     ]
 }
+test "nothing that a place says ends the text in which plain.luau carries it" {
+    let said = in_luau(Plain { nodes: [node("Workspace.Sign", "TextLabel", r#"[[":Text",{"value":"a]==]==]b","tag":"Text"}]]"#)], grown: .Null })
+    assert said.starts_with("[==[{") && said.find("]==]")? == said.len() - 4
+    let back = std.json.decode<Plain>(said[4..said.len() - 4])?
+    assert named(back.nodes[0].vals[0]).1.as_str() == .Some("a]==]==]b")
+}
 test "a project file has to map each of the services, and may say more" {
     let want = value(r#"{"Workspace":{"$className":"Workspace","$properties":{"Level":5}}}"#)
     let out: Vec<str> = []
