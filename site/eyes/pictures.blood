@@ -1,0 +1,61 @@
+/// `blood run eyes.pictures.main -- FILE ..`: makes pictures of the page out of screenshots of Roblox Studio. `C:/shots/cockpit.jpg` becomes
+/// site/public/roblox/cockpit.webp, 1200 pixels wide and less than 90 KB. A Chrome without a window does the work, in a canvas.
+namespace eyes.pictures
+
+const WIDE: u64 = 1200
+const MOST_BYTES: u64 = 90_000
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try {
+            make(std.os.args())?
+            0
+        } catch {
+            eyes.Stop { why } => {
+                std.sys.Stdio.eprintln(why)
+                1
+            }
+        }
+    }
+}
+
+priv fn make(files: Vec<str>) needs { eyes.All } fails { eyes.Stop } {
+    if files.is_empty() { eyes.stop<()>("say which: blood run eyes.pictures.main -- C:/shots/cockpit.jpg")? }
+    let site = try { std.sys.Fs.resolve("..")?.replace("\\", "/") } catch { _ => eyes.stop("cannot tell in which folder this runs")? }
+    let to = "$site/public/roblox"
+    eyes.with_page<(), eyes.Stop>(to, "$site/.cache", { mut p, _ =>
+        p.open("data:text/html,", "pictures", .Desktop)?
+        for f in files {
+            let raw = std.sys.Fs.read(f) ?? eyes.stop<Vec<u8>>("cannot read $f")?
+            let made = webp(mut p, raw)?
+            let bytes = std.enc.base64_decode_vec(made.data, .Standard) ?? []
+            let file = std.path.file_name_in(.Windows, f) ?? f.clone()
+            let name = file[..file.rfind(".") ?? file.len()]
+            let _ = std.sys.Fs.write("$to/$name.webp", bytes) ?? eyes.stop<()>("cannot write $to/$name.webp")?
+            eyes.say("site/public/roblox/$name.webp, $WIDE x ${made.high}, ${bytes.len()} bytes at quality ${made.quality}")
+        }
+    })?
+}
+
+@derive(std.Json)
+priv struct Made { high: u64, quality: u64, data: str }
+
+/// The picture at the best quality that is small enough.
+priv fn webp(mut p: eyes.Page, raw: [u8]) -> Made needs { eyes.Here } fails { eyes.Stop } {
+    p.eval("""
+        (async () => {
+            const raw = Uint8Array.from(atob("${std.enc.base64_str(raw, .Standard)}"), c => c.charCodeAt(0))
+            const picture = await createImageBitmap(new Blob([raw])), high = Math.round(picture.height * $WIDE / picture.width)
+            const canvas = new OffscreenCanvas($WIDE, high), pen = canvas.getContext("2d")
+            pen.imageSmoothingQuality = "high"
+            pen.drawImage(picture, 0, 0, $WIDE, high)
+            for (let quality = 82; quality > 20; quality -= 4) {
+                const blob = await canvas.convertToBlob({ type: "image/webp", quality: quality / 100 })
+                if (blob.size > $MOST_BYTES) continue
+                const bytes = new Uint8Array(await blob.arrayBuffer())
+                return { high, quality, data: btoa(Array.from(bytes, b => String.fromCharCode(b)).join("")) }
+            }
+            throw new Error("it is too large at any quality")
+        })()
+        """)?
+}
