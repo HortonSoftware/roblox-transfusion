@@ -23,7 +23,11 @@ pub fn Key.misfit(k: Key, v: Val) -> str {
     if k.many || k.counts { for w in text.split(", ") { said.push(w.clone()) } } else { said.push(text.clone()) }
     for part in said {
         if part == "" { continue }
-        let word = if !k.counts { part.clone() } else if counted(part) is .Some(c) { c.0.clone() } else { return "`$part` does not say how many; `${k.words[0]} 12` does" }
+        let word = part.clone()
+        if k.counts {
+            let .Some((name, _)) = counted(part) else { return "`$part` does not say how many; `${k.words[0]} 12` does" }
+            word = name
+        }
         if !(k.words.any { w => w == word }) { return "there is no `$word`; it knows ${listing(k.words)}" }
     }
     ""

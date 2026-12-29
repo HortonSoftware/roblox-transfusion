@@ -40,6 +40,7 @@ not load in Roblox or does not fit the place.
 - **What a player keeps** stands in `PlayerGui.BloodKept`, which Roblox sends to that player and to nobody else. A group with
   `seen: "all"` stands on the `Player`.
 - **Switches.** An attribute on `ReplicatedStorage.Blood` goes before the number in `engine/Settings.luau`, while it runs.
+  Only `RealSaves` is read once, when the server starts: with it a test in Studio uses a real data store, of its own.
 - **New code in a running game.** A folder like `Blood.game`, put beside it, with an attribute `Files` that says how many
   files are in it. Both sides take it between two steps.
 - **A look inside, only in Studio.** `Blood.Try:Invoke("cost")` on the server, `Blood.TryHere` on a device; also `"stopped"`.

@@ -402,12 +402,14 @@ end
 
 --- What a step may not write waits until it is over.
 function Side.wait(side: any, row: any, i: number, v: any)
-	-- Who sits where is for the server to say.
-	if side.me and row.kind.keys[i].class == "Seat" then return end
+	local class = row.kind.keys[i].class
+	-- Who sits where is for the server to say, and so is how somebody is: a wrong guess of their health would stay, for
+	-- Roblox takes back only what a step may write.
+	if side.me and (class == "Seat" or class == "Humanoid") then return end
 	row.later = row.later or {}
 	row.later[i] = v
 	side.late[row] = true
-	if row.kind.keys[i].class == "Seat" then row.waits[i] = side.now + SITS_DOWN end
+	if class == "Seat" then row.waits[i] = side.now + SITS_DOWN end
 end
 
 local function move(side: any, row: any, b: any, parts: { any }, places: { CFrame })
@@ -489,7 +491,9 @@ function Side.run(side: any, step: any)
 		local always = string.find(one.what, "^the ") or string.find(one.what, ".", 1, true)
 		if not one.told then
 			one.told = true
-			count_it(side, `{one.what} stopped{if at then ` at {at.path}` else ""}: {one.why}{if always then `\nIt is left out{if at then " for this one" else ""} and tried again after 5, 10, 20 and 40 seconds, then every minute.` else ""}`)
+			local where, left_out = if at then ` at {at.path}` else "", if at then "left out for this one" else "left out"
+			local later = `\nIt is {left_out} and tried again after 5, 10, 20 and 40 seconds, then every minute.`
+			count_it(side, `{one.what} stopped{where}: {one.why}{if always then later else ""}`)
 		end
 		if not always then table.remove(side.stopped, n) end
 	end

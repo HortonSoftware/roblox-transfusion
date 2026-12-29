@@ -17,7 +17,8 @@ test "a released save cannot lose anything by accident" {
     assert lost_saves<Market>("3: Hats = any of Armor/Legs") == []
     assert lost_saves<Market>("3: Hats = any of Armor/Cape/Legs") == ["`Hats` can be `Cape` in a save of version 3, and there is no `Cape` now; $how"]
     assert lost_saves<Market>("3: Ore = how many of Legs/Cape") == ["`Ore` can be `Cape` in a save of version 3, and there is no `Cape` now; $how"]
-    assert left_over<Fair>("2: Ore = how many of Legs/Cape") == ["`Ore` of version 2 after `upgrade`: there is no `Cape`; it knows Armor, Power, Legs"]
+    let cape = "`Ore` of version 2 after `upgrade`: there is no `Cape`; it knows Armor, Power, Legs"
+    assert left_over<Fair>("2: Ore = how many of Legs/Cape") == [cape]
     assert lost_saves<Market>("3: Ore = any of Legs") == ["`Ore` was any of Legs in every save of version 3 and is $ore_is now; $how"]
 }
 

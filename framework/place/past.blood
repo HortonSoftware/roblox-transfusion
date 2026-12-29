@@ -316,4 +316,10 @@ priv fn short(rows: Vec<Rec>, k: Key, v: Val) -> str {
         _ => "nothing"
     }
 }
-pub fn Step.same(s: Step) -> Step { Step { now: s.now, dt: s.dt, started: s.started, hands: Hands { all: [h.same() for h in s.hands.all], keys: [(a.clone(), k.clone()) for (a, k) in s.hands.keys], prompts: [(i, a.clone()) for (i, a) in s.hands.prompts] } } }
+pub fn Step.same(s: Step) -> Step {
+    let hands = Hands {
+        all: [h.same() for h in s.hands.all], keys: [(a.clone(), k.clone()) for (a, k) in s.hands.keys],
+        prompts: [(i, a.clone()) for (i, a) in s.hands.prompts]
+    }
+    Step { now: s.now, dt: s.dt, started: s.started, hands }
+}
