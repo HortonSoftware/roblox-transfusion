@@ -29,8 +29,9 @@ priv fn NameWall.lay(mut n: NameWall, wide: f32, high: f32) -> (u64, u64) {
 priv fn NameWall.print(mut n: NameWall, name: str) {
     let now: Vec<bricks.Brick> = []
     for b in bricks.name(n.phone) {
-        let far = std.f32.abs(b.col - 6.0) + b.row * 2.0
-        let wave = if name == "name-wave" { std.f32.exp(-(far - 3.0) * (far - 3.0) / 3.0) } else { 0.0 }
+        // It comes out of the bag and has not yet reached the beginning of the name.
+        let far = std.f32.abs(b.col - bricks.plug(n.phone)) + b.row * 1.5
+        let wave = if name == "name-wave" { std.f32.clamp((6.0 - far) / 1.6, 0.0, 1.0) } else { 0.0 }
         let hops = if name == "name-hop" { std.f32.max(0.0, 1.0 - std.f32.abs(b.col + b.row * 1.5 - 4.5) * 0.4) } else { 0.0 }
         let near = name == "name-hop" && b.row == 0.0 && b.col == 9.0
         let (roll, level) = (if b.col % 2.0 == 0.0 { 0.045f32 } else { -0.045 }, if name == "name-empty" { 0.0 } else { bricks.REST })

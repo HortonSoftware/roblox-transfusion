@@ -81,6 +81,7 @@ pub fn Wall.lay(mut s: Wall, w: u64, h: u64, across: f32, all: [Brick]) {
                 let (far, at) = (s.fields[i].at(u, v), r * s.w + c)
                 s.far[at] = far
                 print(mut s.plain, at * 4, r, c, plastic(s.fields[i], far, u, v, lamp_on(b)))
+                s.plain[at * 4 + 2] = nearness(0.0)
                 if far <= 0.0 { s.near[at] = (ramp(far, -0.13, 0.0) * 255.0).to_u8() }
             }
         }
@@ -108,14 +109,14 @@ priv fn Wall.field(s: Wall, b: Brick) -> u64 { for i in 0..s.which.len() { if s.
 /// The light falls off to the lower right.
 priv fn lamp_on(b: Brick) -> f32 { 1.02 - 0.03 * b.col - 0.05 * (1.0 - b.row * 0.5) }
 
-/// What a look meets: how much ink there is, and how much of it is the white of a reflection.
+/// What a look meets: how much ink there is, how much of it is the white of a reflection, and how far behind the front of its brick it lies.
 @derive(Copy)
-priv struct Hit { ink: f32, white: f32 = 0.0 }
+priv struct Hit { ink: f32, white: f32 = 0.0, deep: f32 = 0.0 }
 
 /// The light: from the upper left and the front.
 const SUN: press.V3 = press.V3 { x: -0.46, y: 0.72, z: 0.52 }
 
-/// A picture of these bricks, seen from there: first what lies in the wall, then what is lifted out of it, then what the floor mirrors.
+/// A picture of these bricks, seen from there: first what lies in the wall, then what comes out of it, then what the floor mirrors.
 pub fn Wall.draw(mut s: Wall, all: [Brick], gaze: Gaze) {
     let empty = s.out.view_of_mut()
     empty.fill(0)
@@ -123,6 +124,7 @@ pub fn Wall.draw(mut s: Wall, all: [Brick], gaze: Gaze) {
     for lifted in [false, true] {
         for b in all {
             if (b.out > 0.01) != lifted { continue }
+            if lifted { s.shade(b) }
             if lies(b) { s.put_still(b); s.put_behind(b, Free.of(b, all)) } else { s.put_moving(b) }
         }
     }
@@ -184,6 +186,11 @@ priv fn Wall.put_still(mut s: Wall, b: Brick) {
     }
 }
 
+/// The third byte of a cell is not for the page. It says how near to the eye the cell is, for something that lies so far behind the fronts of
+/// the wall: what comes later to the same place must be as near, or it is hidden.
+@inline(always)
+priv fn nearness(behind: f32) -> u8 { (200.0 - 150.0 * behind).to_u8() }
+
 /// White goes over into red as a print does it: in fewer and fewer dots.
 @inline(always)
 priv fn print(mut out: Vec<u8>, o: u64, r: u64, c: u64, hit: Hit) {
@@ -215,8 +222,26 @@ priv fn Wall.put_row(mut s: Wall, b: Brick, lamp: f32, free: Free, r: u64, c0: u
     let y = s.up(r)
     let (ky, v) = ((y - s.gaze.y) / EYE_FAR, y - b.row * HIGH)
     for c in c0..c1 {
-        let x = s.along(c, r)
-        if behind(lamp, free, x - b.col, v, (x - s.gaze.x) / EYE_FAR, ky, s.dot) is .Some(hit) { print(mut s.out, (r * s.w + c) * 4, r, c, hit) }
+        let (x, o) = (s.along(c, r), (r * s.w + c) * 4)
+        let .Some(hit) = behind(lamp, free, x - b.col, v, (x - s.gaze.x) / EYE_FAR, ky, s.dot) else { continue }
+        let near = nearness(hit.deep)
+        if near < s.out[o + 2] { continue }
+        print(mut s.out, o, r, c, hit)
+        s.out[o + 2] = near
+    }
+}
+
+/// A brick that comes out of the wall throws its shadow to the lower right, on what still lies in the wall.
+priv fn Wall.shade(mut s: Wall, b: Brick) {
+    let (x, y) = (b.col + SHADE * b.out, b.row * HIGH + b.up - SHADE_DOWN * b.out)
+    for r in cell(s.foot - (y + HIGH) / s.dot, s.h)..cell(s.foot - y / s.dot, s.h) {
+        let v = s.up(r) - y
+        for c in cell(x / s.dot, s.w)..cell((x + 1.0) / s.dot, s.w) {
+            let u = s.along(c, r) - x
+            let inside = std.f32.min(std.f32.min(u, 1.0 - u), std.f32.min(v, HIGH - v))
+            let o = (r * s.w + c) * 4
+            s.out[o] = (s.out[o].to_f32() * (1.0 - 0.72 * ramp(inside, 0.0, 0.3 * b.out))).to_u8()
+        }
     }
 }
 
@@ -259,7 +284,10 @@ priv fn Wall.put_moving(mut s: Wall, b: Brick) {
                     if far < -0.028 && hit.white == 0.0 && at > BAND.0 && at < BAND.1 { hit = mirrored(hit.ink, at, v) }
                 }
             } else if behind(lamp, Free {}, u, v, kx, ky, s.dot) is .Some(h) { hit = h } else { continue }
-            print(mut s.out, (r * s.w + c) * 4, r, c, hit)
+            let (o, near) = ((r * s.w + c) * 4, nearness(hit.deep - b.out))
+            if near < s.out[o + 2] { continue }
+            print(mut s.out, o, r, c, hit)
+            s.out[o + 2] = near
         }
     }
 }
@@ -334,8 +362,9 @@ priv fn into(f: Field, b: Brick, lamp: f32, u: f32, v: f32, kx: f32, ky: f32, do
     Hit { ink: ((0.05 + 0.85 * lit) * lamp + 0.4 * b.hot) * (0.12 + 0.88 * dark * dark) }
 }
 
-/// How far to the right the shadow of the row above reaches, for every bit that one goes to the back.
+/// How far to the right and down a shadow goes, for every bit that it goes to the back.
 priv const SHADE: f32 = 0.885
+priv const SHADE_DOWN: f32 = 1.385
 
 /// What rises behind the front: the stud, the upper side, and a side of the brick.
 priv fn behind(lamp: f32, free: Free, u: f32, v: f32, kx: f32, ky: f32, dot: f32) -> Option<Hit> {
@@ -350,42 +379,42 @@ priv fn behind(lamp: f32, free: Free, u: f32, v: f32, kx: f32, ky: f32, dot: f32
                 let (nx, nz) = ((u + kx * d - 0.5) / STUD, -(d - half) / STUD)
                 let lit = std.f32.max(0.0, nx * SUN.x + nz * SUN.z) / 0.694
                 // Its upper edge is round and catches the light; at the far side a little comes back.
-                if top > HIGH + STUD_HIGH - dot * 1.3 { return .Some(Hit { ink: 1.0, white: if nx < 0.1 { 1.0 } else { 0.0 } }) }
+                if top > HIGH + STUD_HIGH - dot * 1.3 { return .Some(Hit { ink: 1.0, white: if nx < 0.1 { 1.0 } else { 0.0 }, deep: d }) }
                 let glint = 1.0 - ramp(std.f32.abs(nx + 0.52), 0.05, 0.1)
-                if free.shade && u + kx * d < SHADE * d { return .Some(Hit { ink: 0.1 }) }
-                return .Some(Hit { ink: (0.16 + 0.76 * lit * lit + 0.22 * ramp(nx, 0.8, 1.0)) * lamp, white: glint })
+                if free.shade && u + kx * d < SHADE * d { return .Some(Hit { ink: 0.1, deep: d }) }
+                return .Some(Hit { ink: (0.16 + 0.76 * lit * lit + 0.22 * ramp(nx, 0.8, 1.0)) * lamp, white: glint, deep: d })
             }
             if top > HIGH + STUD_HIGH {
                 let to = (HIGH + STUD_HIGH - v) / ky
                 let (x, z) = ((u + kx * to - 0.5) / STUD, (to - half) / STUD)
                 let round = x * x + z * z
                 // The lid is flat, and mirrors the light in an arc along its rim.
-                let arc = round > 0.55 && round < 0.76 && x * 0.8 + z * 0.6 < -0.6
-                if to > 0.0 && round < 1.0 { return .Some(Hit { ink: (0.88 - 0.16 * x - 0.1 * z) * lamp, white: if arc { 1.0 } else { 0.0 } }) }
+                let arc = if round > 0.55 && round < 0.76 && x * 0.8 + z * 0.6 < -0.6 { 1.0f32 } else { 0.0 }
+                if to > 0.0 && round < 1.0 { return .Some(Hit { ink: (0.88 - 0.16 * x - 0.1 * z) * lamp, white: arc, deep: to }) }
             }
         }
         let d = (HIGH - v) / ky
         let x = u + kx * d
         if d >= 0.0 && d < DEEP && x > 0.012 && x < 0.988 {
-            if d < 0.05 { return .Some(Hit { ink: 1.0, white: 0.0 }) }
-            if free.shade && x < SHADE * d { return .Some(Hit { ink: 0.08 }) }
+            if d < 0.05 { return .Some(Hit { ink: 1.0, deep: d }) }
+            if free.shade && x < SHADE * d { return .Some(Hit { ink: 0.08, deep: d }) }
             // The stud keeps the light from what lies to its right and behind it.
             let (sx, sz) = (x - 0.5, d - half)
             let t = std.f32.clamp((sx * 0.128 + sz * 0.144) / 0.037, 0.0, 1.0)
             let (qx, qz) = (sx - 0.128 * t, sz - 0.144 * t)
             let round = std.f32.sqrt(qx * qx + qz * qz) - STUD
-            return .Some(Hit { ink: (0.16 + 0.46 * ramp(round, 0.0, 0.09)) * lamp })
+            return .Some(Hit { ink: (0.16 + 0.46 * ramp(round, 0.0, 0.09)) * lamp, deep: d })
         }
     }
     if free.right && u > 0.99 && kx < 0.0 {
         let d = (1.0 - u) / kx
         let y = v + ky * d
-        if d >= 0.0 && d < DEEP && y > 0.0 && y < HIGH { return .Some(Hit { ink: 0.22 - 0.12 * d + 0.3 * ramp(y, HIGH - 0.03, HIGH) }) }
+        if d >= 0.0 && d < DEEP && y > 0.0 && y < HIGH { return .Some(Hit { ink: 0.22 - 0.12 * d + 0.3 * ramp(y, HIGH - 0.03, HIGH), deep: d }) }
     }
     if free.left && u < 0.01 && kx > 0.0 {
         let d = -u / kx
         let y = v + ky * d
-        if d >= 0.0 && d < DEEP && y > 0.0 && y < HIGH { return .Some(Hit { ink: 0.5 - 0.25 * d }) }
+        if d >= 0.0 && d < DEEP && y > 0.0 && y < HIGH { return .Some(Hit { ink: 0.5 - 0.25 * d, deep: d }) }
     }
     .None
 }
