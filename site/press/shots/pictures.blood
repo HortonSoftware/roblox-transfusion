@@ -5,7 +5,7 @@ namespace shots
 fn all() -> Vec<str> {
     [
         "mech", "kaiju", "hall", "fight", "above", "door", "shop", "briefing", "part", "blood", "plate", "card"
-        "scout", "scout-front", "scout-side", "scout-back", "beast", "beast-front", "beast-side", "beast-back", "beast-around", "beast-head", "beast-low", "beast-player"
+        "scout", "scout-front", "scout-side", "scout-back", "beast", "beast-front", "beast-side", "beast-back", "beast-around", "beast-head", "beast-low", "beast-player", "beast-bare"
         "phone-mech", "phone-above", "phone-fight", "all"
     ]
 }
@@ -193,6 +193,11 @@ priv fn beast_picture(mut p: press.Print, name: str) -> bool {
         "beast-low" => alone(mut p, body, press.v3(-11.0, 1.4, -22.0), press.v3(0.6, 8.8, -2.0), 56.0)
         // As the one who plays sees it.
         "beast-player" => alone(mut p, body, press.v3(5.0, 14.0, -42.0), press.v3(0.0, 7.0, 0.0), 46.0)
+        // All its crags are broken off.
+        "beast-bare" => {
+            body.bend(press.Pose {}, [shapes.Bend { shift: if l.name.starts_with("Plate") { shapes.at(0.0, -60.0, 0.0) } else { shapes.At {} } } for l in shapes.beast()])
+            alone(mut p, body, press.v3(-22.0, 17.0, 38.0), press.v3(0.0, 7.4, 1.0), 34.0)
+        }
         // Six of it, each turned a little more: what it is as a black shape, from everywhere.
         "beast-around" => {
             p.begin(press.Eye { at: press.v3(0.0, 30.0, -250.0), look: press.v3(0.0, -2.0, 0.0), fov: 14.5, clear: 400.0, dark: 700.0 })
