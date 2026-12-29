@@ -252,6 +252,7 @@ local function play()
 	check("walk by the stick", function()
 		ask("put", Vector3.new(20, 5, 0))
 		task.wait(0.5)
+		must(until_true(function() return flat(root().Position - ask("me")).Magnitude < 0.5 end, 5), "the device does not learn where the server has put them")
 		local from, there = root().Position, ask("me")
 		stick(Vector2.new(0, 1))
 		task.wait(1)
@@ -340,8 +341,9 @@ local function play()
 	end)
 	check("a rule that stops at one thing goes on for the others", function()
 		local at = ask("spot", "Mech")
-		for i = 1, 3 do ask("mark", i, "Here", true) end
 		ask("mark", 3, "Burnt", -7)
+		-- beside the machine and not under it
+		for i = 1, 3 do ask("mark", i, "Here", true); ask("rest", i, at + Vector3.new(0, 0, 16 + i * 6)) end
 		ask("plant", "Stops")
 		must(until_true(function() return #ask("try", "stopped") > 0 end, 5), "nothing stopped")
 		local stopped = ask("try", "stopped")
@@ -356,7 +358,7 @@ local function play()
 		end
 		ask("move", "Mech", at)
 		local first, second = speeds[1], speeds[2]
-		must((first[1].vel.X > 5 and second[1].vel.X < -5) or (first[2].vel.X > 5 and second[2].vel.X < -5), `the others do not turn round: {first[1].vel} to {second[1].vel}, {first[2].vel} to {second[2].vel}`)
+		must((first[1].vel.X > 5 and second[1].vel.X < -5) or (first[2].vel.X > 5 and second[2].vel.X < -5), `the others do not turn round: {first[1].vel} to {second[1].vel}, here {second[1].here}, {second[1].at}; {first[2].vel} to {second[2].vel}, here {second[2].here}, {second[2].at}; the machine {ask("spot", "Mech")}`)
 		must(first[3].vel.Magnitude < 1 and second[3].vel.Magnitude < 1, `the one it stopped at runs as well: {first[3].vel}, {second[3].vel}`)
 		push(Vector3.new(1, 0, 0))
 		must(until_true(function() return speed("Mech") > 20 end, 1), "the machine does not drive any more")
