@@ -4,12 +4,12 @@ namespace press
 /// Where the strong light of the hall comes from. It stands still, so shadows turn when one goes around them.
 priv const HALL_SUN: V3 = V3 { x: 0.66, y: 0.66, z: 0.36 }
 
-/// The shots of a film, one after the other: from how far around, from behind the mech to behind the kaiju, how high, how close, and how
-/// much one sees. The mech is always on the left.
-@derive(Copy) priv struct Shot { round: f32, high: f32, close: f32, fov: f32 }
+/// The shots of a film, one after the other: behind whom one stands, how far around to the side, how high, how much one sees, and how close one
+/// comes at the most. The mech is always on the left.
+@derive(Copy) priv struct Shot { beast: bool = false, round: f32, high: f32, fov: f32, back: f32 }
 priv const SHOTS: [Shot; 5] = [
-    Shot { round: 0.85, high: 8.0, close: 1.0, fov: 42.0 }, Shot { round: 1.8, high: 3.6, close: 1.35, fov: 40.0 }, Shot { round: 1.3, high: 2.6, close: 1.7, fov: 30.0 }
-    Shot { round: 0.45, high: 5.5, close: 0.9, fov: 50.0 }, Shot { round: 1.1, high: 17.0, close: 1.3, fov: 42.0 }
+    Shot { round: 0.8, high: 7.0, fov: 42.0, back: 22.0 }, Shot { beast: true, round: 0.95, high: 4.0, fov: 44.0, back: 24.0 }, Shot { round: 1.3, high: 3.0, fov: 32.0, back: 30.0 }
+    Shot { round: 0.5, high: 5.5, fov: 50.0, back: 18.0 }, Shot { beast: true, round: 1.2, high: 17.0, fov: 42.0, back: 30.0 }
 ]
 priv const SHOT_LASTS: f32 = 5.5
 
@@ -78,23 +78,34 @@ priv fn Fight.wants_eye(f: Fight, far: f32) -> Eye {
             // When it rears up one looks up at it.
             if beast.temper == .Roaring || beast.stomped > -0.6 && beast.stomped < 0.0 { low += 3.4; away += 3.0 }
             let at = m.add(Turn.spin(f.yaw).of(if tall { v3(sin, 0.0, cos).mul(away * 1.28).add(v3(0.0, high * 2.1, 0.0)) } else { v3(sin, 0.0, cos).mul(away).add(v3(0.0, high, 0.0)) }))
-            let (dm, dk) = (v3(m.x - at.x, 0.0, m.z - at.z).unit(), v3(k.x - at.x, 0.0, k.z - at.z).unit())
-            let look = v3(at.x, low, at.z).add(dm.mul(0.5).add(dk.mul(0.5)).unit().mul(26.0))
-            Eye { at: inside(at), look, fov: if tall { 54.0 } else { 46.0 }, clear, dark, sun }
+            Eye { at: inside(at), look: between(at, m, k, 26.0, low), fov: if tall { 54.0 } else { 46.0 }, clear, dark, sun }
         }
         .Film => {
+            // In a narrow picture whoever stands behind the kaiju sees nothing but the kaiju.
             let s = SHOTS[(f.sat / SHOT_LASTS).to_u64() % SHOTS.len()]
-            let (sin, cos) = std.f32.sin_cos(s.round + 0.09 * std.f32.rem_euclid(f.sat, SHOT_LASTS))
-            let mid = m.add(k.sub(m).mul(0.5))
-            let away = (if tall { 40.0 } else { 21.0 } + far * 0.55) * s.close
-            Eye { at: inside(mid.add(Turn.spin(f.yaw).of(v3(sin * away, s.high, cos * away)))), look: mid.add(v3(0.0, 6.8, 0.0)), fov: s.fov, clear, dark, sun }
+            let (beast, fov) = (s.beast && !tall, if tall { 54.0 } else { s.fov })
+            let (sin, cos) = std.f32.sin_cos((s.round + 0.09 * std.f32.rem_euclid(f.sat, SHOT_LASTS)) * (if tall { 0.36 } else { 1.0 }))
+            // As close as both of them fit into the picture beside each other.
+            let sees = 2.0 * std.f32.atan2(std.f32.tan(fov * std.f32.PI / 360.0) * f.now.wide, 1.0)
+            let back = s.back
+            while back < 90.0 && std.f32.atan2(far * sin, back + far * cos) + 8.0 / back + 9.0 / std.f32.max(back + far * cos, 9.0) > sees { back += 2.0 }
+            let way = Turn.spin(f.yaw).of(v3(sin * back, if tall { s.high * 1.6 } else { s.high }, if beast { -cos * back } else { cos * back }))
+            let at = (if beast { k } else { m }).add(way)
+            Eye { at: inside(at), look: between(at, m, k, back, 6.8), fov, clear, dark, sun }
         }
     }
 }
-/// Within the walls; on the right that is the one with the door. Before one it goes up instead.
+/// In the middle between both as one sees them from `at`, so many studs away and so high.
+priv fn between(at: V3, m: V3, k: V3, away: f32, high: f32) -> V3 {
+    let (a, b) = (v3(m.x - at.x, 0.0, m.z - at.z).unit(), v3(k.x - at.x, 0.0, k.z - at.z).unit())
+    v3(at.x, high, at.z).add(a.add(b).unit().mul(away))
+}
+/// Within the walls; on the right that is the one with the door. Before one it goes up instead, as far as the roof lets it, which is low at
+/// both sides.
 priv fn inside(at: V3) -> V3 {
     let (x, z) = (std.f32.clamp(at.x, -146.0, 95.0), std.f32.clamp(at.z, -130.0, 51.0))
-    v3(x, at.y + (std.f32.abs(at.x - x) + std.f32.abs(at.z - z)) * 0.6, z)
+    let roof: f32 = if std.f32.abs(x) > 48.0 { 18.5 } else { 36.0 }
+    v3(x, std.f32.min(roof, at.y + (std.f32.abs(at.x - x) + std.f32.abs(at.z - z)) * 0.6), z)
 }
 
 /// The eye as this picture has it: pushed by a blow, and shaken.

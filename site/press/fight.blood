@@ -248,10 +248,10 @@ pub fn Fight.put(mut f: Fight, mut p: Print) {
     f.lights()
     p.floor(f.pools, ACROSS, ALONG)
     f.put_ring(mut p)
-    let (from, to) = (f.eye.at, f.followed())
-    let near: Vec<Block> = Vec.with_capacity(f.hall.len())
-    for b in f.hall { if !stands_between(b, from, to) { near.push(b) } }
-    p.put(near, Pose {}, false)
+    let (from, m, k) = (f.eye.at, f.followed(), v3_of(f.now.kaiju.at))
+    let hall: Vec<Block> = Vec.with_capacity(f.hall.len())
+    for b in f.hall { if !in_the_way(b, from, m, k) { hall.push(b) } }
+    p.put(hall, Pose {}, false)
     p.put(f.over, Pose {}, false)
     for l in f.lamps { if lamp_on(l.at.z, f.now.lit) > 0.5 { let one: [Block; 1] = [l]; p.put(one, Pose {}, false) } }
     f.beast.put(mut p)
@@ -275,16 +275,20 @@ priv fn Fight.put_walker(f: Fight, mut p: Print, at: Stands) {
         p.put(arm, pose.with(hinged(v3(0.0, 3.7, 0.0), Turn.nod(-step * side))))
     }
 }
-/// What is in the way of somebody who looks from `from` to `to`, or right before them: a column, a mast, a board. Walls and roof are too large
-/// for that, and lines on the floor too low.
-priv fn stands_between(b: Block, from: V3, to: V3) -> bool {
+/// What is in the way of somebody who looks from `from` at the two or between them, or stands right before them: a column, a mast, a board.
+/// Walls and roof are too large for that, and lines on the floor too low.
+priv fn in_the_way(b: Block, from: V3, m: V3, k: V3) -> bool {
     if b.at.y < 0.4 || b.size.x > 14.0 || b.size.z > 14.0 { return false }
-    let way = v3(to.x - from.x, 0.0, to.z - from.z)
     let here = v3(b.at.x - from.x, 0.0, b.at.z - from.z)
     if here.length() < 14.0 { return true }
     if b.at.y < 1.5 { return false }
-    let t = std.f32.clamp(here.dot(way) / std.f32.max(way.dot(way), 1.0), 0.0, 0.9)
-    here.sub(way.mul(t)).length() < 4.0 + 0.4 * std.f32.max(b.size.x, b.size.z)
+    for i in 0u32..4 {
+        let to = m.add(k.sub(m).mul(i.to_f32() / 3.0))
+        let way = v3(to.x - from.x, 0.0, to.z - from.z)
+        let t = std.f32.clamp(here.dot(way) / std.f32.max(way.dot(way), 1.0), 0.0, 0.9)
+        if here.sub(way.mul(t)).length() < 4.0 + 0.4 * std.f32.max(b.size.x, b.size.z) { return true }
+    }
+    false
 }
 /// Only an outline, with the same bends: there the server has them.
 priv fn Fight.put_truth(mut f: Fight, mut p: Print, mech: Stands, kaiju: Stands) {
