@@ -1,4 +1,5 @@
-/// `new NAME`: a new game, as a copy of games/hello under a name of its own. So the pattern is a game too, and is checked and played like every other.
+/// `new NAME`: a new game, as a copy of games/hello under a name of its own. So the pattern is a game too, and is checked and played like every
+/// other.
 namespace starter
 
 /// What the build writes by itself, or what belongs to one place only.
@@ -69,7 +70,8 @@ priv fn checked(w: parts.Where, name: str) -> bool needs { sys.Here } fails { sy
     }
     sys.say(woven.said)
     let cache = w.cache(name)
-    let r = sys.run(sys.Call { words: [tools.blood(), "check", "--all-errors"], at: parts.workspace_of(w, name, cache)?, env: parts.env_for(cache)? })?
+    let words: Vec<str> = [tools.blood(), "check", "--all-errors"]
+    let r = sys.run(sys.Call { words, at: parts.workspace_of(w, name, cache)?, env: parts.env_for(cache)? })?
     sys.say(r.out.trim())
     r.ok
 }

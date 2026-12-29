@@ -105,16 +105,17 @@ test "a project file has to map each of the services, and may say more" {
 
 namespace deliver
 
-test "a function of the printed game gets another body, and the rest stays" {
-    let text = "local own = {}\nfunction own.catches(x)\n\tif x then\n\t\treturn false\n\tend\n\treturn false\nend\nreturn own\n"
-    assert with_body(text, "catches", "\treturn true") == Option<str>.Some("local own = {}\nfunction own.catches(x)\n\treturn true\nend\nreturn own\n")
-    assert with_body(text, "mistake_in", "").is_none()
+test "the game goes on after a mistake, and the rest of its Luau stays as it was printed" {
+    let text = "local own = {}\nfunction own.mistake_in(name, f)\n\tif x then\n\t\tf()\n\tend\n\treturn \"\"\nend\nreturn own\n"
+    assert holding(text) is .Some(t) && t.starts_with("local own = {}\nfunction own.mistake_in(name, f)\n\tlocal fine, why = xpcall(f,") && t.ends_with("else why\nend\nreturn own\n")
+    assert holding("local function mistake(f)\n\tf()\nend\n").is_none()
 }
 test "letters are counted as Studio counts them" {
     assert letters("lamp") == 4 && letters("Grüße") == 5 && letters("日本") == 2 && letters("🙂") == 2
     assert first_letters("Grüße", 3) == "Gr"
 }
 test "a plant is a name and two texts" {
-    assert plant_of("-- plant Off: \"a\\tb\" => \"\\\"c\\\"\"") is .Some(p) && p.name == "Off" && p.old == "a\tb" && p.now == "\"c\""
-    assert plant_of("-- plant is what one does with a tree").is_none() && plant_of("local x = 1").is_none()
+    assert plant_of("-- plant Off: \"a\\tb\" => \"\\\"c\\\"\"")? is .Some(p) && p.name == "Off" && p.old == "a\tb" && p.now == "\"c\""
+    assert plant_of("-- plant is what one does with a tree")?.is_none() && plant_of("local x = 1")?.is_none()
+    assert (try plant_of("-- plant Off: \"\\d\" => \"x\"")).is_err()
 }
