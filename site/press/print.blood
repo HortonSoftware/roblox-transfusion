@@ -11,7 +11,9 @@
 //!     mech.put(mut p, pose, MechMove { left: 0.4 })   // a model that can move, or with p.put any blocks
 //!     p.line(from, to, 0.3, .Red); p.ring(at, 14.0, 0.3, .Red)
 //!     p.ghost(); mech.put(mut p, there, MechMove {}); p.solid(.Red)   // only its outline: where the server says it is
-//!     mech.beam(mut p, pose, seconds)                 // its head lamp shines; last of all, for it lies over what is there
+//!     mech.beam(mut p, pose, seconds)                 // its head lamp shines; after all that is put, for it lies over what is there
+//!     p.puff(at, 2.0); p.spark(tail, head)            // and so do smoke, sparks, a ribbon along the way of a fist, the light of a blow
+//!     p.ribbon(path, 1.5, 0.8, .Red); p.flash(at, 30.0, 1.5)
 //!     canvas(p.finish())
 //!
 //! Red means something, so the models have none of their own unless `p.paint(true)` says so. What is put
@@ -25,8 +27,10 @@
 //!     mech.point(p, .Lamp, pose)          // V3: the middle of that part on the side one sees; `cell` says where a wire to it ends
 //!     p.floor_under(x, y)                 // Option<V3>: which place on the floor somebody clicked
 //!
-//! `space` has places and turns, `blocks` what a model is made of, `floor` the floors and what lies on them, `beam` light on its way,
-//! `made` the models that move and the gym as a whole, `models` its blocks. After `new` nothing is allocated.
+//! `space` has places and turns, `blocks` what a model is made of, `fill` how a face becomes cells, `floor` the floors and what lies on them,
+//! `light` how much light falls on a cell, `glow` what comes from things that glow and from the polished floor, `smoke` what lives for a
+//! moment, `beam` light on its way, `finish` the last step to bytes, `made` the models that move and the gym as a whole, `models` its
+//! blocks. After `new` nothing is allocated.
 namespace press
 
 /// Where one looks from and to. `fov` is how many degrees one sees from top to bottom. What is nearer than `clear` studs
@@ -53,15 +57,29 @@ pub struct Print {
     priv cells: Layer
     priv veil: Layer
     priv sunny: Layer
-    /// Where one asks around a cell what stands close by.
+    /// Where one asks around a cell what stands close by, and how open the cells of the last row were.
     priv taps: Vec<Tap>
+    priv shade: Vec<f32>
     /// How much light comes from every cell, of paper and of red.
     priv white: Vec<f32>
     priv red: Vec<f32>
     /// What is left of ghosts: the colour that goes over everything.
     priv over: Vec<u32>
-    /// Light on its way to somewhere else, noise for the dust in it, and one row of that.
+    /// What shines for a moment, the light in the air around that and all that glows, what the floor mirrors, and one row of either.
+    priv sparks: Soft
+    priv air: Soft
+    priv pool: Soft
+    priv line_of: Vec<f32>
+    /// Light on its way to somewhere else, white and red, noise for the dust in it, and one row of that.
     priv haze: Vec<f32>
+    priv haze_red: Vec<f32>
+    /// How much smoke leaves of what is behind it, and whether there is any.
+    priv left: Vec<f32>
+    priv smoky: bool
+    /// The light of a blow: where, seen from the eye, how far it reaches and how strong it is.
+    priv flash_at: V3
+    priv flash_reach: f32
+    priv flash_light: f32
     priv grain: Vec<f32>
     priv dust: Vec<f32>
     priv hazy: bool
@@ -98,6 +116,8 @@ priv const BARE: u32 = 1024
 priv const FILL: u32 = 2048
 /// It gives light, and gets none.
 priv const GLOW: u32 = 4096
+/// It throws no shadow: it stands in the back, and its rim is faint.
+priv const SCENE: u32 = 8192
 /// Nothing nearer than this is printed.
 priv const NEAR: f32 = 0.6
 
@@ -111,12 +131,17 @@ pub fn Print.new(w: u32, h: u32) -> Print {
     let cells = Layer.new(w, h, false, false)
     let taps = rings(cells)
     Print {
-        w, h, cells, taps, veil: Layer.new(w, h, true, false), sunny: Layer.new(side, side, true, true), white: Vec.filled<f32>(n, 0.0), red: Vec.filled<f32>(n, 0.0)
-        over: Vec.filled<u32>(n, 0), haze: Vec.filled<f32>(n, 0.0), grain: grains(), dust: Vec.filled<f32>(w + 32, 0.0), hazy: false,
-        rgba: Vec.filled<u8>(w * h * 4, 255), lit: Vec.filled<f32>(w, 0.0), eye: V3 {}, sun: V3 {}, fill: V3 {}, back: V3 {}, clear: 0.0,
+        w, h, cells, taps, shade: zeros(w + 4), veil: Layer.new(w, h, true, false), sunny: Layer.new(side, side, true, true)
+        white: zeros(n), red: zeros(n)
+        over: Vec.filled<u32>(n, 0), sparks: Soft.new(w, h, 4), air: Soft.new(w, h, 4), pool: Soft.new(w, h, 2), line_of: zeros((w / 2 + 4) * 4)
+        haze: zeros(n), haze_red: zeros(n)
+        left: Vec.filled<f32>(n, 1.0), smoky: false, flash_at: V3 {}, flash_reach: 1.0, flash_light: 0.0, grain: grains(), dust: zeros(w + 32)
+        hazy: false, rgba: Vec.filled<u8>(w * h * 4, 255), lit: zeros(w), eye: V3 {}, sun: V3 {}, fill: V3 {}, back: V3 {}, clear: 0.0,
         painted: false, marks: 0, lift: 1.0, level: 0.0, filled: false, ghostly: false, haunted: false,
     }
 }
+
+priv fn zeros(n: u64) -> Vec<f32> { Vec.filled<f32>(n, 0.0) }
 
 /// A new picture, black, seen from `eye`, without tint, blood, light and ghosts.
 pub fn Print.begin(mut p: Print, eye: Eye) {
@@ -147,7 +172,12 @@ pub fn Print.begin(mut p: Print, eye: Eye) {
         p.hazy = false
         let haze = p.haze.view_of_mut()
         haze.fill(0.0)
+        let haze = p.haze_red.view_of_mut()
+        haze.fill(0.0)
     }
+    p.sparks.wipe()
+    p.smoky = false
+    p.flash_light = 0.0
     let near = p.cells.near.view_of_mut()
     near.fill(0.0)
     let what = p.cells.what.view_of_mut()
@@ -243,8 +273,9 @@ pub fn Print.solid(mut p: Print, ink: Ink) {
             if here == 0.0 { continue }
             // Farther than this and it is another part, or nothing at all.
             let least = here * 0.94
-            let edge = (x > 0 && p.veil.near[i - 1] < least) || (x + 1 < p.w && p.veil.near[i + 1] < least) || (y > 0 && p.veil.near[i - wide] < least) || (y + 1 < p.h && p.veil.near[i + wide] < least)
-            if edge { p.over[i] = colour }
+            let across = (x > 0 && p.veil.near[i - 1] < least) || (x + 1 < p.w && p.veil.near[i + 1] < least)
+            let along = (y > 0 && p.veil.near[i - wide] < least) || (y + 1 < p.h && p.veil.near[i + wide] < least)
+            if across || along { p.over[i] = colour }
         }
     }
     p.veil.wipe()

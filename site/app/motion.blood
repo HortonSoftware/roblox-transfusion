@@ -25,5 +25,5 @@ pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 pub fn follow(from: press.V3, to: press.V3, rate: f32, dt: f32) -> press.V3 { from.add(to.sub(from).mul(1.0 - std.f32.exp(-rate * dt))) }
 /// Between two eyes, for a camera that moves.
 pub fn between(a: press.Eye, b: press.Eye, t: f32) -> press.Eye {
-    press.Eye { at: a.at.add(b.at.sub(a.at).mul(t)), look: a.look.add(b.look.sub(a.look).mul(t)), fov: mix(a.fov, b.fov, t), clear: mix(a.clear, b.clear, t), dark: mix(a.dark, b.dark, t) }
+    press.Eye { at: a.at.add(b.at.sub(a.at).mul(t)), look: a.look.add(b.look.sub(a.look).mul(t)), fov: mix(a.fov, b.fov, t), clear: mix(a.clear, b.clear, t), dark: mix(a.dark, b.dark, t), ..b }
 }

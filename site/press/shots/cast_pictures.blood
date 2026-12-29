@@ -90,6 +90,14 @@ fn Models.cast_picture(mut m: Models, mut p: press.Print, name: str, t: f32) -> 
             p.begin(press.Eye { at, look, fov: 46.0, clear: 60.0, dark: 160.0, sun: .Some(sun) })
             m.both_in_the_hall(mut p, t, -28.0, -46.0)
         }
+        // It lands: its light on both, sparks, dust, splinters, and the way of the fist. The strong light stands still in the hall.
+        "blow" => {
+            let (at, look, sun) = (press.v3(28.0 + sway, 5.0, -29.0), press.v3(0.0, 7.8, -39.2), press.v3(0.5, 0.75, 0.45))
+            p.begin(press.Eye { at, look, fov: 44.0, sun: .Some(sun) })
+            m.both_in_the_hall(mut p, t, -30.0, -44.8, 0.08)
+            let fist = m.mech.facing(p, m.mech.limb("RightFist")).add(press.v3(-1.4, 0.2, -2.2))
+            blow(mut p, m.splinters, fist, press.v3(0.0, 0.0, -30.0), 0.1 + 0.05 * std.f32.sin(t))
+        }
         // From above, as one plays: with a reach, a line and players.
         "above" => m.from_above(mut p, sway)
         // On a plate, with the lamp on and chosen.
@@ -127,16 +135,18 @@ fn Models.cast_picture(mut m: Models, mut p: press.Print, name: str, t: f32) -> 
     true
 }
 
-/// The mech strikes and the kaiju roars at it, so many studs down the hall.
-fn Models.both_in_the_hall(mut m: Models, mut p: press.Print, t: f32, mech: f32, kaiju: f32) {
+/// The mech strikes and the kaiju roars at it, so many studs down the hall. `landed`: so many seconds ago; below 0 the fist is on its way.
+fn Models.both_in_the_hall(mut m: Models, mut p: press.Print, t: f32, mech: f32, kaiju: f32, landed: f32 = -0.04) {
     p.hall_floor()
     m.gym.put(mut p)
     let (to_kaiju, to_mech) = (shapes.at(0.0, 9.0, kaiju), shapes.at(0.0, 8.0, mech))
-    m.mech_at(1.12) { t =>
+    // A fist lands 0.16 seconds after the press.
+    m.mech_at(1.16 + landed) { t =>
         shapes.ScoutSeen { at: shapes.at(0.0, 0.0, mech), manned: true, swung: since(t, 1.0), swing: 1, prey: .Some(to_kaiju) }
     }
     m.beast_at(1.7) { t =>
-        shapes.BeastSeen { at: shapes.at(0.0, 0.0, kaiju), faces: std.f32.PI, prey: .Some(to_mech), ..turned(t, 1.0, .Walking, .Roaring) }
+        let hurt = since(t, 1.7 - std.f32.max(0.0, landed))
+        shapes.BeastSeen { at: shapes.at(0.0, 0.0, kaiju), faces: std.f32.PI, hurt, prey: .Some(to_mech), ..turned(t, 1.0, .Walking, .Roaring) }
     }
     m.put_mech(mut p)
     m.kaiju.put(mut p)
