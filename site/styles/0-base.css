@@ -76,6 +76,16 @@ main { padding-top:22px }
 .tabs [role=tab]::before { content:""; position:absolute; inset:auto 0 0; height:1px; background:linear-gradient(90deg,var(--line) var(--a),transparent var(--a),transparent var(--b),var(--line) var(--b)) }
 .tabs [role=tab]::after { content:""; position:absolute; inset:auto 0 -2px; height:3px; pointer-events:none; background:var(--red); filter:url(#stamp-1); clip-path:inset(-4px calc(100% - var(--b) - 3px) -4px calc(var(--a) - 3px)) }
 
+/* a row that is wider than its place runs out on the side where there is more of it, and only there */
+@property --more-l { syntax:"<length>"; inherits:false; initial-value:0px }
+@property --more-r { syntax:"<length>"; inherits:false; initial-value:0px }
+@keyframes more-l { to { --more-l:44px } }
+@keyframes more-r { from { --more-r:44px } }
+@supports (animation-timeline:scroll(self inline)) and (mask-composite:subtract) {
+  .tabs, .runs { mask:linear-gradient(#000,#000) no-clip subtract, linear-gradient(90deg,#000,transparent) 0 0/var(--more-l) 100% no-repeat no-clip, linear-gradient(90deg,transparent,#000) 100% 0/var(--more-r) 100% no-repeat no-clip;
+    animation:more-l linear both, more-r linear both; animation-timeline:scroll(self inline); animation-range:0 44px, calc(100% - 44px) 100%; scroll-padding-inline:44px }
+}
+
 /* ---------- the line above an exhibit, what came of it, and what can be done ---------- */
 .try { margin-bottom:1.6em; color:var(--try); text-wrap:pretty }
 .do { display:inline-block; color:#eee }
@@ -145,4 +155,9 @@ footer a { color:#a5a5a5; transition:color .15s } footer a:hover { color:#e6e6e6
   footer { padding-block:80px 16px }
 }
 @media (pointer:coarse) { .corner { gap:22px } .corner a { padding:12px; margin:-12px } .tabs [role=tab] { padding-top:.5em; margin-top:-.5em } }
-@media (prefers-reduced-motion:reduce) { *, ::before, ::after { transition:none !important; animation:none !important; scroll-behavior:auto !important } }
+@media (prefers-reduced-motion:reduce) { :not(.tabs, .runs), ::before, ::after { animation:none !important } *, ::before, ::after { transition:none !important; scroll-behavior:auto !important } }
+/* where the browser paints with a few colours of the visitor's own, lines have to be lines */
+@media (forced-colors:active) {
+  .tabs [role=tab] { color:ButtonText; background:none } .tabs [role=tab]::before { background:none; border-bottom:1px solid ButtonText } .tabs [aria-selected=true]::before { border-bottom:3px solid Highlight }
+  .stamp, .code mark { outline:1px solid }
+}
