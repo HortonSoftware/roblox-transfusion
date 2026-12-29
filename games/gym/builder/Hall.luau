@@ -171,7 +171,7 @@ local function roof(hall)
 		end
 	end
 	for s = -1, 1, 2 do
-		kit:box("AisleRoof", L.black, math.min(55.5 * s, (SIDE + 4) * s), math.max(55.5 * s, (SIDE + 4) * s), LOW, LOW + 2, NORTH, SOUTH)
+		kit:box("AisleRoof", L.slab, math.min(55.5 * s, (SIDE + 4) * s), math.max(55.5 * s, (SIDE + 4) * s), LOW, LOW + 2, NORTH, SOUTH)
 		for i = 1, BAYS - 1 do
 			kit:box("AisleBeam", L.graphite, math.min(55.5 * s, SIDE * s), math.max(55.5 * s, SIDE * s), LOW - 1.5, LOW, line(i) - 0.5, line(i) + 0.5, { CanCollide = false, CastShadow = false })
 		end
