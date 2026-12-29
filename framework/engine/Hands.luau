@@ -118,13 +118,15 @@ function Hands.of(side: any, row: any, now: number, dt: number): any
 		if is == true then table.insert(hand.down, press.name) end
 		if is == true and was ~= true then table.insert(hand.new, press.name) end
 	end
-	-- Which prompt it was comes from a device, too: only one that stands in the place counts.
+	-- Which prompt it was comes from a device, too. Only one that stands in the place counts, and that the server has not switched off.
 	if mine.use then
 		local is, was = said(mine.use, now, dt)
 		local ask = if typeof(is) == "Vector3" and is ~= was and is.Z ~= 0 then side.asks[is.Y] else nil
 		if ask then
 			local id = side.code.first_number() + is.X
-			for _, one in side.prompts do if one[1] == id and one[2] == ask then hand.used, hand.wants = id, ask end end
+			for _, one in side.prompts do
+				if one[1] == id and one[2] == ask and (one[3].Enabled or not side.server) then hand.used, hand.wants = id, ask end
+			end
 		end
 	end
 	-- The stick comes from a device: it may be anything, and none of it may be more than all the way.
