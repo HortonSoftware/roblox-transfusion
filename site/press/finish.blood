@@ -11,6 +11,8 @@ pub fn Print.finish(mut p: Print) -> [u8] {
     for f in mut p.cells.faces { f.light(k, ahead) }
     p.gather()
     p.spread()
+    let shade = p.shade.view_of_mut()
+    shade.fill(1.0)
     for y in 0..h {
         // Groups of four; the border has room for the rest of the last one.
         let (looks, at) = (p.looks(y), p.cells.row(y))
@@ -18,7 +20,7 @@ pub fn Print.finish(mut p: Print) -> [u8] {
         let air = p.line_of.view_of_mut()
         if p.air.used { p.air.line(y, mut air) } else { air = air[..0] }
         let (white, red) = (p.white.slice_mut(at, to), p.red.slice_mut(at, to))
-        light_row(looks, p.sunny, p.cells, p.taps, y, p.clear, air, mut white, mut red)
+        light_row(looks, p.sunny, p.cells, p.taps, y, p.clear, air, mut p.shade, mut white, mut red)
     }
     p.mirror()
     let small = 1.0 / (p.cells.sharp * p.cells.sharp)

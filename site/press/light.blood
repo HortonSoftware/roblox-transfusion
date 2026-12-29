@@ -12,7 +12,8 @@ fn Print.looks(p: Print, y: u64) -> Looks {
     let (small, v) = (1.0 / (p.cells.sharp * p.cells.sharp), y.to_f32() + 0.5 - p.cells.my)
     let (dx, dy) = (p.cells.right_way.mul(small), p.cells.down_way.mul(small))
     let d0 = p.cells.ahead.add(dy.mul(v))
-    let (at, most) = ((p.sunny.seen[0].to_f32(), p.sunny.seen[1].to_f32(), p.sunny.seen[2].to_f32(), p.sunny.seen[3].to_f32()), p.sunny.w.to_f32() - 4.0)
+    let (seen, most) = (p.sunny.seen, p.sunny.w.to_f32() - 4.0)
+    let at = (seen[0].to_f32(), seen[1].to_f32(), seen[2].to_f32(), seen[3].to_f32())
     Looks {
         d0, dx, dy, v, long: d0.dot(d0), small, sun: p.sun, fill: p.fill, back: p.back, shaded: p.sunny.seen[0] < p.sunny.seen[1]
         at: seen_from(p.sunny, p.eye.sub(p.sunny.eye)).add(v3(p.sunny.mx, p.sunny.my, 0.0)), m0: seen_from(p.sunny, d0), m1: seen_from(p.sunny, dx)
@@ -47,9 +48,12 @@ fn Face.light(mut f: Face, k: Looks, ahead: V3) {
     f.lies = V3 { x: f.n.dot(k.dx), y: f.n.dot(k.dy), z: f.n.dot(ahead) }
 }
 
-/// Light for every cell of row `y`, into `white` and `red`. `air` is the row of light in the air over it, or empty.
+/// Light for every cell of row `y`, into `white` and `red`. `air` is the row of light in the air over it, or empty, and `shade` says how open
+/// the cells of the row above were.
 @overflow(wrap)
-priv fn light_row(k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: f32, air: [f32], mut white: [f32], mut red: [f32]) {
+priv fn light_row(
+    k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: f32, air: [f32], mut shade: [f32], mut white: [f32], mut red: [f32]
+) {
     let (zero, one, none) = (f4(0.0), f4(1.0), u4(0))
     let x = f4(0.5 - l.mx) + std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
     let (faces, what, all, at, dark) = (l.faces.view_of(), l.what.view_of(), l.near.view_of(), l.row(y), l.dark)
@@ -64,26 +68,32 @@ priv fn light_row(k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: 
             let beside = std.num.min(i, if i + 4 < l.w { l.w - 4 - i } else { 0 })
             let nearest = std.simd.f32x4.reduce_max(here) * l.sharp
             let ring = std.num.min(std.f32.min(nearest * CLOSE, 100.0).to_u64(), std.num.min(room, beside))
-            let first = (((y ^ i / 4) & 1) * RINGS + ring) * 8
-            let around = Around { sharp: f4(l.sharp), near: all, at: at + i, taps: if ring < 2 { taps[..0] } else { taps[first..first + 8] } }
+            let first = ((y & 1) * RINGS + ring) * 8
+            let taps = if ring < 2 { taps[..0] } else { taps[first..first + 8] }
+            let same = (load_u(what, at + i - l.wide) ^ words) < u4(0x1_0000)
+            let around = Around { near: all, at: at + i, taps, sharp: f4(l.sharp), above: pick(same, load(shade, i), f4(-1.0)) }
             // In the middle of a face there is only that face.
             let others = none
             for t in around.taps { others = others | (load_u(what, at + i + t.at) ^ words) }
             if !any(others > u4(0xFFFF)) { around.taps = taps[..0] }
             let ids = words >> u4(16)
             let left = std.simd.boolx4.bitmask(ids != none)
+            let open = one
             // Most of the time all four are of one face.
             while left != 0 {
                 let word = std.simd.u32x4.lane(words, left.trailing_zeros().to_u64())
                 let mine = ids == u4(word >> 16)
                 let f = faces[(word >> 16).to_u64()]
-                tone = pick(mine, lit(k, sunny, f, word, words, here, x, around), tone)
+                let (light, free) = lit(k, sunny, f, word, words, here, x, around)
+                tone = pick(mine, light, tone)
+                open = pick(mine, free, open)
                 paint = pick(mine, f4(f.paint), paint)
                 left = left & ~std.simd.boolx4.bitmask(mine)
             }
+            store(open, mut shade, i)
             // Behind everything stands a light, high and to the right: where a thing ends four studs before what is behind it, it has a rim.
             if around.taps.len() > 0 {
-                let thick = std.num.clamp((nearest * BRIM).to_u64(), 1, ring)
+                let thick = std.num.clamp((nearest * BRIM).to_u64(), 1, std.num.min(ring, 4))
                 let beside = at + i + thick - thick * l.wide
                 let there = load(all, beside)
                 let rim = share((here - there) / (here * there * f4(4.0) + f4(0.000_001)))
@@ -112,22 +122,26 @@ priv fn light_row(k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: 
     }
 }
 
-/// The light that comes from four cells of one face.
+/// The light that comes from four cells of one face, and how open they are.
 @inline(always) @overflow(wrap)
-priv fn lit(k: Looks, sunny: Layer, f: Face, word: u32, words: simd<u32, 4>, near: simd<f32, 4>, x: simd<f32, 4>, around: Around) -> simd<f32, 4> {
-    if word & (GLOW | FLAT) != 0 && word & BARE == 0 { return f4(f.paint * 1.6) }
+priv fn lit(
+    k: Looks, sunny: Layer, f: Face, word: u32, words: simd<u32, 4>, near: simd<f32, 4>, x: simd<f32, 4>, around: Around
+) -> (simd<f32, 4>, simd<f32, 4>) {
     let (zero, one) = (f4(0.0), f4(1.0))
+    if word & (GLOW | FLAT) != 0 && word & BARE == 0 { return (f4(f.paint * 1.6), one) }
     let far = one / larger(near, f4(0.000_01))
     // How straight the looks go against the way a flat face looks.
     let straight = f4(f.lies.z + f.lies.y * k.v) + x * f4(f.lies.x)
     if word & BARE != 0 {
-        let (own, some) = (zero, words & u4(255))
+        let (own, open, some) = (zero, one, words & u4(255))
         // Most of a hall's floor lies in the dark.
         if any(some != u4(0)) {
-            own = number_of(some) * f4(1.0 / 255.0) * around.open(far, straight, f4(f.lies.x), f4(f.lies.y))
+            open = around.open(far, straight, f4(f.lies.x), f4(f.lies.y))
+            own = number_of(some) * f4(1.0 / 255.0) * open
             if k.shaded { own = own * (f4(0.13) + f4(0.87) * k.free(sunny, far, x, f4(0.1))) }
         }
-        return if k.flash_light > 0.0 { own + f4(0.5) * k.flashed(far, x, f4(f.flash) - far * straight) } else { own }
+        if k.flash_light > 0.0 { own = own + f4(0.5) * k.flashed(far, x, f4(f.flash) - far * straight) }
+        return (own, open)
     }
     let (toward, sun, key, rest, back, open, high) = (zero, f4(f.sun), f4(f.key), f4(f.rest), f4(f.back), one, zero)
     // 1 / how long the look is, near enough without a root.
@@ -167,7 +181,7 @@ priv fn lit(k: Looks, sunny: Layer, f: Face, word: u32, words: simd<u32, 4>, nea
         let t4 = t2 * t2
         tone = tone + on * (key + f4(f.gloss * SHINE) * t4 * t4) * (f4(0.4) + f4(0.6) * open)
     }
-    tone
+    (tone, open)
 }
 
 /// How far four ways go along `v`.
@@ -189,7 +203,7 @@ struct Tap { at: u64, x: f32, y: f32, by: f32 }
 /// So many studs around a place count as close, and never more cells than this.
 priv const CLOSE: f32 = 2.6
 priv const RINGS: u64 = 44
-/// Eight taps for each size of ring, in two circles, and once more turned a little: neighbours take turns, so that no edge of the shade shows.
+/// Eight taps for each size of ring, in two circles, and once more turned a little: rows take turns, so that no edge of the shade shows.
 @overflow(wrap)
 fn rings(l: Layer) -> Vec<Tap> {
     let all = Vec.with_capacity<Tap>(RINGS * 16)
@@ -206,9 +220,9 @@ fn rings(l: Layer) -> Vec<Tap> {
     }
     all
 }
-/// Four cells, and what is asked around them.
+/// Four cells, what is asked around them, and how open those above them are, where they are of the same face, or below 0.
 @derive(Copy)
-struct Around { near: [f32], at: u64, taps: [Tap], sharp: simd<f32, 4> }
+struct Around { near: [f32], at: u64, taps: [Tap], sharp: simd<f32, 4>, above: simd<f32, 4> }
 /// How open four places of a face are, from 1 down to 0.2: what stands before the plane of the face close by takes light from them. The look
 /// to a place goes `straight` against the way the face looks, and that much more from cell to cell and from row to row.
 @inline(always) @overflow(wrap)
@@ -221,7 +235,9 @@ fn Around.open(a: Around, far: simd<f32, 4>, straight: simd<f32, 4>, nu: simd<f3
         let up = (nu * f4(t.x) + nv * f4(t.y) - straight * (there - one)) * f4(t.by) * a.sharp
         sum = sum + share(up - f4(0.08)) * share(f4(1.8) - up * f4(0.3))
     }
-    larger(f4(0.2), one - sum * f4(0.2))
+    // Half of it comes from the row above, which asked other cells.
+    let open = larger(f4(0.2), one - sum * f4(0.2))
+    pick(a.above < f4(0.0), open, (open + a.above) * f4(0.5))
 }
 
 /// How much of the strong light reaches four places so far along their looks: 1 all, 0 none. An edge is as soft as three cells of what the
