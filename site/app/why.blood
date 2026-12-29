@@ -307,7 +307,7 @@ pub fn why_notify(mut s: WhyState, kind: u32, req_id: u32, payload: str, mut cmd
     let eye = s.sheet.fit(eye, s.wide_now())
     s.sheet.ink.begin(eye)
     s.sheet.ink.hall_floor()
-    s.cast.hall(mut s.sheet.ink, l, true)
+    s.cast.nave(mut s.sheet.ink)
     let struck = false
     let others: Vec<arena.Shape> = []
     let mechs: Vec<arena.Shape> = []

@@ -3,7 +3,7 @@
 ///     s.cast.walk(l, dt)                          // once a picture: everybody is where the look says, so many seconds later
 ///     s.sheet.ink.begin(eye)
 ///     s.sheet.ink.hall_floor()                    // floors first
-///     s.cast.hall(mut s.sheet.ink, l, false)      // the gym around them, seen from above: without its roof
+///     s.cast.hall(mut s.sheet.ink, l)             // the gym around them, or s.cast.nave(..): only what is near
 ///     s.cast.put(mut s.sheet.ink, l)              // everybody, as the player's own device has them
 ///     s.cast.beams(mut s.sheet.ink, l)            // the lamps of the mechs, and what flies about; last of all
 ///
@@ -64,6 +64,7 @@ priv struct Gait { id: u64, at: press.V3, face: press.V3, step: f32 }
 
 pub struct Cast {
     pub gym: press.Gym
+    priv nave: Vec<press.Block>
     /// By the numbers that the game gives them.
     mechs: Vec<(u64, CastMech)>
     kaiju: Vec<(u64, CastKaiju)>
@@ -79,8 +80,10 @@ pub struct Cast {
 }
 
 pub fn Cast.new() -> Cast {
+    let hall = press.hall()
+    for q in press.hall_over() { hall.push(q) }
     Cast {
-        gym: press.Gym.new(), mechs: [], kaiju: [], gaits: []
+        gym: press.Gym.new(), nave: [q for q in hall if std.f32.abs(q.at.x) < 40.0 && q.size.length() < 12.0], mechs: [], kaiju: [], gaits: []
         me: press.player(.Red), other: press.player(.Paper), my_seat: press.rider(.Red), a_seat: press.rider(.Paper)
         crawler: press.crawler(.Paper), plate: press.plate(.Paper), flare: press.flare()
     }
@@ -168,12 +171,14 @@ priv fn Cast.gait(c: Cast, x: arena.Shape) -> press.Pose {
     press.Pose.facing(at, at.add(press.v3(x.facing.x, 0.0, x.facing.z)))
 }
 
-/// The gym around them, its door as far open as the player sees it. `over`: with roof, crane and dock.
-pub fn Cast.hall(c: Cast, mut p: press.Print, l: arena.Look, over: bool) {
+/// The gym around them without its roof, its door as far open as the player sees it.
+pub fn Cast.hall(c: Cast, mut p: press.Print, l: arena.Look) {
     let open: f32 = 0.0
     for x in l.shapes { if x.sort is .Door { open = smooth(x.full.to_f32()) } }
-    c.gym.put(mut p, open, over)
+    c.gym.put(mut p, open, false)
 }
+/// Only what stands and hangs around mech and kaiju: masts, lamps, the hook of the crane. The light on the walls takes as long as both of them.
+pub fn Cast.nave(c: Cast, mut p: press.Print) { p.put(c.nave, press.Pose {}, false) }
 
 /// Everybody who moves, as they were when they walked last.
 pub fn Cast.put(c: Cast, mut p: press.Print, l: arena.Look) {

@@ -151,7 +151,7 @@ pub fn shop_notify(mut s: ShopState, kind: u32, req_id: u32, payload: str, mut c
     s.sheet.ink.hall_floor()
     // The ring turns red as soon as she stands in it.
     s.sheet.ink.ring(TERMINAL, 12.0, 0.3, if on_floor(l.at).sub(TERMINAL).length() < 12.0 { .Red } else { .Paper })
-    s.cast.hall(mut s.sheet.ink, l, false)
+    s.cast.hall(mut s.sheet.ink, l)
     s.cast.put(mut s.sheet.ink, l)
     s.sheet.show(mut cmds)
     shop_read(mut s) || was != (s.bought < 2.0)
