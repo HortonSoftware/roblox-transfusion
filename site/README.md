@@ -8,20 +8,20 @@ this folder builds, and GitHub serves it as it is.
 |---|---|
 | `blood run start.page.main` | builds the page into `docs/` |
 | `blood run start.page.main -- --only shop,why --dev` | only these exhibits, fast, into `site/.cache/dev` |
-| `bun site/look.ts shop` | plays the exhibit like a visitor, on a desktop, on a phone and for somebody who wants no motion, and takes pictures. It needs Chrome |
-| `bun site/look.ts shop --keep` | the same, and leaves the page up for a browser of your own: it prints the address |
+| `blood run -- shop`, in `site/eyes` | plays the exhibit like a visitor, on a desktop, on a phone and for somebody who wants no motion, and takes pictures. It needs Chrome |
+| `blood run -- shop --keep`, in `site/eyes` | the same, and leaves the page up for a browser of your own: it prints the address |
 
-It fetches blood-web at one commit, and needs what `blood run -- test` needs (`README.md` at the top). The visitor,
-`look.ts`, is still TypeScript, and needs [bun](https://bun.sh).
+It fetches blood-web at one commit, and needs what `blood run -- test` needs (`README.md` at the top).
 
 | Where | What |
 |---|---|
-| `command/page_bands.blood` at the top, and the same in `bands.ts` for `look.ts` | the exhibits in their order, and the games they run |
-| `app/NAME.blood`, `styles/NAME.css`, `samples/NAME.json`, `looks/NAME.ts` | one exhibit: the island, its styles, the code it shows (cut out of the repo's files, so it cannot get old), and the visitor who tries it |
+| `command/page_bands.blood` at the top | the exhibits in their order, and the games they run |
+| `app/NAME.blood`, `styles/NAME.css`, `samples/NAME.json`, `eyes/looks/NAME.blood` | one exhibit: the island, its styles, the code it shows (cut out of the repo's files, so it cannot get old), and the visitor who tries it |
 | `app/kit.blood` | what every exhibit is made of: words, tabs, code, and `Sheet`, a canvas with the page's one dot screen. `shop` is the pattern for a new one |
 | `app/cast.blood`, `app/motion.blood` | the running gym as a picture; springs and cameras |
 | `arena/` | the gym as a page needs it: one step, one press, what everybody sees |
 | `press/` | a small renderer in three inks: paper, black and red. In `press/shots`, `blood run -- mech` draws one of its pictures to look at, into `.cache/stills`, and `blood bench` says how long that takes |
+| `eyes/` | the visitor who tries every exhibit in Chrome; its README has all it can do |
 | `data/` | what the commands of this repo said, word for word |
 
 Three things stand here that a program made, and that nobody changes by hand:

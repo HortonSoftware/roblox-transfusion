@@ -11,7 +11,7 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
         p.until("$img.complete && $img.naturalWidth === 1200 && $img.naturalHeight === 568")?
     }
     if p.kind == .Phone {
-        p.equal(p.eval<str>(ink(0))?, "none", "the ink of a picture on a phone")
+        p.equal(p.eval<str>(ink(0))?, "grayscale(1) brightness(0.85) contrast(1.15)", "the ink of a picture on a phone")
         p.picture("", "#yet")?
         return
     }

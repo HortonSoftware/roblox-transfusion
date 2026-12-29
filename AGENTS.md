@@ -22,4 +22,4 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
   `blood run start.checks.main -- only hard/odd` plays one group of these checks, in seconds.
 - `framework/repo`, `command/fetch.blood` and `command/sys.blood` go into the repos of games as they are; those two may use nothing else
   of the command. Such a repo gets a newer framework from a tag with a number, `v0.5.0`.
-- The commands are Blood too, in `command/`. Never node or npm, and `bun` only for `site/look.ts`.
+- The commands are Blood too, in `command/`, and so is all that builds and tries the page. Never node, npm or bun.

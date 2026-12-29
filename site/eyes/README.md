@@ -106,28 +106,6 @@ Break a copy of the finished page and play the look there, with `--in`. It has t
 - **a style** at the end of `assets/site.*.css`: `#wild:has(#wild-tab-1[aria-selected=true]) { padding-bottom: 199px }` makes one tab higher than the
   others.
 
-## From `site/looks/NAME.ts`
-
-| TypeScript | Blood |
-|---|---|
-| `await p.until(..)` | `p.until(..)?` |
-| `await p.eval<number>(js)` | `let n: f64 = p.eval(js)?`, or `u64` when it is a count |
-| `await p.eval(js)`, its value unused | `p.run(js)?` |
-| `const high = () => p.eval(..)` | a function: `priv fn high(mut p: eyes.Page) -> f64 needs { eyes.Here } fails { eyes.Stop } { p.eval(..)? }`, called `high(mut p)?` |
-| `const up = await p.down("w"); .. await up()` | `p.down("w")?` .. `p.up("w")?` |
-| `const b = await p.busy(() => sleep(3000))` | `p.watch()?`, `eyes.rest(3000)`, `let b = p.busy()?` |
-| `await p.move(sel)` | `p.point(sel)?`; `move` is a word of Blood |
-| `console.log("       ..")` | `eyes.say("..")` |
-| `JSON.stringify(text)` | `eyes.js(text)` |
-| `JSON.parse(await Bun.file(..).text())` | `eyes.data(..)?` |
-| `x.toFixed(2)` | `std.text.fmt_f64_fixed(x, 2)` |
-| `for (const [i, name] of names.entries())` | `for i in 0..names.len()`, with `names[i]` |
-| `performance.now()` | `std.sys.Clock.now()`, in billionths of a second |
-| `(await Bun.file(..).text()).split(/\r?\n/)` | `for l in eyes.file(..)?.split("\n") { lines.push(l.trim().clone()) }` |
-| `new Set<string>()` | `let seen: Vec<str> = []`, and `if !seen.contains(x) { seen.push(x) }` |
-
-`fresh` and `newer` stand in the same exhibit: `look.newer.sends(..)`, `kept(..)` and `shown(..)` are for both.
-
 ## What surprises
 
 - **JavaScript inside a Blood text.** `'` needs nothing inside `".."`, so write `document.querySelector('.a')`. A longer piece goes between `"""`; it
