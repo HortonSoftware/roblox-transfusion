@@ -1,32 +1,485 @@
-//! How the kaiju moves.
+//! How the kaiju moves: on fists and feet that stand still while they carry, and all that hangs on them comes late, like a weight on a spring.
+//!
+//!     let moves = BeastMoves.new()                    // once
+//!     moves.see(BeastSeen { at, faces, .. }, dt)      // in every picture
+//!     body.bend(pose, moves.bends())                  // one bend for each limb of beast(), in its order
 namespace shapes
 
-/// Three ways at right angles: where a turned thing's own right, up and back point.
-@derive(Copy) struct Axes { x: At = At { x: 1.0 }, y: At = At { y: 1.0 }, z: At = At { z: 1.0 } }
+@derive(Copy, Eq) pub enum Temper { Walking, Roaring, Charging, Stunned, Dead }
 
-fn At.plus(a: At, b: At) -> At { At { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
-fn At.less(a: At, b: At) -> At { At { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
-fn At.times(a: At, by: f32) -> At { At { x: a.x * by, y: a.y * by, z: a.z * by } }
+/// What one sees of the kaiju in this picture, as the game has it.
+@derive(Copy)
+pub struct BeastSeen {
+    pub at: At = At {}
+    /// Radians that it is turned to its left from -Z.
+    pub faces: f32 = 0.0
+    pub temper: Temper = .Walking
+    /// Seconds in this temper, and since it was hit last.
+    pub since: f32 = 0.0
+    pub hurt: f32 = 1000.0
+    /// 0 to 1: at each fifth that is lost a plate breaks off.
+    pub health: f32 = 1.0
+    /// Seconds since it began the blow with both fists. They meet the floor after `BEAST_STRIKES`.
+    pub stomped: f32 = 1000.0
+    /// What it hunts: its head follows that.
+    pub prey: Option<At> = .None
+}
+pub const BEAST_STRIKES: f32 = 0.6
 
-/// Turned about y, then x, then z, in radians: as a `Bend` and a part's Orientation have it.
-fn Axes.turned(nod: f32, spin: f32, lean: f32) -> Axes {
-    let ((sn, cn), (ss, cs), (sl, cl)) = (std.f32.sin_cos(nod), std.f32.sin_cos(spin), std.f32.sin_cos(lean))
-    Axes {
-        x: At { x: cs * cl + ss * sn * sl, y: cn * sl, z: cs * sn * sl - ss * cl }
-        y: At { x: ss * sn * cl - cs * sl, y: cn * cl, z: ss * sl + cs * sn * cl }
-        z: At { x: ss * cn, y: -sn, z: cs * cn }
+/// What this picture remembers of the last one.
+pub struct BeastMoves {
+    /// The hinges of its limbs, and the bends of this picture.
+    priv rest: Vec<At>
+    priv trunk: Vec<BeastStone>
+    priv bends: Vec<Bend>
+    priv seen: Option<BeastSeen>
+    /// Seconds that it was looked at, and since its last roar began.
+    priv clock: f32
+    priv roared: f32
+    /// Studs a second, and how far it turned to its left since the beginning, as one number without a jump.
+    priv way: At
+    priv heading: f32
+    /// Rounds of steps: a whole number is one step of all four.
+    priv round: f32
+    priv legs: [BeastLeg; 4]
+    priv hips: Sprung
+    priv turn: Sprung
+    priv chest: Sprung
+    priv head: Sprung
+    priv look: Sprung
+    priv jaw: Sprung
+    /// Each stone of the tail: how steeply it climbs, how far it is turned to the left, how far over to the side.
+    priv tail: [Sprung; 6]
+    /// To which side it flinches next, and since when each plate is gone; -1 while it is there.
+    priv flinch: f32
+    priv lost: [f32; 5]
+}
+
+/// Three numbers that follow three others like a weight on a spring.
+@derive(Copy) struct Sprung { at: At = At {}, fast: At = At {} }
+/// `times` is how often a second it would swing, `calm` how soon it ends: at 1 it does not swing at all.
+fn Sprung.pull(mut s: Sprung, to: At, times: f32, calm: f32, dt: f32) {
+    let k = times * std.f32.TAU * dt
+    s.fast = s.fast.add(to.sub(s.at).mul(k * times * std.f32.TAU)).mul(1.0 / (1.0 + 2.0 * calm * k + k * k))
+    s.at = s.at.add(s.fast.mul(dt))
+}
+
+/// A stone that may lie on the floor: on which limb, where its middle is, and from there the ways to three of its sides.
+@derive(Copy) struct BeastStone { limb: u64, at: At, sides: [At; 3] }
+
+/// An arm or a leg.
+@derive(Copy)
+struct BeastLeg {
+    /// The number of its first limb (the other two come two and four after it), and of the limb that it hangs on.
+    upper: u64
+    on: u64
+    /// When in a round its turn to step comes, walking and in a gallop.
+    walks: f32
+    runs: f32
+    /// Where its wrist or its ankle is in the world, and which way hand or foot look there.
+    at: At = At {}
+    faces: f32 = 0.0
+    /// How far it is on its way to the next place, 0 while it carries; where it left the floor; and how many ways a second it makes at least.
+    air: f32 = 0.0
+    from: At = At {}
+    pace: f32 = 2.2
+    /// From 0 to 1: how much of a fist in the air it is.
+    held: f32 = 0.0
+}
+
+/// How it would hold itself if it had no weight: all 0 while it stands on fists and feet.
+@derive(Copy)
+struct BeastHold {
+    /// How far its hips are from their rest, and how they are turned: nod, spin and lean.
+    hips: At = At {}
+    turn: At = At {}
+    /// How the chest is turned against the hips, and the head beside its look at the prey.
+    chest: At = At {}
+    head: At = At {}
+    jaw: f32 = 0.05
+    /// How often a second it would swing: how fast it gets there.
+    quick: f32 = 1.7
+    /// Right hand, left hand, right foot and left foot, where they are held in the air, as seen from the body.
+    held: [Option<At>; 4] = [.None, .None, .None, .None]
+    /// Where the left hand comes down, from its usual place; the right one beside it.
+    strikes: At = At {}
+    /// It takes no step, and its head hangs.
+    still: bool = false
+    limp: bool = false
+}
+
+pub fn BeastMoves.new() -> BeastMoves {
+    let limbs = beast()
+    let trunk: Vec<BeastStone> = []
+    for i in HIPS..JAW + 1 {
+        for p in limbs[i].pieces {
+            let t = turn_in(p.turn)
+            let sides: [At; 3] = [t.x.mul(p.size.x * 0.5), t.y.mul(p.size.y * 0.5), t.z.mul(p.size.z * 0.5)]
+            trunk.push(BeastStone { limb: i, at: p.at, sides })
+        }
+    }
+    BeastMoves {
+        rest: [l.hinge for l in limbs], trunk, bends: [Bend {} for _ in limbs], seen: .None, clock: 0.0, roared: 1000.0, way: At {}, heading: 0.0, round: 0.0
+        legs: [
+            BeastLeg { upper: 5, on: CHEST, walks: 0.1, runs: 0.0 }, BeastLeg { upper: 6, on: CHEST, walks: 0.6, runs: 0.1 }
+            BeastLeg { upper: 11, on: HIPS, walks: 0.5, runs: 0.5 }, BeastLeg { upper: 12, on: HIPS, walks: 0.0, runs: 0.58 }
+        ]
+        hips: Sprung {}, turn: Sprung {}, chest: Sprung {}, head: Sprung {}, look: Sprung {}, jaw: Sprung {}, tail: [Sprung {}; 6], flinch: 1.0, lost: [-1.0; 5]
     }
 }
-fn Axes.of_degrees(a: At) -> Axes { Axes.turned(a.x / DEGREE, a.y / DEGREE, a.z / DEGREE) }
-/// The same turn, as the three angles that make it.
-fn Axes.angles(a: Axes) -> (f32, f32, f32) {
-    (std.f32.asin(std.f32.clamp(-a.z.y, -1.0, 1.0)), std.f32.atan2(a.z.x, a.z.z), std.f32.atan2(a.x.y, a.y.y))
+/// One for each limb of `beast()`, in its order.
+pub fn BeastMoves.bends(m: BeastMoves) -> Vec<Bend> { m.bends.clone() }
+
+/// The numbers of its limbs in `beast()`.
+priv const HIPS: u64 = 0
+priv const CHEST: u64 = 1
+priv const NECK: u64 = 2
+priv const HEAD: u64 = 3
+priv const JAW: u64 = 4
+priv const TAIL: u64 = 17
+priv const PLATE: u64 = 23
+/// The middle of the weight at the end of its tail, and how thick the tail is where each of its stones ends.
+priv const WEIGHT: At = At { x: 0.0, y: 2.0, z: 21.4 }
+priv const THICK: [f32; 6] = [2.0, 1.7, 1.45, 1.2, 1.0, 2.0]
+
+pub fn BeastMoves.see(mut m: BeastMoves, now: BeastSeen, dt: f32) {
+    let dt = std.f32.clamp(dt, 0.0, 0.1)
+    let last = m.seen ?? now
+    if m.seen.is_none() || now.at.sub(last.at).length() > 20.0 { m.begin(now); last = now }
+    m.seen = .Some(now)
+    m.clock += dt
+    m.roared = if now.temper == .Roaring { now.since } else { m.roared + dt }
+    let turned = std.f32.rem_euclid(now.faces - last.faces + std.f32.PI, std.f32.TAU) - std.f32.PI
+    m.heading += turned
+    if dt > 0.0 { m.way = m.way.add(now.at.sub(last.at).mul(1.0 / dt).sub(m.way).mul(1.0 - std.f32.exp(-14.0 * dt))) }
+    m.way.y = 0.0
+    if now.hurt < last.hurt { m.struck() }
+    let hold = beast_hold(now, m.clock)
+    m.steps(now, hold, if dt > 0.0 { std.f32.abs(turned) / dt } else { 0.0 }, dt)
+    m.body(now, hold, dt)
+    m.plates(now, dt)
 }
-fn Axes.degrees(a: Axes) -> At {
-    let (nod, spin, lean) = a.angles()
-    At { x: nod * DEGREE, y: spin * DEGREE, z: lean * DEGREE }
+
+/// Everything at rest where it stands now, and what is broken is gone.
+priv fn BeastMoves.begin(mut m: BeastMoves, now: BeastSeen) {
+    m = BeastMoves.new()
+    let stands = Turned.of_bend(Bend { spin: now.faces })
+    m.heading = now.faces
+    for i in 0u64..4 {
+        m.legs[i].at = now.at.add(stands.of(m.rest[m.legs[i].upper + 4]))
+        m.legs[i].faces = now.faces
+    }
+    for i in 0u64..6 { m.tail[i].at = At { x: m.climbs(i), y: now.faces } }
+    for i in 0u64..5 { if broken(now.health, i) { m.lost[i] = 100.0 } }
 }
-/// What was at `v` before the turn.
-fn Axes.turn(a: Axes, v: At) -> At { a.x.times(v.x).plus(a.y.times(v.y)).plus(a.z.times(v.z)) }
-/// First `b`, then `a`.
-fn Axes.with(a: Axes, b: Axes) -> Axes { Axes { x: a.turn(b.x), y: a.turn(b.y), z: a.turn(b.z) } }
+/// A blow throws it back and to one side, to the other side the next time.
+priv fn BeastMoves.struck(mut m: BeastMoves) {
+    m.flinch = -m.flinch
+    m.hips.fast = m.hips.fast.add(at(3.0 * m.flinch, -2.0, 11.0))
+    m.chest.fast = m.chest.fast.add(at(2.4, 4.4 * m.flinch, 2.0 * m.flinch))
+    m.head.fast = m.head.fast.add(at(5.0, 6.0 * m.flinch, 4.0 * m.flinch))
+    m.jaw.fast.x += 9.0
+}
+
+/// How it holds itself in this temper after so many seconds.
+priv fn beast_hold(now: BeastSeen, clock: f32) -> BeastHold {
+    let t = now.since
+    let breath = std.f32.sin(clock * 1.6)
+    match now.temper {
+        .Walking => {
+            if now.stomped < BEAST_STRIKES - 0.1 { return RAISED }
+            if now.stomped < 1.1 { return STRUCK }
+            BeastHold { hips: At { y: 0.06 * breath }, chest: At { x: 0.02 * breath }, head: At { x: -0.05 + 0.03 * std.f32.sin(clock * 0.9), y: 0.09 * std.f32.sin(clock * 0.53) }, jaw: 0.05 + 0.03 * breath }
+        }
+        // It gathers itself, then it stands up and roars.
+        .Roaring => {
+            if t < 0.22 { return BeastHold { hips: at(0.0, -1.0, 0.5), turn: At { x: -0.05 }, chest: At { x: -0.24 }, head: At { x: -0.4 }, jaw: 0.0, quick: 3.4 } }
+            BeastHold {
+                hips: at(0.0, 0.7, 0.7), turn: At { x: 0.5 }, chest: At { x: 0.42 }, head: At { x: 0.6 }, jaw: 0.85, quick: 2.1
+                held: [.Some(at(10.6, 9.8, -3.4)), .Some(at(-11.0, 11.2, -2.6)), .None, .None]
+            }
+        }
+        // Low, with its horns in front.
+        .Charging => BeastHold { hips: at(0.0, -0.5, 0.0), chest: At { x: -0.05 }, head: At { x: -0.3 }, jaw: 0.24, quick: 3.0 }
+        .Stunned => {
+            // At the end it shakes itself awake.
+            let wakes = std.f32.smoothstep(2.4, 2.6, t)
+            let (s, c) = std.f32.sin_cos(clock * 4.6)
+            BeastHold {
+                hips: at(0.0, -2.7 * (1.0 - wakes), 1.3), turn: at(0.4 * (1.0 - wakes), 0.0, 0.05 * s), chest: at(-0.1, 0.04 * c, 0.05 * s)
+                head: at((-0.3 + 0.2 * c) * (1.0 - wakes), 0.26 * s * (1.0 - wakes) + 0.4 * wakes * std.f32.sin(t * 26.0), 0.34 * s * (1.0 - wakes)), jaw: 0.34 * (1.0 - wakes), quick: if t < 0.25 { 4.0 } else { 2.0 }
+            }
+        }
+        .Dead => beast_falls(t)
+    }
+}
+/// Both fists over its head, and both on the floor before it.
+priv const RAISED: BeastHold = BeastHold {
+    hips: At { y: 0.6, z: 0.9 }, turn: At { x: 0.52 }, chest: At { x: 0.36 }, head: At { x: 0.05 }, jaw: 0.5, quick: 2.3
+    held: [.Some(At { x: 5.0, y: 22.0, z: -3.0 }), .Some(At { x: -5.2, y: 22.8, z: -2.2 }), .None, .None], strikes: At { x: 2.9, z: -5.2 }
+}
+priv const STRUCK: BeastHold = BeastHold {
+    hips: At { y: -0.9, z: -0.8 }, turn: At { x: -0.06 }, chest: At { x: -0.26 }, head: At { x: 0.16 }, jaw: 0.24, quick: 4.6, strikes: At { x: 2.9, z: -5.2 }, still: true
+}
+/// It sways to its left, its knees give, and it falls on its belly and to its right, slowly and then all at once, with its limbs from under it. The
+/// floor throws it back once, and it lies still: a heap of stone.
+priv fn beast_falls(t: f32) -> BeastHold {
+    let x = std.f32.clamp((t - 0.35) / 1.15, 0.0, 1.0)
+    let falls = x * x * x
+    let after = std.f32.max(0.0, t - 1.5)
+    let back = std.f32.exp(-6.0 * after) * std.f32.abs(std.f32.sin(after * 10.0))
+    let sways = std.f32.sin(std.f32.PI * std.f32.min(1.0, t / 0.8))
+    BeastHold {
+        hips: at(2.0 * falls, -0.9 * std.f32.smoothstep(0.0, 0.5, t) - 4.4 * falls + 0.8 * back, 0.0), turn: at(0.02 - 0.04 * x, 0.12 * falls, 0.12 * sways - 0.44 * falls)
+        chest: at(0.06 - 0.16 * x, -0.12 * falls, 0.06 * sways - 0.1 * falls), head: at(0.4 * sways - 0.12 * falls, 0.34 * falls, -0.5 * falls)
+        jaw: 0.7 * sways + 0.26 * falls, quick: 6.0, still: true, limp: true
+        held: [
+            .Some(at(6.4 + 4.8 * falls, 2.6, -4.4 - 2.4 * falls)), .Some(at(-6.4 - 2.0 * falls, 2.6, -4.4 - 4.6 * falls))
+            .Some(at(4.0 + 3.6 * falls, 1.3, 5.0 + 1.6 * falls)), .Some(at(-4.0 - 1.6 * falls, 1.3, 5.0 + 2.6 * falls))
+        ]
+    }
+}
+
+/// Moves what steps. What carries stays where it is in the world; its turn to step comes with the way that was gone, not with the clock.
+priv fn BeastMoves.steps(mut m: BeastMoves, now: BeastSeen, hold: BeastHold, turning: f32, dt: f32) {
+    let stands = Turned.of_bend(Bend { spin: now.faces })
+    let speed = m.way.length()
+    let gallops = gallop(speed)
+    // So many studs are a round, and for such a part of it each of the four is in the air.
+    let round = std.f32.lerp(std.f32.clamp(5.0 + 0.5 * speed, 5.0, 10.0), 26.0, gallops)
+    let swing = std.f32.lerp(0.38, 0.74, gallops)
+    let goes = speed + 5.0 * turning
+    let ahead = m.way.mul(std.f32.min(1.0, speed / 3.0) / std.f32.max(speed, 0.01))
+    let homes: [At; 4] = [At {}; 4]
+    let astray = false
+    for i in 0u64..4 {
+        let home = m.rest[m.legs[i].upper + 4]
+        if i < 2 { home = home.add(At { x: if i == 0 { -hold.strikes.x } else { hold.strikes.x }, z: hold.strikes.z }) }
+        homes[i] = now.at.add(stands.of(home))
+        astray = astray || m.legs[i].air > 0.0 || homes[i].sub(m.legs[i].at).length() > 0.7
+    }
+    let before = m.round
+    let on = std.f32.max(goes * dt / round, if astray && !hold.still { dt * 1.2 } else { 0.0 })
+    m.round += on
+    for i in 0u64..4 {
+        let l = m.legs[i]
+        if hold.held[i] is .Some(place) {
+            l.at = l.at.add(now.at.add(stands.of(place)).sub(l.at).mul(1.0 - std.f32.exp(-10.0 * dt)))
+            l.from = l.at
+            l.air = 0.001
+            l.pace = if hold.strikes.z != 0.0 { 10.0 } else { 4.0 }
+            l.held = std.f32.clamp(l.held + if place.y > 5.0 { 5.0 * dt } else { -5.0 * dt }, 0.0, 1.0)
+            m.legs[i] = l
+            continue
+        }
+        l.held = std.f32.max(0.0, l.held - 8.0 * dt)
+        if l.air > 0.0 {
+            l.air += std.f32.max(on / swing, l.pace * dt)
+            let to = homes[i].add(ahead.mul(round * ((1.0 - swing) * 0.5 + swing * std.f32.max(0.0, 1.0 - l.air))))
+            if l.air < 1.0 {
+                let falls = l.from.y > to.y + 3.0
+                let s = if falls { l.air * l.air } else { std.f32.smoothstep(0.0, 1.0, l.air) }
+                l.at = l.from.add(to.sub(l.from).mul(s))
+                if !falls { l.at.y += std.f32.lerp(1.0, 1.5, gallops) * std.f32.sin(l.air * std.f32.PI) }
+                l.faces += (m.heading - l.faces) * s
+            } else {
+                m.lands(i, l.pace > 9.0, gallops)
+                l.at = to
+                l.faces = m.heading
+                l.air = 0.0
+                l.pace = 2.2
+            }
+        } else if !hold.still {
+            let when = std.f32.lerp(l.walks, l.runs, gallops)
+            let its_turn = std.f32.floor(m.round - when) > std.f32.floor(before - when)
+            if its_turn && (goes > 0.5 || homes[i].sub(l.at).length() > 0.7) { l.from = l.at; l.air = 0.001 }
+        }
+        m.legs[i] = l
+    }
+}
+priv fn gallop(speed: f32) -> f32 { std.f32.smoothstep(16.0, 34.0, speed) }
+/// The body feels each step, most of all a blow with both fists.
+priv fn BeastMoves.lands(mut m: BeastMoves, leg: u64, blow: bool, gallops: f32) {
+    m.hips.fast.y -= if blow { 5.0 } else { std.f32.lerp(1.3, 4.0, gallops) }
+    if leg < 2 { m.chest.fast.x -= if blow { 1.6 } else { std.f32.lerp(0.3, 0.7, gallops) } }
+}
+
+/// Where a limb stands: what was at `v` while the body was at rest is now at `at + turn.of(v)`.
+@derive(Copy) struct BeastStand { at: At = At {}, turn: Turned = Turned {} }
+fn BeastStand.of(s: BeastStand, v: At) -> At { s.at.add(s.turn.of(v)) }
+fn BeastStand.with(s: BeastStand, hinge: At, b: Bend) -> BeastStand {
+    let t = Turned.of_bend(b)
+    BeastStand { at: s.of(hinge.add(b.shift).sub(t.of(hinge))), turn: s.turn.with(t) }
+}
+
+/// From the weights on their springs, and the places of hands and feet, to the bends of all limbs.
+priv fn BeastMoves.body(mut m: BeastMoves, now: BeastSeen, hold: BeastHold, dt: f32) {
+    let speed = m.way.length()
+    let gallops = gallop(speed)
+    let walks = std.f32.smoothstep(0.5, 6.0, speed) * (1.0 - gallops)
+    let round = m.round * std.f32.TAU
+    let calm = if hold.limp { 1.0 } else { 0.55 }
+    m.hips.pull(hold.hips, hold.quick, calm, dt)
+    m.turn.pull(hold.turn, hold.quick, calm, dt)
+    m.chest.pull(hold.chest, hold.quick, calm, dt)
+    m.head.pull(hold.head, hold.quick, calm, dt)
+    m.jaw.pull(At { x: hold.jaw }, 3.0, 0.5, dt)
+    // Steps go through it: the hips one way, the shoulders the other. In a gallop its front rises and falls.
+    let hips = Bend {
+        nod: m.turn.at.x + gallops * 0.15 * std.f32.sin(round - 2.2), spin: m.turn.at.y - walks * 0.06 * std.f32.sin(round), lean: m.turn.at.z + walks * 0.05 * std.f32.sin(round + 0.4)
+        shift: m.hips.at.add(At { y: walks * 0.16 * std.f32.cos(round * 2.0 + 0.9) + gallops * 0.45 * std.f32.cos(round * 2.0 - 8.2) })
+    }
+    let chest = Bend {
+        nod: m.chest.at.x + gallops * 0.1 * std.f32.sin(round - 3.1), spin: m.chest.at.y + walks * 0.1 * std.f32.sin(round - 0.3)
+        lean: m.chest.at.z + walks * 0.07 * std.f32.sin(round - 0.5) + 0.02 * trembles(m.roared, 0.0)
+    }
+    let below = BeastStand {}.with(m.rest[HIPS], hips)
+    let above = below.with(m.rest[CHEST], chest)
+    m.looks(now, hold, above, dt)
+    // Whatever touches the floor first carries it: so it sits, and so it lies.
+    let sunk = m.sunk(below, above)
+    if sunk > 0.0 {
+        m.hips.at.y += sunk
+        m.hips.fast.y = std.f32.max(0.0, m.hips.fast.y)
+        hips.shift.y += sunk
+        below.at.y += sunk
+        above.at.y += sunk
+    }
+    m.bends[HIPS] = hips
+    m.bends[CHEST] = chest
+    for i in 0u64..4 { m.reaches(i, now, hold.limp, if i < 2 { above } else { below }) }
+    m.trails(below, hips, walks, dt)
+}
+
+/// How deep the deepest stone of its trunk would be in the floor.
+priv fn BeastMoves.sunk(m: BeastMoves, below: BeastStand, above: BeastStand) -> f32 {
+    let neck = above.with(m.rest[NECK], m.bends[NECK])
+    let head = neck.with(m.rest[HEAD], m.bends[HEAD])
+    let stands: [BeastStand; 5] = [below, above, neck, head, head.with(m.rest[JAW], m.bends[JAW])]
+    let deep: f32 = 0.0
+    for s in m.trunk {
+        let on = stands[s.limb]
+        // What points up in the world, as the limb sees it.
+        let up = at(on.turn.x.y, on.turn.y.y, on.turn.z.y)
+        let half = std.f32.abs(up.dot(s.sides[0])) + std.f32.abs(up.dot(s.sides[1])) + std.f32.abs(up.dot(s.sides[2]))
+        deep = std.f32.max(deep, half - on.of(s.at).y)
+    }
+    deep
+}
+
+/// The head turns to the prey, whatever the body does under it, and neck and skull share the way.
+priv fn BeastMoves.looks(mut m: BeastMoves, now: BeastSeen, hold: BeastHold, above: BeastStand, dt: f32) {
+    let to = At {}
+    if now.prey is .Some(prey) {
+        let d = Turned.of_bend(Bend { spin: -now.faces }).of(prey.sub(now.at)).sub(above.of(m.rest[NECK]))
+        to = At { x: std.f32.clamp(std.f32.atan2(d.y + 9.0, std.f32.hypot(d.x, d.z)), -0.35, 0.35), y: std.f32.clamp(std.f32.atan2(-d.x, -d.z), -1.0, 1.0) }
+    }
+    m.look.pull(to, 1.8, 0.7, dt)
+    let own = Bend { nod: m.head.at.x, spin: m.head.at.y, lean: m.head.at.z }
+    if !hold.limp {
+        let b = above.turn.back().with(Turned.of_bend(Bend { nod: own.nod + m.look.at.x, spin: own.spin + m.look.at.y, lean: own.lean })).bend()
+        own = Bend { nod: std.f32.clamp(b.nod, -1.1, 0.8), spin: std.f32.clamp(b.spin, -1.0, 1.0), lean: std.f32.clamp(b.lean, -0.6, 0.6) }
+    }
+    let neck = Bend { nod: own.nod * 0.45, spin: own.spin * 0.45, lean: own.lean * 0.4 }
+    let head = Turned.of_bend(neck).back().with(Turned.of_bend(own)).bend()
+    m.bends[NECK] = neck
+    m.bends[HEAD] = Bend { lean: head.lean + 0.035 * trembles(m.roared, 0.0), ..head }
+    m.bends[JAW] = Bend { nod: -std.f32.clamp(m.jaw.at.x + 0.05 * trembles(m.roared, 0.02), -0.03, 1.1) }
+}
+
+/// Bends an arm or a leg so that its hand or its foot is where it stands in the world. What cannot stay there any longer leaves the floor.
+priv fn BeastMoves.reaches(mut m: BeastMoves, i: u64, now: BeastSeen, limp: bool, on: BeastStand) {
+    let l = m.legs[i]
+    let rest: [At; 3] = [m.rest[l.upper], m.rest[l.upper + 2], m.rest[l.upper + 4]]
+    let root = on.of(rest[0])
+    let to = Turned.of_bend(Bend { spin: -now.faces }).of(l.at.sub(now.at))
+    if l.air == 0.0 && !limp && to.sub(root).length() > longest(rest) { m.legs[i].from = l.at; m.legs[i].air = 0.001 }
+    let (first, second) = beast_reach(rest, root, on.turn, to, if i < 2 { 2.4 } else { 1.9 })
+    // The hand lies flat on the floor. On its way it hangs, and held in the air it is a fist at the end of the arm.
+    let flat = second.back().with(Turned.of_bend(Bend { nod: -0.3 * std.f32.sin(std.f32.PI * l.air), spin: l.faces - m.heading })).bend()
+    m.bends[l.upper] = on.turn.back().with(first).bend()
+    m.bends[l.upper + 2] = first.back().with(second).bend()
+    m.bends[l.upper + 4] = Bend { nod: std.f32.lerp(flat.nod, 0.3, l.held), spin: flat.spin * (1.0 - l.held), lean: flat.lean * (1.0 - l.held) }
+}
+priv fn longest(rest: [At; 3]) -> f32 { rest[1].sub(rest[0]).length() + rest[2].sub(rest[1]).length() - 0.03 }
+/// The turns of two bones that bring the end of the second to `to`. `rest` are the two hinges and that end as the body is built, `root` is where the
+/// first hinge is now, `on` how the limb is turned that it hangs on. The elbow keeps to the side to which it was built, but not lower than `low`.
+priv fn beast_reach(rest: [At; 3], root: At, on: Turned, to: At, low: f32) -> (Turned, Turned) {
+    let (a, b) = (rest[1].sub(rest[0]), rest[2].sub(rest[1]))
+    let (long, short) = (a.length(), b.length())
+    let far = std.f32.clamp(to.sub(root).length(), std.f32.abs(long - short) + 0.1, longest(rest))
+    let (was, way) = (one(rest[2].sub(rest[0])), one(to.sub(root)))
+    let bent = one(a.sub(was.mul(a.dot(was))))
+    let now = on.of(bent)
+    let along = (long * long + far * far - short * short) / (2.0 * far)
+    let aside = std.f32.sqrt(std.f32.max(0.0, long * long - along * along))
+    let side = climbing(one(now.sub(way.mul(now.dot(way)))), way, (low - root.y - way.y * along) / std.f32.max(aside, 0.01))
+    let first = way.mul(along).add(side.mul(aside))
+    let (up_was, up) = (was.cross(bent), way.cross(side))
+    (swung(a, up_was, first, up), swung(b, up_was, way.mul(far).sub(first), up))
+}
+/// `side`, that is square to `way`, turned around it until it climbs by `least`, or as steeply as it can.
+priv fn climbing(side: At, way: At, least: f32) -> At {
+    if side.y >= least { return side }
+    let up = at(0.0, 1.0, 0.0).sub(way.mul(way.y))
+    let share = std.f32.min(1.0, least / std.f32.max(up.length(), 0.01))
+    let flat = one(side.sub(one(up).mul(side.dot(one(up)))))
+    one(up).mul(share).add(flat.mul(std.f32.sqrt(1.0 - share * share)))
+}
+/// The turn that brings the way `from` onto the way `to`, and what stood upright on it onto `up`.
+priv fn swung(from: At, up_was: At, to: At, up: At) -> Turned {
+    let (f, t) = (one(from), one(to))
+    Turned { x: t, y: up, z: t.cross(up) }.with(Turned { x: f, y: up_was, z: f.cross(up_was) }.back())
+}
+/// The same way, one stud long.
+priv fn one(a: At) -> At { a.mul(1.0 / std.f32.max(a.length(), 0.000_01)) }
+
+/// How steeply a stone of the tail climbs at rest.
+priv fn BeastMoves.climbs(m: BeastMoves, i: u64) -> f32 {
+    let d = m.tail_stone(i)
+    std.f32.atan2(d.y, d.z)
+}
+/// From one end of a stone of the tail to the other.
+priv fn BeastMoves.tail_stone(m: BeastMoves, i: u64) -> At { (if i < 5 { m.rest[TAIL + i + 1] } else { WEIGHT }).sub(m.rest[TAIL + i]) }
+/// The tail comes after everything: each stone follows the one before it, late, and none goes into the floor.
+priv fn BeastMoves.trails(mut m: BeastMoves, below: BeastStand, hips: Bend, walks: f32, dt: f32) {
+    let place = below.of(m.rest[TAIL])
+    let on = below.turn
+    let (side, climb, over) = (m.heading + hips.spin, -0.8 * hips.nod, hips.lean)
+    for i in 0u64..6 {
+        let (k, usual, stone) = (i.to_f32(), m.climbs(i), m.tail_stone(i))
+        let sways = 0.05 * std.f32.sin(m.clock * 1.1 - k * 0.8) + walks * 0.08 * std.f32.sin(m.round * std.f32.TAU - k * 0.6)
+        let s = m.tail[i]
+        s.pull(at(usual + climb, side + sways, over), 1.5, 0.4, dt)
+        s.at.y = std.f32.clamp(s.at.y, side - 0.55, side + 0.55)
+        let least = std.f32.asin(std.f32.clamp((THICK[i] - place.y) / stone.length(), -1.0, 1.0))
+        if s.at.x < least { s.at.x = least; s.fast.x = std.f32.max(0.0, s.fast.x) }
+        m.tail[i] = s
+        let turn = Turned.of_bend(Bend { nod: usual - s.at.x, spin: s.at.y - m.heading + 0.05 * trembles(m.roared, 0.08 + 0.05 * k), lean: s.at.z })
+        m.bends[TAIL + i] = on.back().with(turn).bend()
+        place = place.add(turn.of(stone))
+        on = turn
+        side = s.at.y
+        climb = (s.at.x - usual) * 0.6
+        over = s.at.z * 0.75
+    }
+}
+/// The roar goes through it, `late` seconds later the farther back.
+priv fn trembles(roared: f32, late: f32) -> f32 {
+    let t = roared - late
+    std.f32.smoothstep(0.35, 0.55, t) * (1.0 - std.f32.smoothstep(1.4, 1.8, t)) * std.f32.sin(t * 84.0)
+}
+
+/// Whether a plate is off at this health.
+priv fn broken(health: f32, plate: u64) -> bool { health < 1.0 - 0.2 * (plate.to_f32() + 1.0) + 0.001 }
+/// A plate that breaks off flies up and out, turning, and then it is far under the floor.
+priv fn BeastMoves.plates(mut m: BeastMoves, now: BeastSeen, dt: f32) {
+    for i in 0u64..5 {
+        if !broken(now.health, i) { m.lost[i] = -1.0 } else { m.lost[i] = std.f32.max(0.0, m.lost[i]) + dt }
+        let t = m.lost[i]
+        let out = if m.rest[PLATE + i].x < 0.0 { -1.0f32 } else { 1.0f32 }
+        m.bends[PLATE + i] = if t < 0.0 { Bend {} } else if t > 1.0 { Bend { shift: At { y: -60.0 } } } else {
+            Bend { nod: 4.0 * t, spin: 2.5 * out * t, lean: -5.0 * out * t, shift: at(9.0 * out * t, 15.0 * t - 24.0 * t * t, 5.0 * t) }
+        }
+    }
+}

@@ -1,0 +1,93 @@
+//! What must hold in every picture of a whole fight.
+namespace shapes
+
+/// It comes, roars, charges into a wall, turns around, strikes the floor, is hit now and then, loses all its plates and falls.
+priv fn beast_fight(dt: f32) -> Vec<BeastSeen> {
+    let out: Vec<BeastSeen> = []
+    let now = BeastSeen { prey: .Some(at(30.0, 0.0, -60.0)) }
+    let clock: f32 = 0.0
+    // Its temper, for so many seconds, so many studs and radians a second, and whether it strikes.
+    let parts: [(Temper, f32, f32, f32, bool); 7] = [
+        (.Walking, 3.0, 10.0, 0.4, false), (.Roaring, 1.5, 0.0, 0.0, false), (.Charging, 1.0, 70.0, 0.0, false), (.Stunned, 3.0, 0.0, 0.0, false)
+        (.Walking, 2.0, 0.0, -1.2, false), (.Walking, 3.0, 10.0, 0.0, true), (.Dead, 3.0, 0.0, 0.0, false)
+    ]
+    for (temper, long, speed, turning, strikes) in parts {
+        now.temper = temper
+        now.since = 0.0
+        while now.since < long {
+            clock += dt
+            now.faces += turning * dt
+            now.at = now.at.add(Turned.of_bend(Bend { spin: now.faces }).of(at(0.0, 0.0, -speed * dt)))
+            now.stomped = if strikes { now.since } else { 1000.0 }
+            now.hurt = std.f32.rem_euclid(clock, 1.7)
+            now.health = std.f32.max(0.0, 1.0 - clock / 13.0)
+            out.push(now)
+            now.since += dt
+        }
+    }
+    out
+}
+priv fn beast_word(t: Temper) -> str {
+    match t { .Walking => "walking", .Roaring => "roaring", .Charging => "charging", .Stunned => "stunned", .Dead => "dead" }
+}
+/// Where each limb stands after these bends, as seen from the body.
+priv fn beast_stands(limbs: [Limb], bends: [Bend]) -> Vec<BeastStand> {
+    let out: Vec<BeastStand> = []
+    for i in 0..limbs.len() {
+        let on = BeastStand {}
+        for j in 0..i { if limbs[j].name == limbs[i].on { on = out[j] } }
+        out.push(on.with(limbs[i].hinge, bends[i]))
+    }
+    out
+}
+/// How high the lowest corner of its stones is.
+priv fn lowest(l: Limb, s: BeastStand) -> f32 {
+    let low: f32 = 1000.0
+    for p in l.pieces {
+        let t = s.turn.with(turn_in(p.turn))
+        low = std.f32.min(low, s.of(p.at).y - 0.5 * (std.f32.abs(t.x.y) * p.size.x + std.f32.abs(t.y.y) * p.size.y + std.f32.abs(t.z.y) * p.size.z))
+    }
+    low
+}
+
+test "what carries the kaiju stands still, and nothing of it goes into the floor" {
+    let limbs = beast()
+    let moves = BeastMoves.new()
+    let was: [Option<At>; 4] = [.None, .None, .None, .None]
+    let worst: Map<str, f32> = []
+    let slides: Map<str, f32> = []
+    for now in beast_fight(1.0 / 60.0) {
+        moves.see(now, 1.0 / 60.0)
+        let stands = beast_stands(limbs, moves.bends())
+        for i in 0..limbs.len() {
+            let low = lowest(limbs[i], stands[i])
+            let key = "${beast_word(now.temper)} ${limbs[i].name}"
+            if !limbs[i].name.starts_with("Plate") { worst.insert(key.clone(), std.f32.min(low, worst.get(key) ?? 0.0)) }
+        }
+        for i in 0u64..4 {
+            let l = moves.legs[i]
+            let hand = now.at.add(Turned.of_bend(Bend { spin: now.faces }).of(stands[l.upper + 4].of(limbs[l.upper + 4].hinge)))
+            let key = "${beast_word(now.temper)} ${limbs[l.upper + 4].name}"
+            if was[i] is .Some(before) { if l.air == 0.0 { slides.insert(key.clone(), std.f32.max(hand.sub(before).length(), slides.get(key) ?? 0.0)) } }
+            was[i] = if l.air == 0.0 { .Some(hand) } else { .None }
+        }
+    }
+    let words: Vec<str> = []
+    for (key, low) in worst.entries() { if low < -0.05 { words.push("$key is $low deep in the floor") } }
+    for (key, far) in slides.entries() { if far > 0.01 { words.push("$key slides $far") } }
+    assert std.text.join(words, "\n") == ""
+}
+
+test "the kaiju's bends are numbers, and the same for the same fight" {
+    let (one, other) = (BeastMoves.new(), BeastMoves.new())
+    for now in beast_fight(0.043) {
+        one.see(now, 0.043)
+        other.see(now, 0.043)
+        for i in 0..one.bends.len() {
+            let (a, b) = (one.bends[i], other.bends[i])
+            for (x, y) in [(a.nod, b.nod), (a.spin, b.spin), (a.lean, b.lean), (a.shift.x, b.shift.x), (a.shift.y, b.shift.y), (a.shift.z, b.shift.z)] {
+                assert x == y && std.f32.abs(x) < 100.0
+            }
+        }
+    }
+}
