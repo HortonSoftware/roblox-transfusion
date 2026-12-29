@@ -21,8 +21,9 @@ local STILL = { CanCollide = false, CanQuery = false, CastShadow = false }
 local function board(stand: Model, title: string, words: string, wide: number, high: number, at: Vector3, normal: Vector3, legs: boolean): BasePart
 	local kit = Parts.kit(stand)
 	local side = Y:Cross(normal)
-	local part = kit:plate("Board", L.white, wide, high, 0.4, at, normal, Y, { CanCollide = legs })
+	local part = kit:plate("Board", L.iron, wide, high, 0.4, at, normal, Y, { CanCollide = legs })
 	local gui = Parts.face(part, "Face", 0.75)
+	Parts.make("Frame", "Sheet", gui, { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, BackgroundColor3 = Ink.white })
 	Parts.make("Frame", "Head", gui, { Size = UDim2.fromScale(1, 0.34), BorderSizePixel = 0, BackgroundColor3 = Ink.black })
 	Parts.label(gui, "Title", title, Ink.white, UDim2.fromScale(0.92, 0.28), UDim2.fromScale(0.04, 0.03), { TextXAlignment = Enum.TextXAlignment.Left })
 	Parts.label(gui, "Sign", words, Ink.black, UDim2.fromScale(0.92, 0.56), UDim2.fromScale(0.04, 0.39), {
@@ -107,7 +108,10 @@ end
 return function()
 	-- It stands where its board is, so that one can use the prompt there: left of the mech, turned to where one comes from.
 	local mechSpot = stand("MechSpot", V(-20, 3, -10), 90)
-	local mechBoard = board(mechSpot, "SCOUT 01", "", 17, 9.6, V(-27, 7.6, -8), V(0.6, 0, 0.8), true)
+	local boardAt, boardFaces = V(-27, 7.6, -8), V(0.6, 0, 0.8)
+	local mechBoard = board(mechSpot, "SCOUT 01", "", 17, 9.6, boardAt, boardFaces, true)
+	-- For who comes back from the kaiju.
+	Parts.kit(mechSpot):letters("Back", "STILL IN ONE PIECE?", Ink.white, 15, 3, boardAt, -boardFaces, Y)
 	Parts.make("ProximityPrompt", "PutBack", mechBoard, { ActionText = "Put back", MaxActivationDistance = 10, RequiresLineOfSight = false }):SetAttribute("Asks", "PutBack")
 	dock(mechSpot)
 	buildMech(mechSpot, MECH)
