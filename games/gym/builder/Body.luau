@@ -21,14 +21,10 @@ local function limbsOf(name: string): { any }
 	local code = home.game:Clone()
 	code.Name = "ReadByTheBuilder"
 	code.Parent = home
-	local limbs
-	for _, module in code:GetChildren() do
-		if not string.find(module.Name, "^shapes") then continue end
-		local found = (require(module) :: any)[name]
-		if type(found) == "function" then limbs = found() end
-	end
+	local module = code:FindFirstChild("lib_shapes_" .. name)
+	local limbs = module and (require(module) :: any)[name]()
 	code:Destroy()
-	return limbs or error(`the printed game has no shapes.{name}; build it first`)
+	return limbs or error(`the printed game has no lib_shapes_{name}; build it first`)
 end
 
 -- The piece `p` of a limb, its `n`th. `kit` has the floor under the body as its origin.
