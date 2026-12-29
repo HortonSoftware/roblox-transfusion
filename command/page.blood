@@ -158,13 +158,14 @@ priv fn lay_out(p: Page, m: bands.Module) needs { std.sys.Fs } fails { sys.Stop 
     let site = "${p.repo}/site"
     let here = [b.clone() for b in p.bands if b.module == m.name]
     let mine = [i.clone() for i in p.islands if i.module == m.name]
-    let packages: Vec<str> = ["place", "stage", m.game.clone(), "press"]
+    let packages: Vec<str> = ["place", "stage", m.game.clone(), "shapes", "press"]
     if m.arena { packages.push("arena") }
 
     library(p, ws, "web")?
     for d in ["place", "stage"] { fill("$ws/$d", files_of("${p.repo}/framework/$d")?)? }
     fill("$ws/${m.game}", game_of(p.repo, m)?)?
-    for d in packages[3..] { fill("$ws/$d", files_of("$site/$d")?)? }
+    fill("$ws/shapes", files_of("${p.repo}/games/gym/shapes")?)?
+    for d in packages[4..] { fill("$ws/$d", files_of("$site/$d")?)? }
 
     let islands = files_of("$site/app")?
     // of the bands only those that are asked for, so that somebody else's half-written one does not stop this build; what is not a band is shared

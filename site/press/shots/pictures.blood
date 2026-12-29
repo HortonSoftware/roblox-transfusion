@@ -5,17 +5,18 @@ namespace shots
 fn all() -> Vec<str> {
     [
         "mech", "kaiju", "hall", "fight", "above", "door", "shop", "briefing", "part", "blood", "plate", "card"
+        "scout", "scout-front", "scout-side", "scout-back", "beast", "beast-front", "beast-side", "beast-back"
         "phone-mech", "phone-above", "phone-fight", "all"
     ]
 }
 
 struct Models {
-    gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju
+    gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju, scout: press.Body, beast: press.Body
     crawler: Vec<press.Block>, peg: Vec<press.Block>, plate: Vec<press.Block>, flare: Vec<press.Block>
 }
 fn Models.new() -> Models {
     Models {
-        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new()
+        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), scout: press.Body.new(shapes.scout()), beast: press.Body.new(shapes.beast())
         crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare()
     }
 }
@@ -23,6 +24,10 @@ fn Models.new() -> Models {
 /// Prints the picture `name` as it is after `t` seconds, while the eye goes around a little.
 fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {
     let sway = std.f32.sin(t) * 3.0
+    if name.starts_with("scout") || name.starts_with("beast") {
+        portrait(mut p, if name.starts_with("scout") { m.scout } else { m.beast }, if name.starts_with("scout") { 7.0 } else { 6.0 }, name, sway)
+        return
+    }
     match name {
         // The mech from the front.
         "mech" => {
@@ -142,6 +147,16 @@ fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {
             }
         }
     }
+}
+
+/// A body by itself, at rest: from the front and a little aside, or from the side that its name ends with. Its red is red here.
+priv fn portrait(mut p: press.Print, body: press.Body, middle: f32, name: str, sway: f32) {
+    let from = if name.ends_with("-front") { press.v3(sway, 7.5, -30.0) } else if name.ends_with("-side") { press.v3(-31.0, 8.0, sway) } else if name.ends_with("-back") { press.v3(-15.0 + sway, 12.0, 27.0) } else { press.v3(-17.0 + sway, 6.0, -25.0) }
+    p.begin(press.Eye { at: from, look: press.v3(0.0, middle, 0.0), fov: 34.0, clear: 70.0, dark: 200.0 })
+    p.paint(true)
+    p.spot_floor(press.v3(0.0, 0.0, 0.0), 24.0)
+    body.put(mut p)
+    p.paint(false)
 }
 
 /// `blood bench`: so long the press takes for one picture, here and not in a browser. What an exhibit really takes there, its look in site/eyes
