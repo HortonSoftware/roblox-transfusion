@@ -25,7 +25,7 @@ local function desk(kit)
 end
 
 local function map(kit)
-	local plate = kit:plate("Map", L.screen, RIGHT - LEFT, HIGH - LOW, 0.4, V(MIDDLE, (LOW + HIGH) / 2, WALL), Z, Y, STILL)
+	local plate = kit:plate("Map", L.screen, RIGHT - LEFT, HIGH - LOW, 0.4, V(MIDDLE, (LOW + HIGH) / 2, WALL), Z, Y, { CanCollide = true, CastShadow = false })
 	kit:plate("MapPost", L.graphite, 0.4, HIGH + 0.4, 0.5, V(RIGHT + 0.2, (HIGH + 0.4) / 2, WALL), Z, Y, STILL)
 	kit:plate("MapFoot", L.concrete, 1.8, 0.5, 2.6, V(RIGHT + 0.2, 0.25, WALL - 1.05), Z, Y, STILL)
 	kit:plate("MapTop", L.orange, RIGHT - LEFT, 0.4, 0.5, V(MIDDLE, HIGH + 0.2, WALL), Z, Y, STILL)

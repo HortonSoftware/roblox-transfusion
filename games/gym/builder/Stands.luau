@@ -18,10 +18,11 @@ local WIDE, HIGH = 12.4, 6.6 -- a board; its letters are read from 25 studs
 local STILL = { CanCollide = false, CanQuery = false, CastShadow = false }
 
 -- `at`: the middle of its back. `words`: what it says; without any, the game writes there which keys there are.
+-- On legs it is solid: Roblox's camera goes round what is solid, and would else look at its black back.
 local function board(stand: Model, title: string, words: string, at: Vector3, normal: Vector3, legs: boolean): BasePart
 	local kit = Parts.kit(stand)
 	local side = Y:Cross(normal)
-	local part = kit:plate("Board", L.screen, WIDE, HIGH, 0.4, at, normal, Y, { CanCollide = false })
+	local part = kit:plate("Board", L.screen, WIDE, HIGH, 0.4, at, normal, Y, { CanCollide = legs })
 	local gui = Parts.face(part, "Face", 0.15)
 	Parts.label(gui, "Title", title, Ink.orange, UDim2.fromScale(0.92, 0.3), UDim2.fromScale(0.04, 0.04), { TextXAlignment = Enum.TextXAlignment.Left })
 	Parts.make("Frame", "Line", gui, { Size = UDim2.fromScale(0.92, 0.015), Position = UDim2.fromScale(0.04, 0.37), BorderSizePixel = 0, BackgroundColor3 = Ink.orange })
