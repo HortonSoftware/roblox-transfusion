@@ -11,7 +11,7 @@ pub fn Print.puff(mut p: Print, at: V3, wide: f32, thick: f32 = 0.6, light: f32 
     if q.z < NEAR + wide * 0.5 || q.z * p.cells.dark > 1.0 || thick <= 0.0 { return }
     let (cx, cy, r) = (q.x / q.z + p.cells.mx, q.y / q.z + p.cells.my, wide * p.cells.sharp / q.z)
     let (y0, y1, x0, x1) = (first(cy - r, p.h.to_f32()), first(cy + r, p.h.to_f32()), first(cx - r, p.w.to_f32()), first(cx + r, p.w.to_f32()))
-    if y0 >= y1 || x0 >= x1 { return }
+    if y0 >= y1 || x0 >= x1 || r < 0.5 { return }
     p.haze_over()
     let by = 1.0 / r
     // The way to the strong light, as the picture has it, and what is lost in the dark.
@@ -171,5 +171,9 @@ pub fn Print.flash(mut p: Print, at: V3, reach: f32, light: f32) {
     p.flash_at = at.sub(p.eye)
     p.flash_reach = reach
     p.flash_light = light
-    if p.cell(at) is .Some(c) && c.free { p.sparks.shine(c.x.to_u64(), c.y.to_u64(), 1.0 / c.far, light * 4.0, false) }
+    let .Some(c) = p.cell(at) else { return }
+    // Outside of the picture there is no air to light.
+    if c.free && c.x >= 0.0 && c.y >= 0.0 && c.x < p.w.to_f32() && c.y < p.h.to_f32() {
+        p.sparks.shine(c.x.to_u64(), c.y.to_u64(), 1.0 / c.far, light * 4.0, false)
+    }
 }

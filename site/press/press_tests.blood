@@ -297,6 +297,18 @@ test "the light of a blow falls on what looks there" {
     assert lit > before + 40 && tone_at(mut p, Cell { x: 52.0, y: 40.0 }) < lit
 }
 
+test "what lives for a moment may also be outside of the picture" {
+    let p = small()
+    for at in [v3(90.0, 5.0, 0.0), v3(-90.0, 5.0, 0.0), v3(0.0, 95.0, 0.0), v3(0.0, -85.0, 0.0), v3(0.0, 5.0, 30.0)] {
+        p.flash(at, 12.0, 1.5)
+        p.puff(at, 2.0)
+        p.spark(at, at.add(v3(1.0, 1.0, 0.0)))
+        let path: [V3; 2] = [at, at.add(v3(2.0, 0.0, 0.0))]
+        p.ribbon(path, 1.0)
+    }
+    assert tone_at(mut p, Cell { x: 60.0, y: 40.0 }) == 0
+}
+
 test "a floor without light mirrors what stands on it, and nothing below that" {
     let p = small()
     let (dark, none): ([Pool; 0], [f32; 0]) = ([], [])
