@@ -50,14 +50,14 @@ pub struct Wall {
     priv plain: Vec<u8>
     priv far: Vec<f32>
     priv near: Vec<u8>
-    /// The bricks of the last picture; and that picture, once it was asked for twice: while only the bag moves, nothing is worked out again.
+    /// The bricks of the last picture, and every front as it was last worked out: a front at which nothing has changed is only copied.
     priv last: Vec<Brick>
-    priv kept: Vec<u8>
+    priv fronts: Vec<u8>
 }
 
 pub fn Wall.new() -> Wall {
     let which: Vec<u8> = b"ROBLXTANSFUI"
-    Wall { fields: [], which, out: [], w: 0, h: 0, dot: 0.01, foot: 0.0, gaze: Gaze {}, plain: [], far: [], near: [], last: [], kept: [] }
+    Wall { fields: [], which, out: [], w: 0, h: 0, dot: 0.01, foot: 0.0, gaze: Gaze {}, plain: [], far: [], near: [], last: [], fronts: [] }
 }
 
 /// Works out the next letter, and says whether there was one left. All of them at once would hold up a page for longer than a picture may take.
@@ -69,8 +69,8 @@ pub fn Wall.learn(mut s: Wall) -> bool {
 
 /// Makes room for a picture of `w` times `h` cells, `across` bricks wide, with these bricks in it. Once for every size, after `learn`.
 pub fn Wall.lay(mut s: Wall, w: u64, h: u64, across: f32, all: [Brick]) {
-    s.w = w; s.h = h; s.last = []; s.kept = []
-    s.out = Vec.filled<u8>(w * h * 4, 0)
+    s.w = w; s.h = h; s.last = []
+    s.out = Vec.filled<u8>(w * h * 4, 0); s.fronts = Vec.filled<u8>(w * h * 4, 0)
     s.plain = Vec.filled<u8>(w * h * 4, 0); s.far = Vec.filled<f32>(w * h, 0.0); s.near = Vec.filled<u8>(w * h, 0)
     s.dot = across / w.to_f32()
     s.foot = h.to_f32() - FOOT / s.dot
@@ -121,8 +121,7 @@ const SUN: press.V3 = press.V3 { x: -0.46, y: 0.72, z: 0.52 }
 
 /// A picture of these bricks, seen from there: first what lies in the wall, then what comes out of it, then what the floor mirrors.
 pub fn Wall.draw(mut s: Wall, all: [Brick], gaze: Gaze) {
-    let same = s.gaze == gaze && s.last == all
-    if same && !s.kept.is_empty() { s.out.copy_from_slice(0, s.kept, 0, s.kept.len()); return }
+    if s.gaze != gaze { s.last.clear() }
     let empty = s.out.view_of_mut()
     empty.fill(0)
     s.gaze = gaze
@@ -130,11 +129,10 @@ pub fn Wall.draw(mut s: Wall, all: [Brick], gaze: Gaze) {
         for b in all {
             if (b.out > 0.01) != lifted { continue }
             if lifted { s.shade(b) }
-            if lies(b) { s.put_still(b); s.put_behind(b, Free.of(b, all)) } else { s.put_moving(b) }
+            if lies(b) { s.put_still(b, s.last.contains(b)); s.put_behind(b, Free.of(b, all)) } else { s.put_moving(b) }
         }
     }
     s.mirror()
-    if same { s.kept = s.out.clone() } else { s.kept.clear() }
     s.last = std.slice.to_vec(all)
 }
 pub fn Wall.finish(s: Wall) -> [u8] { s.out }
@@ -155,9 +153,9 @@ priv fn Free.of(b: Brick, all: [Brick]) -> Free {
 }
 
 /// The front of a brick that lies still. Most of it is known and only copied; what is mirrored in it, and what one sees in its letter, goes
-/// along with the eye.
+/// along with the eye. If it is as it was in the last picture, all of it is copied.
 @overflow(wrap)
-priv fn Wall.put_still(mut s: Wall, b: Brick) {
+priv fn Wall.put_still(mut s: Wall, b: Brick, same: bool) {
     let g = s.gaze
     let i = s.field(b)
     let (tilt, lamp, step) = (lie(b), lamp_on(b), s.dot / EYE_FAR)
@@ -166,6 +164,7 @@ priv fn Wall.put_still(mut s: Wall, b: Brick) {
     for r in r0..r1 {
         let (c0, c1) = s.span(b, r)
         let (from, many) = (r * s.w + c0, c1 - c0)
+        if same { s.out.copy_from_slice(from * 4, s.fronts, from * 4, many * 4); continue }
         let (x, y) = (s.along(c0, r), s.up(r))
         let (kx, ky, v) = ((x - g.x) / EYE_FAR, (y - g.y) / EYE_FAR, y - b.row * HIGH)
         s.out.copy_from_slice(from * 4, s.plain, from * 4, many * 4)
@@ -190,6 +189,7 @@ priv fn Wall.put_still(mut s: Wall, b: Brick) {
             let hit = into(s.fields[i], b, lamp, x + along * s.dot - b.col, v, kx + along * step, ky, s.dot, far[n])
             print(mut s.out, (from + n) * 4, r, c0 + n, hit)
         }
+        s.fronts.copy_from_slice(from * 4, s.out, from * 4, many * 4)
     }
 }
 

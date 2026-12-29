@@ -47,7 +47,7 @@ priv fn NameWall.print(mut n: NameWall, name: str, aside: f32 = 0.0) {
     n.wall.hang(mut n.bag, bricks.Hang {}, n.phone, plugged)
 }
 
-/// One picture of the page's name on a desk while blood runs through it and the pointer moves. A wall that is asked for the same again only copies.
+/// One picture of the page's name on a desk while blood runs through it and the pointer moves. Fronts that stay the same are only copied.
 pub fn bench_name(mut b: std.perf.Bencher) -> u64 {
     let n = NameWall.new(false)
     let _ = n.lay(1200.0, 451.0)

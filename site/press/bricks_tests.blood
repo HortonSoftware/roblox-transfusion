@@ -27,7 +27,7 @@ test "a brick that begins to move looks like the one that lay still, though anot
     assert apart(lies, stirs) < 0.03
 }
 
-test "the same picture again comes out of memory, and another one does not" {
+test "a front that is only copied is as good as one that is worked out" {
     let wall = Wall.new()
     while wall.learn() {}
     wall.lay(801, 301, 11.0137, name(false))
