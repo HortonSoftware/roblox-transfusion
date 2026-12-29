@@ -127,7 +127,8 @@ priv fn parts_of(things: [Thing], known: Map<i32, u64>) -> Vec<Part> {
             path = "${things[x].name}.$path"
             above = things[x].above
         }
-        let shape: press.Shape = if eggs.contains(i) || t.shape == 0 { .Ball } else if t.class == "WedgePart" { .Wedge } else if t.shape == 2 { .Rod } else { .Box }
+        let shape: press.Shape =
+            if eggs.contains(i) || t.shape == 0 { .Ball } else if t.class == "WedgePart" { .Wedge } else if t.shape == 2 { .Rod } else { .Box }
         all.push(Part { path, shape, size: t.size, at: t.at, turn: t.turn, color: t.color, neon: t.material == NEON })
     }
     all

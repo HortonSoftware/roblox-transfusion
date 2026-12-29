@@ -9,8 +9,16 @@ fn all() -> Vec<str> {
     ]
 }
 
-struct Models { gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju, crawler: Vec<press.Block>, peg: Vec<press.Block>, plate: Vec<press.Block>, flare: Vec<press.Block> }
-fn Models.new() -> Models { Models { gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare() } }
+struct Models {
+    gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju
+    crawler: Vec<press.Block>, peg: Vec<press.Block>, plate: Vec<press.Block>, flare: Vec<press.Block>
+}
+fn Models.new() -> Models {
+    Models {
+        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new()
+        crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare()
+    }
+}
 
 /// Prints the picture `name` as it is after `t` seconds, while the eye goes around a little.
 fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {

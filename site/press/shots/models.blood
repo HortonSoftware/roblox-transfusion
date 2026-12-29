@@ -70,7 +70,10 @@ priv fn models_of(units: str) -> Vec<Model> needs { std.sys.Fs } fails { std.sys
             name: "hall", says: "The hall without its floor (`Print.floor` draws that) and without what hangs over one's head."
             parts: hall.filter { p => !is_over(p) }
         }
-        Model { name: "hall_over", says: "Roof, crane, lamps and high windows. A view from above leaves them out.", parts: hall.filter { p => is_over(p) } }
+        Model {
+            name: "hall_over", says: "Roof, crane, lamps and high windows. A view from above leaves them out."
+            parts: hall.filter { p => is_over(p) }
+        }
         Model { name: "mech_body", says: "", parts: but(mech, "$LEG $THIGH $UPPER $FORE $FIST $LAMP $LENS $SEAT $MOTOR") }
     ]
     for (name, names) in [("lamp", LAMP), ("lens", LENS), ("seat", SEAT), ("motor", MOTOR)] {
@@ -92,7 +95,9 @@ priv fn models_of(units: str) -> Vec<Model> needs { std.sys.Fs } fails { std.sys
         name: "dock", says: "The tower beside the mech and the hoist over it. It stands where the mech stands."
         parts: own(inside(spot, "Dock"), [0.0, 0.0, -20.0], 0.0, -1.0)
     })
-    all.push(Model { name: "terminal", says: "The shop: its screen, the rack and the wall behind it.", parts: own(shop, [-100.0, 0.0, -30.0], 0.0, -1.0) })
+    all.push(Model {
+        name: "terminal", says: "The shop: its screen, the rack and the wall behind it.", parts: own(shop, [-100.0, 0.0, -30.0], 0.0, -1.0)
+    })
     let desk = brief.filter { p => p.path.contains(".Desk.") || p.path.contains("Bench") }
     all.push(Model {
         name: "desk", says: "The briefing's desk with its map. It looks at who stands before it.", parts: own(desk, [38.0, 0.0, -22.0], -0.6, 0.8)
@@ -102,7 +107,9 @@ priv fn models_of(units: str) -> Vec<Model> needs { std.sys.Fs } fails { std.sys
     all.push(Model { name: "pad", says: "Where one comes in.", parts: own(unit(units, "spawn")?, [20.0, 0.0, 6.0], 0.0, -1.0) })
     all
 }
-priv fn unit(units: str, name: str) -> Vec<rbxm.Part> needs { std.sys.Fs } fails { std.sys.IoError } { rbxm.read(std.sys.Fs.read("$units/$name.rbxm")?) }
+priv fn unit(units: str, name: str) -> Vec<rbxm.Part> needs { std.sys.Fs } fails { std.sys.IoError } {
+    rbxm.read(std.sys.Fs.read("$units/$name.rbxm")?)
+}
 /// In Roblox the two long walls stand out over the hall. Here they are as long and as high as it is.
 priv fn walls(units: str) -> Vec<rbxm.Part> needs { std.sys.Fs } fails { std.sys.IoError } {
     let all = unit(units, "wallnorth")?
@@ -273,7 +280,8 @@ priv fn text(models: [Model]) -> str fails { Empty } {
         if m.says != "" { out.push("/// ${m.says}\n") }
         out.push("${if m.says == "" { "priv" } else { "pub" }} fn ${m.name}() -> Vec<Block> { unpacked($name) }\n")
     }
-    out.push("\n// The turns that the blocks name: nine numbers each, row by row, in ten thousandths.\npriv const TURNS: [i16; ${turns.len() * 9}] = [\n")
+    out.push("\n// The turns that the blocks name: nine numbers each, row by row, in ten thousandths.\n")
+    out.push("priv const TURNS: [i16; ${turns.len() * 9}] = [\n")
     for t in turns { out.push("    ${numbers(t)},\n") }
     out.push("]\n")
     out
