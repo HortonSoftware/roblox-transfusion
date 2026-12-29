@@ -84,7 +84,7 @@ priv fn fresh_goes_on(moment: str) -> arena.Arena {
 
 pub fn fresh_new(_init: str) -> FreshState {
     let s = FreshState {
-        sheet: Sheet.new(".$FRESH_ME-it .track"), mech: CastMech.new(), rider: press.sitting(.Paper)
+        sheet: Sheet.new(".$FRESH_ME-it .track"), mech: CastMech.new(), rider: press.rider(.Paper)
         a: [], see: FreshView {}, owed: 0.0, typed: false, other: false, asked: false
         came: 99.0, landed: press.v3(0.0, 0.0, 0.0), focus: false, fast: 0, moment: [], lines: 0, letters: 0, seat: "", credits: "", mission: "", until: 0.0
     }

@@ -230,7 +230,7 @@ pub fn player(ink: Ink) -> Vec<Block> {
     ]
 }
 /// The same one sitting in a mech, the hips at (0, 8.6, 0.4) of its body: put it where the limb `Seat` is.
-pub fn sitting(ink: Ink) -> Vec<Block> {
+pub fn rider(ink: Ink) -> Vec<Block> {
     let some: Vec<Block> = [
         block(.Box, v3(1.9, 1.9, 1.0), v3(0.0, 9.6, 0.45), 0.5, ink), block(.Ball, v3(1.35, 1.4, 1.35), v3(0.0, 11.35, 0.35), 0.7, ink)
         block(.Box, v3(1.0, 0.3, 0.3), v3(0.0, 11.45, -0.25), 0.05, .Paper)

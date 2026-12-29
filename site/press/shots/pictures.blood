@@ -23,7 +23,7 @@ fn Models.new() -> Models {
     Models {
         gym: press.Gym.new(), scout: scout_standing()
         crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare()
-        mech: press.Body.new(shapes.scout()), kaiju: press.Body.new(shapes.beast()), pilot: press.sitting(.Paper), last: "", posed: false
+        mech: press.Body.new(shapes.scout()), kaiju: press.Body.new(shapes.beast()), pilot: press.rider(.Paper), last: "", posed: false
         splinters: [splinter(i) for i in 0u32..40]
     }
 }

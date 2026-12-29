@@ -19,7 +19,7 @@ pub fn CastMech.see(mut m: CastMech, now: shapes.ScoutSeen, dt: f32) {
     m.now = now
     m.body.bend(on_feet(now.at, now.faces), m.moves.bends())
 }
-/// Whoever sits in it: `press.sitting` in the seat of the mech.
+/// Whoever sits in it: `press.rider` in the seat of the mech.
 pub fn CastMech.seat(m: CastMech, mut p: press.Print, who: [press.Block]) { p.put(who, m.body.pose(m.body.limb("Seat"))) }
 /// Only the outline, at another place: where it was, or where somebody else has it.
 pub fn CastMech.outline(mut m: CastMech, mut p: press.Print, at: press.Pose, ink: press.Ink) {
@@ -81,7 +81,7 @@ pub struct Cast {
 pub fn Cast.new() -> Cast {
     Cast {
         gym: press.Gym.new(), mechs: [], kaiju: [], gaits: []
-        me: press.player(.Red), other: press.player(.Paper), my_seat: press.sitting(.Red), a_seat: press.sitting(.Paper)
+        me: press.player(.Red), other: press.player(.Paper), my_seat: press.rider(.Red), a_seat: press.rider(.Paper)
         crawler: press.crawler(.Paper), plate: press.plate(.Paper), flare: press.flare()
     }
 }

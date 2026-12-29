@@ -149,7 +149,7 @@ priv fn thing_rows(at: u32) -> (Vec<str>, Vec<Vec<str>>) {
 
 pub fn thing_new(_init: str) -> ThingState {
     ThingState {
-        sheet: Sheet.new(".x-thing .plate"), at: 0, mech: CastMech.new(), kaiju: CastKaiju.new(), rider: press.sitting(.Paper)
+        sheet: Sheet.new(".x-thing .plate"), at: 0, mech: CastMech.new(), kaiju: CastKaiju.new(), rider: press.rider(.Paper)
         door: press.Door.new(), crawler: press.crawler(.Paper), flare: press.flare()
         bits: thing_bits(), picks: [2, 4, 2, 1], round: Spring { x: -1.15 }, high: Spring { x: 0.24 }, to: (-1.15, 0.24), zoom: Spring { x: 1.0 }
         now: 0.0, last: 0.0, level: Spring { x: 1.0 }, out: [Spring {}, Spring { x: 1.0 }, Spring {}], dead: 0.0
