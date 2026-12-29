@@ -15,6 +15,9 @@ fn Breath.new() -> Breath { Breath { deep: 1.0 } }
 pub fn breathe(body: Body, all: Things<Person>, mut its: Breath, mut joints: Joints, frame: Frame) {}
 """
 
+/// It draws every player, also on the devices of others.
+const RICH: str = "pub fn rich(p: Person, mut joints: Joints, frame: Frame) { if p.kept.coins > 9 { joints.set(\"Hat\", Joint {}) } }"
+
 test "weave: a rule with a frame draws each thing with its joints and its memory, and stands in no order" {
     provide { std.sys.MemFs } {
         folder("$CHAIN$BREATH")?
@@ -48,6 +51,7 @@ test "weave: what a rule that draws may not take is said with what to write" {
         ("frame: Frame", "step: Step", "by a rule with `frame: Frame` that only draws")
         (", frame: Frame", "", "`lamp.hang` bends joints, and nothing says when; a rule that draws takes `frame: Frame`")
         ("pub fn", "@derive(Cell) pub struct Desk { panel: Frame }\npub fn", "write `panel: Panel`, and above it")
+        ("pub fn", "$RICH\npub fn", "`lamp.rich` runs on a player's device, and what others keep does not come there: `p.kept` is as on their first day")
     ]
     provide { std.sys.MemFs } {
         assert refused(CHAIN)? == ""

@@ -135,7 +135,7 @@ How a leg swings is no state of the game: every device can work it out by itself
 - `frame.step` has gone on to this picture, so `mech.swung.ago(frame.step)` runs smoothly. `frame.dt` is the time since the last picture, `frame.me` who looks, `frame.eye` where their camera is.
 - **`mut joints: Joints`** are the joints of this thing. `joints.set("Head", Joint { nod: 0.2 })` bends the `AnimationConstraint` or `Motor6D` with this name, and it stays so until it is set again. `nod`, `spin` and `lean` turn it around its X, Y and Z, in radians; `shift` moves it, in studs; `Joint {}` is how the builder left it. Where an `Animator` plays as well, a joint that you bend is yours, and `Joint {}` gives it back.
 - **`mut swing: Swing`** is what the rule remembers: any struct of your own that is no part of a thing. There is one for each crane, on this device alone. It begins with the values that its fields have, or with a `fn Swing.new() -> Swing`, and anew with new code.
-- The server knows nothing of a bent arm: a hit counts where the arm was built. So in the place what hangs on such joints is `Massless` and collides with nothing, or the device of whoever drives it is put right by the server all the time.
+- In the place, what hangs on such joints is not anchored, is `Massless` and collides with nothing. The server knows nothing of a bent arm: a hit counts where the arm was built, and an arm with a weight would pull at the machine on one device alone, which the server then puts right all the time.
 - In a test nothing is drawn until you ask for it: `s.draw(ada, 1.0)` is a second like `s.run(1.0)` in which Ada's device draws, and `s.joint(ada, "Crane", "Bucket").nod` is what was set last.
 
 ## Tools: something finished, for any game

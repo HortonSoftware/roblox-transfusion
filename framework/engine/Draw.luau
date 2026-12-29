@@ -14,12 +14,10 @@ Draw.__index = Draw
 
 --- `due`: the player got a picture since the rules ran. `since`: the seconds since they did, and `on`: those since the last step of the game.
 function Draw.new(side: any): any
-	return setmetatable({ side = side, eye = Vector3.zero, due = false, since = 0, on = 0, steps = 0, seek = {} }, Draw)
+	return setmetatable({ side = side, new = false, eye = Vector3.zero, due = false, since = 0, on = 0, steps = 0, seek = {} }, Draw)
 end
---- New code draws anew, from the joints as the builder left them.
-function Draw.learn(draw: any)
-	for _, row in draw.side.order do for _, joint in row.joints or {} do joint.Transform = CFrame.identity end end
-end
+--- New code draws anew.
+function Draw.learn(draw: any) draw.new = true end
 
 local function is_joint(d: any): boolean return d:IsA("AnimationConstraint") or d:IsA("Motor6D") end
 --- The joints of a thing by their names, without those of another thing that stands in it. When one more comes, or the thing gets
@@ -46,6 +44,11 @@ end
 --- In every step of the physics.
 function Draw.step(draw: any, dt: number)
 	local side, again = draw.side, RunService:IsResimulating()
+	if draw.new then
+		-- From the joints as the builder left them. Only a step may write there.
+		draw.new = false
+		for _, row in side.order do for _, joint in row.joints or {} do joint.Transform = CFrame.identity end end
+	end
 	if not side.world.drawn or not side.step then return end
 	if not again then
 		if draw.steps ~= side.steps then draw.steps, draw.on = side.steps, 0 end
