@@ -1,7 +1,122 @@
-/// Not written in Blood yet: what it has to try stands in site/looks/thing.ts.
+/// Touches every field of the four things, writes 0 for a health, and turns the mech by a word, by the keys and by hand.
 namespace look.thing
 
+/// One tab of the exhibit, and what stands beside the ring for every field of its thing.
+priv struct Tab { name: str, fields: Vec<str> }
+priv fn tabs() -> Vec<Tab> {
+    let mech: Vec<str> = [
+        "Mech", "Mech.Seat", "Mech.HeadLamp.Lamp", "Mech.Engine.Motor", "Model  \"Scout\"", "Health", "Boosted", "Flared", "Lit", "Swung", "Hurt"
+    ]
+    [
+        Tab { name: "mech", fields: move mech }, Tab { name: "kaiju", fields: ["Kaiju", "Full  300", "Health", "Spare", "Mood"] }
+        Tab { name: "door", fields: ["Door", "Door.Root.Hinge", "Leaf", "Stay"] }, Tab { name: "crawler", fields: ["Crawler", "Squashed", "Lit"] }
+    ]
+}
+
 pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    // On the whole page the exhibit lies further down, and its clock stands still until somebody sees it.
+    p.run("scrollTo(0, document.querySelector('#thing').getBoundingClientRect().top + scrollY)")?
+    p.until("document.querySelector('.x-thing .plate canvas').width > 100 && document.querySelector('.x-thing .ring').hasAttribute('transform')")?
+    // The ring is open once the wire has arrived; on a phone there is no wire.
+    p.until("document.querySelector('.x-thing .ring').getAttribute('transform').endsWith('scale(1.00)')", 3000)?
+    p.equal(p.text(".x-thing .name")?, "Mech.HeadLamp.Lamp", "the name beside the first ring")
     p.picture("", "#thing")?
-    p.wrong.push("this look is not written in Blood yet; site/looks/thing.ts has it")
+    let high = height(mut p)?
+    let all = tabs()
+    for t in 0..all.len() { fields(mut p, t, all[t], high)? }
+    wreck(mut p)?
+    turns(mut p)?
+    // The keys go round the tabs.
+    p.run("document.querySelector('#thing-tab-0').focus()")?
+    p.key("ArrowLeft")?
+    p.until("document.querySelector('#thing-tab-3').getAttribute('aria-selected') === 'true'", 2000)?
+    if p.kind != .Calm { costs(mut p)? }
+}
+priv fn height(mut p: eyes.Page) -> f64 needs { eyes.Here } fails { eyes.Stop } {
+    p.eval("Math.round(document.querySelector('#thing').getBoundingClientRect().height)")?
+}
+
+/// Every field of a thing: its name beside the ring, and one stamp on it in the struct and one in the function that uses it.
+priv fn fields(mut p: eyes.Page, t: u64, tab: Tab, high: f64) needs { eyes.Here } fails { eyes.Stop } {
+    if t > 0 { p.click("#thing-tab-$t")? }
+    p.until("document.querySelectorAll('.x-thing .fields button').length === ${tab.fields.len()}")?
+    eyes.rest(300)
+    p.picture(tab.name, "#thing")?
+    for i in 0..tab.fields.len() {
+        let name = "${tab.name}.${tab.fields[i]}"
+        p.click("#thing-field-$i")?
+        p.until("document.querySelector('#thing-field-$i').getAttribute('aria-pressed') === 'true'", 2000)?
+        p.says(".x-thing .name", tab.fields[i])?
+        let stamped: str = p.eval("[...document.querySelectorAll('.x-thing .fields mark')].map(m => m.closest('button').id).join()")?
+        p.equal(stamped, "thing-field-$i", "the stamp in the ${tab.name}")
+        p.equal(p.eval<u64>("document.querySelectorAll('.x-thing .use mark').length")?, 1, "stamps under $name")
+        p.equal(height(mut p)?, high, "the height with $name")
+    }
+}
+
+/// Whoever writes 0 for the health has a wreck: the ring falls to the floor.
+priv fn wreck(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.click("#thing-tab-0")?
+    p.click("#thing-field-5")?
+    eyes.rest(200)
+    let top = ring(mut p)?.y
+    p.run("document.querySelector('.x-thing .name input').focus()")?
+    let _ = p.send("Input.insertText", "{\"text\":\"0\"}")?
+    eyes.rest(1400)
+    p.equal(p.eval<str>("document.querySelector('.x-thing .name input').value")?, "0", "the health that was written")
+    // A picture that does not move shows the 25 at once, so there the ring has less far to fall.
+    let far = if p.kind == .Calm { 50.0 } else { 150.0 }
+    p.equal(ring(mut p)?.y > top + far, true, "the ring at the foot of a wreck")
+    p.picture("wreck", "#thing")?
+}
+
+/// Turning: with the word, with the keys, with the pointer.
+priv fn turns(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.click("#thing-field-3")?
+    eyes.rest(1500)
+    let still = ring(mut p)?
+    p.click(".x-thing .act")?
+    eyes.rest(1300)
+    let turned = ring(mut p)?
+    p.equal(apart(still, turned) > 4.0, true, "the ring after turn")
+    p.run("document.querySelector('.x-thing .grab').focus({ preventScroll: true })")?
+    p.key("ArrowRight")?
+    eyes.rest(1300)
+    let again = ring(mut p)?
+    p.equal(apart(turned, again) > 4.0, true, "the ring after the arrow keys")
+    if p.kind == .Phone { return }
+    let at = p.spot(".x-thing .grab", 0.75, 0.5)?
+    p.press(at)?
+    for by in [60.0f64, 120.0] {
+        eyes.rest(60)
+        p.drag(eyes.Spot { x: at.x + by, y: at.y })?
+    }
+    eyes.rest(60)
+    p.let_go(eyes.Spot { x: at.x + 120.0, y: at.y })?
+    eyes.rest(60)
+    p.equal(apart(again, ring(mut p)?) > 8.0, true, "the ring after a drag")
+    p.picture("turned", "#thing")?
+}
+/// Where the ring stands in the picture.
+@derive(Copy, std.Json)
+priv struct Ring { x: f64, y: f64 }
+priv fn ring(mut p: eyes.Page) -> Ring needs { eyes.Here } fails { eyes.Stop } {
+    p.eval("""
+        (([x, y]) => ({ x, y }))(document.querySelector(".x-thing .ring").getAttribute("transform").match(/[\\d.-]+/g).map(Number))
+        """)?
+}
+priv fn apart(a: Ring, b: Ring) -> f64 { std.f64.hypot(a.x - b.x, a.y - b.y) }
+
+priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.click("#thing-tab-0")?
+    p.click("#thing-field-2")?
+    eyes.rest(1200)
+    p.watch()?
+    eyes.rest(2000)
+    eyes.say("the lamp: ${p.busy()?.told()}")
+    p.click("#thing-field-0")?
+    eyes.rest(2500)
+    p.watch()?
+    eyes.rest(1500)
+    eyes.say("nothing moves: ${std.text.fmt_f64_fixed(1000.0 * p.busy()?.script, 1)} ms of script a second")
 }
