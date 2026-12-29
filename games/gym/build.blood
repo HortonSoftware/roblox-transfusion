@@ -105,36 +105,36 @@ fn run_mission_first_contact(mut w: World, step: Step) {
 }
 
 fn run_crawler_swarm(mut all_crawlers: Things<Crawler>, all_mechs: Things<Mech>, step: Step) {
-    all_crawlers.each { mut it => crawler.swarm(mut it, all_mechs, step) }
+    all_crawlers.run_each { mut it => crawler.swarm(mut it, all_mechs, step) }
 }
 
 fn run_door_swing(mut all_doors: Things<Door>, all_pilots: Things<Pilot>, step: Step) {
-    all_doors.each { mut it => door.swing(mut it, all_pilots, step) }
+    all_doors.run_each { mut it => door.swing(mut it, all_pilots, step) }
 }
 
 fn run_fire_burn(mut all_crawlers: Things<Crawler>, mut all_mechs: Things<Mech>, step: Step) {
-    all_crawlers.each { mut it => fire.burn(mut it.body, mut it.heat, step) }
-    all_mechs.each { mut it => fire.burn(mut it.body, mut it.heat, step) }
+    all_crawlers.run_each { mut it => fire.burn(mut it.body, mut it.heat, step) }
+    all_mechs.run_each { mut it => fire.burn(mut it.body, mut it.heat, step) }
 }
 
 fn run_fire_bounty(mut all_pilots: Things<Pilot>, all_crawlers: Things<Crawler>, step: Step) {
-    all_pilots.each { mut it => fire.bounty(mut it, all_crawlers, step) }
+    all_pilots.run_each { mut it => fire.bounty(mut it, all_crawlers, step) }
 }
 
 fn run_harbour_armour(mut all_plates: Things<Plate>, step: Step) {
-    all_plates.each { mut it => harbour.armour(mut it, step) }
+    all_plates.run_each { mut it => harbour.armour(mut it, step) }
 }
 
 fn run_kaiju_hunt(mut all_kaiju: Things<Kaiju>, mut all_mechs: Things<Mech>, step: Step) {
-    all_kaiju.each { mut it => kaiju.hunt(mut it, mut all_mechs, step) }
+    all_kaiju.run_each { mut it => kaiju.hunt(mut it, mut all_mechs, step) }
 }
 
 fn run_mech_drive(mut all_mechs: Things<Mech>, step: Step) {
-    all_mechs.each { mut it => mech.drive(mut it, step) }
+    all_mechs.run_each { mut it => mech.drive(mut it, step) }
 }
 
 fn run_mech_glow(mut all_mechs: Things<Mech>, step: Step) {
-    all_mechs.each { mut it => mech.glow(mut it, step) }
+    all_mechs.run_each { mut it => mech.glow(mut it, step) }
 }
 
 fn run_mission_enlist(mut the_mission: Mission, all_mechs: Things<Mech>, step: Step) {
