@@ -57,7 +57,12 @@ priv fn gym_open() -> arena.Arena {
     let a = arena.open(.Gym, 1, 11)
     for _ in 0u32..30 { a.step() }
     a.go(0, 4.0, -13.0)
-    for _ in 0u32..60 { a.step() }
+    // It is a way from where the game lets them in.
+    for _ in 0u32..300 {
+        a.step()
+        let at = a.look(0).at
+        if std.f32.hypot(at.x - 4.0, at.z + 13.0) < 1.5 { break }
+    }
     a.line(GYM_LINE.0, GYM_LINE.1, 0, 0)
     a
 }
@@ -374,8 +379,10 @@ priv fn GymState.sees(mut s: GymState, l: arena.Look, dt: f32) {
                 truth.0 = press.Stands { at: gym_at(x.truth), faces: gym_faces(x.truth_facing) }
             }
             .Kaiju => {
+                // The place has it look at the wall until its first step. Here it waits for whoever comes in.
+                let way = if std.f32.hypot(x.at.x, x.at.z + 70.0) < 0.5 { Vector3.new(0.0, 0.0, 1.0) } else { x.facing }
                 kaiju = shapes.BeastSeen {
-                    at: gym_at(x.at), faces: gym_turned(kaiju.faces, x.facing, dt), health: x.full.to_f32()
+                    at: gym_at(x.at), faces: gym_turned(kaiju.faces, way, dt), health: x.full.to_f32()
                     temper: match x.state { 0 => .Walking, 1 => .Roaring, 2 => .Charging, 3 => .Stunned, _ => .Dead }
                     since: x.age.to_f32(), stomped: x.stomped.to_f32() - GYM_FALLS
                 }
