@@ -91,14 +91,14 @@ priv fn GymState.opens(mut s: GymState) { s.a = gym_open(); s.fresh = true; s.ov
 /// Gets into the mech that stands near by.
 priv fn gym_board(mut a: arena.Arena) { for x in a.look(0).shapes { if x.sort is .Mech && x.with == 0 { let _ = a.use(0, x.id) } } }
 
-/// The visitor is back on the page, and the mech on its place.
+/// The visitor is back on the page, and the mech on its place. Escape ends somebody else's fight too.
 pub fn GymState.leave(mut s: GymState, mut cmds: web.Cmds<GymMsg>) {
-    if s.seat != .Drives { return }
+    if s.seat == .Waits { return }
+    if s.seat == .Drives { cmds.focus_sel_no_scroll("#gym .get") }
     s.let_go()
     s.opens()
     s.seat = .Waits; s.rests = 0.0; s.sat = 0.0; s.moved = true; s.words = GymWords { asks: [] }
     cmds.broadcast("gym", "out")
-    cmds.focus_sel_no_scroll("#gym .get")
     s.wake(mut cmds)
 }
 

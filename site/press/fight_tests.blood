@@ -59,7 +59,7 @@ test "the eye stays in the hall and never loses the kaiju" {
                 let e = f.eye
                 assert e.at.x > -150.0 && e.at.x < 98.0 && e.at.z > -134.0 && e.at.z < 55.0 && e.at.y > 2.0 && e.at.y < 37.0
                 let (ahead, there) = (e.look.sub(e.at).unit(), v3(f.now.kaiju.at.x, 8.0, f.now.kaiju.at.z).sub(e.at).unit())
-                let half = std.f32.atan2(std.f32.tan(e.fov * std.f32.PI / 360.0) * std.f32.max(1.0, wide), 1.0)
+                let half = std.f32.atan2(std.f32.tan(e.fov * std.f32.PI / 360.0) * wide, 1.0)
                 assert ahead.dot(there) > std.f32.sin_cos(half + 0.1).1
             }
         }

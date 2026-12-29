@@ -126,9 +126,7 @@ priv const APART: f32 = 12.5
 /// The next picture, `dt` seconds after the last.
 pub fn Fight.see(mut f: Fight, said: FightSeen, dt: f32) {
     f.clock += dt
-    let (mech, kaiju) = (f.now.mech, f.now.kaiju)
-    let jumps = far_apart(mech.at, said.mech.at) || far_apart(kaiju.at, said.kaiju.at)
-    let new = f.said.is_empty() || jumps || said.kaiju.health > kaiju.health
+    let new = f.said.is_empty() || is_new(f.said[f.said.len() - 1].1, said)
     if new { f.begins(said) }
     f.said.push((f.clock, said))
     let step = f.goes(dt)
@@ -141,6 +139,10 @@ pub fn Fight.see(mut f: Fight, said: FightSeen, dt: f32) {
     if step > 0.0 { f.notices(last, step) }
     f.fly(step)
     f.follows(step, new)
+}
+/// Whether that is another fight: nobody is somewhere else at once, and no kaiju gets better.
+priv fn is_new(last: FightSeen, said: FightSeen) -> bool {
+    far_apart(last.mech.at, said.mech.at) || far_apart(last.kaiju.at, said.kaiju.at) || said.kaiju.health > last.kaiju.health
 }
 priv fn far_apart(a: shapes.At, b: shapes.At) -> bool { v3_of(a).sub(v3_of(b)).length() > 20.0 }
 
@@ -292,20 +294,22 @@ priv fn Fight.put_walker(f: Fight, mut p: Print, at: Stands) {
         p.put(arm, pose.with(hinged(v3(0.0, 3.7, 0.0), Turn.nod(-step * side))))
     }
 }
-/// What is in the way of somebody who looks from `from` at the two or between them, or stands right before them: a column, a mast, a board.
-/// Walls and roof are too large for that, and lines on the floor too low.
+/// What is in the way of somebody who looks from `from` at the two or between them, or stands right before them: a column, a board, a tank.
+/// Of what is long only that counts which is thick: not the rails and beams, nor the walls.
 priv fn in_the_way(b: Block, from: V3, m: V3, k: V3) -> bool {
-    if b.at.y < 0.4 || b.size.x > 14.0 || b.size.z > 14.0 { return false }
+    let long = b.size.x > 14.0 || b.size.z > 14.0
+    if b.at.y < 0.4 || long && (b.size.y < 2.0 || b.size.y > 12.0) { return false }
     let here = v3(b.at.x - from.x, 0.0, b.at.z - from.z)
-    if here.length() < 14.0 { return true }
+    if !long && here.length() < 14.0 { return true }
     if b.at.y < 1.5 { return false }
     for i in 0u32..4 {
         let to = m.add(k.sub(m).mul(i.to_f32() / 3.0))
         let way = v3(to.x - from.x, 0.0, to.z - from.z)
         let t = std.f32.clamp(here.dot(way) / std.f32.max(way.dot(way), 1.0), 0.0, 0.9)
         // What hangs higher than the look at their heads hides nothing.
-        let hangs = b.at.y - b.size.y * 0.5 > std.f32.lerp(from.y, 20.0, t)
-        if !hangs && here.sub(way.mul(t)).length() < 4.0 + 0.4 * std.f32.max(b.size.x, b.size.z) { return true }
+        if b.at.y - b.size.y * 0.5 > std.f32.lerp(from.y, 20.0, t) { continue }
+        let (x, z) = (std.f32.abs(here.x - way.x * t) - b.size.x * 0.5, std.f32.abs(here.z - way.z * t) - b.size.z * 0.5)
+        if std.f32.hypot(std.f32.max(0.0, x), std.f32.max(0.0, z)) < 4.0 { return true }
     }
     false
 }

@@ -227,6 +227,7 @@ pub fn gym_notify(mut s: GymState, kind: u32, req_id: u32, payload: str, mut cmd
             false
         }
         .WindowKey(_, k) => {
+            if s.seat == .Film && k.code == "Escape" { s.leave(mut cmds); return true }
             if !s.wants_in(k) { return false }
             s.gets_in(mut cmds)
             let _ = s.key(k, true, mut cmds)

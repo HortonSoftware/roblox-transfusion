@@ -38,9 +38,12 @@ fn Fight.follows(mut f: Fight, dt: f32, new: bool) {
     let quick = if f.now.seat == .Film { 1.6 } else { 5.0 } + 6.0 * std.f32.min(f.sat * 0.6, 1.0)
     let part = if new || cuts { 1.0 } else { 1.0 - std.f32.exp(-quick * dt) }
     let at = shoved(e.at.add(wants.at.sub(e.at).mul(part)), f.now.kaiju)
-    // Nor does it stand in the mech.
+    // Nor does it stand in the mech, unless it is over it, and none of this drives it through a wall.
     let off = v3(at.x - m.x, 0.0, at.z - m.z)
-    if f.now.foot.is_none() && off.length() < 15.0 { at = at.add(off.unit().mul(15.0 - off.length())) }
+    let least = 15.0 - std.f32.max(0.0, at.y - 12.0)
+    if f.now.foot.is_none() && off.length() < least { at = at.add(off.unit().mul(least - off.length())) }
+    let safe = inside(at)
+    at = v3(safe.x, at.y + std.f32.clamp(safe.y - at.y, 0.0, 40.0 * dt), safe.z)
     // It looks at the two from where it is, not from where it wants to be.
     let ahead = std.f32.hypot(wants.look.x - wants.at.x, wants.look.z - wants.at.z)
     let look = if f.now.seat == .Waits { wants.look } else { between(at, m, k, f.sees(wants.fov), ahead, wants.look.y) }
@@ -56,14 +59,17 @@ priv fn turned_to(from: Eye, at: V3, look: V3, part: f32) -> V3 {
     let (sin, cos) = std.f32.sin_cos(turned_part(std.f32.atan2(-a.x, -a.z), std.f32.atan2(-b.x, -b.z), part))
     v3(at.x - sin * far, std.f32.lerp(from.look.y, look.y, part), at.z - cos * far)
 }
-/// The beast does not run through the eye. It shoves it aside, and thunders by.
+/// The beast does not run through the eye. It shoves it aside, and thunders by; to its other side where a wall is.
 priv fn shoved(at: V3, k: shapes.BeastSeen) -> V3 {
     let (sin, cos) = std.f32.sin_cos(k.faces)
     let (x, z) = (at.x - k.at.x, at.z - k.at.z)
     let (along, beside) = (-x * sin - z * cos, x * cos - z * sin)
     let least = 18.0 * (1.0 - along * along / 729.0)
-    let more = std.f32.max(0.0, least - std.f32.abs(beside)) * (if beside < 0.0 { -1.0 } else { 1.0 })
-    at.add(v3(cos * more, 0.0, -sin * more))
+    if std.f32.abs(beside) >= least { return at }
+    let side: f32 = if beside < 0.0 { -1.0 } else { 1.0 }
+    let (here, there) = (side * least - beside, 0.0 - side * least - beside)
+    let to = at.add(v3(cos * here, 0.0, -sin * here))
+    if inside(to).sub(to).length() < 0.1 { to } else { at.add(v3(cos * there, 0.0, -sin * there)) }
 }
 priv fn near_to_it(from: f32, to: f32, quick: f32, dt: f32) -> f32 { from + (to - from) * (1.0 - std.f32.exp(-quick * dt)) }
 
