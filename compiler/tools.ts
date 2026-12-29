@@ -20,8 +20,8 @@ export const luau_analyze = `${tools}/luau-0.751/luau-analyze.exe`
 
 // Blood 0.0.25 and Luau 0.751 as they were released, and Blood's own sources of the same version.
 const RELEASED = {
-  "blood-0.0.25": { beside: "blood", url: "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip", sha: "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914", has: "bin/blood.exe" },
-  "luau-0.751": { beside: "luau", url: "https://github.com/luau-lang/luau/releases/download/0.751/luau-windows.zip", sha: "07381c4c45006cbf4e26082729163ad89a7dea41430430c5dbb1322ab99e1752", has: "luau.exe" },
+  "blood-0.0.25": { url: "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip", sha: "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914", has: "bin/blood.exe" },
+  "luau-0.751": { url: "https://github.com/luau-lang/luau/releases/download/0.751/luau-windows.zip", sha: "07381c4c45006cbf4e26082729163ad89a7dea41430430c5dbb1322ab99e1752", has: "luau.exe" },
 }
 const BLOOD_SOURCES = "427981f4d5a53da52eaa1f70b75170bd23c2de46" // tag v0.0.25
 const PARTS = ["std", "compiler", "pkg/core", "pkg/binfmt", "pkg/diff", "pkg/verify"]
@@ -65,16 +65,15 @@ const unpack = async (url: string, sha: string | undefined, to: string, ...only:
   if (r.code !== 0) throw new Stop(`cannot unpack ${url}: ${r.text.slice(0, 500)}`)
 }
 
-/** Blood and Luau themselves, once for this computer: from the research folder next to this repo if they are there, else as released. */
+/** Blood and Luau themselves, as they were released, once for this computer. */
 export const need_tools = async () => {
   if (process.platform !== "win32") throw new Stop("this runs on Windows only so far: Blood and Luau are fetched for Windows, and the compiler is built for it")
   for (const [name, r] of Object.entries(RELEASED)) {
     if (existsSync(`${tools}/${name}/${r.has}`)) continue
-    const beside = `${repo}/../roblox-blood-research/tools/${r.beside}`, making = `${tools}/${name}.${process.pid}.new`
+    const making = `${tools}/${name}.${process.pid}.new`
     rmSync(making, { recursive: true, force: true })
     mkdirSync(tools, { recursive: true })
-    if (existsSync(`${beside}/${r.has}`)) cpSync(beside, making, { recursive: true })
-    else await unpack(r.url, r.sha, making)
+    await unpack(r.url, r.sha, making)
     // A release may hold everything in one folder of its own.
     const inside = existsSync(`${making}/${r.has}`) ? making : `${making}/${readdirSync(making)[0]}`
     if (!existsSync(`${inside}/${r.has}`)) throw new Stop(`${name} has no ${r.has}`)

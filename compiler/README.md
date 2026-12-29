@@ -84,7 +84,7 @@ On the computer: bun, and for a build also zig 0.17 and Microsoft's C++ build to
 
 | Where | What | From |
 |---|---|---|
-| `~/.cache/roblox-blood/tools` | Blood 0.0.25 and Luau 0.751, as released | `../roblox-blood-research/tools` if that is there, else GitHub |
+| `~/.cache/roblox-blood/tools` | Blood 0.0.25 and Luau 0.751, as released | GitHub |
 | `~/.cache/roblox-blood/compiler` | the last three finished builds | `build.ts` |
 | `.cache/ws` in this repo | Blood's own compiler, library and packages, for the join. They must be of the same version as `blood.exe`: the commit of tag v0.0.25 (427981f) | GitHub |
 | the rest of `.cache` | what is made on the way. All of it can be thrown away | |
