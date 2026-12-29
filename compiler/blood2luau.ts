@@ -41,7 +41,7 @@ mkdirSync(`${cache}/making`, { recursive: true })
 const making = mkdtempSync(`${cache}/making/p`).replace(/\\/g, "/"), tree = `${making}/program.tree`, db = `${cache}/front`
 process.on("exit", () => { try { rmSync(making, { recursive: true, force: true }) } catch {} })
 mkdirSync(db, { recursive: true })
-const env = blood_env(), where = (path: string) => existsSync(`${project}/${path}`) ? `${given.replace(/\\/g, "/").replace(/\/$/, "")}/${path}` : path
+const env = blood_env()
 
 // Blood checks the project, and the join writes down what the roots reach.
 const joined = await run([`${tools}/front.exe`, win(project), win(db), win(std_store), win(blood), win(`${tools}/kept.txt`), win(tree), ...roots], project, env)
@@ -52,13 +52,13 @@ const printed = await run([`${tools}/print.exe`, win(tree), win(making), ...pass
 if (printed.code !== 0) stop(2, `print.exe stopped with exit code ${printed.code}: ${printed.text.slice(0, 2000)}`)
 copyFileSync(`${tools}/rt.luau`, `${making}/rt.luau`)
 
-// What could not be printed, each at its line, with what to write instead.
+// What could not be printed, each at its line, with what to write instead. Paths are those that Blood itself says: from the project on.
 const gaps: string[] = [], seen = new Set<string>()
 for (const line of printed.text.split("\n")) {
   // Whoever uses a constant that is not printed stops with it: what counts is why the constant is not.
   const l = line.replace(/^not printed: (?:.*? \([^()]*:\d+\): a constant that is not printed: )+/, "not printed: "), m = /^not printed: (.*?) \(([^()]*):(\d+)\): (.*?)(?: \[asked for by (.*?) \(([^()]*):(\d+)\)\])?$/.exec(l)
   if (!m) { if (l.startsWith("not printed: ")) gaps.push(l); continue }
-  const [, name, path, at_line, why, by, by_path, by_line] = m, at = by ? `${where(by_path)}:${by_line}` : `${where(path)}:${at_line}`, says = `${at}: ${by ? `${name}, which ${by} asks for, cannot be printed` : `${name} cannot be printed`}: ${why}`
+  const [, name, path, at_line, why, by, by_path, by_line] = m, at = by ? `${by_path}:${by_line}` : `${path}:${at_line}`, says = `${at}: ${by ? `${name}, which ${by} asks for, cannot be printed` : `${name} cannot be printed`}: ${why}`
   if (seen.has(says)) continue
   seen.add(says)
   gaps.push(`${says}\n    Instead: ${instead(why, by ? name : "")}.`)
