@@ -1,0 +1,125 @@
+//! What the mech promises, whatever the game does with it. How it looks is for the eye: `blood run -- scout-walk` in site/press/shots.
+namespace shapes
+
+/// Where the limbs are in the world, as whoever draws them works it out: the turn of each and the place of its hinge.
+priv fn scout_where(limbs: [Limb], bends: [Bend], seen: ScoutSeen) -> Vec<(Turned, At)> {
+    let out: Vec<(Turned, At)> = []
+    let names: Vec<str> = [l.name.clone() for l in limbs]
+    for i in 0..limbs.len() {
+        let on = scout_index(names, limbs[i].on)
+        let (turn, place, hinge) = if i == 0 { (turned_by(seen.faces), seen.at, At {}) } else { (out[on].0, out[on].1, limbs[on].hinge) }
+        out.push((turn.with(Turned.of_bend(bends[i])), place.add(turn.of(limbs[i].hinge.add(bends[i].shift).sub(hinge)))))
+    }
+    out
+}
+/// The lowest corner of a limb, over the floor.
+priv fn scout_lowest(l: Limb, now: (Turned, At)) -> f32 {
+    let low = 1000.0f32
+    for p in l.pieces {
+        let t = p.turn.mul(1.0 / DEGREE)
+        let turn = now.0.with(Turned.of_bend(Bend { nod: t.x, spin: t.y, lean: t.z }))
+        let middle = now.1.add(now.0.of(p.at.sub(l.hinge)))
+        let reach = std.f32.abs(turn.x.y) * p.size.x + std.f32.abs(turn.y.y) * p.size.y + std.f32.abs(turn.z.y) * p.size.z
+        low = std.f32.min(low, middle.y - reach / 2.0)
+    }
+    low
+}
+/// Four seconds of a hard fight, by the way it goes: a run, a stop, a turn on the spot, blows, a boost.
+priv fn scout_fight(t: f32, way: At, turning: f32) -> ScoutSeen {
+    let gone = 24.0 * std.f32.clamp(t - 0.3, 0.0, 1.2) + 90.0 * std.f32.clamp(t - 2.2, 0.0, 0.3) + 24.0 * std.f32.max(0.0, t - 2.5)
+    let n = std.f32.max(0.0, std.f32.floor((t - 1.4) / 0.4))
+    ScoutSeen {
+        at: way.mul(gone).add(at(3.0, 0.0, 40.0)), faces: turning * t, manned: t > 0.1, health: 1.0 - 0.2 * t, boosted: if t < 2.2 { 1000.0 } else { t - 2.2 }
+        swung: if t < 1.4 { 1000.0 } else { t - 1.4 - n * 0.4 }, swing: n.to_u32(), hurt: if t < 1.8 { 1000.0 } else { t - 1.8 }, prey: .Some(at(0.0, 0.0, 0.0))
+    }
+}
+
+test "scout: the moves know the order of the limbs" {
+    let names: Vec<str> = [l.name.clone() for l in scout()]
+    let m = ScoutMoves.new()
+    m.see(ScoutSeen {}, 0.016)
+    assert names[SCOUT_FEET[0]] == "LeftFoot" && names[SCOUT_FEET[1]] == "RightFoot" && m.bends().len() == names.len()
+}
+
+test "scout: no foot slides while it carries or goes under the floor, and every bend is a number" {
+    let limbs = scout()
+    let ways: [(At, f32, f32); 5] = [(at(0.0, 0.0, -1.0), 0.0, 0.016_7), (at(1.0, 0.0, 0.0), 0.0, 0.016_7), (at(-0.6, 0.0, 0.8), 0.9, 0.033), (at(0.0, 0.0, 1.0), -2.0, 0.007), (at(0.3, 0.0, -0.3), 3.0, 0.05)]
+    for (way, turning, dt) in ways {
+        let m = ScoutMoves.new()
+        let last: [At; 2] = [At {}, At {}]
+        let stood = [false, false]
+        let (steps, slid, low, odd) = (0u32, 0.0f32, 0.0f32, 0u32)
+        let t = 0.0f32
+        while t < 4.0 {
+            let seen = scout_fight(t, way, turning)
+            m.see(seen, dt)
+            let bends = m.bends()
+            for b in bends { if !(std.f32.abs(b.nod) + std.f32.abs(b.spin) + std.f32.abs(b.lean) + b.shift.length() < 60.0) { odd += 1 } }
+            let now = scout_where(limbs, bends, seen)
+            for side in 0u64..2 {
+                let i = SCOUT_FEET[side]
+                low = std.f32.min(low, std.f32.min(scout_lowest(limbs[i], now[i]), scout_lowest(limbs[i + 1], now[i + 1])))
+                if m.feet[side].up { if stood[side] { steps += 1 } }
+                else if stood[side] { slid = std.f32.max(slid, now[i + 1].1.sub(last[side]).length()) }
+                stood[side] = !m.feet[side].up
+                last[side] = now[i + 1].1
+            }
+            t += dt
+        }
+        assert odd == 0 && slid < 0.02 && low > -0.03 && steps >= 8
+    }
+}
+
+test "scout: a wreck stays on its knee, and nothing of it is under the floor" {
+    let limbs = scout()
+    let m = ScoutMoves.new()
+    for i in 0u32..200 { m.see(ScoutSeen { manned: i < 20, health: if i < 20 { 0.3 } else { 0.0 } }, 0.02) }
+    let before = m.bends()
+    for _ in 0u32..60 { m.see(ScoutSeen { health: 0.0 }, 0.02) }
+    let after = m.bends()
+    let now = scout_where(limbs, after, ScoutSeen {})
+    let moved = 0.0f32
+    let under = ""
+    for i in 0..after.len() {
+        moved = std.f32.max(moved, std.f32.abs(after[i].nod - before[i].nod) + after[i].shift.sub(before[i].shift).length())
+        let low = scout_lowest(limbs[i], now[i])
+        if low < -0.12 { under.push("${limbs[i].name} $low ") }
+    }
+    assert moved < 0.12 && under == ""
+}
+
+test "scout: the same game is the same picture" {
+    let (a, b) = (ScoutMoves.new(), ScoutMoves.new())
+    for i in 0u32..150 {
+        let seen = scout_fight(i.to_f32() * 0.02, at(0.0, 0.0, -1.0), 0.4)
+        a.see(seen, 0.02)
+        b.see(seen, 0.02)
+    }
+    let (x, y) = (a.bends(), b.bends())
+    let same = true
+    for i in 0..x.len() { if x[i].nod != y[i].nod || x[i].spin != y[i].spin || x[i].shift != y[i].shift { same = false } }
+    assert same
+}
+
+/// The farthest that a fist comes in the blow `swing`, how high it is there, and the lowest that anything of it comes.
+priv fn scout_reach(swing: u32, name: str) -> (f32, f32, f32) {
+    let limbs = scout()
+    let m = ScoutMoves.new()
+    let i = scout_index([l.name.clone() for l in limbs], name)
+    let (far, high, low) = (0.0f32, 0.0f32, 100.0f32)
+    for k in 0u32..80 {
+        let t = k.to_f32() / 80.0
+        let seen = ScoutSeen { manned: true, swung: if t < 0.1 { 1000.0 } else { t - 0.1 }, swing }
+        m.see(seen, 1.0 / 80.0)
+        let now = scout_where(limbs, m.bends(), seen)[i]
+        if now.1.z < far { far = now.1.z; high = now.1.y }
+        low = std.f32.min(low, scout_lowest(limbs[i], now))
+    }
+    (-far, high, low)
+}
+
+test "scout: a blow reaches out, and the heavy one comes down to the floor and not under it" {
+    let (jab, right, heavy) = (scout_reach(0, "LeftFist"), scout_reach(1, "RightFist"), scout_reach(2, "RightFist"))
+    assert jab.0 > 8.0 && jab.1 > 7.0 && right.0 > 11.0 && right.1 > 6.0
+    assert heavy.0 > 9.0 && std.f32.abs(heavy.2) < 0.25
+}

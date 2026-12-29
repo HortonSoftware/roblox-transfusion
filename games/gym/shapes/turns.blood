@@ -1,0 +1,63 @@
+//! Ways and turns, as numbers: what a body needs to be laid out and to stand on its feet.
+namespace shapes
+
+pub fn At.add(a: At, b: At) -> At { At { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+pub fn At.sub(a: At, b: At) -> At { At { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+pub fn At.mul(a: At, by: f32) -> At { At { x: a.x * by, y: a.y * by, z: a.z * by } }
+pub fn At.dot(a: At, b: At) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+pub fn At.cross(a: At, b: At) -> At { At { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x } }
+pub fn At.length(a: At) -> f32 { std.f32.sqrt(a.dot(a)) }
+
+/// A turn, as the ways in which a turned thing's own right, up and back point.
+@derive(Copy) pub struct Turned { pub x: At = At { x: 1.0 }, pub y: At = At { y: 1.0 }, pub z: At = At { z: 1.0 } }
+
+/// The turn of a `Bend`: first over to the side, then nodding, then on the spot.
+pub fn Turned.of_bend(b: Bend) -> Turned {
+    let ((sn, cn), (ss, cs), (sl, cl)) = (std.f32.sin_cos(b.nod), std.f32.sin_cos(b.spin), std.f32.sin_cos(b.lean))
+    Turned {
+        x: at(cs * cl + ss * sn * sl, cn * sl, cs * sn * sl - ss * cl)
+        y: at(ss * sn * cl - cs * sl, cn * cl, ss * sl + cs * sn * cl)
+        z: at(ss * cn, -sn, cs * cn)
+    }
+}
+/// What was at `v` before the turn.
+pub fn Turned.of(t: Turned, v: At) -> At { t.x.mul(v.x).add(t.y.mul(v.y)).add(t.z.mul(v.z)) }
+/// First `b`, then `a`.
+pub fn Turned.with(a: Turned, b: Turned) -> Turned { Turned { x: a.of(b.x), y: a.of(b.y), z: a.of(b.z) } }
+/// The turn back.
+pub fn Turned.back(t: Turned) -> Turned { Turned { x: at(t.x.x, t.y.x, t.z.x), y: at(t.x.y, t.y.y, t.z.y), z: at(t.x.z, t.y.z, t.z.z) } }
+/// The bend that makes this turn.
+pub fn Turned.bend(t: Turned) -> Bend {
+    Bend { nod: std.f32.asin(std.f32.clamp(-t.z.y, -1.0, 1.0)), spin: std.f32.atan2(t.z.x, t.z.z), lean: std.f32.atan2(t.x.y, t.y.y) }
+}
+
+test "a turn and its bend are the same" {
+    let b = Bend { nod: 0.4, spin: -1.1, lean: 0.7 }
+    let c = Turned.of_bend(b).bend()
+    assert std.f32.abs(b.nod - c.nod) + std.f32.abs(b.spin - c.spin) + std.f32.abs(b.lean - c.lean) < 0.000_1
+    let v = at(1.0, 2.0, 3.0)
+    assert Turned.of_bend(b).back().of(Turned.of_bend(b).of(v)).sub(v).length() < 0.000_1
+}
+/// The shortest turn that brings the way `from` onto the way `to`.
+pub fn Turned.between(from: At, to: At) -> Turned {
+    let (a, b) = (from.mul(1.0 / std.f32.max(from.length(), 0.000_1)), to.mul(1.0 / std.f32.max(to.length(), 0.000_1)))
+    let (v, c) = (a.cross(b), a.dot(b))
+    if c < -0.999 { return Turned {} }
+    let k = 1.0 / (1.0 + c)
+    Turned { x: at(c + k * v.x * v.x, k * v.x * v.y + v.z, k * v.x * v.z - v.y), y: at(k * v.x * v.y - v.z, c + k * v.y * v.y, k * v.y * v.z + v.x), z: at(k * v.x * v.z + v.y, k * v.y * v.z - v.x, c + k * v.z * v.z) }
+}
+/// The turn that brings the bone `was`, which hangs down, onto the way `is`, with its right side towards `right`.
+pub fn Turned.bone(was: At, is: At, right: At) -> Turned {
+    let a0 = was.mul(1.0 / was.length())
+    let r0 = at(1.0, 0.0, 0.0).sub(a0.mul(a0.x))
+    let r = r0.mul(1.0 / r0.length())
+    let (c0, a1) = (r.cross(a0), is.mul(1.0 / std.f32.max(is.length(), 0.000_1)))
+    let to = Turned { x: right, y: a1, z: right.cross(a1) }
+    to.with(Turned { x: r, y: a0, z: c0 }.back())
+}
+
+test "the shortest turn from one way to another" {
+    let (a, b) = (at(1.0, 2.0, -0.5), at(-0.3, 1.0, 2.0))
+    let c = Turned.between(a, b).of(a.mul(1.0 / a.length()))
+    assert c.sub(b.mul(1.0 / b.length())).length() < 0.000_1
+}

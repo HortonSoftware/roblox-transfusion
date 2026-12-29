@@ -3,31 +3,31 @@ namespace shots
 
 /// All of them, by the names in `Models.print`. `phone-` in front of a name makes the picture as large as on a phone.
 fn all() -> Vec<str> {
-    [
+    let names: Vec<str> = [
         "mech", "kaiju", "hall", "fight", "above", "door", "shop", "briefing", "part", "blood", "plate", "card"
-        "scout", "scout-front", "scout-side", "scout-back", "beast", "beast-front", "beast-side", "beast-back"
+        "beast", "beast-front", "beast-side", "beast-back"
         "phone-mech", "phone-above", "phone-fight", "all"
     ]
+    for n in scout_names() { names.push(n.clone()) }
+    names
 }
 
 struct Models {
-    gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju, scout: press.Body, beast: press.Body
+    gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju, scout: press.Body, beast: press.Body, sitting: Vec<press.Block>
     crawler: Vec<press.Block>, peg: Vec<press.Block>, plate: Vec<press.Block>, flare: Vec<press.Block>
 }
 fn Models.new() -> Models {
     Models {
-        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), scout: press.Body.new(shapes.scout()), beast: press.Body.new(shapes.beast())
+        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), scout: press.Body.new(shapes.scout()), beast: press.Body.new(shapes.beast()), sitting: sitting()
         crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare()
     }
 }
 
 /// Prints the picture `name` as it is after `t` seconds, while the eye goes around a little.
-fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {
+fn Models.print(mut m: Models, mut p: press.Print, name: str, t: f32) {
     let sway = std.f32.sin(t) * 3.0
-    if name.starts_with("scout") || name.starts_with("beast") {
-        portrait(mut p, if name.starts_with("scout") { m.scout } else { m.beast }, if name.starts_with("scout") { 7.0 } else { 6.0 }, name, sway)
-        return
-    }
+    if name.starts_with("scout") { m.scout_picture(mut p, name, sway); return }
+    if name.starts_with("beast") { portrait(mut p, m.beast, 6.0, name, sway); return }
     match name {
         // The mech from the front.
         "mech" => {

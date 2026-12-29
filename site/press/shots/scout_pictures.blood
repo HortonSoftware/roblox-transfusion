@@ -1,0 +1,161 @@
+//! The mech "Scout" to look at: from all sides, close by, and its movements as strips, eight moments side by side.
+namespace shots
+
+fn scout_names() -> Vec<str> {
+    [
+        "scout", "scout-front", "scout-side", "scout-right", "scout-back", "scout-game", "scout-below", "scout-cockpit", "scout-fist", "scout-claw"
+        "scout-foot", "scout-column", "scout-head", "scout-all", "scout-wreck", "scout-walk", "scout-start", "scout-aside", "scout-left"
+        "scout-right-fist", "scout-heavy", "scout-blows", "scout-boost", "scout-falls", "scout-hurt", "scout-rest"
+        "scout-walk-game", "scout-aside-game", "scout-left-game", "scout-right-fist-game", "scout-heavy-game", "scout-boost-game", "scout-hurt-game"
+    ]
+}
+/// Pictures of eight moments, four over four.
+fn is_strip(name: str) -> bool { name == "scout-all" || name == "scout-wreck" || scout_scene(film_of(name), 0.0).is_some() }
+/// The same movement, as one sees it in the game: from behind.
+priv fn film_of(name: str) -> str { if name == "scout-game" { name.clone() } else { std.text.replace(name, "-game", "") } }
+
+/// Where one looks from in the picture `name`.
+priv fn scout_eye(name: str, sway: f32) -> press.Eye {
+    let (from, to, fov): (press.V3, press.V3, f32) = match name {
+        "scout-front" => (press.v3(sway, 7.0, -31.0), press.v3(0.0, 6.9, 0.0), 32.0)
+        "scout-side" => (press.v3(-32.0, 8.0, sway), press.v3(0.0, 6.9, 0.0), 32.0)
+        "scout-right" => (press.v3(32.0, 8.0, sway), press.v3(0.0, 6.9, 0.0), 32.0)
+        "scout-back" => (press.v3(-14.0 + sway, 12.0, 27.0), press.v3(0.0, 7.0, 0.0), 32.0)
+        "scout-game" => (press.v3(4.0 + sway, 19.0, 30.0), press.v3(0.0, 6.6, -6.0), 34.0)
+        "scout-below" => (press.v3(12.0 + sway, 1.2, -21.0), press.v3(0.0, 7.2, 0.0), 42.0)
+        "scout-cockpit" => (press.v3(-6.0 + sway, 15.0, -15.0), press.v3(-0.6, 10.2, 0.0), 26.0)
+        "scout-fist" => (press.v3(14.0 + sway, 7.0, -15.0), press.v3(4.4, 6.0, -1.5), 28.0)
+        "scout-claw" => (press.v3(-15.0 + sway, 9.0, -13.0), press.v3(-4.4, 7.0, -1.5), 28.0)
+        "scout-foot" => (press.v3(12.0 + sway, 5.0, -15.0), press.v3(1.0, 2.4, 0.0), 26.0)
+        "scout-column" => (press.v3(7.0 + sway, 14.0, 17.0), press.v3(0.0, 9.0, 2.0), 32.0)
+        "scout-head" => (press.v3(-9.0 + sway, 13.0, -10.0), press.v3(-2.4, 12.4, 0.0), 24.0)
+        _ => (press.v3(17.0 + sway, 6.0, -25.0), press.v3(0.0, 6.9, 0.0), 32.0)
+    }
+    press.Eye { at: from, look: to, fov, clear: 70.0, dark: 200.0 }
+}
+
+fn Models.scout_picture(mut m: Models, mut p: press.Print, name: str, sway: f32) {
+    m.scout.bend(press.Pose {}, [])
+    p.begin(scout_eye(name, sway))
+    p.paint(true)
+    p.spot_floor(press.v3(0.0, 0.0, 0.0), 24.0)
+    m.scout.put(mut p)
+    p.put(m.sitting, press.Pose {})
+    p.paint(false)
+}
+
+/// Moment `k` of the strip `name`, from 0 to 7.
+fn Models.moment(mut m: Models, mut p: press.Print, name: str, k: u32) {
+    if scout_scene(film_of(name), 0.0).is_some() { m.scout_moment(mut p, film_of(name), name.ends_with("-game"), k); return }
+    if name == "scout-wreck" {
+        let moves = shapes.ScoutMoves.new()
+        moves.see(shapes.ScoutSeen { health: 0.0 }, 0.02)
+        moves.see(shapes.ScoutSeen { health: 0.0 }, 0.02)
+        m.scout.bend(press.Pose {}, moves.bends())
+    } else { m.scout.bend(press.Pose {}, []) }
+    let views = ["scout", "scout-front", "scout-side", "scout-right", "scout-back", "scout-game", "scout-below", "scout-column"]
+    let eye = scout_eye(views[k.to_u64()], 0.0)
+    p.begin(press.Eye { fov: eye.fov * 1.12, ..eye })
+    p.paint(true)
+    p.spot_floor(press.v3(0.0, 0.0, 0.0), 24.0)
+    m.scout.put(mut p)
+    p.put(m.sitting, press.Pose {})
+    p.paint(false)
+}
+
+/// Somebody who sits in the mech, five studs high if they stood, with the hips at (0, 8.6, 0.4).
+fn sitting() -> Vec<press.Block> {
+    let some: Vec<press.Block> = [
+        press.Block { size: press.v3(1.9, 1.9, 1.0), at: press.v3(0.0, 9.6, 0.45), shade: 0.5 }
+        press.Block { shape: .Ball, size: press.v3(1.35, 1.4, 1.35), at: press.v3(0.0, 11.35, 0.35), shade: 0.7 }
+        press.Block { size: press.v3(1.0, 0.3, 0.3), at: press.v3(0.0, 11.45, -0.25), shade: 0.05 }
+    ]
+    for x in [-0.5f32, 0.5] {
+        some.push(press.Block { size: press.v3(0.85, 0.85, 1.9), at: press.v3(x, 8.55, -0.5), shade: 0.35 })
+        some.push(press.Block { size: press.v3(0.6, 0.6, 1.7), at: press.v3(x * 2.5, 9.7, -0.55), turn: press.Turn.nod(-0.1), shade: 0.45 })
+    }
+    some
+}
+
+/// What a strip shows: its first moment, the seconds from one to the next, and from where one looks at it.
+priv fn scout_when(name: str) -> (f32, f32, press.V3) {
+    match name {
+        "scout-walk" => (1.4, 0.062, press.v3(30.0, 7.0, 0.0)), "scout-start" => (0.95, 0.17, press.v3(30.0, 7.0, 0.0)), "scout-aside" => (1.4, 0.075, press.v3(6.0, 9.0, -30.0))
+        "scout-left" => (0.98, 0.055, press.v3(-26.0, 9.0, -22.0)), "scout-right-fist" => (1.0, 0.065, press.v3(27.0, 9.0, -22.0)), "scout-heavy" => (1.02, 0.085, press.v3(33.0, 9.0, -14.0))
+        "scout-boost" => (0.98, 0.065, press.v3(30.0, 8.0, -6.0)), "scout-falls" => (1.05, 0.17, press.v3(23.0, 9.0, -21.0)), "scout-hurt" => (0.98, 0.05, press.v3(25.0, 9.0, -19.0))
+        "scout-blows" => (1.12, 0.155, press.v3(22.0, 9.0, -27.0))
+        _ => (1.0, 0.9, press.v3(14.0, 9.0, -28.0))
+    }
+}
+/// The mech as the game would have it after `t` seconds of the strip `name`.
+priv fn scout_scene(name: str, t: f32) -> Option<shapes.ScoutSeen> {
+    let since = if t < 1.0 { 1000.0f32 } else { t - 1.0 }
+    let s = shapes.ScoutSeen { manned: true }
+    match name {
+        "scout-walk" => .Some(shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -24.0 * t), ..s })
+        "scout-start" => .Some(shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -24.0 * std.f32.clamp(t - 1.0, 0.0, 0.7)), ..s })
+        "scout-aside" => .Some(shapes.ScoutSeen { at: shapes.at(24.0 * t, 0.0, 0.0), ..s })
+        "scout-left" => .Some(shapes.ScoutSeen { swung: since, swing: 0, ..s })
+        "scout-right-fist" => .Some(shapes.ScoutSeen { swung: since, swing: 1, ..s })
+        "scout-heavy" => .Some(shapes.ScoutSeen { swung: since, swing: 2, ..s })
+        "scout-blows" => .Some(blows(t, s))
+        "scout-boost" => .Some(shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -24.0 * t - 66.0 * std.f32.clamp(t - 1.0, 0.0, 0.3)), boosted: since, ..s })
+        "scout-falls" => .Some(shapes.ScoutSeen { health: if t < 1.0 { 0.2 } else { 0.0 }, manned: t < 1.0, hurt: since, ..s })
+        "scout-hurt" => .Some(shapes.ScoutSeen { health: if t < 1.0 { 1.0 } else { 0.75 }, hurt: since, ..s })
+        "scout-rest" => .Some(shapes.ScoutSeen { manned: t < 5.3, flared: if t < 4.4 { 1000.0 } else { t - 4.4 }, ..s })
+        _ => .None
+    }
+}
+/// Three blows, one after the other as fast as they come in the game, at something that stands before it.
+priv fn blows(t: f32, s: shapes.ScoutSeen) -> shapes.ScoutSeen {
+    if t < 1.0 { return s }
+    let n = std.f32.floor((t - 1.0) / 0.4)
+    shapes.ScoutSeen { swung: t - 1.0 - n * 0.4, swing: n.to_u32(), prey: .Some(shapes.at(0.0, 0.0, -14.0)), ..s }
+}
+/// Lines on the floor, four studs apart, to see whether a foot slides.
+priv const SCOUT_LINES: [f32; 9] = [-16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0, 16.0]
+
+fn Models.scout_moment(mut m: Models, mut p: press.Print, name: str, behind: bool, k: u32) {
+    let (first, each, side) = scout_when(name)
+    let from = if behind { press.v3(4.0, 17.0, 27.0) } else { side }
+    let moves = shapes.ScoutMoves.new()
+    let seen = shapes.ScoutSeen {}
+    let t: f32 = 0.0
+    while t <= first + each * k.to_f32() {
+        seen = scout_scene(name, t) ?? seen
+        moves.see(seen, 1.0 / 60.0)
+        t += 1.0 / 60.0
+    }
+    let pose = press.Pose { at: press.v3(seen.at.x, seen.at.y, seen.at.z), turn: press.Turn.spin(seen.faces) }
+    m.scout.bend(pose, moves.bends())
+    p.begin(press.Eye { at: pose.at.add(from), look: pose.at.add(press.v3(0.0, 6.4, -2.2)), fov: 40.0, clear: 70.0, dark: 200.0 })
+    p.paint(true)
+    let pool: [press.Pool; 1] = [press.Pool { x: pose.at.x, z: pose.at.z, wide: 24.0, light: 0.42 }]
+    // The lines go along with the mech, by whole steps of four.
+    let (x, z) = (std.f32.floor(pose.at.x / 4.0) * 4.0, std.f32.floor(pose.at.z / 4.0) * 4.0)
+    p.floor(pool, [l + x for l in SCOUT_LINES], [l + z for l in SCOUT_LINES])
+    m.scout.put(mut p)
+    p.put(m.sitting, limb_pose(m.scout, "Seat"))
+    p.paint(false)
+}
+/// Where a limb is, for what goes along with it.
+priv fn limb_pose(b: press.Body, name: str) -> press.Pose {
+    let i = b.limb(name)
+    let o = b.spot(i, shapes.At {})
+    press.Pose { at: o, turn: press.Turn { x: b.spot(i, shapes.at(1.0, 0.0, 0.0)).sub(o), y: b.spot(i, shapes.at(0.0, 1.0, 0.0)).sub(o), z: b.spot(i, shapes.at(0.0, 0.0, 1.0)).sub(o) } }
+}
+
+/// The new mech as large as the old one in `bench_mech`, and what its moves cost on their own: a second at a run is sixty pictures.
+pub fn bench_scout(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "scout", 600, 330) }
+pub fn bench_scout_in_the_game(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "scout-game", 600, 330) }
+pub fn bench_scout_moves_for_a_second(mut b: std.perf.Bencher) -> u64 {
+    let n: u64 = 0
+    while b.step() {
+        let moves = shapes.ScoutMoves.new()
+        for i in 0u32..60 {
+            moves.see(scout_scene("scout-walk", i.to_f32() / 60.0) ?? shapes.ScoutSeen {}, 1.0 / 60.0)
+            n += moves.bends().len()
+        }
+    }
+    n
+}
