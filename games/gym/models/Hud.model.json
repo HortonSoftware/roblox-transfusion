@@ -118,9 +118,9 @@
       "name": "Thumb",
       "className": "Frame",
       "properties": {
-        "AnchorPoint": [1.443, 1],
+        "AnchorPoint": [1, 1],
         "Position": [[1, 0], [0.97, 0]],
-        "Size": [[0.7, 0], [1, 0]],
+        "Size": [[1.01, 0], [1, 0]],
         "SizeConstraint": "RelativeYY",
         "BackgroundTransparency": 1
       },
@@ -141,6 +141,7 @@
             "TextColor3": [0.941, 0.933, 0.902],
             "TextScaled": true,
             "TextWrapped": true,
+            "LayoutOrder": 0,
             "SizeConstraint": "RelativeYY"
           },
           "attributes": { "Asks": "Punch" },
@@ -168,7 +169,7 @@
           "name": "Boost",
           "className": "TextButton",
           "properties": {
-            "AnchorPoint": [2.1399999999999997, 1],
+            "AnchorPoint": [1, 1],
             "Position": [[1, 0], [1, 0]],
             "Size": [[0.13, 0], [0.13, 0]],
             "AutoButtonColor": true,
@@ -180,6 +181,7 @@
             "TextColor3": [0.941, 0.933, 0.902],
             "TextScaled": true,
             "TextWrapped": true,
+            "LayoutOrder": -1,
             "SizeConstraint": "RelativeYY"
           },
           "attributes": { "Asks": "Boost" },
@@ -207,7 +209,7 @@
           "name": "Flare",
           "className": "TextButton",
           "properties": {
-            "AnchorPoint": [3.28, 1],
+            "AnchorPoint": [1, 1],
             "Position": [[1, 0], [1, 0]],
             "Size": [[0.13, 0], [0.13, 0]],
             "AutoButtonColor": true,
@@ -219,6 +221,7 @@
             "TextColor3": [0.941, 0.933, 0.902],
             "TextScaled": true,
             "TextWrapped": true,
+            "LayoutOrder": -2,
             "SizeConstraint": "RelativeYY"
           },
           "attributes": { "Asks": "Flare" },
@@ -241,7 +244,19 @@
               }
             }
           ]
-        }
+        },
+        {
+          "name": "Row",
+          "className": "UIListLayout",
+          "properties": {
+            "FillDirection": "Horizontal",
+            "HorizontalAlignment": "Right",
+            "VerticalAlignment": "Bottom",
+            "SortOrder": "LayoutOrder",
+            "Padding": [0.018, 0]
+          }
+        },
+        { "name": "JumpRoom", "className": "UIPadding", "properties": { "PaddingRight": [0.307, 0] } }
       ]
     },
     {
@@ -281,8 +296,8 @@
       "name": "ToBridge",
       "className": "TextButton",
       "properties": {
-        "AnchorPoint": [1.03, 1],
-        "Position": [[0.5, 0], [0.66, 0]],
+        "AnchorPoint": [1, 1],
+        "Position": [[0.495, 0], [0.66, 0]],
         "Size": [[0.17, 0], [0.09, 0]],
         "AutoButtonColor": true,
         "BackgroundColor3": [0.039, 0.063, 0.078],
@@ -314,8 +329,8 @@
       "name": "ToDocks",
       "className": "TextButton",
       "properties": {
-        "AnchorPoint": [-0.03, 1],
-        "Position": [[0.5, 0], [0.66, 0]],
+        "AnchorPoint": [0, 1],
+        "Position": [[0.505, 0], [0.66, 0]],
         "Size": [[0.17, 0], [0.09, 0]],
         "AutoButtonColor": true,
         "BackgroundColor3": [0.039, 0.063, 0.078],

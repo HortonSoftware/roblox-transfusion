@@ -42,7 +42,6 @@ local function wall(kit)
 	for s = -1, 1, 2 do
 		kit:box("WallPost", L.graphite, if s < 0 then -HALF - 0.6 else HALF - 0.4, if s < 0 then -HALF + 0.4 else HALF + 0.6, 0, 15, WALL - 1.3, WALL + 0.5)
 	end
-	kit:letters("Name", "SUPPLY", Ink.white, 15, 3.2, V(0, 12.9, WALL), Z, Y)
 	-- Two pairs of what is for sale: fists on the upper board, coolant on the lower.
 	kit:box("Rack", L.tealWall, 8, 20.4, 1, 12, WALL, WALL + 0.3)
 	for _, y in { 1.6, 6.8 } do

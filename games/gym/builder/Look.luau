@@ -33,7 +33,8 @@ local Look = {
 	screen = { color = rgb(10, 18, 22), material = M.Glass },
 	glass = { color = rgb(120, 158, 176), material = M.Glass, clear = 0.45 },
 	-- what gives light
-	lamp = { color = rgb(255, 205, 142), material = M.Neon, glows = true },
+	-- nearly white: the more colour neon has, the more it glows lime
+	lamp = { color = rgb(255, 224, 196), material = M.Neon, glows = true },
 	ember = { color = rgb(255, 132, 44), material = M.Neon, glows = true },
 	cold = { color = rgb(96, 232, 255), material = M.Neon, glows = true },
 	-- the kaiju
