@@ -1,0 +1,110 @@
+//! The fight, played like a person: blows, the roar, the stomp and its ring.
+namespace play
+
+/// Ada in the mech of the gym, whole, and the kaiju so many studs before her.
+fn facing(mut s: Stage<World>, studs: f64) -> u64 needs { std.test.Asserts } {
+    let p = piloting(mut s, "Ada", "Mech")
+    s.set("Mech", "Health", .Num(100.0))
+    s.set("Kaiju", ":Position", .Spot(s.spot("Mech").add(Vector3.new(0.0, 0.0, 0.0 - studs))))
+    p
+}
+/// Typed into Properties: it begins with this now.
+fn begins(mut s: Stage<World>, kaiju: str, mood: str) needs { std.test.Asserts } {
+    s.set(kaiju, "Mood", .Text(mood.clone())); s.set(kaiju, "MoodSince", .Num(s.now()))
+}
+/// It holds still, for whoever wants to try their blows.
+fn holds_still(mut s: Stage<World>, seconds: f64) needs { std.test.Asserts } {
+    s.set("Kaiju", "Dazed", .Num(seconds)); begins(mut s, "Kaiju", "Stunned")
+}
+/// In how many seconds the ring is at Ada's mech, as her own device knows it.
+fn ring_in(s: Stage<World>, p: u64) -> f64 {
+    let .Some(m) = s.devices[p].place.mechs.first({ m => m.seat.who == s.devices[p].who }) else { return 99.0 }
+    let .Some(k) = s.devices[p].place.kaiju.first({ k => m.ringed.at < k.stomp.stomped.at }) else { return 99.0 }
+    (m.body.at.distance(k.stomp.crater) - k.stomp.radius(Step { now: s.device_now(), hands: Hands {} })) / stomp.RUNS
+}
+
+test "every third blow is worth double, and a pause begins the count anew" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let p = facing(mut s, 4.0)
+    holds_still(mut s, 60.0)
+    let took: Vec<f64> = []
+    for wait in [0.5f64, 0.5, 0.5, 1.5, 0.5, 0.5, 0.5] {
+        let had = s.num("Kaiju", "Health")
+        s.press(p, "Punch"); s.run(wait)
+        took.push(had - s.num("Kaiju", "Health"))
+    }
+    assert took == [10.0, 10.0, 20.0, 10.0, 10.0, 10.0, 20.0]
+}
+
+test "the heavy blow reaches further, and throws the kaiju back a little" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let p = facing(mut s, 16.0)
+    holds_still(mut s, 60.0)
+    for _ in 0..2 { s.press(p, "Punch"); s.run(0.5) }
+    assert s.num("Kaiju", "Health") == 300.0
+    s.press(p, "Punch"); s.run(1.0)
+    let far = s.spot("Kaiju").distance(s.spot("Mech"))
+    assert s.num("Kaiju", "Health") == 280.0 && far > 20.0 && far < 22.0
+    s.run(1.0)
+    assert s.spot("Kaiju").distance(s.spot("Mech")) == far
+}
+
+test "a heavy blow into the roar stuns for two seconds, and one after it does not" {
+    for late in [false, true] {
+        let s = Stage.open<World>(gym(), Net.good(), 1)
+        let p = facing(mut s, 10.0)
+        if late { begins(mut s, "Kaiju", "Roaring"); s.run(0.2) }
+        s.press(p, "Punch"); s.run(0.45)
+        if !late { begins(mut s, "Kaiju", "Roaring") }
+        for _ in 0..2 { s.press(p, "Punch"); s.run(0.45) }
+        assert s.text("Kaiju", "Mood") == if late { "Charging" } else { "Stunned" }
+        s.run(1.3)
+        assert s.num("Mech", "Health") == if late { 75.0 } else { 100.0 }
+        if !late { assert s.text("Kaiju", "Mood") == "Stunned"; s.run(0.6); assert s.text("Kaiju", "Mood") == "Walking" }
+    }
+}
+
+test "it stomps after six blows, or when somebody is close at the end of its walk, and else it roars" {
+    for (studs, blows, soon, later) in [(50.0f64, 6.0f64, 1u32, 1u32), (10.0f64, 5.0f64, 0u32, 1u32), (50.0f64, 5.0f64, 0u32, 0u32)] {
+        let s = Stage.open<World>(gym(), Net.good(), 1)
+        let p = facing(mut s, studs)
+        begins(mut s, "Kaiju", "Walking"); s.set("Kaiju", "Blows", .Num(blows)); s.run(0.3)
+        assert s.heard(p, "Kaiju.Stomped") == soon
+        s.run(2.5)
+        assert s.heard(p, "Kaiju.Stomped") == later && s.text("Kaiju", "Mood") == "Walking"
+        s.run(1.1)
+        assert s.text("Kaiju", "Mood") == "Roaring"
+    }
+}
+
+test "a ring throws back who stands, at once and once, and spares who boosts through, on a bad line too" (seed: u64) {
+    for boosts in [false, true] {
+        let s = Stage.open<World>(gym(), Net.bad(), seed)
+        let p = facing(mut s, 12.0)
+        begins(mut s, "Kaiju", "Walking"); s.set("Kaiju", "Blows", .Num(6.0))
+        let (there, hurts) = (s.spot("Mech"), if boosts { 0u32 } else { 1u32 })
+        // A quarter of a second before it is there, so that a press that has to be sent again still comes in time.
+        assert s.run_until(3.0) { s => ring_in(s, p) < 0.27 }
+        if boosts { assert s.click(p, "Boost") == "" }
+        s.run(0.35)
+        // Her device has thrown her already, and the server does not know of it yet.
+        assert s.heard(p, "Mech.Hurt") == hurts && s.num("Mech", "Health") == 100.0
+        // She flies faster than the ring, so it comes to her a second time.
+        s.run(1.5)
+        assert s.heard(p, "Mech.Hurt") == hurts && s.num("Mech", "Health") == if boosts { 100.0 } else { 80.0 }
+        assert boosts || s.spot("Mech").z > there.z + 25.0
+    }
+}
+
+test "two rings, two mechs, and plates: each ring counts once for each" {
+    let s = Stage.open<World>(harbour_place(), Net.good(), 1)
+    let ada = piloting(mut s, "Ada", "MechA"); let _ = piloting(mut s, "Ben", "MechB")
+    for (name, z) in [("Kaiju", -6.0f64), ("KaijuTwo", 20.0f64)] {
+        s.set(name, "Here", .Flag(true)); s.set(name, ":Position", .Spot(Vector3.new(0.0, 3.0, z)))
+        begins(mut s, name, "Walking"); s.set(name, "Blows", .Num(5.0))
+    }
+    // The sixth blow meets a plate. That is a blow all the same.
+    s.press(ada, "Punch"); s.run(0.3)
+    s.set("KaijuTwo", "Blows", .Num(6.0)); s.run(2.0)
+    assert s.num("Kaiju", "Health") == 300.0 && s.num("MechA", "Health") == 60.0 && s.num("MechB", "Health") == 60.0
+}

@@ -1,0 +1,53 @@
+//! The stomp: a kaiju that has enough rears up and strikes the floor with both fists, and from there a ring runs outward.
+
+/// When it began, and where. The ring is no thing of its own: how far it is follows from these two.
+/// `blows`: how many it got since it last charged or stomped.
+@derive(Cell)
+pub struct Stomp { stomped: Moment, crater: Vector3, blows: u32 }
+/// It stands there, its fists up or down.
+pub fn Stomp.is_on(s: Stomp, step: Step) -> bool { s.stomped.ago(step) < stomp.STANDS }
+/// How many studs from its crater the ring is. Below 0 the fists are still in the air.
+pub fn Stomp.radius(s: Stomp, step: Step) -> f64 { (s.stomped.ago(step) - stomp.STRIKES) * stomp.RUNS }
+/// The ring has come as far as this mech, and has not met it before.
+pub fn Stomp.meets(s: Stomp, m: Mech, step: Step) -> bool {
+    let ring = s.radius(step)
+    ring >= m.body.at.distance(s.crater) && ring <= stomp.FAR && m.ringed.at < s.stomped.at
+}
+
+namespace stomp
+
+/// It has enough after so many blows, or of a mech that is so close when it has walked for so many seconds. It never strikes sooner again.
+const BLOWS: u32 = 6
+const CLOSE: f64 = 18.0
+const PATIENCE: f64 = 2.5
+/// Seconds until the fists meet the floor, and until it goes on.
+const STRIKES: f64 = 0.6
+const STANDS: f64 = 1.1
+/// The ring: studs a second, how many studs it runs, what it takes, and how fast it throws a mech.
+const RUNS: f64 = 45.0
+const FAR: f64 = 45.0
+const HURTS: f64 = 20.0
+const THROWS: f64 = 60.0
+
+/// Out of its walk it strikes when it has enough and stands on its feet. A charge lets it forget the blows.
+pub fn rear(mut k: Kaiju, mechs: Things<Mech>, step: Step) {
+    if k.mood.is(.Charging) || k.mood.is(.Dead) { k.stomp.blows = 0 }
+    if !k.mood.is(.Walking) || k.throw.is_on(step) || k.stomp.stomped.ago(step) < PATIENCE { return }
+    let close = mechs.any { m => m.seat.who.is_some() && m.body.near(k.body.at, CLOSE) }
+    if k.stomp.blows >= BLOWS || (close && k.mood.age(step) > PATIENCE) {
+        k.stomp = Stomp { stomped: Moment { at: step.now }, crater: k.body.at, blows: 0 }
+        k.body.stop()
+    }
+}
+
+/// Where a ring meets a mech it hurts it and throws it back, once. Who boosts is through.
+pub fn ring(mut m: Mech, kaiju: Things<Kaiju>, step: Step) {
+    for k in kaiju.all() {
+        if k.mood.is(.Dead) || !k.stomp.meets(m, step) { continue }
+        m.ringed = k.stomp.stomped
+        if m.boosted.ago(step) < mech.BOOST_FOR { continue }
+        m.hurt.mark(step)
+        m.health = (m.health - HURTS).max(0.0)
+        m.throw.away(k.stomp.crater, m.body.at, THROWS, step)
+    }
+}
