@@ -147,8 +147,8 @@ function Side.enter(side: any, inst: any, tag: string, id: number): any
 end
 --- Its first values. `home`: this is how the builder left it, and how it is put back.
 function Side.came(side: any, row: any)
-	side:stand(row)
 	row.of = if row.kind.at > 0 and row.tag ~= "Player" then model_of(side, row.inst) else 0
+	side:stand(row)
 	side:take(row, true)
 	if side.server then
 		side:settle(row)
@@ -189,7 +189,7 @@ function Side.leave(side: any, inst: any)
 	local row = side.rows[id]
 	side.code.lose(side.world, row.tag, id)
 	table.remove(side.order, table.find(side.order, row) :: number)
-	side.rows[id], side.id_of[inst], side.late[row], side.ahead[row] = nil, nil, nil, nil
+	side.rows[id], side.id_of[inst], side.late[row], side.ahead[row], side.near[row] = nil, nil, nil, nil, nil
 	for _, ear in row.ears do ear:Disconnect() end
 	side:find_prompts()
 end

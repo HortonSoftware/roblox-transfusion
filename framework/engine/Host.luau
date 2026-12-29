@@ -108,6 +108,7 @@ local function bring_in(host: any, player: any, user: number, started: number)
 	end
 end
 function Host.come(host: any, player: any)
+	if Hands.knows(player) then return end
 	Hands.give(player)
 	Hands.find(player)
 	if not host.side.kinds.Player then return end
@@ -170,8 +171,10 @@ function Host.before(host: any, step: any)
 	if not Settings.get("TouchAfterRefusal") then return end
 	local side = host.side
 	for _, hand in step.hands.all do
+		local one = table.clone(hand)
+		one.used = 0
 		for _, name in hand.new do
-			if host.asks[name] and side.code.why(side.world, hand, name, step, side.stopped) ~= "" then host.refused[hand.who.user] = true end
+			if host.asks[name] and side.code.why(side.world, one, name, step, side.stopped) ~= "" then host.refused[hand.who.user] = true end
 		end
 	end
 end
