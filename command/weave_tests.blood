@@ -116,6 +116,8 @@ test "weave: what reads what a player keeps for somebody else is found too" {
         // their own, and a word of the same name that something else has
         let own = "$ask {\n    let day = by.bright\n    if by.worth() > 3 || rich(by, 3) || day.worth() { fail because(\"No\") }\n}\n$worth$rich"
         assert refused(own)? == ""
+        // somebody is still writing it
+        assert refused("fn Person.worth(p: Person) -> u32 { p.kept")?.starts_with("lamp.blood:16: nothing calls `worth`.")
     }
 }
 test "weave: what a beat writes into must live longer than the beat" {

@@ -99,7 +99,7 @@ fn looks_in(t: str, f: Func, kept: Vec<str>, readers: Vec<ReadsKept>) -> Vec<Loo
     let out: Vec<Look> = []
     for field in kept {
         for at in found(t, f, ".$field") {
-            if is_word(t.byte(at + 1 + field.len())) { continue }
+            if word_at(t, at + 1) != field { continue }
             let whose = word_before(t, at)
             out.push(Look { whose: whose.clone(), at, says: "`$whose.$field` is", by_dot: false })
         }
