@@ -18,7 +18,7 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.run("scrollTo(0, document.querySelector('#thing').getBoundingClientRect().top + scrollY)")?
     p.until("document.querySelector('.x-thing .plate canvas').width > 100 && document.querySelector('.x-thing .ring').hasAttribute('transform')")?
     // The ring is open once the wire has arrived; on a phone there is no wire.
-    p.until("document.querySelector('.x-thing .ring').getAttribute('transform').endsWith('scale(1.00)')", 3000)?
+    p.until("document.querySelector('.x-thing .ring').getAttribute('transform').endsWith('scale(1.00)')")?
     p.equal(p.text(".x-thing .name")?, "Mech.HeadLamp.Lamp", "the name beside the first ring")
     p.picture("", "#thing")?
     let high = height(mut p)?
@@ -29,15 +29,15 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     // The keys go round the tabs.
     p.run("document.querySelector('#thing-tab-0').focus()")?
     p.key("ArrowLeft")?
-    p.until("document.querySelector('#thing-tab-3').getAttribute('aria-selected') === 'true'", 2000)?
+    p.until("document.querySelector('#thing-tab-3').getAttribute('aria-selected') === 'true'")?
     if p.kind != .Calm { costs(mut p)? }
 }
-priv fn height(mut p: eyes.Page) -> f64 needs { eyes.Here } fails { eyes.Stop } {
+priv fn height(mut p: eyes.Page) -> u64 needs { eyes.Here } fails { eyes.Stop } {
     p.eval("Math.round(document.querySelector('#thing').getBoundingClientRect().height)")?
 }
 
 /// Every field of a thing: its name beside the ring, and one stamp on it in the struct and one in the function that uses it.
-priv fn fields(mut p: eyes.Page, t: u64, tab: Tab, high: f64) needs { eyes.Here } fails { eyes.Stop } {
+priv fn fields(mut p: eyes.Page, t: u64, tab: Tab, high: u64) needs { eyes.Here } fails { eyes.Stop } {
     if t > 0 { p.click("#thing-tab-$t")? }
     p.until("document.querySelectorAll('.x-thing .fields button').length === ${tab.fields.len()}")?
     eyes.rest(300)
@@ -45,7 +45,7 @@ priv fn fields(mut p: eyes.Page, t: u64, tab: Tab, high: f64) needs { eyes.Here 
     for i in 0..tab.fields.len() {
         let name = "${tab.name}.${tab.fields[i]}"
         p.click("#thing-field-$i")?
-        p.until("document.querySelector('#thing-field-$i').getAttribute('aria-pressed') === 'true'", 2000)?
+        p.until("document.querySelector('#thing-field-$i').getAttribute('aria-pressed') === 'true'")?
         p.says(".x-thing .name", tab.fields[i])?
         let stamped: str = p.eval("[...document.querySelectorAll('.x-thing .fields mark')].map(m => m.closest('button').id).join()")?
         p.equal(stamped, "thing-field-$i", "the stamp in the ${tab.name}")

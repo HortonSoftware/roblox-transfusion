@@ -27,17 +27,17 @@ priv fn commands(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     let before: f64 = p.eval(keys)?
     p.click("#start-tab-1")?
     let clone = "git clone https://github.com/StephenSHorton/roblox-transfusion"
-    p.until("$SHOWN.includes('$clone cd roblox-transfusion blood run -- new harbour')", 2000)?
+    p.until("$SHOWN.includes('$clone cd roblox-transfusion blood run -- new harbour')")?
     p.equal(p.eval<f64>(keys)?, before, "the place of the keys")
     p.click(".x-hero .one-of > :not(.away) .box")?
-    p.until("document.querySelector('.x-hero .one-of > :not(.away) .copied').checkVisibility({ visibilityProperty: true })", 1000)?
+    p.until("document.querySelector('.x-hero .one-of > :not(.away) .copied').checkVisibility({ visibilityProperty: true })")?
     p.equal(p.eval<str>("window.__copied ?? 'nothing'")?, "$clone\ncd roblox-transfusion\nblood run -- new harbour", "what was copied")
     eyes.rest(330)
     p.picture("copied", ".x-hero .start")?
     p.run("document.querySelector('#start-tab-1').focus()")?
     p.key("ArrowLeft")?
-    p.until("$SHOWN.includes('and read its guide.')", 2000)?
-    p.until("!document.querySelector('[data-copied]')", 4000)?
+    p.until("$SHOWN.includes('and read its guide.')")?
+    p.until("!document.querySelector('[data-copied]')")?
 }
 
 /// The bag gives way for as long as it is pressed.
@@ -48,7 +48,7 @@ priv fn gives_way(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     let at = p.spot(BAG, 0.2, 0.55)?
     p.press(at)?
     // The sentence stands there for a second and a half, and a picture may take as long.
-    p.until("document.querySelector('.x-hero').innerText.includes('a pulse runs down the line.')", 1000)?
+    p.until("document.querySelector('.x-hero').innerText.includes('a pulse runs down the line.')")?
     eyes.rest(420)
     let pressed = seen(mut p, 1.0)?
     p.picture("pressed", ".x-hero .bag", 60.0)?
@@ -57,12 +57,12 @@ priv fn gives_way(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
         p.wrong.push("pressed, the bag is $now wide, and at rest $before")
     }
     p.let_go(at)?
-    p.until("$SCALE > 0.97", 3000)?
+    p.until("$SCALE > 0.97")?
     p.run("document.querySelector('$BAG').focus({ preventScroll: true })")?
     p.down(" ")?
-    p.until("$SCALE < 0.92", 2000)?
+    p.until("$SCALE < 0.92")?
     p.up(" ")?
-    p.until("$SCALE > 0.97", 3000)?
+    p.until("$SCALE > 0.97")?
 }
 
 /// It runs empty while one reads, and is full again at the top.
