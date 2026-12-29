@@ -29,7 +29,7 @@ pub fn play(b: checks.Bench, all: bool) -> u64 needs { sys.Here } fails { sys.St
     }
     let printing = [sys.Call { words: ["${b.dir()}/print.exe", sys.win("$out/all.tree"), sys.win("$out/${j.unit}_${j.name}"), "--root", "sample.${j.full()}"], at: out.clone(), env: env.clone() } for j in jobs]
     let printed = sys.run_all(printing, AT_ONCE)?
-    let played = sys.run_all([sys.Call { words: [tools.luau(), "-O2", "run.luau"], at: "$out/${j.unit}_${j.name}", env: [] } for j in jobs], AT_ONCE)?
+    let played = checks.luau_says(["$out/${j.unit}_${j.name}" for j in jobs], AT_ONCE)?
     let outcomes: Vec<Outcome> = []
     for i in 0..jobs.len() { outcomes.push(outcome(jobs[i], printed[i], sys.is_there("$out/${jobs[i].unit}_${jobs[i].name}/${jobs[i].unit}.luau"), played[i])) }
     tell("98 everyday programs", [outcomes[i].how.clone() for i in 0..jobs.len() if !jobs[i].step])

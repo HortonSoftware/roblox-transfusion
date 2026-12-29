@@ -46,6 +46,24 @@ pub fn Bench.job(b: Bench, project: str, out: str, move roots: Vec<str>) -> prin
     printer.Job { project: project.clone(), out: out.clone(), roots, tools: b.other.clone() }
 }
 
+/// 110 seconds, in nanoseconds.
+const LONG_ENOUGH: u64 = 110_000_000_000
+
+/// Plays the run.luau of some folders, `at_once` at most beside each other, and answers what each has said. What a compiler printed wrongly may also run
+/// for ever, so it is stopped when it takes too long; what it has said until then counts.
+pub fn luau_says(folders: Vec<str>, at_once: u64) -> Vec<sys.Ran> needs { std.sys.Process, std.sys.Env } fails { sys.Stop } {
+    let all: Vec<std.sys.Command> = []
+    for at in folders {
+        let cmd = std.sys.command(tools.luau())
+        for w in ["-O2", "run.luau"] { std.sys.arg(mut cmd, w) }
+        std.sys.in_dir(mut cmd, at)
+        std.sys.timeout(mut cmd, LONG_ENOUGH)
+        all.push(cmd)
+    }
+    let done = try { std.sys.run_batch(all, at_once)? } catch { _ => sys.stop<Vec<std.sys.Output>>("cannot start ${tools.luau()}")? }
+    [sys.Ran { ok: o.status is .Code { code: 0 } && !o.timed_out, code: 0, out: "${o.stdout}${o.stderr}".replace("\r", "") } for o in done]
+}
+
 pub fn run(words: [str]) -> u8 needs { sys.Here, std.sys.Clock, std.tasks.Tasks } {
     try { go(words)? } catch {
         sys.Stop { why } => {
