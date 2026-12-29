@@ -1,0 +1,123 @@
+//! Tests play like a person: walk, use, press, click and read, by the names in the place.
+namespace play
+
+/// Somebody who has walked to a mech and sits in it.
+fn piloting(mut s: Stage<World>, name: str, mech: str) -> u64 needs { std.test.Asserts } {
+    let p = s.join(name)
+    s.run(0.5)
+    assert s.walk(p, s.spot(mech).add(Vector3.new(0.0, 0.0, 6.0)))
+    assert s.use(p, mech) == ""
+    s.run(1.0)
+    p
+}
+
+test "the place has all that the code needs" {
+    for wrong in misfits<World>(town()) { std.test.fail_msg(wrong) }
+    for wrong in misfits<World>(gym()) { std.test.fail_msg(wrong) }
+}
+
+test "a mech is taken by one, and says so to the other" {
+    let s = Stage.open<World>(town(), Net.good(), 1)
+    let ada = piloting(mut s, "Ada", "MechA")
+    assert s.num("MechA", "Seat:Occupant") == s.num("Ada", ":UserId")
+    let ben = s.join("Ben"); s.run(0.5)
+    assert s.walk(ben, s.spot("MechA").add(Vector3.new(0.0, 0.0, 6.0)))
+    assert s.use(ben, "MechA") == "Taken"
+    s.press(ada, "jump"); s.run(0.5)
+    assert s.use(ben, "MechA") == ""
+}
+
+test "boost is felt at once, on a bad line too, and the server agrees" (seed: u64) {
+    let s = Stage.open<World>(town(), Net.bad(), seed)
+    let p = piloting(mut s, "Ada", "MechA")
+    assert s.click(p, "Boost") == ""
+    s.run(0.05)
+    assert s.heard(p, "Mech.Boosted") == 1 && s.click(p, "Boost") == "Ready in 3"
+    s.run(1.0)
+    assert s.heard(p, "Mech.Boosted") == 1 && s.get("MechA", "Boosted") == s.get_on(p, "MechA", "Boosted")
+    s.run(2.5)
+    assert s.click(p, "Boost") == ""
+}
+
+test "a door opens, waits for who stands in it, and is locked during the results" {
+    let s = Stage.open<World>(town(), Net.good(), 3)
+    let p = s.join("Ada"); s.run(0.5)
+    assert s.use(p, "Door") == "Too far away"
+    let _ = s.walk(p, Vector3.new(0.0, 3.0, -12.0))
+    assert s.use(p, "Door") == ""
+    s.run(1.0)
+    assert s.text("Door", "Leaf") == "Open" && s.num("Door", "Hinge:TargetAngle") == 90.0
+    let _ = s.walk(p, Vector3.new(0.0, 3.0, -19.0)); s.run(6.0)
+    assert s.text("Door", "Leaf") == "Open"
+    let _ = s.walk(p, Vector3.new(0.0, 3.0, -10.0)); s.run(4.0)
+    assert s.text("Door", "Leaf") == "Closed"
+    s.set("Mission", "Act", .Text("Results")); s.run(0.3)
+    assert s.use(p, "Door") == "Locked until the results are read"
+}
+
+test "the shop says why a button is grey, and a cheat gets nothing" {
+    let s = Stage.open<World>(town(), Net.good(), 4)
+    // Twenty coins of the old game are two hundred credits.
+    s.shelve("Ada", Saved { version: 1, vals: [("Coins", Val.Num(20.0))] })
+    let p = s.join("Ada"); s.run(0.5)
+    s.forge(p, "BuyPower", ""); s.run(0.5)
+    assert s.num("Ada", "Credits") == 200.0
+    let _ = s.walk(p, Vector3.new(-14.0, 3.0, 20.0))
+    assert s.reads(p, "Credits") == "200" && s.click(p, "Power fists") == "Too far from the terminal"
+    // Farther away the shop is not on the screen at all.
+    let _ = s.walk(p, Vector3.new(20.0, 3.0, 20.0))
+    assert s.reads(p, "Credits") == ""
+    let _ = s.walk(p, Vector3.new(-26.0, 3.0, 20.0))
+    assert s.click(p, "Power fists") == ""
+    s.run(0.3)
+    assert s.reads(p, "Credits") == "50"
+    assert s.click(p, "Power fists") == "You have it" && s.click(p, "Coolant") == "You need 30 more"
+    s.leave(p); s.run(1.0)
+    assert s.shelved("Ada", "Credits") == .Num(50.0) && s.shelved("Ada", "Owns") == .Text("Power")
+}
+
+test "the mission, from the radio to the reward" {
+    let s = Stage.open<World>(town(), Net.good(), 1)
+    let p = piloting(mut s, "Ada", "MechA")
+    assert s.reads(p, "Radio") == "Something big is coming down. Stay in your mechs."
+    assert s.run_until(10.0) { s => s.reads(p, "Radio") == "Impact! It is down." }
+    assert s.reads(p, "Kaiju") == "300 / 300"
+    // A person would fight for a while; a tester types a number into Properties.
+    s.set("Kaiju", "Health", .Num(149.0)); s.run(0.5)
+    assert s.reads(p, "Radio") == "It is calling the small ones!" && s.get("Crawler1", "Here") == .Flag(true)
+    s.set("Kaiju", "Health", .Num(0.0)); s.run(0.5)
+    assert s.reads(p, "Result") == "Won" && s.num("Ada", "Credits") == 100.0
+    s.run(8.5)
+    assert s.get("Kaiju", "Here") == .Flag(false) && s.reads(p, "Result") == ""
+}
+
+test "who fought is paid, also when their line dropped and they come back in time" {
+    let s = Stage.open<World>(town(), Net.good(), 1)
+    let _ = piloting(mut s, "Ada", "MechA")
+    let ben = s.join("Ben")
+    assert s.run_until(10.0) { s => s.reads(ben, "Radio") == "Impact! It is down." }
+    s.leave(0); s.run(1.0)
+    let _ = s.join("Ada"); s.run(1.0)
+    s.set("Kaiju", "Health", .Num(149.0)); s.run(0.5); s.set("Kaiju", "Health", .Num(0.0)); s.run(0.5)
+    assert s.num("Ada", "Credits") == 100.0 && s.num("Ben", "Credits") == 0.0
+}
+
+test "who loses the mission reads so, and is paid a quarter" {
+    let s = Stage.open<World>(town(), Net.good(), 1)
+    let p = piloting(mut s, "Ada", "MechA")
+    assert s.run_until(10.0) { s => s.reads(p, "Radio") == "Impact! It is down." }
+    s.set("Kaiju", "Health", .Num(149.0)); s.run(0.5)
+    for m in ["MechA", "MechB", "MechC"] { s.set(m, "Health", .Num(0.0)) }
+    s.run(0.5)
+    assert s.reads(p, "Result") == "Lost" && s.reads(p, "Radio") == "We lost them all." && s.num("Ada", "Credits") == 25.0
+}
+
+test "an exhibit puts back what was left behind" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let p = piloting(mut s, "Ada", "Mech")
+    s.press(p, "punch"); s.run(0.2)
+    s.push(p, Vector3.new(1.0, 0.0, 0.0)); s.run(3.0)
+    assert s.spot("Mech").x > 40.0
+    s.leave(p); s.run(7.0)
+    assert s.spot("Mech") == Vector3.new(0.0, 3.0, -20.0)
+}

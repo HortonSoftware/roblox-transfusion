@@ -1,0 +1,15 @@
+@derive(Thing) @Thing(tag: "Bell") pub struct Bell { body: Body, rang: Moment }
+@derive(Thing) pub struct Tower { chimed: Moment, hours: u32 }
+@derive(Place) pub struct Square { bells: Things<Bell>, gates: Things<Gate>, tower: Tower, tower_at: Placed }
+
+test "a place takes in things and gives them back" {
+    let s = Square.empty()
+    s.load(Rec { tag: "Bell", id: 1, path: "Workspace.Bell", vals: [.Spot(Vector3.new(1.0, 2.0, 3.0))] }, true)
+    s.load(Rec { tag: "Tower", id: 2, path: "Workspace.Tower", vals: [.Unset, .Num(4.0)] }, true)
+    s.own(Who.none())
+    s.bells.each { mut b => b.rang.mark(at(7.0)) }
+    assert s.tower.hours == 4
+    let out: Vec<Rec> = []
+    s.rows(.All, mut out)
+    assert out.len() == 2 && out[0].vals[0] == .Spot(Vector3.new(1.0, 2.0, 3.0)) && out[0].vals[4] == .Num(7.0)
+}

@@ -1,0 +1,74 @@
+priv fn no(field: str, reason: str) -> std.meta.Refused {
+    std.meta.Refused { field: field.clone(), reason: reason.clone() }
+}
+priv fn method(name: str, body: std.meta.Expr) -> std.meta.ImplFn {
+    std.meta.ImplFn { name: name.clone(), overflow: .Default, body }
+}
+priv fn whole(mut b: std.meta.Builder, n: u32) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Lit { lit: .U32 { value: n } })
+}
+
+@budget(max_steps: 4000000)
+pub fn derive_word(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { plan_word(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+priv fn plan_word(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let .Enum { variants, .. } = std.meta.def_info(s, s.target).shape else { fail no("", "a list of names is an enum") }
+    let b = std.meta.builder(s)
+    let me = s.target
+    let word = quote { Word }
+    let first = std.meta.param(mut b, 0)
+    let before = whole(mut b, 0)
+    let index: Vec<std.meta.MatchArm> = []
+    let name = quote { "" }
+    let start = variants[0]
+    if start.fields.len() > 0 { fail no(start.name, "comes first, so it must be a plain name") }
+    let at = std.meta.enum_unit(mut b, me, start.name)
+    // From the last to the first, so that `if i < ..` reads in order.
+    let offsets: Vec<std.meta.Expr> = []
+    for v in variants {
+        offsets.push(before)
+        if v.fields.len() == 0 { before = quote { $before + 1u32 } }
+        else if v.fields.len() == 1 { let inner = v.fields[0].ty; before = quote { $before + $word.count::<$inner>() } }
+        else { fail no(v.name, "carries more than one list; one is the most") }
+    }
+    for i in 0..variants.len() {
+        let v = variants[i]
+        let offset = offsets[i]
+        let label = v.name.clone()
+        let pat = std.meta.variant_bind_pat(mut b, me, v.name, "i_", v.fields)
+        if v.fields.len() == 0 {
+            index.push(std.meta.arm(mut b, pat, offset))
+            let unit = std.meta.enum_unit(mut b, me, v.name)
+            name = quote { if $first == $offset { $label } else { $name } }
+            at = quote { if $first == $offset { $unit } else { $at } }
+        } else {
+            let inner = v.fields[0].ty
+            let held = std.meta.local(mut b, "i_".concat(v.fields[0].name))
+            index.push(std.meta.arm(mut b, pat, quote { $offset + $word.index($held) }))
+            let of = quote { $word.at::<$inner>($first - $offset) }
+            let inits: Vec<std.meta.FieldInit> = [std.meta.FieldInit { name: v.fields[0].name.clone(), value: of }]
+            let made = if std.meta.is_positional(v.fields) {
+                std.meta.positional_variant(mut b, me, v.name, inits)
+            } else {
+                std.meta.push_expr(mut b, .EnumInit { ty: me, type_args: [], variant: v.name.clone(), fields: inits })
+            }
+            name = quote {
+                if $first >= $offset && $first < $offset + $word.count::<$inner>() {
+                    joined($label, $word.name_at::<$inner>($first - $offset))
+                } else {
+                    $name
+                }
+            }
+            at = quote { if $first >= $offset && $first < $offset + $word.count::<$inner>() { $made } else { $at } }
+        }
+    }
+    let title = std.meta.def_info(s, s.target).name.clone()
+    std.meta.emit(b, [
+        method("list", quote { $title })
+        method("count", before)
+        method("index", quote { match $first { ..$index } })
+        method("name_at", name)
+        method("at", at)
+    ])
+}

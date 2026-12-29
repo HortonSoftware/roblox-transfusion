@@ -1,0 +1,254 @@
+/// One thing as plain values: what the engine stores, sends and puts back.
+pub struct Rec { tag: str, id: u64, path: str, vals: Vec<Val>, of: u64 = 0 }
+
+/// What the place needs to know about a kind of thing: its tag, its keys, what those hold when nobody said anything,
+/// the field of the place it stands in, and whether there is at most one.
+pub struct Kind { tag: str, keys: Vec<Key>, blank: Vec<Val>, field: str, one: bool }
+fn kind_of<T: Thing>(field: str, one: bool) -> Kind {
+    let (keys, blank): (Vec<Key>, Vec<Val>) = ([], [])
+    T.keys(mut keys)
+    T.blank().put(mut blank)
+    Kind { tag: T.tag(), keys, blank, field: field.clone(), one }
+}
+
+/// Where a thing stands in the place, how the builder left it, and whether this side simulates it. The framework's own
+/// book: a rule never looks into it.
+pub struct Placed { priv id: u64 = 0, priv path: str = "", priv mine: bool = false, priv home: Vec<Val> = [], priv of: u64 = 0 }
+pub fn Placed.nowhere() -> Placed { Placed {} }
+pub fn Placed.is_mine(p: Placed) -> bool { p.mine }
+
+/// All rows, those this side simulates and that are here, the one at a path, or the one with a number.
+/// Things are numbered from here on, and a player's number is their UserId, which is far below it. So a door never has
+/// the number of a player, however old their account is.
+pub const FIRST_THING: u64 = 1_099_511_627_776
+pub enum Which { All, Mine, At(str), Player(u64) }
+priv fn Which.takes(w: Which, s: Placed, here: bool) -> bool {
+    match w { .All => true, .Mine => s.mine && here, .At(path) => ends_on(s.path, path), .Player(user) => s.id == user }
+}
+/// Whether a path is `name` or ends with `.name`.
+pub fn ends_on(path: str, name: str) -> bool {
+    path == name || (path.len() > name.len() && path[path.len() - name.len() - 1..path.len()] == ".$name")
+}
+
+/// All things of one kind. A rule changes only what this side simulates: on the server all of them,
+/// on a player's device those the engine predicts there. So a rule is written once, and never asks where it runs.
+pub struct Things<T> { priv its: Vec<T>, priv slots: Vec<Placed>, priv next: u64 = 0 }
+
+/// Things for a test of one rule, without a place.
+pub fn Things.from<T: Thing>(move its: Vec<T>) -> Things<T> {
+    Things<T> { slots: [Placed { id: i + 1, path: "", mine: true, home: [] } for i in 0..its.len()], its: move its }
+}
+/// Runs `f` on every one that is here and that this side simulates.
+pub fn Things.each<T: Thing>(mut t: Things<T>, f: |mut T| -> ()) {
+    for i in 0..t.its.len() { if t.slots[i].mine && t.its[i].here() { f(mut t.its[i]) } }
+}
+/// How far from a thing its prompt can be used, whatever a player's device says.
+pub const PROMPT_REACH: f64 = 14.0
+/// Runs `f` on every one whose prompt was used in this step, with the player who used it and does stand there.
+pub fn Things.used<T: Thing>(mut t: Things<T>, hands: Hands, f: |mut T, Who| -> ()) {
+    for one in hands.all {
+        if one.used == 0 { continue }
+        for i in 0..t.its.len() {
+            if t.slots[i].id != one.used || !t.slots[i].mine || !t.its[i].here() { continue }
+            if t.its[i].stands().distance(one.at) <= PROMPT_REACH { f(mut t.its[i], one.who) }
+        }
+    }
+}
+/// The row of a player.
+pub fn Things.of<T>(t: Things<T>, who: Who) -> Option<view T> from { t } {
+    for i in 0..t.its.len() { if t.slots[i].id == who.user { return .Some(t.its[i]) } }
+    .None
+}
+/// Every one the place knows, also those that are not here at the moment.
+pub fn Things.all<T>(t: Things<T>) -> [T] from { t } { t.its }
+/// The first one that is here and fits.
+pub fn Things.first<T: Thing>(t: Things<T>, fits: |T| -> bool) -> Option<view T> from { t } {
+    for it in t.its { if it.here() && fits(it) { return .Some(it) } }
+    .None
+}
+pub fn Things.any<T: Thing>(t: Things<T>, fits: |T| -> bool) -> bool {
+    for it in t.its { if it.here() && fits(it) { return true } }
+    false
+}
+pub fn Things.none<T: Thing>(t: Things<T>, fits: |T| -> bool) -> bool {
+    for it in t.its { if it.here() && fits(it) { return false } }
+    true
+}
+pub fn Things.count<T: Thing>(t: Things<T>, fits: |T| -> bool) -> u32 {
+    let n = 0u32
+    for it in t.its { if it.here() && fits(it) { n += 1 } }
+    n
+}
+/// On how many of them it happened in the step before, also on those that are put away since:
+/// `crawlers.just(step) { c => c.squashed }`.
+pub fn Things.just<T: Thing>(t: Things<T>, step: Step, what: |T| -> Moment) -> u32 {
+    let n = 0u32
+    for it in t.its { if what(it).just(step) { n += 1 } }
+    n
+}
+/// The closest one that is here and fits.
+pub fn Things.nearest<T: Thing>(t: Things<T>, to: Vector3, fits: |T| -> bool) -> Option<view T> from { t } {
+    let best: Option<u64> = .None
+    let least = 1.0e18
+    for i in 0..t.its.len() {
+        if t.its[i].here() && fits(t.its[i]) {
+            let d = t.its[i].stands().distance(to)
+            if d < least { least = d; best = .Some(i) }
+        }
+    }
+    match best { .Some(i) => .Some(t.its[i]), .None => .None }
+}
+/// Brings up to `n` that are not here into the world; `f` says where and how.
+pub fn Things.wake<T: Thing>(mut t: Things<T>, n: u32, f: |mut T| -> ()) {
+    let left = n
+    for i in 0..t.its.len() {
+        if left > 0 && t.slots[i].mine && !t.its[i].here() {
+            let b = t.its[i].body()
+            b.here = true
+            t.its[i].set_body(b)
+            f(mut t.its[i])
+            left -= 1
+        }
+    }
+}
+/// Puts all of them back as the builder left them.
+pub fn Things.home<T: Thing>(mut t: Things<T>) { t.home_in("") }
+/// Puts those back that stand inside this instance.
+fn Things.home_in<T: Thing>(mut t: Things<T>, spot: str) {
+    for i in 0..t.its.len() { if t.slots[i].mine && is_inside(t.slots[i].path, spot) { t.its[i] = as_it_came<T>(t.slots[i]) } }
+}
+priv fn is_inside(path: str, spot: str) -> bool { spot == "" || path.starts_with("$spot.") }
+priv fn as_it_came<T: Thing>(s: Placed) -> T {
+    let from = Reader { vals: [v.clone() for v in s.home], mine: true, id: s.id, of: s.of }
+    T.take(mut from, T.blank())
+}
+
+/// What the framework does with a table of the place. Rules never call these.
+pub trait Part {
+    fn empty() -> Self;
+    fn tag() -> str;
+    fn kind(field: str) -> Kind;
+    /// Takes in a thing, or new values of one it knows. `home`: this is how the builder left it.
+    fn load(mut p: Self, rec: Rec, home: bool);
+    fn lose(mut p: Self, id: u64);
+    fn rows(p: Self, which: Which, mut out: Vec<Rec>);
+    /// Says which rows this side simulates: all, or what `me` sits in.
+    fn own(mut p: Self, me: Who);
+    fn bodies(p: Self, mut out: Vec<Moving>);
+    /// The same bodies in the same order, after the engine moved them.
+    fn moved(mut p: Self, to: Vec<Moving>, mut at: u64);
+    /// Puts back what stands inside this instance.
+    fn homes(mut p: Self, spot: str);
+    /// The players who are here, when it is their table.
+    fn people(p: Self, mut out: Vec<Who>);
+}
+/// A body on its way: the engine moves it, and says who still sits in it.
+pub struct Moving { id: u64, mine: bool, riders: Vec<Who>, body: Body }
+priv fn all_in<T: Thing>(it: T) -> Vec<Who> { let out: Vec<Who> = []; it.riders(mut out); out }
+/// Whether this player sits in it, wherever.
+pub fn sits_in<T: Thing>(it: T, who: Who) -> bool { all_in(it).contains(who) }
+
+impl<T: Thing> Part for Things<T> {
+    fn empty() -> Self { Things<T> { its: [], slots: [] } }
+    fn tag() -> str { T.tag() }
+    fn kind(field: str) -> Kind { kind_of<T>(field, false) }
+    fn load(mut p: Self, rec: Rec, home: bool) {
+        // They mostly come in the order they stand in, so it looks first behind the last one it found.
+        let n = p.its.len()
+        for step in 0..n {
+            let i = (p.next + step) % n
+            if p.slots[i].id == rec.id {
+                let from = Reader { vals: [v.clone() for v in rec.vals], mine: p.slots[i].mine, id: rec.id, of: rec.of }
+                p.its[i] = T.take(mut from, p.its[i]); p.next = i + 1
+                return
+            }
+        }
+        let from = Reader { vals: [v.clone() for v in rec.vals], id: rec.id, of: rec.of }
+        p.its.push(T.take(mut from, T.blank()))
+        let kept: Vec<Val> = if home { [v.clone() for v in rec.vals] } else { [] }
+        p.slots.push(Placed { id: rec.id, path: rec.path.clone(), mine: false, home: kept, of: rec.of })
+    }
+    fn lose(mut p: Self, id: u64) {
+        for i in 0..p.its.len() {
+            if p.slots[i].id == id { let _ = try p.its.remove(i); let _ = try p.slots.remove(i); return }
+        }
+    }
+    fn rows(p: Self, which: Which, mut out: Vec<Rec>) {
+        for i in 0..p.its.len() {
+            if which.takes(p.slots[i], p.its[i].here()) {
+                let vals: Vec<Val> = []
+                p.its[i].put(mut vals)
+                out.push(Rec { tag: T.tag(), id: p.slots[i].id, path: p.slots[i].path.clone(), vals, of: p.slots[i].of })
+            }
+        }
+    }
+    fn own(mut p: Self, me: Who) {
+        let people = T.tag() == "Player"
+        for i in 0..p.its.len() {
+            p.slots[i].mine = me.is_none() || p.its[i].rider() == me || (people && p.slots[i].id == me.user)
+        }
+    }
+    fn bodies(p: Self, mut out: Vec<Moving>) {
+        for i in 0..p.its.len() {
+            if p.its[i].here() {
+                let (id, mine) = (p.slots[i].id, p.slots[i].mine)
+                out.push(Moving { id, mine, riders: all_in(p.its[i]), body: p.its[i].body() })
+            }
+        }
+    }
+    fn moved(mut p: Self, to: Vec<Moving>, mut at: u64) {
+        for i in 0..p.its.len() {
+            if !p.its[i].here() { continue }
+            p.its[i].set_body(to[at].body)
+            for who in all_in(p.its[i]) { if !to[at].riders.contains(who) { p.its[i].let_go(who) } }
+            at += 1
+        }
+    }
+    fn homes(mut p: Self, spot: str) { p.home_in(spot) }
+    fn people(p: Self, mut out: Vec<Who>) { if T.tag() == "Player" { for s in p.slots { out.push(who_from(s.id)) } } }
+}
+
+// A thing of which a place has one stands in it by itself, `mission: Mission`, and `mission_at` beside it is its page in
+// the framework's book. Without an instance it is a blank one.
+pub fn one_kind<T: Thing>(field: str) -> Kind { kind_of<T>(field, true) }
+pub fn one_load<T: Thing>(mut it: T, mut at: Placed, rec: Rec, home: bool) {
+    if rec.tag != T.tag() { return }
+    at.id = rec.id; at.path = rec.path.clone()
+    if home { at.home = [v.clone() for v in rec.vals] }
+    let from = Reader { vals: [v.clone() for v in rec.vals], mine: at.mine }
+    it = T.take(mut from, it)
+}
+pub fn one_lost<T: Thing>(mut it: T, mut at: Placed, tag: str, id: u64) { if tag == T.tag() && at.id == id { at.id = 0; it = T.blank() } }
+pub fn one_row<T: Thing>(it: T, at: Placed, which: Which, mut out: Vec<Rec>) {
+    if at.id == 0 || !which.takes(at, true) { return }
+    let vals: Vec<Val> = []
+    it.put(mut vals)
+    out.push(Rec { tag: T.tag(), id: at.id, path: at.path.clone(), vals })
+}
+/// Only the server simulates it.
+pub fn one_own(mut at: Placed, me: Who) { at.mine = me.is_none() && at.id != 0 }
+pub fn one_home<T: Thing>(mut it: T, at: Placed, spot: str) { if at.mine && is_inside(at.path, spot) { it = as_it_came<T>(at) } }
+pub fn Rec.same(r: Rec) -> Rec {
+    Rec { tag: r.tag.clone(), id: r.id, path: r.path.clone(), vals: [v.clone() for v in r.vals], of: r.of }
+}
+/// Equal as the engine compares: values exactly, places to a tenth of a stud.
+pub fn Rec.equals(a: Rec, b: Rec) -> bool {
+    if a.vals.len() != b.vals.len() { return false }
+    for i in 0..a.vals.len() {
+        match (a.vals[i], b.vals[i]) {
+            (.Spot(p), .Spot(q)) => if p.distance(q) > 0.1 { return false }
+            (p, q) => if p != q { return false }
+        }
+    }
+    true
+}
+/// A thing with nothing filled in but its defaults.
+pub fn blank<T: Thing>() -> T { T.blank() }
+/// A thing from its plain values, and things as the instances a procedural model makes.
+pub fn thing_of<T: Thing>(r: Rec) -> T {
+    let from = Reader { vals: [v.clone() for v in r.vals] }
+    T.take(mut from, T.blank())
+}
+pub fn grown<T: Thing>(things: Vec<T>, mut out: Vec<Rec>) {
+    for t in things { let vals: Vec<Val> = []; t.put(mut vals); out.push(Rec { tag: T.tag(), id: 0, path: "", vals }) }
+}

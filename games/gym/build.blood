@@ -1,0 +1,224 @@
+// Written by the build from the heads of the functions. Do not edit.
+
+/// Everything a player can ask for. A key, a prompt or a button in the place asks by this name.
+@derive(Copy, Word)
+pub enum Ask {
+    /// Open.
+    Open
+    /// A flare, once in half a minute; leaving and coming back does not shorten it.
+    Flare
+    /// Get in.
+    Board
+    /// A short dash, every three seconds; every two with Coolant.
+    Boost
+    /// A swing. The pilot sees it at once; only the server has the kaiju to hurt.
+    Punch
+    /// Buys it with the credits of whoever asks.
+    Buy(Item)
+    /// Bridge or docks? Where do we stand?
+    Stand(Stand)
+    /// Enough of the film; it is over when all who look on say so.
+    Skip
+}
+
+/// Everything there is.
+@derive(Place)
+pub struct World {
+    crawlers: Things<Crawler>
+    nests: Things<Nest>
+    doors: Things<Door>
+    plates: Things<Plate>
+    spots: Things<Spot>
+    kaiju: Things<Kaiju>
+    mechs: Things<Mech>
+    mission: Mission
+    mission_at: Placed
+    sites: Things<Site>
+    pilots: Things<Pilot>
+    terminals: Things<Terminal>
+    scenes: Things<Scene>
+    exhibits: Things<Exhibit>
+}
+
+/// Roblox's `AudioPlayer`: the child with the name of the field. It holds what this game touches of it.
+@derive(Copy, Cell) @Cell(class: "AudioPlayer") pub struct AudioPlayer { playback_speed: f64 = 0.0 }
+
+/// Roblox's `SpotLight`: the child with the name of the field. It holds what this game touches of it.
+@derive(Copy, Cell) @Cell(class: "SpotLight") pub struct SpotLight { brightness: f64 = 0.0, enabled: bool = false }
+
+/// Roblox's `TextLabel`: the child with the name of the field. It holds what this game touches of it.
+@derive(Cell) @Cell(class: "TextLabel") pub struct TextLabel { text: str = "" }
+
+namespace world
+
+fn ask_door_open(all_pilots: Things<Pilot>, mut all_doors: Things<Door>, the_mission: Mission, hand: Hand, step: Step) fails { No } {
+    let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
+    all_doors.about(hand) { mut it => door.open(by, mut it, the_mission, step)? }?
+}
+
+fn ask_mech_flare(mut all_pilots: Things<Pilot>, mut all_mechs: Things<Mech>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => all_mechs.about(hand) { mut it => mech.flare(mut by, mut it, step)? }? }?
+}
+
+fn ask_mech_board(all_pilots: Things<Pilot>, mut all_mechs: Things<Mech>, hand: Hand, step: Step) fails { No } {
+    let still_mechs = all_mechs.again()
+    let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
+    all_mechs.about(hand) { mut it => mech.board(by, mut it, still_mechs)? }?
+}
+
+fn ask_mech_boost(all_pilots: Things<Pilot>, mut all_mechs: Things<Mech>, hand: Hand, step: Step) fails { No } {
+    let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
+    all_mechs.about(hand) { mut it => mech.boost(by, mut it, step)? }?
+}
+
+fn ask_mech_punch(all_pilots: Things<Pilot>, mut all_mechs: Things<Mech>, mut all_kaiju: Things<Kaiju>, mut all_plates: Things<Plate>, hand: Hand, step: Step) fails { No } {
+    let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
+    all_mechs.about(hand) { mut it => mech.punch(by, mut it, mut all_kaiju, mut all_plates, step)? }?
+}
+
+fn ask_shop_buy(mut all_pilots: Things<Pilot>, all_terminals: Things<Terminal>, the_mission: Mission, with: Item, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => shop.buy(mut by, with, all_terminals, the_mission)? }?
+}
+
+fn run_harbour_harbour(mut w: World, step: Step) {
+    for row in w.scenes.named("Harbour") {
+        let it = w.scenes.lend(row)
+        play_scene(mut w, mut it, step.now) { mut s => try harbour.harbour(mut s, step) }
+        w.scenes.back(row, it)
+    }
+}
+
+fn run_harbour_nerves(mut w: World, step: Step) {
+    for row in w.scenes.named("Nerves") {
+        let it = w.scenes.lend(row)
+        play_scene(mut w, mut it, step.now) { mut s => try harbour.nerves(mut s) }
+        w.scenes.back(row, it)
+    }
+}
+
+fn run_mission_first_contact(mut w: World, step: Step) {
+    for row in w.scenes.named("FirstContact") {
+        let it = w.scenes.lend(row)
+        play_scene(mut w, mut it, step.now) { mut s => try mission.first_contact(mut s, step) }
+        w.scenes.back(row, it)
+    }
+}
+
+fn run_crawler_swarm(mut all_crawlers: Things<Crawler>, all_mechs: Things<Mech>, step: Step) {
+    all_crawlers.each { mut it => crawler.swarm(mut it, all_mechs, step) }
+}
+
+fn run_door_swing(mut all_doors: Things<Door>, all_pilots: Things<Pilot>, step: Step) {
+    all_doors.each { mut it => door.swing(mut it, all_pilots, step) }
+}
+
+fn run_fire_burn(mut all_crawlers: Things<Crawler>, mut all_mechs: Things<Mech>, step: Step) {
+    all_crawlers.each { mut it => fire.burn(mut it.body, mut it.heat, step) }
+    all_mechs.each { mut it => fire.burn(mut it.body, mut it.heat, step) }
+}
+
+fn run_fire_bounty(mut all_pilots: Things<Pilot>, all_crawlers: Things<Crawler>, step: Step) {
+    all_pilots.each { mut it => fire.bounty(mut it, all_crawlers, step) }
+}
+
+fn run_harbour_armour(mut all_plates: Things<Plate>, step: Step) {
+    all_plates.each { mut it => harbour.armour(mut it, step) }
+}
+
+fn run_kaiju_hunt(mut all_kaiju: Things<Kaiju>, mut all_mechs: Things<Mech>, step: Step) {
+    all_kaiju.each { mut it => kaiju.hunt(mut it, mut all_mechs, step) }
+}
+
+fn run_mech_drive(mut all_mechs: Things<Mech>, step: Step) {
+    all_mechs.each { mut it => mech.drive(mut it, step) }
+}
+
+fn run_mech_glow(mut all_mechs: Things<Mech>, step: Step) {
+    all_mechs.each { mut it => mech.glow(mut it, step) }
+}
+
+fn run_mission_enlist(mut the_mission: Mission, all_mechs: Things<Mech>, step: Step) {
+    mission.enlist(mut the_mission, all_mechs, step)
+}
+
+fn law_mech_one_seat(all_pilots: Things<Pilot>, all_mechs: Things<Mech>, _: Step, mut out: Vec<str>) {
+    for it in all_pilots.all() { if mech.one_seat(it, all_mechs) is .Broken(why) { out.push("mech.one_seat: $why") } }
+}
+
+fn show_hud(w: World, me: Who, step: Step) -> Rec {
+    let it = new_screen<Hud>()
+    if w.pilots.of(me) is .Some(row) { hud.show(mut it, row, w.mechs, w.kaiju, w.mission, w.scenes) }
+    said_by(it)
+}
+
+fn show_shop(w: World, me: Who, step: Step) -> Rec {
+    let it = new_screen<Shop>()
+    if w.pilots.of(me) is .Some(row) { shop.show(mut it, row, w.terminals) }
+    said_by(it)
+}
+
+impl Game for World {
+    fn rules() -> Vec<str> { ["mech.drive", "mech.glow", "kaiju.hunt", "crawler.swarm", "door.swing", "mission.enlist", "mission.first_contact", "harbour.armour", "harbour.harbour", "harbour.nerves", "fire.burn", "fire.bounty", "the exhibits"] }
+    fn run(mut w: Self, rule: u32, step: Step) {
+        match rule {
+            0 => run_mech_drive(mut w.mechs, step)
+            1 => run_mech_glow(mut w.mechs, step)
+            2 => run_kaiju_hunt(mut w.kaiju, mut w.mechs, step)
+            3 => run_crawler_swarm(mut w.crawlers, w.mechs, step)
+            4 => run_door_swing(mut w.doors, w.pilots, step)
+            5 => { let the_mission = w.mission.clone(); run_mission_enlist(mut the_mission, w.mechs, step); if w.mission_at.is_mine() { w.mission = the_mission } }
+            6 => run_mission_first_contact(mut w, step)
+            7 => run_harbour_armour(mut w.plates, step)
+            8 => run_harbour_harbour(mut w, step)
+            9 => run_harbour_nerves(mut w, step)
+            10 => run_fire_burn(mut w.crawlers, mut w.mechs, step)
+            11 => run_fire_bounty(mut w.pilots, w.crawlers, step)
+            _ => for spot in w.exhibits.left_alone(step) { Place.home_in(mut w, spot) }
+        }
+    }
+    fn ask(mut w: Self, hand: Hand, ask: str, step: Step) {
+        if ask == "Open" { let _ = try ask_door_open(w.pilots, mut w.doors, w.mission, hand, step) }
+        if ask == "Flare" { let _ = try ask_mech_flare(mut w.pilots, mut w.mechs, hand, step) }
+        if ask == "Board" { let _ = try ask_mech_board(w.pilots, mut w.mechs, hand, step) }
+        if ask == "Boost" { let _ = try ask_mech_boost(w.pilots, mut w.mechs, hand, step) }
+        if ask == "Punch" { let _ = try ask_mech_punch(w.pilots, mut w.mechs, mut w.kaiju, mut w.plates, hand, step) }
+        for with in all_of<Item>() { if ask == name_of(Ask.Buy(with)) { let _ = try ask_shop_buy(mut w.pilots, w.terminals, w.mission, with, hand, step) } }
+        for with in all_of<Stand>() { if ask == name_of(Ask.Stand(with)) { let _ = try w.scenes.answer(hand.who, with) } }
+        if ask == "Skip" { let _ = try w.scenes.skip(hand.who) }
+    }
+    fn broken(w: Self, step: Step) -> Vec<str> {
+        let out: Vec<str> = []
+        law_mech_one_seat(w.pilots, w.mechs, step, mut out)
+        out
+    }
+    fn why(w: Self, hand: Hand, ask: str, step: Step) -> str {
+        if ask == "Open" { let all_doors = w.doors.again(); return refusal(try ask_door_open(w.pilots, mut all_doors, w.mission, hand, step)) }
+        if ask == "Flare" { let all_pilots = w.pilots.again(); let all_mechs = w.mechs.again(); return refusal(try ask_mech_flare(mut all_pilots, mut all_mechs, hand, step)) }
+        if ask == "Board" { let all_mechs = w.mechs.again(); return refusal(try ask_mech_board(w.pilots, mut all_mechs, hand, step)) }
+        if ask == "Boost" { let all_mechs = w.mechs.again(); return refusal(try ask_mech_boost(w.pilots, mut all_mechs, hand, step)) }
+        if ask == "Punch" { let all_mechs = w.mechs.again(); let all_kaiju = w.kaiju.again(); let all_plates = w.plates.again(); return refusal(try ask_mech_punch(w.pilots, mut all_mechs, mut all_kaiju, mut all_plates, hand, step)) }
+        for with in all_of<Item>() { if ask == name_of(Ask.Buy(with)) { let all_pilots = w.pilots.again(); return refusal(try ask_shop_buy(mut all_pilots, w.terminals, w.mission, with, hand, step)) } }
+        for with in all_of<Stand>() { if ask == name_of(Ask.Stand(with)) { let scenes = w.scenes.again(); return refusal(try scenes.answer(hand.who, with)) } }
+        if ask == "Skip" { let scenes = w.scenes.again(); return refusal(try scenes.skip(hand.who)) }
+        ""
+    }
+    fn screen(w: Self, which: u32, me: Who, step: Step, mut out: Vec<Rec>) {
+        match which {
+            0 => out.push(show_hud(w, me, step))
+            1 => out.push(show_shop(w, me, step))
+            _ => {}
+        }
+    }
+    fn screen_kinds() -> Vec<Kind> { [screen_kind<Hud>(), screen_kind<Shop>()] }
+    fn asks() -> Vec<str> { [name_of(a) for a in all_of<Ask>()] }
+    fn about(ask: str) -> str {
+        if ask == "Open" { return "Door" }
+        if ask == "Flare" { return "Mech" }
+        if ask == "Board" { return "Mech" }
+        if ask == "Boost" { return "Mech" }
+        if ask == "Punch" { return "Mech" }
+        ""
+    }
+    fn upgrade(from: u32, mut old: Saved) { pilot.upgrade(from, mut old) }
+    fn grow(model: Rec, mut out: Vec<Rec>) { if model.tag == "Nest" { grown(crawler.grow(thing_of<Nest>(model)), mut out) } }
+}

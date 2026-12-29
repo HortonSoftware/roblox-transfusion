@@ -1,0 +1,27 @@
+/// A small one.
+@derive(Thing)
+pub struct Crawler { body: Body, squashed: Moment, heat: Heat }
+
+/// A procedural model: slide `Count` in Properties, and so many crawlers lie in the place, asleep, before the game runs.
+@derive(Thing)
+pub struct Nest { body: Body, count: u32 = 12, spread: f64 = 20.0 }
+
+namespace crawler
+
+/// Runs at the nearest pilot; a mech that walks over it kills it.
+pub fn swarm(mut c: Crawler, mechs: Things<Mech>, step: Step) {
+    let .Some(m) = mechs.nearest(c.body.at, { m => m.seat.who.is_some() }) else { c.body.stop(); return }
+    if m.body.near(c.body.at, 5.0) && !m.body.stopped() { c.squashed.mark(step); c.body.stop(); c.body.here = false }
+    else { c.body.run(m.body.at.sub(c.body.at), 14.0) }
+}
+
+pub fn grow(nest: Nest) -> Vec<Crawler> {
+    let out: Vec<Crawler> = []
+    let side = nest.count.to_f64().sqrt().ceil()
+    for i in 0u32..nest.count {
+        let (row, place) = ((i.to_f64() / side).floor(), i.to_f64() % side)
+        let at = nest.body.at.add(Vector3.new((place / side - 0.5) * nest.spread, 0.0, (row / side - 0.5) * nest.spread))
+        out.push(Crawler { body: Body { at, here: false }, ..blank<Crawler>() })
+    }
+    out
+}

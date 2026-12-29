@@ -1,0 +1,44 @@
+/// Everything there is: a struct with one field for each kind of thing. The build writes it.
+@deriver(derive_place)
+pub trait Place {
+    fn empty() -> Self;
+    fn kinds(mut out: Vec<Kind>);
+    fn load(mut p: Self, rec: Rec, home: bool);
+    fn lose(mut p: Self, tag: str, id: u64);
+    fn rows(p: Self, which: Which, mut out: Vec<Rec>);
+    fn own(mut p: Self, me: Who);
+    fn bodies(p: Self, mut out: Vec<Moving>);
+    fn moved(mut p: Self, to: Vec<Moving>, mut at: u64);
+    fn home_in(mut p: Self, spot: str);
+    fn people(p: Self, mut out: Vec<Who>);
+}
+
+/// What runs in a place. This is all the engine calls, and the build writes it.
+pub trait Game {
+    /// The rules in the order in which they run in every step, after what the players ask for.
+    fn rules() -> Vec<str>;
+    /// Runs one of them.
+    fn run(mut t: Self, rule: u32, step: Step);
+    /// Does what a player asks for.
+    fn ask(mut t: Self, hand: Hand, ask: str, step: Step);
+    /// The laws that do not hold now, each with the reason.
+    fn broken(t: Self, step: Step) -> Vec<str>;
+    /// What one of the screens says to a player.
+    fn screen(t: Self, which: u32, me: Who, step: Step, mut out: Vec<Rec>);
+    fn screen_kinds() -> Vec<Kind>;
+    /// Every ask there is.
+    fn asks() -> Vec<str>;
+    /// The tag of the thing that an ask is about; empty when it is about none but the player.
+    fn about(ask: str) -> str;
+    /// Why a player cannot do this now, empty when they can. It is tried on copies, so nothing happens.
+    fn why(t: Self, hand: Hand, ask: str, step: Step) -> str;
+    /// Brings what a player kept in shape `from` up to the shape after it.
+    fn upgrade(from: u32, mut old: Saved);
+    /// What a `ProceduralModel` of the place is made of. The engine calls it in Edit whenever a slider moves.
+    fn grow(model: Rec, mut out: Vec<Rec>);
+}
+
+/// Something that happened to a thing, as a player's device saw it: `Mech.Swung`, `Kaiju.Roaring`.
+/// What it looks and sounds like are instances: `ReplicatedStorage.Cues.Mech.Swung` is played where the thing stands.
+/// A ModuleScript there is called with the thing and the text, so an old Luau module hears of it too.
+@derive(Eq, Show) pub struct Cue { name: str, of: str, text: str = "" }

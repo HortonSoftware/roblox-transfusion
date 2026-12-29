@@ -1,0 +1,149 @@
+// How `@derive(Cell)` and `@derive(Thing)` read a struct: every field becomes one or more keys, in the order they are
+// written.
+
+/// `front_panel` as Roblox names things: `FrontPanel`.
+pub fn pascal(name: str) -> str {
+    let out = ""
+    for part in name.split("_") { if part.len() > 0 { out.push(part[0..1].upper()); out.push(part[1..part.len()]) } }
+    out
+}
+
+@budget(max_steps: 4000000)
+pub fn derive_cell(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { plan_cell(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+priv fn plan_cell(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let b = std.meta.builder(s)
+    // A list of names is one text; what it needs to know it asks its `Word`.
+    if std.meta.def_info(s, s.target).shape is .Enum { .. } {
+        let (me, one, two) = (std.meta.named_ty(mut b, s.target), std.meta.param(mut b, 0), std.meta.param(mut b, 1))
+        let word = quote { Word }
+        return std.meta.emit(b, [
+            method("keys", quote { word_keys::<$me>($one, mut $two) })
+            method("blank", quote { $word.at::<$me>(0u32) })
+            method("put", quote { word_put::<$me>($one, mut $two) })
+            method("take", quote { word_take::<$me>(mut $one, $two) })
+        ])
+    }
+    let version = std.meta.attr_int(std.meta.def_attrs(s, s.target), "saved", 0)?
+    let class = std.meta.attr_str(std.meta.def_attrs(s, s.target), "class", "")?
+    let fns = fields_of(mut b, s, if class == "" { "group" } else { "child" }, [])?
+    let (out, n) = (std.meta.param(mut b, 1), whole(mut b, version.to_u32()))
+    for f in mut fns {
+        if f.name == "keys" {
+            let all = f.body
+            f.body = quote { let from: u64 = std.Vec.len($out); $all; mark(mut $out, from, $n, $class) }
+        }
+    }
+    std.meta.emit(b, fns)
+}
+/// The keys from number `from` on belong to version `n` of the save, or to a child of this class.
+pub fn mark(mut out: Vec<Key>, from: u64, n: u32, class: str) {
+    for i in from..out.len() {
+        out[i].saved = n
+        if class != "" { out[i].class = class.clone() }
+    }
+}
+/// The keys of one field, which say where in the struct each value stands: `leaf.since`.
+pub fn keys_at<T: Cell>(name: str, field: str, mut out: Vec<Key>) {
+    let from = out.len()
+    Cell.keys<T>(name, mut out)
+    for i in from..out.len() { out[i].field = if out[i].field == "" { field.clone() } else { "$field.${out[i].field}" } }
+}
+/// A property of the child `Lamp`: `Lamp:Brightness`.
+pub fn of_child(child: str, property: str) -> str { "$child:$property" }
+
+/// The four functions both derives share. A thing's `keys` has no name before it. A group's has one, and
+/// uses it when its fields are properties of a child.
+priv fn fields_of(
+    mut b: std.meta.Builder, s: std.meta.Schema, how: str, move more: Vec<std.meta.ImplFn>,
+) -> Vec<std.meta.ImplFn> fails { std.meta.Refused } {
+    let .Struct { fields, .. } = std.meta.def_info(s, s.target).shape else {
+        fail no("", "only a struct has fields to keep; a list of names derives `Word`")
+    }
+    let me = s.target
+    let cell = quote { Cell }
+    let first = std.meta.param(mut b, 0)
+    let second = std.meta.param(mut b, 1)
+    let keys_out = if how == "thing" { first } else { second }
+    let keys: Vec<std.meta.Expr> = []
+    let puts: Vec<std.meta.Expr> = []
+    let takes: Vec<std.meta.FieldInit> = []
+    let blanks: Vec<std.meta.FieldInit> = []
+    for f in fields {
+        let (field, ty) = (f.name.clone(), f.ty)
+        let key = if how == "thing" { std.meta.attr_str(f.attrs, "at", pascal(field))? } else { pascal(field) }
+        if key.len() > 50 { fail no(field, "has a name over 50 letters; Roblox would not send it") }
+        let name = if how == "child" { quote { of_child($first, $key) } } else { quote { $key } }
+        keys.push(quote { keys_at::<$ty>($name, $field, mut $keys_out) })
+        puts.push(quote { $cell.put::<$ty>($first.$field, mut $second) })
+        let taken = quote { $cell.take::<$ty>(mut $first, $second.$field) }
+        takes.push(std.meta.FieldInit { name: field.clone(), value: taken })
+        if f.default is .Required {
+            blanks.push(std.meta.FieldInit { name: field.clone(), value: quote { $cell.blank::<$ty>() } })
+        }
+    }
+    more.push(method("keys", std.meta.block_stmts(mut b, keys)))
+    more.push(method("put", std.meta.block_stmts(mut b, puts)))
+    more.push(method("take", quote { $me { ..$takes } }))
+    more.push(method("blank", quote { $me { ..$blanks } }))
+    more
+}
+
+@budget(max_steps: 4000000)
+pub fn derive_thing(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { plan_thing(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+priv fn plan_thing(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let b = std.meta.builder(s)
+    let info = std.meta.def_info(s, s.target)
+    let .Struct { fields, .. } = info.shape else {
+        fail no("", "a thing is a struct: its fields are what the instance carries")
+    }
+    let tag = std.meta.attr_str(std.meta.def_attrs(s, s.target), "tag", info.name)?
+    let (x, to) = (std.meta.param(mut b, 0), std.meta.param(mut b, 1))
+    let body = quote { no_body() }
+    let seat = quote { nobody() }
+    let stands = quote { Vector3 {} }
+    let here = quote { true }
+    let (moved, seats, freed): (Vec<std.meta.Expr>, Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [], [])
+    for f in fields {
+        let .Named { def, .. } = std.meta.ty_node(s, f.ty) else { continue }
+        let path = std.meta.def_info(s, def).path
+        let field = f.name.clone()
+        if path == "Body" {
+            body = quote { $x.$field }
+            stands = quote { $x.$field.at }
+            here = quote { $x.$field.here }
+            moved.push(quote { $x.$field = $to })
+        }
+        if path == "Seat" {
+            if seats.len() == 0 { seat = quote { $x.$field.who } }
+            seats.push(quote { Seat.sits($x.$field, mut $to) })
+            freed.push(quote { Seat.let_go(mut $x.$field, $to) })
+        }
+    }
+    let fns = fields_of(mut b, s, "thing", [])?
+    fns.push(method("tag", quote { $tag }))
+    fns.push(method("body", body))
+    fns.push(method("stands", stands))
+    fns.push(method("here", here))
+    fns.push(method("set_body", std.meta.block_stmts(mut b, moved)))
+    fns.push(method("rider", seat))
+    fns.push(method("riders", std.meta.block_stmts(mut b, seats)))
+    fns.push(method("let_go", std.meta.block_stmts(mut b, freed)))
+    std.meta.emit(b, fns)
+}
+
+@budget(max_steps: 4000000)
+pub fn derive_screen(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { plan_screen(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+priv fn plan_screen(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let b = std.meta.builder(s)
+    let name = std.meta.def_info(s, s.target).name
+    let fns = fields_of(mut b, s, "thing", [])?
+    fns.retain { f => f.name != "take" }
+    fns.push(method("name", quote { $name }))
+    std.meta.emit(b, fns)
+}

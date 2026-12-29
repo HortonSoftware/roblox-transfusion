@@ -1,0 +1,20 @@
+/// A player in this game.
+@derive(Thing) @Thing(tag: "Player")
+pub struct Pilot {
+    @Thing(at: ":UserId") who: Who
+    body: Body
+    kept: Kept
+}
+
+/// What a player keeps between visits.
+@derive(Cell) @Cell(saved: 2)
+pub struct Kept { credits: u32, owns: Set<Item>, missions: u32, seen: Set<Film>, chapter: Chapter, flare: Moment }
+
+namespace pilot
+
+/// Version 1 had `coins`, each worth ten credits.
+pub fn upgrade(from: u32, mut old: Saved) {
+    if from == 1 { let coins = old.num("Coins"); old.drop("Coins"); old.put("Credits", .Num(coins * 10.0)) }
+}
+
+

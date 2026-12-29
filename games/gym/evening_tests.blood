@@ -1,0 +1,173 @@
+//! A whole evening: bad lines, somebody who leaves, somebody who cheats, new code in the middle of it.
+namespace play
+
+test "three on a bad line, one leaves in the middle: the credits add up and nobody is paid twice" (seed: u64) {
+    let s = Stage.open<World>(town(), Net.bad(), seed)
+    s.shelve("Ben", Saved { version: 2, vals: [("Credits", Val.Num(40.0)), ("Missions", Val.Num(2.0))] })
+    let ada = piloting(mut s, "Ada", "MechA")
+    let ben = piloting(mut s, "Ben", "MechB")
+    let cleo = piloting(mut s, "Cleo", "MechC")
+    assert s.run_until(10.0) { s => s.reads(ada, "Radio") == "Impact! It is down." }
+    s.push(ben, Vector3.new(0.0, 0.0, -1.0))
+    s.press(ada, "punch"); s.press(ben, "boost")
+    s.run(2.0)
+    s.leave(cleo)
+    s.run(1.0)
+    // The engine's seat let her go, so somebody else can have the mech.
+    assert s.num("MechC", "Seat:Occupant") == 0.0
+    s.set("Kaiju", "Health", .Num(100.0))
+    s.run(1.0)
+    // Back in the same mission before it ends, but not in a mech: she did not see it through.
+    let again = s.join("Cleo")
+    s.set("Kaiju", "Health", .Num(0.0))
+    assert s.run_until(2.0) { s => s.text("Mission", "Act") == "Results" }
+    s.run(1.0)
+    assert s.reads(ada, "Result") == "Won"
+    s.leave(ben)
+    let ben2 = s.join("Ben")
+    s.run(12.0)
+    for p in [ada, ben2, again] { s.leave(p) }
+    s.run(1.0)
+    assert s.shelved("Ada", "Credits") == .Num(100.0) && s.shelved("Cleo", "Credits") == .Num(0.0)
+    assert s.shelved("Ben", "Credits") == .Num(140.0) && s.shelved("Ben", "Missions") == .Num(3.0)
+}
+
+test "a changed client gets nothing by sending what it likes" (seed: u64) {
+    let s = Stage.open<World>(town(), Net.good(), seed)
+    s.shelve("Eve", Saved { version: 2, vals: [("Credits", Val.Num(200.0))] })
+    let eve = s.join("Eve")
+    let ada = piloting(mut s, "Ada", "MechA")
+    for ask in Game.asks<World>() { for thing in ["MechA", "MechB", "Door", "Terminal"] { s.forge(eve, ask, thing) } }
+    for ask in ["BuyNothing", "Credits", ""] { s.forge(eve, ask, "MechB") }
+    s.run(0.5)
+    assert s.num("Eve", "Credits") == 200.0 && s.text("Eve", "Owns") == ""
+    assert s.num("MechB", "Seat:Occupant") == 0.0 && s.text("Door", "Leaf") == "Closed"
+    assert s.num("MechA", "Seat:Occupant") == s.num("Ada", ":UserId") && s.heard(ada, "Mech.Swung") == 0
+}
+
+test "the kaiju walks, roars, charges, and a wall stuns it" {
+    let s = Stage.open<World>(gym(), Net.good(), 2)
+    let p = piloting(mut s, "Ada", "Mech")
+    s.set("Kaiju", ":Position", .Spot(Vector3.new(0.0, 3.0, 0.0)))
+    s.set("Mech", ":Position", .Spot(Vector3.new(0.0, 3.0, 45.0)))
+    let moods: Vec<str> = []
+    for _ in 0u32..200u32 {
+        s.run(0.05)
+        let mood = s.text("Kaiju", "Mood")
+        if moods.len() == 0 || moods[moods.len() - 1] != mood { moods.push(mood) }
+    }
+    assert listing(moods).contains("Walking, Roaring, Charging, Stunned, Walking")
+    assert s.heard(p, "Kaiju.Roaring") >= 1 && s.heard(p, "Mech.Hurt") >= 1 && s.num("Mech", "Health") < 100.0
+}
+
+test "a scene that stops with a mistake is undone and left out, and everybody else plays on until new code comes" {
+    if !catches() { return }
+    // Nobody has said where a kaiju may land, so the scene picks one of none.
+    let s = Stage.open<World>(town().replace("#LandingSite", ""), Net.good(), 3)
+    s.may_stop = true
+    let p = piloting(mut s, "Ada", "MechA")
+    s.run(5.0)
+    assert s.stopped.len() == 1 && s.stopped[0].what == "mission.first_contact"
+    // The step in which it stopped left nothing of the landing behind.
+    assert s.text("FirstContact", "Waits") == "Something big is coming down. Stay in your mechs."
+    assert s.click(p, "Boost") == ""
+    let ben = s.join("Ben"); s.run(0.5)
+    assert s.walk(ben, s.spot("Door").add(Vector3.new(0.0, 0.0, 6.0))) && s.use(ben, "Door") == ""
+    s.run(1.0)
+    assert s.text("Door", "Leaf") == "Open" && s.num("MechA", "Boosted") > 5.0 && s.stopped.len() == 1
+    s.swap(); s.run(0.1)
+    assert s.stopped.len() == 1
+}
+
+test "two hundred crawlers run at the mech that is manned and die under its feet" {
+    let s = Stage.open<World>(town().replace("Count=12", "Count=200"), Net.good(), 2)
+    let p = piloting(mut s, "Ada", "MechA")
+    // They lie in the place before the game runs, asleep.
+    assert s.server.crawlers.all().len() == 200 && s.server.crawlers.count({ _ => true }) == 0
+    // Typing a beat into `Hurry` plays on to it, with everything done that lies before it.
+    s.set("FirstContact", "Hurry", .Text("it is half dead")); s.run(0.1)
+    assert s.get("Kaiju", "Here") == .Flag(true)
+    s.set("Kaiju", "Health", .Num(100.0))
+    s.set("MechA", ":Position", .Spot(Vector3.new(60.0, 3.0, -100.0)))
+    s.push(p, Vector3.new(0.0, 0.0, -1.0))
+    s.run(0.1)
+    assert s.server.crawlers.count({ _ => true }) == 200
+    s.run(1.5)
+    let left = s.server.crawlers.count { _ => true }
+    assert left < 180 && left > 0 && s.heard(p, "Crawler.Squashed") > 0
+}
+
+test "a place that does not fit the code is told which line to change or add" {
+    let less = town().replace("      Hinge HingeConstraint\n", "").replace("\n        Buy TextButton", "")
+    let wrong = less.replace("Stay=3", "Stey=3").replace("MechC", "MechA").replace(":KeyCode=\"Q\"", ":KeyCode=\"E\"")
+    let told = listing(misfits<World>(wrong.replace("MechB Model #Mech", "MechB Model #Mech #Door")))
+    assert told.contains("Workspace.Hangar.Door: Door has no `Stey`; it has Here, Leaf, LeafSince, Stay")
+    let words = listing(misfits<World>(town().replace("Stay=3", "Leaf=\"Opne\"").replace("ReplicatedStorage\n", "ReplicatedStorage\nStarterPlayer Owns=\"Power, Cooland\"\n")))
+    assert words.contains("Workspace.Hangar.Door: `Leaf` is \"Opne\"; there is no `Opne`; it knows Closed, Opening, Open")
+    assert words.contains("StarterPlayer: `Owns` is \"Power, Cooland\"; there is no `Cooland`; it knows Power, Coolant")
+    let prompt = town().replace("#Terminal @-30,3,20", "#Terminal @-30,3,20\n      Prompt ProximityPrompt Asks=\"Open\"")
+    assert listing(misfits<World>(prompt)).starts_with("Workspace.Hangar.Terminal.Prompt asks for `Open`, which is about a Door, and it stands on a Terminal. Nobody can sit in a Door, so nobody could ever get it")
+    // What one asks for from the seat of a mech can stand anywhere: a station that lets one boost, say.
+    assert misfits<World>(town().replace("#Terminal @-30,3,20", "#Terminal @-30,3,20\n      Prompt ProximityPrompt Asks=\"Boost\"")) == []
+    assert told.contains("add the line `Hinge HingeConstraint` under it")
+    assert told.contains("Workspace.Hangar.MechB is Mech, Door at once; one instance is one thing")
+    assert told.contains("Workspace.Hangar.MechA is there twice") && told.contains("add the line `Buy TextButton` under it")
+    assert told.contains("Drive.Boost.Key: `E` is also the key of the prompt Workspace.Hangar.MechA.Prompt; one press would do both")
+    assert listing(misfits<World>(town().replace("Flared AudioPlayer", "Flare AudioPlayer"))).starts_with("ReplicatedStorage.Cues.Mech.Flare: nothing ever plays it; a Mech has Boosted, Flared, ")
+}
+
+test "nothing that players have goes away in silence when the version of the save is raised" {
+    assert left_over<World>("1: Coins = a number") == []
+    assert left_over<World>("1: Medals = a number") == ["`Medals` of version 1 is still in the save after `upgrade`, and nothing reads it"]
+    assert left_over<World>("1: Owns = any of Power/Cooling") == ["`Owns` of version 1 after `upgrade`: there is no `Cooling`; it knows Power, Coolant"]
+}
+
+test "a moment of a game is text, and the game goes on from it" {
+    let s = Stage.open<World>(town(), Net.good(), 6)
+    let p = piloting(mut s, "Ada", "MechA")
+    s.push(p, Vector3.new(0.2, 0.0, -1.0)); s.run(7.0)
+    s.push(p, Vector3 {}); s.run(0.5)
+    let moment = s.moment()
+    let again = Stage.resume<World>(town(), moment, Net.good(), 6)
+    assert again.moment() == moment
+    s.run(5.0); again.run(5.0)
+    assert again.moment() == s.moment() && again.reads(0, "Kaiju") == s.reads(p, "Kaiju")
+}
+
+test "new code goes into the running game and nothing is lost" (seed: u64) {
+    let both: Vec<Stage<World>> = [Stage.open<World>(town(), Net.bad(), seed), Stage.open<World>(town(), Net.bad(), seed)]
+    for s in mut both {
+        let _ = piloting(mut s, "Ada", "MechA")
+        s.push(0, Vector3.new(1.0, 0.0, -1.0)); s.run(1.0); s.press(0, "boost")
+    }
+    for i in 0u32..20u32 { both[0].run(0.1); both[1].run(0.1); if i % 5 == (seed % 5).to_u32() { both[1].swap() } }
+    assert both[0].moment() == both[1].moment()
+    assert both[0].devices[0].corrected == both[1].devices[0].corrected
+}
+
+test "the data store fails, lies, and a server dies: Ada waits, reads why, and has every credit" {
+    let s = Stage.open<World>(town(), Net.good(), 3)
+    s.shelve("Ada", Saved { version: 2, vals: [("Credits", Val.Num(200.0))] })
+    s.store = .Fails
+    let ada = s.join("Ada"); s.run(1.0)
+    assert s.outside(ada) == "The data store does not answer. Trying again"
+    s.store = .Lies; s.run(3.0)
+    s.store = .Well; s.run(3.0)
+    assert s.outside(ada) == "" && s.num("Ada", "Credits") == 200.0
+    let _ = s.walk(ada, Vector3.new(-26.0, 3.0, 20.0))
+    assert s.click(ada, "Power fists") == ""
+    s.run(0.3)
+    // She leaves and is back before the store has said that her save is closed.
+    s.store = .Lies
+    s.leave(ada); s.run(1.0)
+    let again = s.join("Ada"); s.run(0.5)
+    assert s.outside(again) == "Your last visit is still being saved"
+    s.store = .Well; s.run(4.0)
+    assert s.num("Ada", "Credits") == 50.0 && s.text("Ada", "Owns") == "Power"
+    // This server dies. The next one waits until the first is surely gone.
+    s.crash(80.0)
+    let third = s.join("Ada"); s.run(1.0)
+    assert s.outside(third) == "Your last visit is still being saved"
+    assert s.run_until(20.0) { s => s.outside(third) == "" }
+    assert s.num("Ada", "Credits") == 50.0 && s.text("Ada", "Owns") == "Power"
+}

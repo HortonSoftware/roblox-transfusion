@@ -1,0 +1,81 @@
+@derive(Copy, Eq, Show, Word) pub enum TryLeaf { Closed, Opening, Open }
+@derive(Cell) pub struct Purse { credits: u32, owns: Set<TryGood>, trips: u32 = 3 }
+@derive(Thing) @Thing(tag: "Door") pub struct Gate {
+    body: Body, leaf: Phase<TryLeaf>, stay: f64 = 3.0, last_by: Who, purse: Purse, note: str, rang: Moment
+}
+
+test "every field of a thing goes to its instance and comes back" {
+    let keys: Vec<Key> = []
+    Gate.keys(mut keys)
+    let body = ":Position, :AssemblyLinearVelocity, :LookVector, Here"
+    let purse = "Credits, Owns, Trips"
+    assert listing([k.name.clone() for k in keys]) == "$body, Leaf, LeafSince, Stay, LastBy, $purse, Note, Rang"
+    let fields = listing([k.field.clone() for k in keys])
+    assert fields.starts_with("body.at, body.vel, body.facing, body.here, leaf.now, leaf.since, stay, last_by.user")
+    assert fields.ends_with("purse.credits, purse.owns.names, purse.trips, note, rang.at")
+    let g = Gate.blank()
+    assert g.stay == 3.0 && g.purse.trips == 3 && g.leaf.is(.Closed)
+    g.leaf.go(.Open, at(12.5)); g.purse.owns.add(.Power); g.body.at.y = 7.0; g.note = "hi"
+    let vals: Vec<Val> = []
+    g.put(mut vals)
+    let from = Reader { vals }
+    let back = Gate.take(mut from, Gate.blank())
+    assert back.leaf.is(.Open) && back.leaf.since == 12.5 && back.purse.owns.has(.Power) && !back.purse.owns.has(.Armor)
+    assert back.body.at.y == 7.0 && back.note == "hi" && back.stay == 3.0
+}
+
+test "a set is one text in the order of its list, and a name from newer code stays in it" {
+    let from = Reader { vals: [.Text("Legs, Jetpack, Armor")] }
+    let mine = Cell.take<Set<TryGood>>(mut from, Cell.blank<Set<TryGood>>())
+    mine.add(.Power); mine.remove(.Legs)
+    let vals: Vec<Val> = []
+    Cell.put<Set<TryGood>>(mine, mut vals)
+    assert vals == [Val.Text("Armor, Power, Jetpack")] && mine.has(.Power) && !mine.has(.Legs)
+}
+
+@derive(Thing) pub struct Tank { body: Body, seat: Seat, gunner: Seat, fuel: Purse, spare: Purse }
+
+test "a thing with two seats: the first one drives, and who jumps out leaves the other one in" {
+    let (t, keys, all) = (Tank.blank(), Vec.new<Key>(), Vec.new<Who>())
+    t.seat.who = who_from(5); t.gunner.who = who_from(6)
+    Tank.keys(mut keys); t.riders(mut all)
+    assert keys[4].name == "Seat:Occupant" && keys[5].name == "Gunner:Occupant"
+    assert all == [who_from(5), who_from(6)] && t.rider() == who_from(5)
+    let its: Vec<Tank> = [move t]
+    let (tanks, moving, at) = (Things.from(move its), Vec.new<Moving>(), 0u64)
+    // Both can ask for something about the tank they sit in, and nobody else can.
+    for user in [5u64, 6u64] { assert refusal(try tanks.about(Hand { who: who_from(user) }) { mut t => if t.fuel.trips == 0 { fail because("Empty") } }) == "" }
+    assert refusal(try tanks.about(Hand { who: who_from(7) }) { mut t => if t.fuel.trips == 0 { fail because("Empty") } }) == "You have no tank"
+    Part.bodies(tanks, mut moving)
+    moving[0].riders = [who_from(6)]
+    Part.moved(mut tanks, moving, mut at)
+    assert tanks.all()[0].rider().is_none() && sits_in(tanks.all()[0], who_from(6)) && !sits_in(tanks.all()[0], who_from(5))
+}
+
+test "two groups of one type in a thing would write over each other, and it says so" {
+    let out: Vec<str> = []
+    same_key_twice(kind_of<Tank>("tanks", false), mut out)
+    assert out.len() == 3 && out[0] == "Tank: `fuel.credits` and `spare.credits` would both stand at `Credits`, and one would write over the other; give one of them another name"
+}
+
+test "whoever runs along the ground falls as before" {
+    let b = Body {}
+    b.vel.y = -20.0
+    b.run(Vector3 { x: 3.0 }, 10.0)
+    assert b.vel == Vector3 { x: 10.0, y: -20.0 } && !b.stopped()
+    b.stop()
+    assert b.vel == Vector3 { y: -20.0 } && b.stopped()
+    b.run(Vector3 { y: 2.0 }, 10.0)
+    assert b.vel == Vector3 { y: 10.0 }
+}
+
+@derive(Copy, Cell) @Cell(class: "SpotLight") pub struct Lamp { brightness: f64 = 1.0, enabled: bool = true }
+@derive(Thing) pub struct Wagon { body: Body, front: Lamp, back: Lamp, left_hinge: Hinge }
+
+test "a class of Roblox is a group of properties on the child with the field's name" {
+    let keys: Vec<Key> = []
+    Wagon.keys(mut keys)
+    assert listing([k.name.clone() for k in keys if k.class != ""]) ==
+        "Front:Brightness, Front:Enabled, Back:Brightness, Back:Enabled, LeftHinge:TargetAngle"
+    assert keys[4].class == "SpotLight" && keys[8].class == "HingeConstraint" && Wagon.blank().front.brightness == 1.0
+}

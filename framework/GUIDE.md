@@ -1,0 +1,195 @@
+# Writing a game here
+
+A game is a Roblox place and a few Blood files. **A thing is an instance with a tag; its struct says what it carries. A function says what it is by what it takes.** Nothing is registered anywhere, and you write no networking, no saving and no code for sides.
+
+## One thing
+
+In the place. `games/gym/places_tests.blood` is the place as text: one instance a line, children two spaces deeper.
+
+    Door Model #Door @0,3,-20 Stay=3
+      Hinge HingeConstraint
+      Prompt ProximityPrompt :ActionText="Open" Asks="Open"
+
+`#Door` is the tag, `@` where it stands, `Stay=3` an attribute, `:ActionText=` a property. In the code (`games/gym/door.blood`):
+
+    @derive(Copy, Word) pub enum Leaf { Closed, Opening, Open, Closing }
+
+    @derive(Thing)
+    pub struct Door { body: Body, hinge: Hinge, leaf: Phase<Leaf>, stay: f64 = 3.0 }
+
+The field `stay` is the attribute `Stay`. The type of a field says what it is:
+
+| Type | What it is | What you do with it |
+|---|---|---|
+| `bool` `u32` `f64` `str` `Vector3` | one attribute | a text has 50 letters at most |
+| a list of names, `Item` | one name out of the list | `@derive(Copy, Eq, Word, Cell)` in front of the enum |
+| `Phase<Leaf>` | one name, and since when | `.go(.Open, step)`, `.is(.Open)`, `.age(step)`, `.now` in a `match` |
+| `Set<Item>` | several names | `.has(x)`, `.add(x)`, `.remove(x)`; in Properties `Owns = "Power, Coolant"` |
+| `Moment` | when it last happened | `m.boosted.again(step, 3.0)?` happens now, or refuses with "Ready in 2"; `.mark(step)`; `.ago(step)` seconds; `.left(step, 3.0)` whole seconds until it may happen again, 0 when it may; `.just(step)`: it happened in the step before |
+| `Who` | a player | `.is_some()`, `.is_none()`, `Who.none()`. `Vec<Who>` holds several, and keeps those who left: who fought tonight. Not on a pilot or a mech |
+| `Body` | where it is and how it moves | `.at`, `.run(dir, speed)`, `.stop()`, `.stopped()`, `.near(point, studs)`, `.here` (false: put away), `.part_of(kaiju.body)` (stands inside its model, like a plate of its armour) |
+| `Seat` | a seat with the field's name | `.who` sits in it. A thing may have several; who sits in the first one drives |
+| `Hinge` | a hinge with the field's name | `.target_angle` |
+| any class of Roblox: `SpotLight`, `AudioPlayer` .. | the child with the field's name | its properties: `m.lamp.brightness = 8.0`, `m.motor.playback_speed = 1.5` |
+
+`bun blood.ts fields gym` prints every thing with its attributes, what they may hold and who has them when.
+
+## What a function takes says what it is
+
+The build looks at every `pub fn` behind the line `namespace ..`. `bun blood.ts list gym` says what it understood.
+
+| Its head | What it is |
+|---|---|
+| `fn boost(by: Pilot, mut mech: Mech, step: Step) fails { No }` | **an ask**: something a player can want, called `Boost` (`go_home` is `GoHome`). A key, a prompt or a button in the place asks for it by that name |
+| `fn swing(mut door: Door, pilots: Things<Pilot>, step: Step)` | **a rule**: runs by itself in every step, once for each door. Do not call it |
+| `fn burn(mut body: Body, mut heat: Heat, step: Step)` | **a rule for parts**: runs once for everything that has a field of each of these types, whatever kind it is |
+| `fn harbour(mut s: Story<World>, step: Step) fails { Later }` | **a scene** of the story |
+| `fn show(mut hud: Hud, me: Pilot, ..)` | **a screen** of one player, filled in from nothing in every step |
+| `fn one_seat(p: Pilot, mechs: Things<Mech>) -> Law` | **a law**: what must hold after every step of every test, for each pilot. `must(so, "what is wrong otherwise")`. It only looks |
+| `fn grow(nest: Nest) -> Vec<Crawler>` | what a procedural model grows in Studio |
+| a plain `fn`, without `pub` | your own helper in this file |
+| `pub fn Kaiju.stun(mut k: Kaiju, seconds: f64, step: Step)` **above** the line `namespace` | a helper for every file: `k.stun(4.0, step)` |
+
+What stands behind `namespace mech` other files reach by its name: `mech.REACH`, `mech.power(by)`.
+
+After the first one, take whatever you need, in any order: `mut mechs: Things<Mech>` is all of them, `mission: Mission` is the only one there is (its struct says `@Thing(one: true)`), `step: Step` is the time and what players hold (`step.push(who)`, `step.holds(who, Ask.Boost)`). `mut` when you change it.
+
+In an ask, one thing taken alone (`mech: Mech`) is the one whose prompt was used, else the one the player sits in. Without one the ask is refused before your code runs. An ask may also take one name from a list, like `item: Item` in `shop.buy`. Whoever takes one mech may take all of them too, without `mut`: `others: Things<Mech>` shows them as they stood before, this one among them.
+
+**An ask first refuses, then does.** Say no with `fail because("Taken")`, in words for the player. Its button and its prompt are grey with those words for as long as it would refuse, so no rule is written twice. A player's device sends the name, and where its stick points: at most all the way, whatever it says. Refuse where nothing would happen, or the button is bright and does nothing.
+
+`Things<T>`: `each { mut m => .. }`, `near(point, studs) { mut m => .. }`, `any`, `none`, `count`, `first`, `nearest`, `all()`, `wake(n) { mut m => .. }` (bring in what was put away), `home()` (as the builder left it). All but `all` and `home` skip what is put away.
+
+Nothing waits: keep a `Moment` or a `Phase` and look at its age. What is not in a field of a thing is gone after the step.
+
+**Rules hear of each other through moments.** One marks `k.died.mark(step)`, any other asks `k.died.just(step)`, or of all of them, `crawlers.just(step) { c => c.squashed }` (how many, also those put away since). Every rule sees it in one step and no more, whichever runs first. There is nothing to connect and nothing to let go of.
+
+**The order of the rules** stands in `games/gym/order.txt`; the build adds a new one at the end and says which others touch the same things. A rule that stops with a mistake is undone, reported and left out, and the game goes on without it.
+
+## Where a value lives decides who has it
+
+- On the **mech**: it stays with the mech. The next pilot finds it as it is, and who drives feels a change at once.
+- On the **pilot**: it goes with the player from mech to mech, and is gone when they leave the game. A long wait there ends when somebody leaves and comes back.
+- In the pilot's **`Kept`**: it is saved. A `Moment` there too: a wait in `Kept` is not cut short by leaving and coming back.
+- On the **mission**: one for everybody.
+
+A player feels at once what happens to their own pilot and to the mech they sit in: their device works those two out ahead. What is in `Kept`, and everything else, they see when the server has done it, a moment later. You never ask where you are. Everybody can read what stands on an instance, so nothing there is secret.
+
+## Adding a control: a horn
+
+1. `games/gym/mech.blood`: the field `honked: Moment` in `Mech`, and
+
+       /// Everybody hears it. Once in two seconds.
+       pub fn horn(by: Pilot, mut mech: Mech, step: Step) fails { No } {
+           mech.honked.again(step, 2.0)?
+       }
+2. `games/gym/places_tests.blood`: what presses it, under `Drive` beside `Punch`:
+
+       Horn InputAction
+         Key InputBinding :KeyCode="H"
+
+   `E`, and `ButtonX` on a gamepad, belong to the prompts; the test of the place says when two things share a key.
+   for fingers a button on the screen, `Horn TextButton Asks="Horn"` under `Hud`, which needs no code;
+   and its sound, under `Cues`, `Mech`: `Honked AudioPlayer`. A `Moment` plays the cue `<Tag>.<Field>` for everybody when it happens, a `Phase` plays `<Tag>.<State>` (`Kaiju.Roaring`); a pilot's tag is `Player`. A cue can be a sound, an `Animation`, particles or a `ModuleScript`.
+3. The gym (`GYM` in the same file) is where people try things: a stand is `#Exhibit` with what one needs to try it inside it, and what is inside goes back as it was when nobody is near. `MechSpot` has a mech and a kaiju, so a horn can be tried there already. A new kind of thing needs a stand of its own. `StarterPlayer Credits=500` says what a visitor starts with. A test sends curious players through the gym and names what nobody could try.
+4. A test in `games/gym/play_tests.blood`, or in a file of your own that begins with `namespace play`.
+
+A new file for a new feature is welcome: start it with `namespace` and a name of its own. All files see each other; nothing is imported.
+
+## Adding other things
+
+| You want | You write |
+|---|---|
+| a new kind of thing | a struct with `@derive(Thing)`, and its lines in the place |
+| something that several kinds have, like a heat or a life | a struct with `@derive(Cell)`, `Heat { lit: Moment, burnt: Moment }`, a field `heat: Heat` in each kind, and a rule for parts |
+| a line on the screen | a field `shield: TextLabel` in `Hud`, `hud.shield.text = ..` in its `show`, and `Shield TextLabel` in the place. What you do not fill in is empty. Two things on one screen need two names, a label and a button too |
+| a screen that is only open sometimes | a field `@Screen(at: ":Enabled") open: bool`, as in `shop.blood`. While it is closed nobody can click or read what is on it: a test reads `""` |
+| a list on the screen | `Cards<Good>` and `shop.goods.card { mut c => .. }` for each row; the card is laid out once in the place |
+| something that must never happen | a law, on the page it is about |
+| something to buy | a name in `Item`, its title and its price. Card, rule and save follow. Ask with `by.kept.owns.has(.Power)` |
+| something else a player keeps | a field in `Kept` (`pilot.blood`) |
+| another name or another meaning for something saved | raise `saved:`, and mend old saves in `pilot.upgrade`. `games/gym/saves.lock` holds what players have in their saves; a test run refuses what would lose any of it, also what `upgrade` forgets |
+
+## A scene
+
+One function from top to bottom. It runs from its top in every step. What is behind it is passed over and gives the answer it gave then, so it reads like something that waits, goes on after new code, and can begin anywhere.
+
+    @derive(Copy, Eq, Word, Cell) pub enum Leg { Arrive, Bridge, Docks }
+    @derive(Copy, Eq, Word, Cell) pub enum Road { Bridge, Docks }
+
+    pub fn convoy(mut s: Story<World>, step: Step) fails { Later } {
+        match s.chapter(Leg.Arrive) {                                                // the chapter it is in; the first one when it begins
+            .Arrive => {
+                s.until("somebody gets in") { w => w.mechs.any { m => m.seat.who.is_some() } }?   // stays here until it is so
+                let new = s.note("who is new") { w => [p.who for p in w.pilots.all() if p.kept.missions == 0] }
+                s.film(new) { mut s =>                                               // only their cameras; only they can skip it
+                    s.look("Harbour")                                                // the part `Shots.Harbour`
+                    s.say("Radar is dead.", 3.0)?                                    // on the radio, for three seconds
+                }?
+                let road: Road = s.choose("Bridge or docks?", 20.0)?                 // the buttons ask for `RoadBridge` and `RoadDocks`
+                s.go(if road == .Bridge { Leg.Bridge } else { Leg.Docks })?
+            }
+            .Bridge => {
+                for wave in 1u32..4u32 {
+                    s.once("a wave comes") { mut w => w.crawlers.wake(wave * 10) { _ => } }       // happens once
+                    let won = s.within("the wave is dead", 30.0) { w => w.crawlers.none { _ => true } }?   // thirty seconds at most
+                    if !won { s.retry()? }                                           // the chapter from its beginning
+                }
+                s.again()?                                                           // the whole scene from its beginning
+            }
+            .Docks => ..
+        }
+    }
+
+- **The world is handed out inside a beat and nowhere else**: `w.mechs`, `w.pilots`, `w.mission`, whatever the game has. What you want to look at in an `if`, a `match` or a `for`, get from a beat first: `let won = s.note("we won") { w => .. }`. Then it does not change its mind while the scene waits.
+- A beat's text is its name, and what a person reads in Properties. Each has its own; in a loop it is counted by itself. The build refuses what would go wrong here and says what to write.
+- `s.wait("a while", 2.0)?` lets time pass. `s.both({ mut s => try cut(mut s) }, { mut s => try hold(mut s) })?` plays two strands beside each other and goes on when both are over. A part of a scene is a plain `fn part(mut s: Story<World>, ..) fails { Later }`, called with `part(mut s)?`.
+- What a beat does is a plain helper on the world: `fn World.begin(mut w: World, step: Step) { w.crawlers.home(); .. }`.
+- In the place a scene is a line, `Convoy Configuration #Scene`. In Properties `Waits` says at which beat it stands. Type a chapter into `Chapter` and it begins there; type a beat into `Hurry` and it plays on to it without waiting.
+- `s.choose` asks everybody who is here. When only some may answer: an ask for each answer that refuses the others, a field on the pilot for what they said, and a beat that waits with `s.within`. An ask that only a scene offers cannot be tried in the gym; name it in `wild_tests.blood` beside `Skip`.
+- What outlives an evening is a field in `Kept` that a beat writes: which film one has seen, which chapter one has reached.
+- A second scene runs beside it on its own clock.
+
+Leave `place/` (the framework), `stage/` (a pretend Roblox for tests), both in `framework/`, and `games/gym/build.blood` (written by the build) alone.
+
+## Tests
+
+A test plays like a person, by the names in the place.
+
+    test "the horn is heard by everybody, once in two seconds" {
+        let s = Stage.open<World>(town(), Net.bad(), 1)        // or Net.good(); gym() and harbour_place() are the other places
+        let ada = piloting(mut s, "Ada", "MechA")              // joined, walked there, got in
+        let ben = s.join("Ben")
+        s.run(1.0)                                             // seconds; a save takes about half of one to open
+        s.press(ada, "horn"); s.run(1.0); s.press(ada, "horn"); s.run(0.5)
+        assert s.heard(ada, "Mech.Honked") == 1 && s.heard(ben, "Mech.Honked") == 1
+    }
+
+- **Do:** `s.walk(p, point)`, `s.push(p, direction)`, `s.press(p, "punch")`, `s.use(p, "Door")` and `s.click(p, "Coolant")` (both answer why not, `""` when it was done), `s.leave(p)`, `s.run_until(10.0) { s => .. }`.
+- **Look:** `s.reads(p, "Radio")`, `s.sees(p)` (the shot of a film), `s.num("Ada", "Credits")`, `s.text("Door", "Leaf")`, `s.get("Crawler1", "Here") == .Flag(false)`, `s.spot("Kaiju")`.
+- **Bend:** `s.set("Kaiju", "Health", .Num(10.0))` like a hand in Properties, `s.shelve("Ada", ..)` for an old save, `s.next_server(60.0)` for another server a minute later, `s.crash(60.0)` for one that dies, `s.store = .Fails` or `.Lies` for a bad data store, `s.forge(p, "BuyPower", "")` for a cheat, `s.swap()` for new code in the running game.
+- What somebody asks for reaches the server and the screen some tenths of a second later: `s.run(0.5)` before you look. A name that is not in the place fails the test and says which there are. With `(seed: u64)` behind its name a test plays eight times with other bad luck on the line.
+
+**A failed line explains itself.** For each `s.num`, `s.get`, `s.text` or `s.spot` in it you read what the value is, since when, who made it so, and what that took. It also says at which beat every scene waits:
+
+    games/gym/play_tests.blood:112: assert s.num("MechA", "Health") == 100.0
+    Workspace.Mission.FirstContact waits at "it is half dead"
+    MechA.Health = 75 since 13.6 s (was 100): kaiju.hunt
+      Kaiju.Mood = "Charging" since 12.85 s (was "Roaring"): kaiju.hunt
+        MechA.Seat:Occupant = Ada since 1.7 s (was nobody): Ada asked for Board
+
+**Wild players.** `s.wild(30.0)` lets everybody do whatever the place and their screens offer. A new prompt, key or button takes part by itself. Nobody says what should come of it; the laws say what must not. `wild_tests.blood` has three of them on a bad line, and three with a cheat among them.
+
+**While you work:** `bun blood.ts quick gym "words"` plays the tests with these words in their name, two to seven seconds after an edit. It plays them as Blood itself. `test` plays the Luau that Roblox gets: it takes ten to twenty seconds for one, and it explains a failed line as above.
+
+**Before you hand in:** `bun blood.ts test gym` without words plays everything and ends with what no test has seen: an ask nobody got, a refusal nobody heard, a rule that never changed anything, a beat no scene came to. `bun blood.ts diff gym OLD` plays every test on the old and the new version and says where they first go another way, and why. "exactly as before" is what a clean-up must say.
+
+## Blood, where it surprises
+
+- `let` can be changed. A parameter only with `mut`, and the call says so too.
+- **A copy is a copy:** `let k = p.kept; k.credits = 5` changes nothing. Write `p.kept.credits = 5`. A test run names such lines.
+- `20.0` is an `f64`, `3` a whole number; alone in a `let` it needs its type, `let far: f64 = 0.0`; `n.to_f64()`, `x.to_u32()`. A whole number does not go below 0: that stops. The parts of a `Vector3` are `f32`: `v.y.to_f64()`.
+- A closure in the head of an `if`, `while` or `match` needs parentheses: `if mechs.any({ m => m.health > 0.0 }) {`. A beat that waits stands on a `let` line of its own.
+- `if x is .Some(m) { .. }` binds `m`; or `let .Some(m) = x else { return }` on a line of its own. Put the next question into an `if` of its own, not behind `&&`. There is no `is not`: `!(x is .Unset)`.
+- `match` names every case; the build does not let `_ =>` stand for names of a list, so that a new name is asked about. Text: `"${m.health.ceil().to_u32()} left"`. `if` and `match` are values. Two types or functions cannot have the same name anywhere in the project.
+- To see something else in a test: `std.test.fail_msg("${x}")`.

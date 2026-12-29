@@ -1,0 +1,101 @@
+//! The data store of a test. It is as slow as a real one, and a test can let it fail or lie.
+
+/// How the data store does: well; it does not answer; or it writes and then says that it failed.
+@derive(Copy, Eq, Show) pub enum Store { Well, Fails, Lies }
+/// How long a call to it takes.
+const ANSWER_TAKES: f64 = 0.4
+struct StoreCall { lands: f64, server: u32, errand: Errand }
+
+/// What the world's clock said when this server's own was at 0. As in the engine it comes out some thousandths of a
+/// second different each time one asks.
+fn Stage.zero<G>(mut s: Stage<G>) -> f64 { s.looks += 1; s.started + (s.looks % 7).to_f64() * 0.0013 }
+/// Sends what the vault wants, and brings back what the data store says.
+fn Stage.serve_saves<G: Place + Game>(mut s: Stage<G>) {
+    let (now, wall) = (s.now(), s.started + s.now())
+    let due = [StoreCall { lands: c.lands, server: c.server, errand: c.errand.same() } for c in s.calls if c.lands <= wall]
+    s.calls.retain { c => c.lands > wall }
+    for c in due {
+        let answer: Answer = .Down
+        if s.store != .Fails {
+            let i = s.on_shelf(c.errand.user)
+            let (next, says) = swap_table(s.shelf[i].1, c.errand, wall)
+            if next is .Some(new) { s.shelf[i].1 = [(k.clone(), v.clone()) for (k, v) in new] }
+            if s.store == .Well { answer = move says }
+        }
+        if c.server == s.servers { s.vault.hear<G>(c.errand.no, answer, now) }
+    }
+    let zero = s.zero()
+    for e in s.vault.step(s.server, now, zero) { s.calls.push(StoreCall { lands: wall + ANSWER_TAKES, server: s.servers, errand: e.same() }) }
+    for n in 0..s.devices.len() {
+        if !s.devices[n].on { continue }
+        let user = s.devices[n].who.user_id()
+        let stay = s.vault.stay(user)
+        s.devices[n].outside = s.vault.words(user)
+        if stay == .Open { s.enter(n) }
+        // The save was opened somewhere else: whatever they do here would be lost.
+        if stay == .Away && s.devices[n].inside { s.devices[n].inside = false; Place.lose(mut s.server, "Player", user) }
+    }
+}
+/// Puts a player whose save is open into the place.
+fn Stage.enter<G: Place + Game>(mut s: Stage<G>, n: u64) {
+    let (user, keys, spawn) = (s.devices[n].who.user_id(), player_keys<G>(), Vector3 {})
+    let starter = [k.zero.clone() for k in keys]
+    for one in s.nodes {
+        if one.class == "SpawnLocation" { spawn = one.at }
+        if one.class == "StarterPlayer" { for i in 0..keys.len() { if keys[i].saved > 0 { starter[i] = one.get(keys[i].name) } } }
+    }
+    for i in 0..keys.len() {
+        if keys[i].name == ":Position" { starter[i] = .Spot(spawn) }
+        if keys[i].name == ":UserId" { starter[i] = .Num(user.to_f64()) }
+    }
+    let zero = s.zero()
+    let row = Rec { tag: "Player", id: user, path: "Players.${s.devices[n].name}", vals: s.vault.first_vals<G>(user, starter, zero) }
+    Place.load(mut s.server, row, true)
+    Place.own(mut s.server, Who.none())
+    s.devices[n].inside = s.vault.stands(s.server, user)
+    if s.devices[n].inside { s.past.put(row) } else { Place.lose(mut s.server, "Player", user) }
+}
+/// The UserId of somebody; the same person keeps it on every server.
+fn Stage.user_named<G>(mut s: Stage<G>, name: str) -> u64 {
+    for (user, who) in s.people { if who == name { return user } }
+    s.people.push((101 + s.people.len(), name.clone()))
+    100 + s.people.len()
+}
+fn Stage.on_shelf<G>(mut s: Stage<G>, user: u64) -> u64 {
+    for i in 0..s.shelf.len() { if s.shelf[i].0 == user { return i } }
+    s.shelf.push((user, []))
+    s.shelf.len() - 1
+}
+/// Puts a save on the shelf as an older game wrote it.
+pub fn Stage.shelve<G>(mut s: Stage<G>, name: str, move saved: Saved) {
+    let i = s.on_shelf(s.user_named(name))
+    s.shelf[i].1 = Locker { saved }.table()
+}
+/// What the data store holds for somebody under a name.
+pub fn Stage.shelved<G>(s: Stage<G>, name: str, key: str) -> Val {
+    for (user, who) in s.people { if who == name { for (id, table) in s.shelf { if id == user { for (k, v) in table { if k == key { return v.clone() } } } } } }
+    .Unset
+}
+/// The version of the save that lies in the data store.
+pub fn Stage.shelved_version<G>(s: Stage<G>, name: str) -> u32 { if s.shelved(name, "@Version") is .Num(n) { n.to_u32() } else { 0 } }
+
+/// This server closes: everybody leaves, and it waits until what they keep is written, 30 seconds at most, as Roblox does. So many seconds later another
+/// one starts, with the place as the builder left it, a clock of its own and the same data store.
+pub fn Stage.next_server<G: Place + Game>(mut s: Stage<G>, seconds: f64) needs { std.test.Asserts } {
+    for p in 0..s.devices.len() { if s.devices[p].on { s.leave(p) } }
+    let _ = s.run_until(30.0) { s => s.vault.quiet() }
+    s.starts_again(seconds)
+}
+/// This server dies without a word: what was not written is lost. So many seconds later another one starts.
+pub fn Stage.crash<G: Place + Game>(mut s: Stage<G>, seconds: f64) { s.starts_again(seconds) }
+fn Stage.starts_again<G: Place + Game>(mut s: Stage<G>, seconds: f64) {
+    s.started += s.now() + seconds
+    s.servers += 1
+    s.vault = new_vault("server ${s.servers}")
+    let end = [r.same() for r in s.last]
+    s.step = 0; s.devices = []; s.last = []
+    s.server = built<G>(s.nodes, s.kinds)
+    Place.rows(s.server, .All, mut s.last)
+    let old = std.mem.replace(mut s.past, Past { home: [r.same() for r in s.last] })
+    s.pages.push(Page { past: move old, end })
+}

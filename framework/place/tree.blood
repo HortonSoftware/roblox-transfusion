@@ -1,0 +1,411 @@
+/// One instance of the place, as a line of its text: `MechA Model #Mech @0,3,0 Model="Scout"`, two spaces
+/// deeper than its parent. `Name=value` is an attribute, `:Name=value` a property. A place in this form is
+/// what the build writes from the place's file, so a change to the world can be read in git.
+pub struct Node {
+    path: str
+    name: str
+    class: str
+    tags: Vec<str> = []
+    at: Vector3 = Vector3 {}
+    vals: Vec<(str, Val)> = []
+}
+
+pub fn Node.get(n: Node, key: str) -> Val { for (k, v) in n.vals { if k == key { return v.clone() } }; .Unset }
+
+/// Splits at spaces, but not inside quotes.
+priv fn words(line: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from = 0u64
+    let quoted = false
+    for i in 0..line.len() {
+        let c = line.byte(i)
+        if c == 34 { quoted = !quoted }
+        if c == 32 && !quoted { if i > from { out.push(line[from..i].clone()) }; from = i + 1 }
+    }
+    if line.len() > from { out.push(line[from..line.len()].clone()) }
+    out
+}
+priv fn number(s: str) -> f64 { std.num.parse_f64(s) ?? 0.0 }
+priv fn spot(s: str) -> Vector3 {
+    let p = s.split(",")
+    if p.len() == 3 { Vector3.new(number(p[0]), number(p[1]), number(p[2])) } else { Vector3 {} }
+}
+priv fn value(s: str) -> Val {
+    if s == "true" { .Flag(true) } else if s == "false" { .Flag(false) }
+    else if s.starts_with("\"") && s.len() >= 2 { .Text(plain(s[1..s.len() - 1].clone())) }
+    else if s.contains(",") { .Spot(spot(s)) } else { .Num(number(s)) }
+}
+
+/// Letters that mean something in a line are written with a `\` in front: `\q` is a quote, `\l` a new line.
+priv fn safe(t: str) -> str { t.replace("\\", "\\\\").replace("\"", "\\q").replace("\n", "\\l") }
+/// And back.
+priv fn plain(t: str) -> str {
+    if !t.contains("\\") { return t.clone() }
+    let parts = t.split("\\")
+    let out = parts[0].clone()
+    let i = 1u64
+    while i < parts.len() {
+        // Two of them are one, and what stands behind it is as it is.
+        if parts[i] == "" { out.push("\\"); if i + 1 < parts.len() { out.push(parts[i + 1]) }; i += 2; continue }
+        out.push(match parts[i].byte(0) { 113 => "\"", 108 => "\n", _ => parts[i][0..1] })
+        out.push(parts[i][1..parts[i].len()])
+        i += 1
+    }
+    out
+}
+
+/// Reads a place's text.
+pub fn nodes_of(text: str) -> Vec<Node> {
+    let out: Vec<Node> = []
+    let above: Vec<str> = []
+    for line in text.split("\n") {
+        let bare = line.trim()
+        if bare == "" || bare.starts_with("--") { continue }
+        let depth = 0u64
+        while depth * 2 < line.len() && line.byte(depth * 2) == 32 { depth += 1 }
+        while above.len() > depth { let _ = try above.pop() }
+        let w = words(bare)
+        let path = if above.len() == 0 { w[0].clone() } else { "${above[above.len() - 1]}.${w[0]}" }
+        // A service such as `Workspace` is its own class.
+        let has_class = w.len() > 1 && !w[1].contains("=")
+        let node = Node {
+            path: path.clone()
+            name: w[0].clone()
+            class: if has_class { w[1].clone() } else { w[0].clone() }
+        }
+        for i in (if has_class { 2u64 } else { 1u64 })..w.len() {
+            let one = w[i]
+            if one.starts_with("#") { node.tags.push(one[1..one.len()].clone()) }
+            else if one.starts_with("@") { node.at = spot(one[1..one.len()]) }
+            else if (try one.find("=")) is .Ok(eq) {
+                node.vals.push((one[0..eq].clone(), value(one[eq + 1..one.len()])))
+            }
+        }
+        above.push(path)
+        out.push(move node)
+    }
+    out
+}
+
+/// A value as it stands in a place's text.
+priv fn written(v: Val) -> str {
+    match v {
+        .Unset => "nothing"
+        .Flag(b) => "$b"
+        .Num(x) => "$x"
+        .Text(t) => "\"${safe(t)}\""
+        .Spot(p) => "${p.x.to_f64()},${p.y.to_f64()},${p.z.to_f64()}"
+        .Rows(_) => ""
+    }
+}
+/// What is different from how the builder left it, one line for each thing: `Workspace.Kaiju Health=140
+/// Mood="Charging"`. A `#Tag` stands behind what the builder did not place, and `gone` behind what is no longer
+/// there. This is a whole moment of a game: whoever has the place and these lines can go on from there.
+pub fn changes(kinds: Vec<Kind>, left: Vec<Rec>, now: Vec<Rec>) -> str {
+    let out = ""
+    for r in now {
+        let line = ""
+        let home = first(left, { l => l.path == r.path })
+        if home is .None { line.push(" #${r.tag}") }
+        for kind in kinds {
+            if kind.tag != r.tag { continue }
+            for i in 0..kind.keys.len() {
+                let was = kind.blank[i].clone()
+                if home is .Some(l) { if !(l.vals[i] is .Unset) { was = l.vals[i].clone() } }
+                if r.vals[i] != was { line.push(" ${kind.keys[i].name}=${written(r.vals[i])}") }
+            }
+        }
+        if line != "" { out.push("${r.path}$line\n") }
+    }
+    for l in left { if !(now.any { r => r.path == l.path }) { out.push("${l.path} gone\n") } }
+    out
+}
+/// What the players do at this moment: `Hands.Ada Press="Punch" Push=0.0,0.0,-1.0`.
+pub fn hands_as_text(hands: Hands, now: Vec<Rec>) -> str {
+    let out = ""
+    for h in hands.all {
+        let line = ""
+        if h.new.len() > 0 { line.push(" Press=${written(.Text(listing(h.new)))}") }
+        if h.push.magnitude() > 0.0 { line.push(" Push=${written(.Spot(h.push))}") }
+        if first(now, { r => r.id == h.used && h.used != 0 }) is .Some(r) { line.push(" Used=\"${r.path}\"") }
+        if first(now, { r => r.id == h.who.user_id() }) is .Some(r) {
+            if line != "" { out.push("Hands.${r.path[8..r.path.len()]}$line\n") }
+        }
+    }
+    out
+}
+/// Reads such lines: the path of each thing, its tag, whether it is gone, and its values by name.
+pub fn changes_in(text: str) -> Vec<Node> {
+    let out: Vec<Node> = []
+    for line in text.split("\n") {
+        let w = words(line.trim())
+        if w.len() == 0 { continue }
+        let node = Node { path: w[0].clone(), name: w[0].clone(), class: "" }
+        if w.len() == 2 && w[1] == "gone" { node.class = "gone" }
+        for i in 1..w.len() {
+            if w[i].starts_with("#") { node.tags.push(w[i][1..w[i].len()].clone()) }
+            if (try w[i].find("=")) is .Ok(eq) {
+                node.vals.push((w[i][0..eq].clone(), value(w[i][eq + 1..w[i].len()])))
+            }
+        }
+        out.push(move node)
+    }
+    out
+}
+
+/// How many letters an attribute may hold. Roblox does not send a longer one, and says nothing.
+pub const LETTERS: u64 = 50
+/// How many bytes all attributes of one instance may weigh together; measured, not documented.
+const BYTES: u64 = 1024
+/// The bytes of one attribute on the way: its name, six more, and the value.
+priv fn weight(k: Key) -> u64 {
+    if k.name.contains(":") || k.long { return 0 }
+    let value = match k.zero { .Flag(_) => 1u64, .Num(_) => 8u64, .Text(_) => longest(k) + 4, .Spot(_) => 12u64, _ => 0u64 }
+    k.name.len() + 6 + value
+}
+/// How many letters may stand there: of a list the longest name, or all of them.
+priv fn longest(k: Key) -> u64 {
+    if k.many { return listing(k.words).len() }
+    let most = 0u64
+    for w in k.words { if w.len() > most { most = w.len() } }
+    if k.words.len() == 0 { LETTERS } else { most }
+}
+/// What of a kind of thing the engine could not carry.
+priv fn too_heavy(k: Kind) -> Option<str> {
+    let (bytes, many) = (0u64, 0u64)
+    for key in k.keys { let w = weight(key); if w > 0 { bytes += w; many += 1 } }
+    if bytes <= BYTES && many <= 64 { return .None }
+    let limit = "Roblox carries 64 and $BYTES bytes on one instance; give some of its fields to a thing of their own"
+    .Some("${k.tag} has $many attributes that can weigh $bytes bytes. $limit")
+}
+/// A long text stands in a child of its own, and Roblox does not take that back when a device had guessed wrong.
+priv fn not_ahead(k: Kind) -> Option<str> {
+    let rides = k.keys.any { key => key.class == "Seat" }
+    for key in k.keys {
+        if key.long && (rides || (k.tag == "Player" && key.saved == 0)) {
+            return .Some("${k.tag}.${key.name} can have more than $LETTERS letters, and a player's own device works it out ahead, which goes with short texts only; give it to another thing")
+        }
+    }
+    .None
+}
+
+/// Two groups of the same type in one thing, say: the second would write over the first.
+fn same_key_twice(k: Kind, mut out: Vec<str>) {
+    for i in 0..k.keys.len() { for j in 0..i {
+        if k.keys[i].name != k.keys[j].name { continue }
+        let (one, two, name) = (k.keys[j].field.clone(), k.keys[i].field.clone(), k.keys[i].name.clone())
+        out.push("${k.tag}: `$one` and `$two` would both stand at `$name`, and one would write over the other; give one of them another name")
+    } }
+}
+
+priv fn below(nodes: Vec<Node>, path: str) -> Option<view Node> from { nodes } {
+    for n in nodes { if n.path == path { return .Some(n) } }
+    .None
+}
+
+/// What is called `name` somewhere inside `n`.
+priv fn inside(nodes: Vec<Node>, n: Node, name: str) -> Option<view Node> from { nodes } {
+    let above = "${n.path}."
+    for c in nodes { if c.name == name && c.path.starts_with(above) { return .Some(c) } }
+    .None
+}
+
+/// The values of a thing in the order of its keys, as the place has them.
+pub fn vals_of(nodes: Vec<Node>, n: Node, keys: Vec<Key>) -> Vec<Val> {
+    let out: Vec<Val> = []
+    for k in keys {
+        if k.name == ":Position" { out.push(.Spot(n.at)); continue }
+        if k.long { if inside(nodes, n, k.name) is .Some(child) { out.push(child.get(":Value")); continue } }
+        match try k.name.find(":") {
+            .Ok(i) if i > 0 => match inside(nodes, n, k.name[0..i]) {
+                .Some(child) => out.push(child.get(k.name[i..k.name.len()]))
+                .None => out.push(.Unset)
+            }
+            _ => out.push(n.get(k.name))
+        }
+    }
+    out
+}
+
+fn same_type(a: Val, b: Val) -> bool {
+    match (a, b) {
+        (.Flag(_), .Flag(_)) => true
+        (.Num(_), .Num(_)) => true
+        (.Text(_), .Text(_)) => true
+        (.Spot(_), .Spot(_)) => true
+        _ => false
+    }
+}
+fn type_name(v: Val) -> str {
+    match v {
+        .Unset => "nothing"
+        .Flag(_) => "a check box"
+        .Num(_) => "a number"
+        .Text(_) => "text"
+        .Spot(_) => "a Vector3"
+        .Rows(_) => "a list"
+    }
+}
+
+/// `Mech, Door, Kaiju`.
+pub fn listing(names: Vec<str>) -> str {
+    let out = ""
+    for n in names { if out != "" { out.push(", ") }; out.push(n) }
+    out
+}
+
+priv fn first<T>(all: Vec<T>, fits: |T| -> bool) -> Option<view T> from { all } {
+    for one in all { if fits(one) { return .Some(one) } }
+    .None
+}
+/// What of one instance does not fit its kind.
+priv fn thing_misfits(nodes: Vec<Node>, n: Node, k: Kind, mut out: Vec<str>) {
+    for (name, v) in n.vals {
+        // Whether a property fits is the business of the engine.
+        if name.starts_with(":") { continue }
+        match first(k.keys, { key => key.name == name }) {
+            .Some(key) => { let why = key.misfit(v); if why != "" { out.push("${n.path}: `$name` is ${if v is .Text(_) { written(v) } else { type_name(v) }}; $why") } }
+            .None => {
+                let has = listing([key.name.clone() for key in k.keys if !key.name.contains(":")])
+                out.push("${n.path}: ${k.tag} has no `$name`; it has $has")
+            }
+        }
+    }
+    for key in k.keys {
+        if key.class == "" { continue }
+        let (child, class) = (key.name[0..key.name.find(":") ?? 0].clone(), key.class.clone())
+        match inside(nodes, n, child) {
+            .Some(c) => if c.class != class { out.push("${c.path} is a ${c.class}; ${k.tag} wants a $class there") }
+            .None => out.push("${n.path}: ${k.tag} needs a $class called `$child`; add the line `$child $class` under it")
+        }
+    }
+    // A list on a screen: the card that was laid out by hand has to hold what the code fills in.
+    for key in k.keys {
+        if key.card.len() == 0 { continue }
+        let list = key.name[0..key.name.find(":") ?? 0].clone()
+        let .Some(frame) = inside(nodes, n, list) else { out.push("${n.path}: ${k.tag} needs a frame called `$list` with one card in it"); continue }
+        let above = "${frame.path}."
+        let .Some(card) = first(nodes, { c => c.path.starts_with(above) }) else { out.push("${frame.path}: lay out one card in it; the code copies it for each row"); continue }
+        for part in key.card {
+            if part.class == "" { continue }
+            let child = part.name[0..part.name.find(":") ?? 0].clone()
+            if inside(nodes, card, child) is .None { out.push("${card.path}: the code fills in `$child`; add the line `$child ${part.class}` under it") }
+        }
+    }
+}
+/// Two controls on one key both act at one press. A prompt has the keys E and X of a gamepad unless it names others.
+priv fn key_misfits(nodes: Vec<Node>, mut out: Vec<str>) {
+    let used: Vec<(str, str)> = []
+    for n in nodes {
+        if n.class != "ProximityPrompt" { continue }
+        for (name, usual) in [(":KeyboardKeyCode", "E"), (":GamepadKeyCode", "ButtonX")] {
+            let key = match n.get(name) { .Text(k) => k, _ => usual.clone() }
+            if !(used.any { u => u.0 == key }) { used.push((key, "the prompt ${n.path}")) }
+        }
+    }
+    for n in nodes {
+        if n.class != "InputBinding" { continue }
+        let .Text(key) = n.get(":KeyCode") else { continue }
+        let other = match first(used, { u => u.0 == key }) { .Some(u) => u.1.clone(), .None => "" }
+        if other == "" { used.push((key, n.path.clone())); continue }
+        out.push("${n.path}: `$key` is also the key of $other; one press would do both, so give one of them another")
+    }
+}
+/// Everything that a cue can be called: `Mech.Flared` for a moment, `Kaiju.Roaring` for a state.
+priv fn cue_names(kinds: Vec<Kind>) -> Vec<str> {
+    let out: Vec<str> = []
+    for k in kinds {
+        for i in 0..k.keys.len() {
+            if k.keys[i].cue == "=" { for w in k.keys[i - 1].words { out.push("${k.tag}.$w") } }
+            else if k.keys[i].cue != "" { out.push("${k.tag}.${k.keys[i].cue}") }
+        }
+    }
+    out
+}
+/// What every kind of thing has: what stands on its instance, how much of it Roblox has to send at most, and when a
+/// player feels it.
+pub fn field_table<G: Place>() -> str {
+    let (out, kinds) = ("", Vec.new<Kind>())
+    Place.kinds<G>(mut kinds)
+    for k in kinds {
+        let (rides, me, all, many) = (k.keys.any({ key => key.class == "Seat" }), k.tag == "Player", 0u64, 0u64)
+        for key in k.keys { let n = weight(key); all += n; if n > 0 { many += 1 } }
+        let who = if rides { "; who sits in it feels it at once, the others after the server" } else if me { "" } else { "; after the server" }
+        out.push("${k.tag}: $many attributes, $all of $BYTES bytes$who\n")
+        let others: Vec<str> = []
+        for key in k.keys {
+            if key.name.contains(":") { others.push(key.name.clone()); continue }
+            let what = if key.words.len() > 0 { "${if key.many { "any" } else { "one" }} of ${listing(key.words)}" } else if key.time { "a time" } else { type_name(key.zero) }
+            let bytes = if key.long { "a StringValue" } else { "${weight(key)}" }
+            let when = if !me { "" } else if key.saved > 0 { "  kept in the save; after the server" } else { "  felt at once" }
+            out.push("  ${wide(key.name, 16)}${wide(bytes, 15)}$what$when\n")
+        }
+        if others.len() > 0 { out.push("  its parts:      ${listing(others)}\n") }
+    }
+    out
+}
+priv fn wide(t: str, n: u64) -> str { if t.len() >= n { "$t " } else { "$t${std.text.repeat(" ", n - t.len())}" } }
+/// What in the place does not fit the code, one sentence each with what to do. A land with one of these is refused.
+pub fn misfits<G: Place + Game>(text: str) -> Vec<str> {
+    let (out, kinds): (Vec<str>, Vec<Kind>) = ([], [])
+    let nodes = nodes_of(text)
+    Place.kinds<G>(mut kinds)
+    let tags = listing([k.tag.clone() for k in kinds])
+    for n in nodes {
+        let known = 0u32
+        for tag in n.tags {
+            match first(kinds, { k => k.tag == tag }) {
+                .Some(k) => { known += 1; thing_misfits(nodes, n, k, mut out) }
+                .None => out.push("${n.path}: the tag `$tag` means nothing to the code; it knows $tags")
+            }
+        }
+        if known > 1 {
+            let how = "make what they share a struct with `@derive(Cell)` and a field of both"
+            out.push("${n.path} is ${listing(n.tags)} at once; one instance is one thing: $how")
+        }
+    }
+    // `StarterPlayer Credits=500`: what somebody starts with who has never been here.
+    for n in nodes { if n.class == "StarterPlayer" { for k in kinds { if k.tag == "Player" { thing_misfits(nodes, n, k, mut out) } } } }
+    for i in 0..nodes.len() {
+        if nodes[i].tags.len() == 0 { continue }
+        for j in 0..i {
+            if nodes[j].path == nodes[i].path && nodes[j].tags.len() > 0 { out.push("${nodes[i].path} is there twice; tests and reports know a thing by its name, so give each its own") }
+        }
+    }
+    key_misfits(nodes, mut out)
+    // A sound under a name that nothing has would never be heard.
+    let there = cue_names(kinds)
+    for n in nodes {
+        if !n.path.starts_with("ReplicatedStorage.Cues.") { continue }
+        let name = n.path[23..n.path.len()].clone()
+        if name.split(".").len() != 2 || there.contains(name) { continue }
+        let tag = name[0..name.find(".") ?? 0].clone()
+        out.push("${n.path}: nothing ever plays it; a $tag has ${listing([c[tag.len() + 1..c.len()].clone() for c in there if c.starts_with("$tag.")])}")
+    }
+    // A prompt asks for something about the thing it stands on, or about what the player sits in or is.
+    for n in nodes {
+        if n.class != "ProximityPrompt" { continue }
+        let .Text(ask) = n.get("Asks") else { continue }
+        let (about, on) = (Game.about<G>(ask), "")
+        if about == "" { continue }
+        for up in nodes { if up.tags.len() > 0 && n.path.starts_with("${up.path}.") { on = up.tags[0].clone() } }
+        if on == about || (kinds.any { k => k.tag == about && (k.tag == "Player" || k.one || k.keys.any({ key => key.class == "Seat" })) }) { continue }
+        out.push("${n.path} asks for `$ask`, which is about a $about, and it stands on ${if on == "" { "nothing with a tag" } else { "a $on" }}. Nobody can sit in a $about, so nobody could ever get it; move the prompt to the $about")
+    }
+    for k in kinds {
+        if too_heavy(k) is .Some(why) { out.push(move why) }
+        if not_ahead(k) is .Some(why) { out.push(move why) }
+        same_key_twice(k, mut out)
+        let found = nodes.count({ n => n.tags.contains(k.tag) })
+        if k.one && found > 1 { out.push("$found instances have the tag `${k.tag}`; there can be one") }
+    }
+    for k in Game.screen_kinds<G>() {
+        let root = first(nodes, { n => n.class == "ScreenGui" && n.name == k.tag })
+        match root { .Some(n) => thing_misfits(nodes, n, k, mut out), .None => out.push("the code fills in a screen `${k.tag}`; add `${k.tag} ScreenGui` under StarterGui") }
+    }
+    for ask in Game.asks<G>() {
+        let there = nodes.any { n => (n.class == "InputAction" && n.name == ask) || n.get("Asks") == .Text(ask.clone()) || (n.name != "" && ask.starts_with(n.name) && n.class == "TextButton") }
+        if !there { out.push("nothing in the place asks for `$ask`: add an InputAction with this name, or `Asks=\"$ask\"` on a prompt or a button") }
+    }
+    out
+}

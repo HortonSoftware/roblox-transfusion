@@ -1,0 +1,146 @@
+/// What the data store holds for a player: names and values, as a Luau table.
+pub struct Saved { version: u32, vals: Vec<(str, Val)> }
+pub fn Saved.get(s: Saved, name: str) -> Val { for (k, v) in s.vals { if k == name { return v.clone() } }; .Unset }
+pub fn Saved.num(s: Saved, name: str) -> f64 { match s.get(name) { .Num(x) => x, _ => 0.0 } }
+/// Writes a value under a name; `.Unset`, a time that never was, takes the name out.
+pub fn Saved.put(mut s: Saved, name: str, move to: Val) { s.drop(name); if !(to is .Unset) { s.vals.push((name.clone(), move to)) } }
+pub fn Saved.drop(mut s: Saved, name: str) { s.vals = [(k.clone(), v.clone()) for (k, v) in s.vals if k != name] }
+pub fn Saved.same(s: Saved) -> Saved {
+    Saved { version: s.version, vals: [(k.clone(), v.clone()) for (k, v) in s.vals] }
+}
+
+/// Notes that a purchase was paid out; false when that is already noted. The note goes to the data
+/// store in the same write as the goods, so either both arrive or neither, and Roblox, which
+/// reports a purchase until it is answered, can report it as often as it likes. The last fifty stay.
+pub fn Saved.paid(mut s: Saved, purchase: str) -> bool {
+    let note = "Paid $purchase"
+    if s.get(note) is .Flag(true) { return false }
+    let old = [k.clone() for (k, _) in s.vals if k.starts_with("Paid ")]
+    if old.len() >= 50 { s.drop(old[0]) }
+    s.put(note, .Flag(true))
+    true
+}
+
+/// A value as the save holds it, and back. A time stands there in the world's clock, for the next server has another
+/// one of its own; `started` is what the world's clock said when this server's was at 0.
+pub fn stored(k: Key, v: Val, started: f64) -> Val {
+    if v is .Num(x) { if k.time { return if x <= NEVER { .Unset } else { .Num(x + started) } } }
+    v.clone()
+}
+pub fn restored(k: Key, v: Val, started: f64) -> Val {
+    if v is .Num(x) { if k.time { return .Num(x - started) } }
+    v.clone()
+}
+/// What a save should hold now: `old` with what stands on the player. A name that this code does not know stays in it,
+/// and a number that is none, which the store refuses, does not go in.
+pub fn saved_now<G: Place>(g: G, user: u64, old: Saved, started: f64) -> Saved {
+    let (out, rows, keys): (Saved, Vec<Rec>, Vec<Key>) = (old.same(), [], player_keys<G>())
+    Place.rows(g, .Player(user), mut rows)
+    for r in rows {
+        for i in 0..keys.len() {
+            if keys[i].saved == 0 { continue }
+            if r.vals[i] is .Num(x) { if x != x { continue } }
+            out.put(keys[i].name, stored(keys[i], r.vals[i], started))
+        }
+    }
+    out
+}
+pub fn player_keys<G: Place>() -> Vec<Key> {
+    let kinds: Vec<Kind> = []
+    Place.kinds<G>(mut kinds)
+    let out: Vec<Key> = []
+    for k in kinds { if k.tag == "Player" { for key in k.keys { out.push(key.clone()) } } }
+    out
+}
+pub fn version_of<G: Place>() -> u32 { saved_version(player_keys<G>()) }
+
+/// Brings a save up to the shape the code has now, one version after
+/// the other. Names nobody knows are kept as they are.
+pub fn upgraded<G: Game>(old: Saved, version: u32) -> Saved {
+    let s = old.same()
+    while s.version > 0 && s.version < version { G.upgrade(s.version, mut s); s.version += 1 }
+    s.version = version
+    s
+}
+
+/// The version of what a player keeps, from the keys that are marked with it.
+pub fn saved_version(keys: Vec<Key>) -> u32 { let v = 0u32; for k in keys { if k.saved > v { v = k.saved } }; v }
+priv fn saved_keys<G: Place>() -> Vec<Key> {
+    let (kinds, out): (Vec<Kind>, Vec<Key>) = ([], [])
+    Place.kinds<G>(mut kinds)
+    for kind in kinds {
+        for key in kind.keys {
+            if key.saved > 0 { out.push(Key { name: key.name.clone(), zero: key.zero.clone(), saved: key.saved, words: key.words.clone(), many: key.many }) }
+        }
+    }
+    out
+}
+/// What a save may hold at this key. The names of a list are a part of the shape: players have them in their saves.
+priv fn kept_as(k: Key) -> str {
+    if k.words.len() == 0 { return type_name(k.zero) }
+    "${if k.many { "any" } else { "one" }} of ${std.text.join(k.words, "/")}"
+}
+/// Where the save holds one name of a list, and which names this code knows. Another name there was put by newer code.
+pub fn known_words<G: Place>() -> Vec<(str, str)> { [(k.name.clone(), listing(k.words)) for k in saved_keys<G>() if k.words.len() > 0 && !k.many] }
+/// The shape of the save as text, which every release writes down: `2: Credits = a number; OwnsPower = a check box`.
+pub fn save_shape<G: Place>() -> str {
+    let keys = saved_keys<G>()
+    let out = "${saved_version(keys)}: "
+    for i in 0..keys.len() { if i > 0 { out.push("; ") }; out.push("${keys[i].name} = ${kept_as(keys[i])}") }
+    out
+}
+/// What the code would lose of the saves that players have, one sentence
+/// each with what to do. A land with one of these is refused.
+pub fn lost_saves<G: Place>(released: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let keys = saved_keys<G>()
+    let now = saved_version(keys)
+    let at = released.find(": ") ?? 0
+    let then = std.num.parse_u32(released[0..at]) ?? 0
+    if now < then {
+        out.push("players have saves of version $then; the code says `saved: $now`, and nothing can read a newer one")
+    }
+    if now != then { return out }
+    let rest = released[at + 2..released.len()].clone()
+    for part in rest.split("; ") {
+        let eq = part.find(" = ") ?? continue
+        let (name, was) = (part[0..eq].clone(), part[eq + 3..part.len()].clone())
+        let (is, how) = ("gone", "write `saved: ${then + 1}` and say in `upgrade` what becomes of it")
+        for k in keys { if k.name == name { is = kept_as(k) } }
+        // A list may grow. A name that is gone from it still stands in somebody's save.
+        if is.len() > 7 && was.len() > 7 && is[0..7] == was[0..7] && (is.starts_with("one of ") || is.starts_with("any of ")) {
+            let (now_it_can, it_could) = (is[7..is.len()].clone(), was[7..was.len()].clone())
+            for word in it_could.split("/") {
+                if !now_it_can.split("/").contains(word) { out.push("`$name` can be `$word` in a save of version $then, and there is no `$word` now; $how") }
+            }
+        } else if is != was { out.push("`$name` was $was in every save of version $then and is $is now; $how") }
+    }
+    out
+}
+/// What `upgrade` leaves in a save of an older version that this code cannot read, one sentence each. Every value that
+/// such a save can hold goes through `upgrade`, so nothing that players have goes away in silence when `saved:` is raised.
+pub fn left_over<G: Place + Game>(released: str) -> Vec<str> {
+    let (out, keys): (Vec<str>, Vec<Key>) = ([], player_keys<G>())
+    let at = released.find(": ") ?? 0
+    let then = std.num.parse_u32(released[0..at]) ?? 0
+    if then >= version_of<G>() { return out }
+    for part in released[at + 2..released.len()].clone().split("; ") {
+        let eq = part.find(" = ") ?? continue
+        let (name, was) = (part[0..eq].clone(), part[eq + 3..part.len()].clone())
+        let could: Vec<Val> = []
+        if was.starts_with("one of ") || was.starts_with("any of ") { for w in was[7..was.len()].clone().split("/") { could.push(.Text(w.clone())) } }
+        else if was == "a number" { could.push(.Num(7.0)) }
+        else if was == "a check box" { could.push(.Flag(true)) }
+        else { could.push(.Text("x")) }
+        for v in could {
+            let now = upgraded<G>(Saved { version: then, vals: [(name.clone(), v.clone())] }, version_of<G>())
+            for (n, x) in now.vals {
+                let (known, why) = (false, "")
+                for k in keys { if k.name == n && k.saved > 0 { known = true; why = k.misfit(x) } }
+                if !known { out.push("`$n` of version $then is still in the save after `upgrade`, and nothing reads it") }
+                else if why != "" { out.push("`$n` of version $then after `upgrade`: $why") }
+            }
+        }
+    }
+    out
+}

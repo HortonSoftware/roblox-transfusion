@@ -1,0 +1,71 @@
+/// Where a thing stands and how it moves. A rule says how fast and which way; the engine moves it and
+/// stops it at walls. `here: false` puts it away: not seen, not hit, not touched by `each`.
+@derive(Copy, Eq, Show) pub struct Body {
+    at: Vector3 = Vector3 {}, vel: Vector3 = Vector3 {}, facing: Vector3 = Vector3 { z: -1.0 }, here: bool = true
+    /// Which thing it is, and which one it is a part of; the place fills these in.
+    id: u64 = 0, of: u64 = 0
+}
+/// Whether it stands inside the model of that one: a plate of its armour, a gun on its shoulder.
+pub fn Body.part_of(b: Body, model: Body) -> bool { b.of != 0 && b.of == model.id }
+/// Goes in a direction, whatever its length, at so many studs a second, and faces it. Whoever goes along the ground
+/// falls and jumps as before: up and down stay the engine's.
+pub fn Body.run(mut b: Body, dir: Vector3, speed: f64) {
+    let (d, falls) = (dir.unit(), b.vel.y)
+    b.vel = d.mul(speed)
+    if d.y == 0.0 { b.vel.y = falls }
+    if d.magnitude() > 0.0 { b.facing = d }
+}
+/// Goes where it faces.
+pub fn Body.ahead(mut b: Body, speed: f64) { let to = b.facing; b.run(to, speed) }
+pub fn Body.stop(mut b: Body) { b.vel = Vector3 { y: b.vel.y } }
+/// Whether it stands still, also because something stopped it.
+pub fn Body.stopped(b: Body) -> bool { (Vector3 { x: b.vel.x, z: b.vel.z }).magnitude() < 0.5 }
+pub fn Body.near(b: Body, p: Vector3, within: f64) -> bool { b.at.distance(p) <= within }
+pub fn no_body() -> Body { Body {} }
+impl Cell for Body {
+    fn keys(_name: str, mut out: Vec<Key>) {
+        out.push(Key { name: ":Position", zero: .Spot(Vector3 {}), field: "at" })
+        out.push(Key { name: ":AssemblyLinearVelocity", zero: .Spot(Vector3 {}), field: "vel" })
+        out.push(Key { name: ":LookVector", zero: .Spot(Vector3 { z: -1.0 }), field: "facing" })
+        out.push(Key { name: "Here", zero: .Flag(true), field: "here" })
+    }
+    fn blank() -> Self { Body {} }
+    fn put(v: Self, mut out: Vec<Val>) {
+        out.push(.Spot(v.at))
+        out.push(.Spot(v.vel))
+        out.push(.Spot(v.facing))
+        out.push(.Flag(v.here))
+    }
+    fn take(mut from: Reader, or: Self) -> Self {
+        Body {
+            id: if from.id != 0 { from.id } else { or.id }
+            of: if from.of != 0 { from.of } else { or.of }
+            at: Cell.take<Vector3>(mut from, or.at)
+            vel: Cell.take<Vector3>(mut from, or.vel)
+            facing: Cell.take<Vector3>(mut from, or.facing)
+            here: Cell.take<bool>(mut from, or.here)
+        }
+    }
+}
+
+/// A `Seat` in a thing, by the name of the field; it may have several. The engine lets its player out when they jump,
+/// die or lose the connection. Who sits in the first one drives, and their own device predicts the thing.
+@derive(Copy, Eq, Show) pub struct Seat { who: Who = Who {} }
+pub fn nobody() -> Who { Who {} }
+pub fn Seat.sits(s: Seat, mut out: Vec<Who>) { if s.who.is_some() { out.push(s.who) } }
+pub fn Seat.let_go(mut s: Seat, who: Who) { if s.who == who { s.who = nobody() } }
+impl Cell for Seat {
+    fn keys(name: str, mut out: Vec<Key>) {
+        out.push(Key { name: "${name}:Occupant", zero: .Num(0.0), class: "Seat", field: "who.user" })
+    }
+    fn blank() -> Self { Seat {} }
+    fn put(v: Self, mut out: Vec<Val>) { Cell.put<Who>(v.who, mut out) }
+    fn take(mut from: Reader, or: Self) -> Self { Seat { who: Cell.take<Who>(mut from, or.who) } }
+}
+
+/// The `ProximityPrompt` in a thing. `Things.used` tells who used it.
+@derive(Cell) @Cell(class: "ProximityPrompt") pub struct Prompt { action_text: str = "" }
+/// The `HingeConstraint` in a thing: the engine turns it to this angle.
+@derive(Copy, Cell) @Cell(class: "HingeConstraint") pub struct Hinge { target_angle: f64 = 0.0 }
+/// The `TextLabel` in a thing.
+@derive(Cell) @Cell(class: "TextLabel") pub struct Sign { text: str = "" }

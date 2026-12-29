@@ -1,0 +1,12 @@
+/// Always on the screen. Its button `Boost` stands in the place and needs no code: it is grey while the boost is not ready.
+@derive(Screen)
+pub struct Hud { kaiju: TextLabel, mech: TextLabel, radio: TextLabel, result: TextLabel }
+
+namespace hud
+
+pub fn show(mut hud: Hud, me: Pilot, mechs: Things<Mech>, kaiju: Things<Kaiju>, mission: Mission, scenes: Things<Scene>) {
+    if kaiju.first({ _ => true }) is .Some(k) { hud.kaiju.text = "${k.health.ceil().to_u32()} / ${k.full.to_u32()}" }
+    if mechs.first({ m => m.seat.who == me.who }) is .Some(m) { hud.mech.text = "${m.health.ceil().to_u32()}" }
+    hud.radio.text = scenes.line()
+    if mission.act.is(.Results) { hud.result.text = if mission.won { "Won" } else { "Lost" } }
+}

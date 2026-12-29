@@ -1,0 +1,209 @@
+//! Saves. A save is open in one place at a time, and `swap` is all that ever changes the data store.
+
+/// What the data store holds for a player: what they keep, and which visit wrote it last. A visit is one stay of one
+/// player on one server. `no` counts what the visits of a server ask for, so a call that is repeated, or that was on its
+/// way for very long, is known again. `lease`: until when nobody else may open it, in the world's clock.
+pub struct Locker { saved: Saved = Saved { version: 0, vals: [] }, visit: str = "", no: u32 = 0, lease: f64 = 0.0 }
+
+/// What a server wants of the store. It asks the same again, word for word, until there is an answer: a call that failed
+/// may have been written all the same. `knows`: the lists of which a save holds one name, for who wants to open it.
+pub struct Errand { user: u64, visit: str, no: u32, want: Want, saved: Saved, knows: Vec<(str, str)> = [] }
+@derive(Copy, Eq, Show) pub enum Want { Take, Keep, Give }
+/// What comes back. `Down`: no answer, so nobody knows whether it was written.
+pub enum Answer { Yes(Saved), Held, Lost, Newer, Unread, Down }
+
+/// How long a server may stay silent before another visit may open the save, and how often it writes.
+pub const LEASE: f64 = 90.0
+pub const WRITE_EVERY: f64 = 30.0
+
+/// Runs inside `UpdateAsync`, where nobody can come between the look and the write. Gives what to write, if anything,
+/// and what to tell the server.
+pub fn swap(old: Locker, e: Errand, wall: f64) -> (Option<Locker>, Answer) {
+    let mine = old.visit == e.visit
+    // It was written the first time, and only the answer was lost.
+    if mine && e.no == old.no { return (.None, .Yes(old.saved.same())) }
+    // It was on its way for so long that later calls came first.
+    if mine && e.no < old.no { return (.None, .Lost) }
+    if e.want is .Take {
+        if old.saved.version > e.saved.version || !e.knows_all(old.saved) { return (.None, .Newer) }
+        if old.lease > wall { return (.None, .Held) }
+    } else if !mine { return (.None, .Lost) }
+    let saved = if e.want is .Take { old.saved.same() } else { e.saved.same() }
+    let lease = if e.want is .Give { 0.0 } else { wall + LEASE }
+    (.Some(Locker { saved: saved.same(), visit: e.visit.clone(), no: e.no, lease }), .Yes(saved))
+}
+/// While a new version comes out, old servers run beside new ones. A name that only the new code knows would turn into
+/// the first of the list there, and the next write would keep it so.
+priv fn Errand.knows_all(e: Errand, old: Saved) -> bool {
+    if old.version != e.saved.version { return true }
+    for (name, words) in e.knows { if old.get(name) is .Text(t) { if t != "" && !is_among(words, t) { return false } } }
+    true
+}
+/// The same with the Luau table that stands in the store. One that is no save of this framework is not touched.
+pub fn swap_table(table: Vec<(str, Val)>, e: Errand, wall: f64) -> (Option<Vec<(str, Val)>>, Answer) {
+    let .Some(old) = locker_of(table) else { return (.None, .Unread) }
+    let (next, says) = swap(old, e, wall)
+    (if next is .Some(l) { .Some(l.table()) } else { .None }, says)
+}
+/// The names a player keeps, and four of the framework's own.
+pub fn Locker.table(l: Locker) -> Vec<(str, Val)> {
+    let out = l.saved.same().vals
+    out.push(("@Version", .Num(l.saved.version.to_f64()))); out.push(("@Visit", .Text(l.visit.clone())))
+    out.push(("@No", .Num(l.no.to_f64()))); out.push(("@Lease", .Num(l.lease)))
+    out
+}
+pub fn locker_of(table: Vec<(str, Val)>) -> Option<Locker> {
+    let (l, known) = (Locker {}, table.len() == 0)
+    for (name, v) in table {
+        match v {
+            .Num(x) if name == "@Version" => { l.saved.version = x.to_u32(); known = true }
+            .Num(x) if name == "@No" => l.no = x.to_u32()
+            .Num(x) if name == "@Lease" => l.lease = x
+            .Text(t) if name == "@Visit" => l.visit = t.clone()
+            .Unset => return .None
+            _ => l.saved.vals.push((name.clone(), v.clone()))
+        }
+    }
+    if known { .Some(l) } else { .None }
+}
+
+/// How far a player's save is: on its way; open, and nobody has it in the place yet; in the place with them; being
+/// written for the last time; or nothing that this server can open.
+@derive(Copy, Eq, Show) pub enum Stay { Coming, Open, Here, Going, Away }
+/// What a server knows of one save. `asked`: not answered yet. `held`: what the store surely holds. `open`: that, brought
+/// up to this code's version. `gave`: what of it was handed out for the player. `last`: how it was when the player left.
+/// `back`: they came again before it was written.
+struct Lock {
+    user: u64, visit: str, stay: Stay = .Coming, words: str = "Loading your save"
+    asked: Option<Errand> = .None, again_at: f64 = 0.0, write_at: f64 = 0.0
+    held: Saved = Saved { version: 0, vals: [] }, open: Saved = Saved { version: 0, vals: [] }, gave: Vec<Val> = [], last: Option<Saved> = .None, back: bool = false
+}
+/// The saves of everybody on one server. It only thinks: the engine's side carries what `step` gives to the store, and
+/// brings what the store said to `hear`.
+pub struct Vault { server: str, priv locks: Vec<Lock> = [], priv last_no: u32 = 0 }
+/// `server`: a name that no other server has, not even this one after it has started again.
+pub fn new_vault(server: str) -> Vault { Vault { server: server.clone() } }
+
+/// Somebody came. Their save opens some steps later.
+pub fn Vault.come(mut v: Vault, user: u64) {
+    for l in mut v.locks { if l.user == user { l.back = true; return } }
+    let visit = v.new_visit()
+    v.locks.push(Lock { user, visit })
+}
+/// Somebody leaves, with what stands on them now. Call it before their row is taken away.
+pub fn Vault.went<G: Place>(mut v: Vault, g: G, user: u64, started: f64) {
+    for l in mut v.locks {
+        if l.user != user { continue }
+        if l.stay == .Here { l.last = .Some(saved_now(g, user, l.open, started)) }
+        if l.stay != .Away { l.stay = .Going }
+        l.back = false; l.words = ""
+    }
+    v.locks.retain { l => l.user != user || l.stay != .Away }
+}
+/// They stand in the place now. Says whether it is with what their save holds. When it is not, nothing is ever written
+/// for them, and the save goes back as it was: a border that stops halfway must not cost anybody what they had.
+pub fn Vault.stands<G: Place>(mut v: Vault, g: G, user: u64) -> bool {
+    let (rows, keys): (Vec<Rec>, Vec<Key>) = ([], player_keys<G>())
+    Place.rows(g, .Player(user), mut rows)
+    for l in mut v.locks {
+        if l.user != user || l.stay != .Open { continue }
+        let so = rows.len() == 1 && l.gave.len() == keys.len()
+        if so { for i in 0..keys.len() { if keys[i].saved > 0 && !(l.gave[i] is .Unset) && l.gave[i] != rows[0].vals[i] { so = false } } }
+        if so { l.stay = .Here } else { l.stay = .Going; l.words = "Your save did not come through. It was not touched" }
+        return so
+    }
+    false
+}
+/// What to ask the store now. A step of the server, before anything else happens in it.
+pub fn Vault.step<G: Place>(mut v: Vault, g: G, now: f64, started: f64) -> Vec<Errand> {
+    let (out, version, no): (Vec<Errand>, u32, u32) = ([], version_of<G>(), v.last_no)
+    for l in mut v.locks {
+        if l.asked is .Some(e) {
+            if now >= l.again_at { l.again_at = now + 5.0; out.push(e.same()) }
+            continue
+        }
+        let (want, saved) = match l.stay {
+            .Coming => (Want.Take, Saved { version, vals: [] })
+            .Open => { if now < l.write_at { continue }; (Want.Keep, l.held.same()) }
+            .Here => { if now < l.write_at { continue }; l.open = saved_now(g, l.user, l.open, started); (Want.Keep, l.open.same()) }
+            .Going => (Want.Give, if l.last is .Some(s) { s.same() } else { l.held.same() })
+            .Away => continue
+        }
+        no += 1
+        let e = Errand { user: l.user, visit: l.visit.clone(), no, want, saved, knows: if want is .Take { known_words<G>() } else { [] } }
+        out.push(e.same())
+        l.asked = .Some(move e); l.again_at = now + 5.0; l.write_at = now + WRITE_EVERY
+    }
+    v.last_no = no
+    out
+}
+/// What the store said to the errand with this number. An answer that comes for the second time says nothing new.
+pub fn Vault.hear<G: Place + Game>(mut v: Vault, no: u32, says: Answer, now: f64) {
+    let (version, visit) = (version_of<G>(), v.new_visit())
+    for l in mut v.locks {
+        let want = match l.asked { .Some(e) if e.no == no => e.want, _ => continue }
+        // They are still here and read why they cannot come in.
+        let reads = l.stay == .Going && l.words != ""
+        match says {
+            .Down => { l.again_at = now + 2.0; if l.stay == .Coming { l.words = "The data store does not answer. Trying again" }; return }
+            .Held if l.stay == .Coming => { l.again_at = now + 5.0; l.words = "Your last visit is still being saved"; return }
+            .Yes(saved) => {
+                l.asked = .None; l.held = saved.same()
+                // They left while it was on its way: it goes back as it was.
+                if want is .Take && l.stay == .Going { return }
+                if want is .Keep { return }
+                if want is .Take {
+                    let why = mistake_in("upgrade") { l.open = upgraded<G>(saved, version) }
+                    if why == "" { l.stay = .Open; l.words = ""; l.write_at = now + WRITE_EVERY; return }
+                    l.stay = .Going; l.words = UNREAD
+                    return
+                }
+            }
+            .Newer => l.words = "This server is older than your save. Join again"
+            .Lost => l.words = "Your save was opened somewhere else"
+            .Unread => l.words = UNREAD
+            .Held => {}
+        }
+        // The visit is over: written for the last time, or there is nothing to write.
+        l.asked = .None
+        if l.stay != .Going || reads { l.stay = .Away } else if l.back { l = Lock { user: l.user, visit: visit.clone() } } else { l.user = 0 }
+    }
+    v.locks.retain { l => l.user != 0 }
+}
+pub const UNREAD: str = "Your save cannot be read here. It was not touched"
+fn Vault.new_visit(mut v: Vault) -> str { v.last_no += 1; "${v.server}/${v.last_no}" }
+fn Errand.same(e: Errand) -> Errand { Errand { user: e.user, visit: e.visit.clone(), no: e.no, want: e.want, saved: e.saved.same(), knows: e.knows.clone() } }
+
+pub fn Vault.stay(v: Vault, user: u64) -> Stay { for l in v.locks { if l.user == user && !l.back { return l.stay } }; .Coming }
+/// What the player reads while they wait, or when they cannot stay.
+pub fn Vault.words(v: Vault, user: u64) -> str {
+    for l in v.locks { if l.user == user { return if l.back { "Your last visit is still being saved" } else { l.words.clone() } } }
+    ""
+}
+/// Nothing is open, and nothing is on its way: the server may close.
+pub fn Vault.quiet(v: Vault) -> bool { v.locks.len() == 0 }
+/// Writes this player's save in the next step, for a moment that must not be lost.
+pub fn Vault.soon(mut v: Vault, user: u64) { for l in mut v.locks { if l.user == user { l.write_at = 0.0 } } }
+/// Whether the store surely holds this name of a player's save, so that a purchase can be answered.
+pub fn Vault.holds(v: Vault, user: u64, name: str) -> bool { v.locks.any { l => l.user == user && !(l.held.get(name) is .Unset) } }
+/// A player who is in the game already, as a moment tells it.
+pub fn Vault.already(mut v: Vault, user: u64, saved: Saved) -> str {
+    let visit = v.new_visit()
+    v.locks.push(Lock { user, visit: visit.clone(), stay: .Here, words: "", held: saved.same(), open: saved.same(), write_at: WRITE_EVERY })
+    visit
+}
+/// The values a player comes in with: what the save holds, else what stands at `StarterPlayer`.
+pub fn Vault.first_vals<G: Place>(mut v: Vault, user: u64, starter: Vec<Val>, started: f64) -> Vec<Val> {
+    let keys = player_keys<G>()
+    let out = [x.clone() for x in starter]
+    for l in mut v.locks {
+        if l.user != user { continue }
+        l.gave = []
+        for i in 0..keys.len() {
+            let had: Val = if keys[i].saved == 0 { .Unset } else { restored(keys[i], l.open.get(keys[i].name), started) }
+            if !(had is .Unset) { out[i] = had.clone() }
+            l.gave.push(move had)
+        }
+    }
+    out
+}

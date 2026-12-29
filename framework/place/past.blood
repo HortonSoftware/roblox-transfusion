@@ -1,0 +1,292 @@
+//! Why something is as it is. Between two steps nothing exists outside the things, and a rule is a function of them. So
+//! the game can go back to any step, do it again, and try what would have become of it if one thing had been different.
+
+/// One value that a step changed. `key`: which one, in the order of the keys of its kind.
+pub struct Change { step: u64, id: u64, key: u64, was: Val }
+/// A whole row that came or went in a step, or was put there from outside just before it.
+pub enum How { Came, Went, Put }
+pub struct Arrival { step: u64, how: How, rec: Rec }
+/// What happened lately, step by step. Whoever runs the game keeps it: the stage in a test, the engine's side in Studio.
+/// `home` are the things as they stood when it began, and `from` says how that was.
+pub struct Past { home: Vec<Rec> = [], from: str = "as the builder left it", steps: Vec<Step> = [], changes: Vec<Change> = [], rows: Vec<Arrival> = [] }
+
+/// Who can change something within a step: a player who asks, or a rule.
+pub enum Doer { Asks { hand: Hand, ask: str }, Rule(u32) }
+
+/// Something of the game's own code that stopped with a mistake: its name, what Luau said, and in the step of what time.
+pub struct Stop { what: str, why: str, at: f64 = 0.0 }
+/// A step: what the players ask for, then the rules in their order. False when one of them stopped with a mistake. It may
+/// have changed half of something, so put everything back and do the step again: then it is left out, and nobody else
+/// pays for it. A rule stays out until there is new code, an ask only in this step.
+pub fn one_step<G: Game>(mut g: G, step: Step, mut stopped: Vec<Stop>) -> bool {
+    let rules = G.rules()
+    for d in doers<G>(step) {
+        let name = match d { .Asks { ask, .. } => ask.clone(), .Rule(r) => rules[r.to_u64()].clone() }
+        if stopped.any({ s => s.what == name && (d is .Rule(_) || s.at == step.now) }) { continue }
+        let why = mistake_in(name) { act(mut g, step, d) }
+        if why != "" { stopped.push(Stop { what: name, why, at: step.now }); return false }
+    }
+    true
+}
+/// The deeds of a step in their order. Whoever does them one by one can leave out one that stopped, and time each.
+pub fn doers<G: Game>(step: Step) -> Vec<Doer> {
+    let (out, n) = (Vec.new<Doer>(), step.hands.all.len())
+    // When two want the same thing in one step, it is not always the one who came to the game first.
+    let turn = if n == 0 { 0u64 } else { (step.now / step.dt + 0.5).to_u64() % n }
+    for k in 0..n {
+        let h = step.hands.all[(k + turn) % n]
+        let by_prompt = step.hands.prompt(h.used)
+        if h.used != 0 && by_prompt != "" { out.push(.Asks { hand: h.same(), ask: by_prompt }) }
+        for name in h.new { let hand = h.same(); hand.used = 0; out.push(.Asks { hand, ask: name.clone() }) }
+    }
+    for i in 0u32..G.rules().len().to_u32() { out.push(.Rule(i)) }
+    out
+}
+/// What the screens of one player say. One that stops with a mistake stays as it was, and the others go on.
+pub fn screens_of<G: Game>(g: G, me: Who, step: Step, mut stopped: Vec<Stop>) -> Vec<Rec> {
+    let (kinds, out) = (G.screen_kinds(), Vec.new<Rec>())
+    for i in 0..kinds.len() {
+        let name = "the screen ${kinds[i].tag}"
+        if stopped.any({ s => s.what == name }) { continue }
+        let why = mistake_in(name) { Game.screen(g, i.to_u32(), me, step, mut out) }
+        if why != "" { stopped.push(Stop { what: name, why }) }
+    }
+    out
+}
+/// Why a player cannot do this now, empty when they can. An ask that stops with a mistake is one that nobody can do.
+pub fn why_not<G: Game>(g: G, hand: Hand, ask: str, step: Step, mut stopped: Vec<Stop>) -> str {
+    let said = ""
+    let why = mistake_in(ask) { said = Game.why(g, hand, ask, step) }
+    if why == "" { return said }
+    if !(stopped.any { s => s.what == ask }) { stopped.push(Stop { what: ask.clone(), why }) }
+    "This does not work at the moment"
+}
+pub fn act<G: Game>(mut g: G, step: Step, d: Doer) {
+    match d {
+        .Asks { hand, ask } => if Game.why(g, hand, ask, step) == "" { Game.ask(mut g, hand, ask, step) }
+        .Rule(i) => Game.run(mut g, i, step)
+    }
+}
+
+/// Takes down what a step made of the things.
+pub fn Past.note(mut p: Past, move step: Step, before: Vec<Rec>, after: Vec<Rec>) {
+    let n = p.steps.len()
+    let from = 0u64
+    for r in after {
+        let was = place_in(before, r.id, from)
+        if was == before.len() { p.rows.push(Arrival { step: n, how: .Came, rec: r.same() }); continue }
+        from = was + 1
+        for i in 0..r.vals.len() { if before[was].vals[i] != r.vals[i] { p.changes.push(Change { step: n, id: r.id, key: i, was: before[was].vals[i].clone() }) } }
+    }
+    if before.len() > 0 { for r in before { if place_in(after, r.id, 0) == after.len() { p.rows.push(Arrival { step: n, how: .Went, rec: r.same() }) } } }
+    p.steps.push(move step)
+}
+/// Somebody typed into Properties, or a player came in: this row stands there before the next step.
+pub fn Past.put(mut p: Past, rec: Rec) { p.rows.push(Arrival { step: p.steps.len(), how: .Put, rec: rec.same() }) }
+/// Where the row with this id is; it looks at `from` first, because rows mostly come in one order. The length: nowhere.
+priv fn place_in(rows: Vec<Rec>, id: u64, from: u64) -> u64 {
+    for k in 0..rows.len() { let i = (from + k) % rows.len(); if rows[i].id == id { return i } }
+    rows.len()
+}
+
+/// The things as they were just before step `n`, when they are now as in `now`.
+priv fn Past.rows_before(p: Past, n: u64, now: Vec<Rec>) -> Vec<Rec> {
+    let rows = [r.same() for r in now]
+    let (c, a) = (p.changes.len(), p.rows.len())
+    let step = p.steps.len()
+    while step > n {
+        step -= 1
+        let from = 0u64
+        while c > 0 && p.changes[c - 1].step >= step {
+            c -= 1
+            let i = place_in(rows, p.changes[c].id, from)
+            if i < rows.len() { rows[i].vals[p.changes[c].key] = p.changes[c].was.clone(); from = i }
+        }
+        while a > 0 && p.rows[a - 1].step >= step {
+            a -= 1
+            match p.rows[a].how {
+                .Came => { let i = place_in(rows, p.rows[a].rec.id, 0); if i < rows.len() { let _ = try rows.remove(i) } }
+                .Went => rows.push(p.rows[a].rec.same())
+                .Put => {}
+            }
+        }
+    }
+    for one in p.rows { if one.step == n && one.how is .Put { let i = place_in(rows, one.rec.id, 0); if i < rows.len() { rows[i] = one.rec.same() } else { rows.push(one.rec.same()) } } }
+    rows
+}
+/// A game that holds these rows.
+priv fn Past.game<G: Place>(p: Past, rows: Vec<Rec>) -> G {
+    let g = Place.empty<G>()
+    for r in p.home { Place.load(mut g, r, true); if place_in(rows, r.id, 0) == rows.len() { Place.lose(mut g, r.tag, r.id) } }
+    for r in rows { Place.load(mut g, r, false) }
+    Place.own(mut g, Who.none())
+    g
+}
+/// Runs some of the game's own code, and says with which mistake it stopped; empty when it did not. In Luau this is
+/// `xpcall`, with the name for the profiler. Blood itself has no way to go on after a stop: there it ends the test, and
+/// `catches` says so.
+fn mistake_in(name: str, f: || -> ()) -> str { let _ = name; f(); "" }
+pub fn catches() -> bool { false }
+priv fn rows_of<G: Place>(g: G) -> Vec<Rec> { let out: Vec<Rec> = []; Place.rows(g, .All, mut out); out }
+
+/// One value of one thing. A state and its time count as one, and `key` is the first of the two.
+@derive(Copy, Eq) priv struct Spotted { id: u64, key: u64 }
+/// How many keys belong together from this one on: `Mood` and `MoodSince` are one value.
+priv fn width(keys: [Key], key: u64) -> u64 {
+    if key + 1 < keys.len() && keys[key + 1].time && (keys[key + 1].name == "${keys[key].name}Since" || keys[key + 1].name == "${keys[key].name}At") { 2 } else { 1 }
+}
+priv fn spot_of(kinds: Vec<Kind>, tag: str, id: u64, key: u64) -> Spotted {
+    if key > 0 && width(keys_in(kinds, tag), key - 1) == 2 { Spotted { id, key: key - 1 } } else { Spotted { id, key } }
+}
+priv fn keys_in(kinds: Vec<Kind>, tag: str) -> [Key] from { kinds } { for k in kinds { if k.tag == tag { return k.keys } }; kinds[0].keys }
+priv fn vals_at(rows: Vec<Rec>, at: Spotted, wide: u64) -> Vec<Val> {
+    let i = place_in(rows, at.id, 0)
+    if i == rows.len() { [] } else { [rows[i].vals[at.key + k].clone() for k in 0..wide] }
+}
+priv fn vals_now<G: Place>(g: G, path: str, at: Spotted, wide: u64) -> Vec<Val> { let out: Vec<Rec> = []; Place.rows(g, .At(path.clone()), mut out); vals_at(out, at, wide) }
+
+/// Why this value is what it is: when it became so, who did it, and what that took. What it took is found by trying:
+/// an earlier change belongs here if the same step comes out differently without it.
+pub fn Past.why<G: Place + Game>(p: Past, now: Vec<Rec>, thing: str, key: str, upto: u64 = 1000000000) -> str {
+    let kinds: Vec<Kind> = []
+    Place.kinds<G>(mut kinds)
+    let n = if upto < p.steps.len() { upto } else { p.steps.len() }
+    for r in p.rows_before(n, now) {
+        if !ends_on(r.path, thing) { continue }
+        for k in kinds { if k.tag == r.tag { for i in 0..k.keys.len() { if spoken(k.keys[i].name).lower() == spoken(key).lower() {
+            let (out, told): (str, Vec<(u64, Spotted)>) = ("", [])
+            p.tell<G>(now, kinds, spot_of(kinds, k.tag, r.id, i), n, 0, mut told, mut out)
+            return out
+        } } } }
+        return "`${r.path}` has no `$key`"
+    }
+    "there is no `$thing`"
+}
+/// One line for a value as it was before step `n`, and below it, further in, what it took.
+priv fn Past.tell<G: Place + Game>(p: Past, now: Vec<Rec>, kinds: Vec<Kind>, at: Spotted, n: u64, deep: u64, mut told: Vec<(u64, Spotted)>, mut out: str) {
+    let after = p.rows_before(n, now)
+    let row = place_in(after, at.id, 0)
+    if row == after.len() { return }
+    let path = after[row].path.clone()
+    let keys = keys_in(kinds, after[row].tag)
+    let wide = width(keys, at.key)
+    let name = "${last_part(path)}.${spoken(keys[at.key].name)}"
+    let line = "${std.text.repeat("  ", deep)}$name = ${short(after, keys[at.key], after[row].vals[at.key])}"
+    let step = p.changed_before(n, at, wide)
+    if step == p.steps.len() { out.push(if place_in(p.home, at.id, 0) < p.home.len() { "$line, ${p.from}\n" } else { "$line, as it came in\n" }); return }
+    if told.any({ t => t.0 == step && t.1 == at }) { return }
+    told.push((step, at))
+    let (before, moment) = (p.rows_before(step, now), p.steps[step].same())
+    let was = p.was(step, at.key, at.id, after[row].vals[at.key])
+    let since = if keys[at.key].long {
+        let now = after[row].vals[at.key].clone()
+        "${std.text.repeat("  ", deep)}$name = .. ${other_lines(now, was)} since ${seconds(moment.now)} (was .. ${other_lines(was, now)})"
+    } else { "$line since ${seconds(moment.now)} (was ${short(before, keys[at.key], was)})" }
+    // The same step again, one after the other, until the one who did it.
+    let g = p.game<G>(before)
+    let all = doers<G>(moment)
+    let (value, did, then) = (vals_now(g, path, at, wide), all.len(), [r.same() for r in before])
+    for i in 0..all.len() {
+        let was = rows_of(g)
+        act(mut g, moment, all[i])
+        let to = vals_now(g, path, at, wide)
+        if to != value { value = move to; did = i; then = move was }
+    }
+    if did == all.len() { out.push("$since: ${if value == vals_at(p.rows_before(step + 1, now), at, wide) { "typed into Properties" } else { "the engine moved it" }}\n"); return }
+    out.push("$since: ${said_of<G>(all[did], before)}\n")
+    if deep >= 4 { return }
+    // Everything that had changed before it, one after the other as if it had not: does the same come out?
+    let tried: Vec<Spotted> = []
+    for k in 0..p.changes.len() {
+        let one = p.changes[p.changes.len() - 1 - k]
+        if one.step > step { continue }
+        let i = place_in(then, one.id, 0)
+        if i == then.len() { continue }
+        let spot = spot_of(kinds, then[i].tag, one.id, one.key)
+        if tried.any({ t => t == spot }) { continue }
+        let many = width(keys_in(kinds, then[i].tag), spot.key)
+        // Within this very step only what others had done before counts.
+        if one.step == step && vals_at(then, spot, many) == vals_at(before, spot, many) { continue }
+        tried.push(spot)
+        let rows = [r.same() for r in then]
+        for w in 0..many { rows[i].vals[spot.key + w] = p.was(one.step, spot.key + w, spot.id, rows[i].vals[spot.key + w]) }
+        let other = p.game<G>(rows)
+        let stopped = mistake_in("why") { act(mut other, moment, all[did]) }
+        if stopped != "" || vals_now(other, path, at, wide) != value { p.tell<G>(now, kinds, spot, if one.step == step { step + 1 } else { step }, deep + 1, mut told, mut out) }
+    }
+}
+/// Every change, one line for each: the step, the thing, what of it, and what it became. Two versions of a game that
+/// play the same evening are compared by these lines, so a value stands there to its last digit. `first`: the number of
+/// the first step.
+pub fn Past.lines<G: Place>(p: Past, now: Vec<Rec>, first: u64) -> Vec<str> {
+    let kinds: Vec<Kind> = []
+    Place.kinds<G>(mut kinds)
+    let rows = [r.same() for r in now]
+    let out: Vec<str> = []
+    let (c, a, step) = (p.changes.len(), p.rows.len(), p.steps.len())
+    while step > 0 {
+        step -= 1
+        let from = 0u64
+        while c > 0 && p.changes[c - 1].step == step {
+            c -= 1
+            let one = p.changes[c]
+            let i = place_in(rows, one.id, from)
+            if i == rows.len() { continue }
+            let key = keys_in(kinds, rows[i].tag)[one.key].name.clone()
+            // What a scene writes down for itself nobody sees; what comes of it stands in the other lines.
+            if !(rows[i].tag == "Scene" && (key == "Behind" || key == "Waits")) { out.push("${first + step}\t${rows[i].path}\t$key\t${written(rows[i].vals[one.key])}") }
+            rows[i].vals[one.key] = one.was.clone(); from = i
+        }
+        while a > 0 && p.rows[a - 1].step >= step {
+            a -= 1
+            if p.rows[a].step > step { continue }
+            let (path, i) = (p.rows[a].rec.path.clone(), place_in(rows, p.rows[a].rec.id, 0))
+            match p.rows[a].how {
+                .Came => { out.push("${first + step}\t$path\t\tcame"); if i < rows.len() { let _ = try rows.remove(i) } }
+                .Went => { out.push("${first + step}\t$path\t\twent"); rows.push(p.rows[a].rec.same()) }
+                .Put => {}
+            }
+        }
+    }
+    out.reverse()
+    out
+}
+/// Of a long text only the lines that the other one does not have.
+priv fn other_lines(of: Val, than: Val) -> str {
+    let (mine, others) = (word_in(of).split("\n"), word_in(than).split("\n"))
+    let new: Vec<str> = [l.clone() for l in mine if !others.contains(l)]
+    if new.is_empty() { "nothing" } else { std.text.join(new, "; ") }
+}
+priv fn word_in(v: Val) -> str { match v { .Text(t) => t.clone(), _ => "" } }
+/// The last step before `n` that changed it; the number of steps when none did.
+priv fn Past.changed_before(p: Past, n: u64, at: Spotted, wide: u64) -> u64 {
+    let i = p.changes.len()
+    while i > 0 { i -= 1; let c = p.changes[i]; if c.step < n && c.id == at.id && c.key >= at.key && c.key < at.key + wide { return c.step } }
+    p.steps.len()
+}
+/// What it was before this step, and `or` when the step left it alone.
+priv fn Past.was(p: Past, step: u64, key: u64, id: u64, or: Val) -> Val {
+    for c in p.changes { if c.step == step && c.id == id && c.key == key { return c.was.clone() } }
+    or.clone()
+}
+priv fn said_of<G: Game>(d: Doer, rows: Vec<Rec>) -> str {
+    match d { .Asks { hand, ask } => "${named(rows, hand.who.user_id())} asked for $ask", .Rule(i) => G.rules()[i.to_u64()].clone() }
+}
+priv fn named(rows: Vec<Rec>, id: u64) -> str { let i = place_in(rows, id, 0); if i < rows.len() { last_part(rows[i].path) } else if id == 0 { "nobody" } else { "player $id" } }
+priv fn last_part(path: str) -> str { let parts = path.split("."); parts[parts.len() - 1].clone() }
+/// The name of a key as a person says it: `Position`, `Seat:Occupant`.
+priv fn spoken(name: str) -> str { if name.starts_with(":") { name[1..name.len()].clone() } else { name.clone() } }
+priv fn round_to(x: f64, parts: f64) -> str { let t = "${(x * parts).round() / parts}"; if t.ends_with(".0") { t[0..t.len() - 2].clone() } else { t } }
+priv fn seconds(t: f64) -> str { "${round_to(t, 100.0)} s" }
+priv fn short(rows: Vec<Rec>, k: Key, v: Val) -> str {
+    match v {
+        .Num(x) if k.field == "user" || k.name.ends_with("Occupant") => named(rows, x.to_u64())
+        .Num(x) if k.time && x <= NEVER => "never"
+        .Num(x) => round_to(x, 100.0)
+        .Flag(on) => if on { "yes" } else { "no" }
+        .Spot(at) => "(${round_to(at.x.to_f64(), 10.0)}, ${round_to(at.y.to_f64(), 10.0)}, ${round_to(at.z.to_f64(), 10.0)})"
+        .Text(_) => written(v)
+        _ => "nothing"
+    }
+}
+pub fn Step.same(s: Step) -> Step { Step { now: s.now, dt: s.dt, hands: Hands { all: [h.same() for h in s.hands.all], keys: [(a.clone(), k.clone()) for (a, k) in s.hands.keys], prompts: [(i, a.clone()) for (i, a) in s.hands.prompts] } } }

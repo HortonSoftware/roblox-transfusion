@@ -1,0 +1,15 @@
+namespace play
+
+test "whatever has a heat burns down, and every crawler that burnt pays once" {
+    let s = Stage.open<World>(town(), Net.good(), 1)
+    let ada = piloting(mut s, "Ada", "MechA")
+    let had = s.num("Ada", "Credits")
+    for name in ["Crawler1", "Crawler2", "Crawler3", "MechB"] { s.set(name, "Here", .Flag(true)); s.set(name, "Lit", .Num(s.now())) }
+    s.run(2.0)
+    assert s.get("MechB", "Here") == .Flag(true) && s.num("Ada", "Credits") == had
+    s.run(4.0)
+    assert s.get("MechB", "Here") == .Flag(false) && s.get("Crawler2", "Here") == .Flag(false)
+    assert s.num("Ada", "Credits") == had + 3.0
+    s.run(3.0)
+    assert s.num("Ada", "Credits") == had + 3.0 && s.get("MechA", "Here") == .Flag(true)
+}

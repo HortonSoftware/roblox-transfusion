@@ -1,0 +1,219 @@
+/// What a scene is written with: one function from top to bottom. It runs from the top in every step; a beat that is
+/// behind it is passed over and gives the answer it gave then. The world is handed out inside a beat and nowhere else, so
+/// an `if`, a `match` or a `for` can look at nothing but answers, and none of them changes its mind while the scene waits.
+pub struct Story<W> {
+    priv w: W, priv it: Scene, priv now: f64
+    // Of this run from the top: the strand it is in, how often it came to each beat, and where it waits.
+    priv road: str = "", priv counts: Vec<Count> = [], priv next: u64 = 0, priv waits: Vec<str> = []
+    /// The beat it is at, and whether that begins in this step.
+    priv name: str = "", priv begins: bool = false
+    /// Nothing waits: everybody who looks on wants to skip, or somebody hurries it on.
+    priv fast: bool = false
+    /// Nothing happens and nothing is written down. It only looks which beats there are.
+    priv idle: bool = false, priv passed: u32 = 0
+    priv changed: bool = false
+}
+priv struct Count { beat: str, n: u32 }
+/// The scene goes on in a later step.
+@derive(Eq, Show) pub enum Later { Wait }
+
+/// The chapter it is in; `first`, when it has only begun. In each it begins with the first beat.
+pub fn Story.chapter<W, C: Word>(mut s: Story<W>, first: C) -> C {
+    if number_named<C>(s.it.chapter) is .Some(i) { return C.at(i) }
+    if s.idle { return C.at(first.index()) }
+    let lost = if s.it.chapter == "" { "" } else { cut_short("the chapter ${s.it.chapter}") }
+    s.it.begin(name_of(first))
+    s.it.lost = lost; s.changed = true
+    C.at(first.index())
+}
+/// Does this once, all of it in one step.
+pub fn Story.once<W>(mut s: Story<W>, beat: str, act: |mut W| -> ()) {
+    if s.arrive(beat) is .Here(i) { act(mut s.w); s.pass(i, "") }
+}
+/// Looks once and remembers what it saw: whatever can be a field, and players. This is what an `if` may look at.
+pub fn Story.note<W, T: Cell>(mut s: Story<W>, beat: str, look: |W| -> T) -> T {
+    match s.arrive(beat) {
+        .Behind(answer) => from_answer<T>(answer)
+        .Here(i) => { let seen = look(s.w); s.pass(i, as_answer(seen)); seen }
+        _ => look(s.w)
+    }
+}
+/// Stays here until it is so.
+pub fn Story.until<W>(mut s: Story<W>, beat: str, so: |W| -> bool) fails { Later } { let _ = s.within(beat, 1.0e18, so)? }
+/// Stays here until it is so, but no longer than so many seconds. Says whether it came true.
+pub fn Story.within<W>(mut s: Story<W>, beat: str, seconds: f64, so: |W| -> bool) -> bool fails { Later } {
+    match s.arrive(beat) {
+        .Behind(answer) => answer == "yes"
+        .Passed => true
+        .Still => fail .Wait
+        .Here(i) => {
+            let yes = so(s.w)
+            if !yes { s.stays(i, seconds)? }
+            s.pass(i, if yes { "yes" } else { "no" })
+            yes
+        }
+    }
+}
+/// Lets some time pass.
+pub fn Story.wait<W>(mut s: Story<W>, beat: str, seconds: f64) fails { Later } {
+    match s.arrive(beat) { .Here(i) => { s.stays(i, seconds)?; s.pass(i, "") }, .Still => fail .Wait, _ => {} }
+}
+/// Says a line on the radio and stays on it for so many seconds.
+pub fn Story.say<W>(mut s: Story<W>, line: str, seconds: f64 = 0.0) fails { Later } {
+    match s.arrive(line) {
+        .Here(i) => {
+            if s.begins && !s.fast { s.it.said = Said { text: line.clone(), at: s.now } }
+            s.stays(i, seconds)?
+            s.pass(i, "")
+        }
+        .Still => fail .Wait
+        _ => {}
+    }
+}
+/// Asks everybody. Each has one voice, which belongs to this beat, and may think better of it until all have spoken or
+/// the time is over. Then it goes on with what most of them want; a draw goes to the first in the list. The buttons
+/// ask for `StandBridge` and `StandDocks`: the name of the list, and a name in it.
+pub fn Story.choose<W: Place, T: Word>(mut s: Story<W>, question: str, seconds: f64) -> T fails { Later } {
+    let i = match s.arrive(question) {
+        .Behind(answer) => return T.at(number_named<T>(answer) ?? 0)
+        .Passed => return T.at(0)
+        .Still => fail .Wait
+        .Here(i) => i
+    }
+    if s.begins {
+        // One question at a time: that of another strand comes first.
+        if s.it.question != "" { let _ = try s.it.behind.marks.remove(i); s.waits.push(s.name.clone()); fail .Wait }
+        s.it.said = Said { text: question.clone(), at: s.now }; s.it.question = T.list(); s.it.voices = []
+    }
+    let here: Vec<Who> = []
+    Place.people(s.w, mut here)
+    s.it.voices.retain { v => here.any { w => w == v.who } }
+    if s.it.voices.len() < here.len() { s.stays(i, seconds)? }
+    let (best, most) = (0u32, 0u64)
+    for n in 0u32..T.count() { let many = s.it.voices.count { v => v.word == T.name_at(n) }; if many > most { most = many; best = n } }
+    s.it.question = ""
+    s.pass(i, T.name_at(best))
+    T.at(best)
+}
+/// A film for these players: only their cameras follow its shots, and only they can skip it. When all of them want to,
+/// what is left of it happens at once, so nothing is ever half done. For nobody it is left out as a whole.
+pub fn Story.film<W: Place>(mut s: Story<W>, who: Vec<Who>, scene: |mut Story<W>| -> () fails E) fails { E } {
+    if who.is_empty() { return }
+    if s.arrive("a film begins") is .Here(i) { s.it.lookers = who.clone(); s.it.skips = []; s.it.shot = ""; s.pass(i, "") }
+    let (here, was): (Vec<Who>, bool) = ([], s.fast)
+    Place.people(s.w, mut here)
+    if !who.any({ p => here.any({ w => w == p }) && !s.it.skips.any({ w => w == p }) }) { s.fast = true }
+    scene(mut s)?
+    s.fast = was
+    if s.arrive("the film is over") is .Here(i) { s.it.lookers = []; s.it.skips = []; s.it.shot = ""; s.pass(i, "") }
+}
+/// The cameras of all who look on at the film go to this shot, a part under `Shots`, until the next one or its end.
+pub fn Story.look<W>(mut s: Story<W>, shot: str) {
+    if s.arrive("look: $shot") is .Here(i) { a_film_is_on(s.it.lookers.len() > 0); s.it.shot = shot.clone(); s.pass(i, "") }
+}
+priv fn a_film_is_on(yes: bool) requires yes {}
+/// Two strands beside each other. Goes on when both are over.
+pub fn Story.both<W>(
+    mut s: Story<W>, one: |mut Story<W>| -> Result<(), Later>, other: |mut Story<W>| -> Result<(), Later>,
+) fails { Later } {
+    let road = s.road.clone()
+    s.road = "${road}1/"
+    let first = one(mut s)
+    s.road = "${road}2/"
+    let second = other(mut s)
+    s.road = road
+    if first is .Err(_) { fail .Wait }
+    if second is .Err(_) { fail .Wait }
+}
+/// This chapter is over; the next step begins the other one.
+pub fn Story.go<W, C: Word>(mut s: Story<W>, to: C) fails { Later } { s.turn(name_of(to))? }
+/// Begins the chapter it is in once more.
+pub fn Story.retry<W>(mut s: Story<W>) fails { Later } { let chapter = s.it.chapter.clone(); s.turn(chapter)? }
+/// Begins again from the top.
+pub fn Story.again<W>(mut s: Story<W>) fails { Later } { s.it.hurry = ""; s.turn("")? }
+priv fn Story.turn<W>(mut s: Story<W>, chapter: str) fails { Later } {
+    // New code in front of the place where the scene is cannot send it anywhere.
+    if !s.idle && s.lies_ahead() { return }
+    // Nothing more happens in this step, in the other strand either.
+    if !s.idle { s.it.begin(chapter); s.idle = true; s.changed = true; s.waits = [] }
+    fail .Wait
+}
+priv fn Scene.begin(mut it: Scene, chapter: str) {
+    it.chapter = chapter.clone(); it.behind = Log { chapter: chapter.clone() }
+    it.lookers = []; it.skips = []; it.shot = ""; it.question = ""; it.voices = []; it.lost = ""
+}
+
+/// How it is with the beat that the scene comes to: behind it with its answer; new code in front of the place where the
+/// scene is, which is passed over; the one it is at; or still, for this run does nothing.
+priv enum Stands { Behind(str), Passed, Here(u64), Still }
+priv fn Story.arrive<W>(mut s: Story<W>, beat: str) -> Stands {
+    let (full, times) = ("${s.road}$beat", 1u32)
+    for i in 0..s.counts.len() { if s.counts[i].beat == full { s.counts[i].n += 1; times = s.counts[i].n } }
+    if times == 1 { s.counts.push(Count { beat: full.clone(), n: 1 }) }
+    // A beat in a loop is another one in every round.
+    let key = if times == 1 { full } else { "$full, $times" }
+    s.name = if times == 1 { beat.clone() } else { "$beat, $times" }
+    s.begins = false
+    let n = s.it.behind.marks.len()
+    for k in 0..n {
+        let i = (s.next + k) % n
+        if s.it.behind.marks[i].beat != key { continue }
+        s.it.behind.marks[i].met = true
+        s.next = i + 1
+        if !s.it.behind.marks[i].open { return .Behind(s.it.behind.marks[i].answer.clone()) }
+        return if s.idle { .Still } else { .Here(i) }
+    }
+    if s.lies_ahead() { s.passed += 1; return if s.idle && s.passed > 1000 { .Still } else { .Passed } }
+    if s.idle { return .Still }
+    if s.it.hurry == beat { s.it.hurry = ""; s.fast = false }
+    s.it.behind.marks.push(Mark { beat: key, at: rounded(s.now), met: true })
+    s.begins = true; s.changed = came_to(beat)
+    .Here(n)
+}
+/// Whoever runs the tests listens here: which beats has nobody ever seen?
+priv fn came_to(_beat: str) -> bool { true }
+/// Something that is behind the scene still lies ahead in this run.
+priv fn Story.lies_ahead<W>(s: Story<W>) -> bool { s.it.behind.marks.any { m => !m.met && m.beat.starts_with(s.road) } }
+/// Stays at this beat until it is so many seconds old.
+priv fn Story.stays<W>(mut s: Story<W>, i: u64, seconds: f64) fails { Later } {
+    if !s.fast && s.now - s.it.behind.marks[i].at < seconds - 0.001 { s.waits.push(s.name.clone()); fail .Wait }
+}
+priv fn Story.pass<W>(mut s: Story<W>, i: u64, answer: str) {
+    s.it.behind.marks[i].open = false; s.it.behind.marks[i].answer = answer.clone(); s.it.behind.marks[i].at = rounded(s.now)
+    s.changed = true
+}
+/// As the log has it, so that nothing depends on whether it was read from there or never left the memory.
+priv fn rounded(t: f64) -> f64 { (t * 1000.0).round() / 1000.0 }
+
+/// For the build: plays one step of a scene.
+pub fn play_scene<W: std.Storable>(mut w: W, mut it: Scene, now: f64, scene: |mut Story<W>| -> Result<(), Later>) {
+    let fresh = !it.behind.read
+    if fresh { it.behind.parse() }
+    // Somebody typed another chapter into Properties.
+    let typed = it.behind.chapter != it.chapter
+    if typed { let chapter = it.chapter.clone(); it.begin(chapter) }
+    let s = Story<W> { w: move w, it: move it, now, changed: typed }
+    if fresh && s.it.behind.marks.len() > 0 {
+        // Perhaps this is new code: what stands in the story and is not in it is forgotten.
+        s.top()
+        s.idle = true
+        let _ = scene(mut s)
+        s.idle = false
+        // It names the beat it waited at, if that is gone; else the first that is.
+        let gone = ""
+        for m in s.it.behind.marks { if !m.met && (gone == "" || m.open) { gone = m.beat.clone() } }
+        if gone != "" { s.it.lost = cut_short(gone); s.changed = true; s.it.behind.marks.retain { m => m.met } }
+    }
+    s.top()
+    let _ = scene(mut s)
+    let waits = cut_short(std.text.join(s.waits, " and "))
+    if s.it.waits != waits { s.it.waits = waits }
+    if s.changed { s.it.behind.write() }
+    let Story { w: world, it: back, .. } = move s
+    w = move world
+    it = move back
+}
+priv fn Story.top<W>(mut s: Story<W>) {
+    s.road = ""; s.counts = []; s.next = 0; s.waits = []; s.passed = 0; s.fast = s.it.hurry != ""
+    for i in 0..s.it.behind.marks.len() { s.it.behind.marks[i].met = false }
+}

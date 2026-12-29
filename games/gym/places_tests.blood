@@ -1,0 +1,157 @@
+//! The place as text, one instance a line, as gate will write it from the units in git. Here it was typed by hand.
+namespace play
+
+pub fn town() -> str { "$TOWN\n$SHARED" }
+pub fn gym() -> str { "$GYM\n$SHARED" }
+pub fn harbour_place() -> str { "$HARBOUR\n$SHARED" }
+
+const HARBOUR: str = """
+Workspace :AuthorityMode="Server"
+  Hangar Folder
+    Spawn SpawnLocation @0,3,20
+    MechA Model #Mech @-10,3,0 Model="Scout"
+      Seat Seat
+      Prompt ProximityPrompt :ActionText="Get in" Asks="Board"
+      Lamp SpotLight
+      Motor AudioPlayer
+    MechB Model #Mech @10,3,0 Model="Brawler"
+      Seat Seat
+      Prompt ProximityPrompt :ActionText="Get in" Asks="Board"
+      Lamp SpotLight
+      Motor AudioPlayer
+    Door Model #Door @0,3,-20 Stay=600 Leaf="Open"
+      Hinge HingeConstraint
+      Prompt ProximityPrompt :ActionText="Open" Asks="Open"
+  Water Folder
+    BridgeSpot Part #Spot @0,3,-90 Stand="Bridge"
+    DocksSpot Part #Spot @70,3,-60 Stand="Docks"
+    WallNorth Part @0,3,-200 :Size=400,40,10
+    WallSouth Part @0,3,120 :Size=400,40,10
+    Nest ProceduralModel #Nest @60,3,-150 Count=60 Spread=20
+  Kaiju Model #Kaiju @0,3,-160 :ModelStreamingMode="Persistent" Here=false Health=300 Full=300
+    PlateLeft Part #Plate @-3,6,-160
+    PlateRight Part #Plate @3,6,-160
+    PlateBack Part #Plate @0,6,-157
+  KaijuTwo Model #Kaiju @40,3,-160 :ModelStreamingMode="Persistent" Here=false Health=300 Full=300
+  Shots Folder
+    Harbour Part @0,60,40
+    Eye Part @0,10,-150
+  Mission Configuration #Mission Reward=100
+    Harbour Configuration #Scene
+    Nerves Configuration #Scene
+"""
+
+const TOWN: str = """
+Workspace :AuthorityMode="Server"
+  Hangar Folder
+    Spawn SpawnLocation @0,3,20
+    MechA Model #Mech @-10,3,0 Model="Scout"
+      Seat Seat
+      Prompt ProximityPrompt :ActionText="Get in" Asks="Board"
+      Lamp SpotLight
+      Motor AudioPlayer
+    MechB Model #Mech @10,3,0 Model="Brawler"
+      Seat Seat
+      Prompt ProximityPrompt :ActionText="Get in" Asks="Board"
+      Lamp SpotLight
+      Motor AudioPlayer
+    MechC Model #Mech @20,3,0 Model="Scout"
+      Seat Seat
+      Prompt ProximityPrompt :ActionText="Get in" Asks="Board"
+      Lamp SpotLight
+      Motor AudioPlayer
+    Door Model #Door @0,3,-20 Stay=3
+      Hinge HingeConstraint
+      Prompt ProximityPrompt :ActionText="Open" Asks="Open"
+    Terminal Model #Terminal @-30,3,20
+  Field Folder
+    North Part #LandingSite @0,3,-120
+    East Part #LandingSite @80,3,-100
+    WallNorth Part @0,3,-200 :Size=400,40,10
+    WallSouth Part @0,3,120 :Size=400,40,10
+    WallWest Part @-150,3,-40 :Size=10,40,400
+    WallEast Part @150,3,-40 :Size=10,40,400
+    Nest ProceduralModel #Nest @60,3,-150 Count=12 Spread=20
+  Kaiju Model #Kaiju @0,3,-160 :ModelStreamingMode="Persistent" Here=false Health=300 Full=300
+  Mission Configuration #Mission Reward=100
+    FirstContact Configuration #Scene
+"""
+
+const GYM: str = """
+StarterPlayer Credits=500
+Workspace :AuthorityMode="Server"
+  Spawn SpawnLocation @0,3,0
+  WallNorth Part @0,3,-140 :Size=400,40,10
+  WallSouth Part @0,3,60 :Size=400,40,10
+  MechSpot Model #Exhibit @0,3,-30 Reach=90 Wait=5
+    Board Part
+      Face SurfaceGui
+        Sign TextLabel
+    Mech Model #Mech @0,3,-20 Model="Scout"
+      Seat Seat
+      Prompt ProximityPrompt :ActionText="Get in" Asks="Board"
+      Lamp SpotLight
+      Motor AudioPlayer
+    Kaiju Model #Kaiju @0,3,-70 Health=300 Full=300
+  DoorSpot Model #Exhibit @100,3,-30 Reach=30 Wait=5
+    Board Part
+      Face SurfaceGui
+        Sign TextLabel
+    Door Model #Door @100,3,-30 Stay=3
+      Hinge HingeConstraint
+      Prompt ProximityPrompt :ActionText="Open" Asks="Open"
+  ShopSpot Model #Exhibit @-100,3,-30 Reach=30 Wait=5
+    Board Part
+      Face SurfaceGui
+        Sign TextLabel
+    Terminal Model #Terminal @-100,3,-30
+"""
+
+const SHARED: str = """
+ReplicatedStorage
+  Inputs Folder
+    Drive InputContext
+      Boost InputAction
+        Key InputBinding :KeyCode="Q"
+        Pad InputBinding :KeyCode="ButtonB"
+      Flare InputAction
+        Key InputBinding :KeyCode="F"
+        Pad InputBinding :KeyCode="ButtonY"
+      Punch InputAction
+        Key InputBinding :KeyCode="MouseLeftButton"
+        Pad InputBinding :KeyCode="ButtonR2"
+  Cues Folder
+    Mech Folder
+      Swung AudioPlayer
+      Boosted AudioPlayer
+      Flared AudioPlayer
+      Hurt AudioPlayer
+    Kaiju Folder
+      Roaring AudioPlayer
+      Dead AudioPlayer
+    Crawler Folder
+      Squashed ParticleEmitter
+    Door Folder
+      Opening AudioPlayer
+    Scene Folder
+      Said ModuleScript
+StarterGui
+  Hud ScreenGui
+    Kaiju TextLabel
+    Mech TextLabel
+    Radio TextLabel
+    Result TextLabel
+    Boost TextButton Asks="Boost"
+    Punch TextButton Asks="Punch"
+    Flare TextButton Asks="Flare"
+    Skip TextButton Asks="Skip"
+    ToBridge TextButton Asks="StandBridge"
+    ToDocks TextButton Asks="StandDocks"
+  Shop ScreenGui
+    Credits TextLabel
+    Goods ScrollingFrame
+      Card Frame
+        Title TextLabel
+        Price TextLabel
+        Buy TextButton
+"""

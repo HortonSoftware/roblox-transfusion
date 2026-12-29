@@ -1,0 +1,197 @@
+namespace play
+
+/// Two in their mechs, in the harbour. The story begins when the second one sits.
+fn crew(mut s: Stage<World>) -> (u64, u64) needs { std.test.Asserts } {
+    let (ada, ben) = (s.join("Ada"), s.join("Ben")); s.run(1.0)
+    assert s.walk(ada, s.spot("MechA").add(Vector3.new(0.0, 0.0, 6.0))) && s.walk(ben, s.spot("MechB").add(Vector3.new(0.0, 0.0, 6.0)))
+    assert s.use(ada, "MechA") == "" && s.use(ben, "MechB") == ""
+    (ada, ben)
+}
+/// Typed into Properties, as somebody would who wants to try one chapter.
+fn chapter(mut s: Stage<World>, name: str) needs { std.test.Asserts } { s.set("Mission.Harbour", "Chapter", .Text(name.clone())) }
+fn plates_off(mut s: Stage<World>) needs { std.test.Asserts } {
+    for name in ["PlateLeft", "PlateRight", "PlateBack"] { s.set(name, "Health", .Num(0.0)) }
+}
+
+test "the harbour: the film, the vote, the docks, the heart, the reward" (seed: u64) {
+    let s = Stage.open<World>(harbour_place(), Net.bad(), seed)
+    let (ada, ben) = crew(mut s)
+    assert s.run_until(2.0) { s => s.sees(ada) == "Harbour" && s.sees(ben) == "Harbour" }
+    assert s.run_until(2.0) { s => s.reads(ben, "Radio") == "Harbour control to all pilots: radar is dead." }
+    assert s.text("Door", "Leaf") != "Open"
+    assert s.run_until(9.0) { s => s.reads(ben, "Radio") == "Bridge or docks? Where do we stand?" }
+    s.run(0.5)
+    assert s.sees(ada) == "" && s.text("Ada", "Seen") == "Arrival"
+    assert s.click(ada, "ToBridge") == "" && s.click(ben, "ToDocks") == ""
+    s.run(1.0)
+    // One voice each: it is a draw, and the bridge it is.
+    assert s.text("Mission.Harbour", "Chapter") == "Bridge" && s.get("Kaiju", "Here") == .Flag(true)
+    assert s.spot("PlateLeft").distance(s.spot("Kaiju")) < 6.0
+    assert s.click(ada, "ToDocks") == "Not now"
+    s.run(3.0); plates_off(mut s)
+    assert s.run_until(6.0) { s => s.reads(ada, "Radio") == "Now. Hit the heart!" }
+    s.set("Kaiju", "Health", .Num(0.0)); s.run(1.0)
+    assert s.reads(ada, "Result") == "Won" && s.reads(ada, "Radio") == "The harbour stands."
+    s.run(9.0)
+    assert s.get("Kaiju", "Here") == .Flag(false) && s.num("Ada", "Credits") == 300.0
+}
+
+test "who finds no mech free does not hold up the evening, and only who fought is paid" {
+    let s = Stage.open<World>(harbour_place(), Net.good(), 1)
+    let cat = s.join("Cat")
+    let (ada, _) = crew(mut s)
+    assert s.run_until(2.0) { s => s.sees(ada) == "Harbour" }
+    chapter(mut s, "Heart"); s.run(0.5); s.set("Kaiju", "Health", .Num(0.0)); s.run(1.0)
+    assert s.reads(cat, "Radio") == "The harbour stands."
+    assert s.num("Ada", "Credits") == 300.0 && s.num("Cat", "Credits") == 0.0
+}
+
+test "a second evening on the same server asks again, and shows nobody the film they know" {
+    let s = Stage.open<World>(harbour_place(), Net.good(), 1)
+    let (ada, ben) = crew(mut s)
+    s.set("Mission.Harbour", "Hurry", .Text("Bridge or docks? Where do we stand?")); s.run(0.5)
+    assert s.text("Ben", "Seen") == "Arrival"
+    assert s.click(ada, "ToDocks") == "" && s.click(ben, "ToDocks") == ""
+    s.run(0.5)
+    assert s.text("Mission.Harbour", "Chapter") == "Docks"
+    chapter(mut s, "Heart"); s.run(0.5); s.set("Kaiju", "Health", .Num(0.0)); s.run(1.0)
+    assert s.reads(ada, "Result") == "Won"
+    // What the scene has seen stays so, whatever is changed meanwhile.
+    s.set("Kaiju", "Health", .Num(50.0)); s.run(1.0)
+    assert s.reads(ada, "Radio") == "The harbour stands."
+    s.run(8.0)
+    assert s.num("MechA", "Seat:Occupant") == 0.0
+    for (p, mech) in [(ada, "MechA"), (ben, "MechB")] {
+        let _ = s.walk(p, s.spot(mech).add(Vector3.new(0.0, 0.0, 6.0)))
+        assert s.use(p, mech) == ""
+    }
+    s.run(0.5)
+    assert s.reads(ada, "Radio") == "Bridge or docks? Where do we stand?" && s.sees(ben) == "" && s.text("Mission.Harbour", "Voices") == ""
+    assert s.click(ada, "ToBridge") == ""; s.run(0.5)
+    assert s.text("Mission.Harbour", "Chapter") == "Water"
+}
+
+test "only who is new sees the film, and who comes in for its end has not seen it" {
+    let s = Stage.open<World>(harbour_place(), Net.good(), 1)
+    s.shelve("Ada", Saved { version: 2, vals: [("Seen", Val.Text("Arrival"))] })
+    let (ada, ben) = crew(mut s)
+    assert s.run_until(2.0) { s => s.sees(ben) == "Harbour" } && s.sees(ada) == ""
+    assert s.click(ada, "Skip") == "Nothing to skip"
+    s.run(4.0)
+    let cat = s.join("Cat"); s.run(0.5)
+    assert s.sees(ben) == "Harbour" && s.sees(cat) == ""
+    assert s.run_until(6.0) { s => s.reads(cat, "Radio") == "Bridge or docks? Where do we stand?" }
+    s.run(0.3)
+    assert s.text("Ben", "Seen") == "Arrival" && s.text("Cat", "Seen") == ""
+}
+
+test "when all want to skip the film, nothing of it is left out" {
+    let s = Stage.open<World>(harbour_place(), Net.good(), 1)
+    let (ada, ben) = crew(mut s)
+    assert s.run_until(2.0) { s => s.sees(ada) == "Harbour" }
+    s.run(0.3)
+    assert s.click(ada, "Skip") == ""
+    s.run(0.5)
+    assert s.click(ada, "Skip") == "Waiting for the others" && s.sees(ada) == "Harbour"
+    assert s.click(ben, "Skip") == ""
+    s.run(0.5)
+    assert s.reads(ada, "Radio") == "Bridge or docks? Where do we stand?" && s.sees(ada) == ""
+    assert s.text("Door", "Leaf") != "Open" && s.text("Ben", "Seen") == "Arrival"
+    assert s.click(ada, "Skip") == "Nothing to skip"
+}
+
+test "on another server the crew goes on at the chapter that all have reached, and sees no film twice" {
+    let s = Stage.open<World>(harbour_place(), Net.good(), 1)
+    s.shelve("Ada", Saved { version: 2, vals: [("Credits", Val.Num(5.0)), ("Seen", Val.Text("Arrival")), ("Chapter", Val.Text("Heart"))] })
+    s.shelve("Ben", Saved { version: 2, vals: [("Seen", Val.Text("Arrival")), ("Chapter", Val.Text("Docks"))] })
+    let (ada, _) = crew(mut s)
+    s.run(0.5)
+    assert s.text("Mission.Harbour", "Waits") == "the wave is dead" && s.text("Mission.Harbour", "Chapter") == "Docks"
+    assert s.get("Kaiju", "Here") == .Flag(true) && s.get("Crawler1", "Here") == .Flag(true)
+    // Ada helps out in a chapter that she has behind her, and loses nothing by it.
+    assert s.text("Ada", "Chapter") == "Heart" && s.sees(ada) == "" && s.num("Ada", "Credits") == 5.0
+}
+
+test "a line that new code has put right costs nothing, and the scene says what it no longer knows" {
+    let s = Stage.open<World>(harbour_place(), Net.good(), 1)
+    let (ada, _) = crew(mut s)
+    chapter(mut s, "Bridge"); s.run(4.0)
+    s.set("Kaiju", "Health", .Num(200.0))
+    assert s.text("Mission.Harbour", "Waits") == "its plates are broken"
+    // As it stands there after somebody has put a word right in the text of a line.
+    s.set("Mission.Harbour", "Behind", .Text(s.text("Mission.Harbour", "Behind").replace("the bridge.", "teh bridge."))); s.run(0.3)
+    assert s.text("Mission.Harbour", "Lost") == "Hold teh bridge. Break its plates."
+    assert s.text("Mission.Harbour", "Waits") == "its plates are broken" && s.num("Kaiju", "Health") == 200.0
+    // A chapter that the code no longer has: from the top, and there the crew is sent to the one it had reached.
+    chapter(mut s, "OldBridge"); s.run(0.5)
+    assert s.text("Mission.Harbour", "Chapter") == "Bridge" && s.reads(ada, "Radio") == "Hold the bridge. Break its plates."
+}
+
+test "a crew that loses everything gets another try at every chapter" {
+    for name in ["Bridge", "Docks", "Heart"] {
+        let s = Stage.open<World>(harbour_place(), Net.good(), 1)
+        let (ada, _) = crew(mut s)
+        chapter(mut s, name); s.run(1.0)
+        for m in ["MechA", "MechB"] { s.set(m, "Health", .Num(0.0)) }
+        let whole = s.run_until(15.0) { s => s.num("MechA", "Health") == 100.0 }
+        if !whole { std.test.fail_msg("after $name they stay wrecks; ${listing(s.scenes())}") }
+        assert s.text("Ada", "Chapter") != "Water" && s.reads(ada, "Result") != "Won"
+    }
+}
+
+test "the kaiju cannot die before its heart lies open" {
+    let s = Stage.open<World>(harbour_place(), Net.good(), 1)
+    let (ada, _) = crew(mut s)
+    chapter(mut s, "Docks"); s.run(0.5)
+    plates_off(mut s)
+    s.set("Kaiju", "Health", .Num(160.0))
+    for _ in 0..4 {
+        s.set("MechA", ":Position", .Spot(s.spot("Kaiju").add(Vector3.new(0.0, 0.0, 8.0))))
+        s.press(ada, "Punch"); s.run(0.5)
+    }
+    assert s.num("Kaiju", "Health") == 150.0
+}
+
+test "a flare is seen at once, and leaving does not shorten the wait" (seed: u64) {
+    let s = Stage.open<World>(harbour_place(), Net.bad(), seed)
+    let ada = piloting(mut s, "Ada", "MechA")
+    s.press(ada, "Flare"); s.run(0.05)
+    assert s.heard(ada, "Mech.Flared") == 1
+    s.run(2.0)
+    assert s.heard(ada, "Mech.Flared") == 1
+    s.next_server(5.0)
+    let ada = piloting(mut s, "Ada", "MechA")
+    let left = s.click(ada, "Flare")
+    assert left.starts_with("Ready in 1") || left.starts_with("Ready in 2")
+}
+
+test "a plate shields the kaiju it is a part of, and no other" {
+    let s = Stage.open<World>(harbour_place(), Net.good(), 1)
+    let ada = piloting(mut s, "Ada", "MechA")
+    for name in ["Kaiju", "KaijuTwo"] { s.set(name, "Here", .Flag(true)); s.set(name, ":Position", .Spot(s.spot("MechA").add(Vector3.new(0.0, 0.0, -6.0)))) }
+    s.set("PlateLeft", ":Position", .Spot(s.spot("MechA")))
+    s.press(ada, "Punch"); s.run(0.3)
+    assert s.num("Kaiju", "Health") == 300.0 && s.num("KaijuTwo", "Health") < 300.0 && s.num("PlateLeft", "Health") == 50.0
+}
+
+test "two scenes run beside each other, each on its own clock" {
+    let s = Stage.open<World>(harbour_place(), Net.good(), 1)
+    let (ada, _) = crew(mut s)
+    chapter(mut s, "Bridge"); s.run(4.0)
+    s.set("MechA", "Health", .Num(30.0)); s.run(0.5)
+    assert s.reads(ada, "Radio") == "Get out of there! That is an order."
+    assert s.text("Mission.Harbour", "Waits") == "its plates are broken"
+}
+
+test "new code comes in at any moment of the story and nobody notices" (seed: u64) {
+    let both: Vec<Stage<World>> = [Stage.open<World>(harbour_place(), Net.bad(), seed), Stage.open<World>(harbour_place(), Net.bad(), seed)]
+    for s in mut both { let _ = crew(mut s) }
+    for i in 0u64..120u64 {
+        for s in mut both { s.run(0.2) }
+        if i % 7 == seed % 7 { both[1].swap() }
+        if i == 60 { for s in mut both { plates_off(mut s) } }
+        if i == 90 { for s in mut both { s.set("Kaiju", "Health", .Num(0.0)) } }
+        if i % 6 == 0 { assert both[0].moment() == both[1].moment() }
+    }
+    assert both[0].text("Mission.Harbour", "Waits") != "the crew is aboard"
+}

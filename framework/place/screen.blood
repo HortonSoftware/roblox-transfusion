@@ -1,0 +1,77 @@
+/// A ScreenGui, laid out in Studio. Every player has their own; its labels, bars, buttons and lists are fields.
+@deriver(derive_screen, attrs: ThingAt)
+pub trait Screen {
+    fn name() -> str;
+    fn keys(mut out: Vec<Key>);
+    fn blank() -> Self;
+    fn put(t: Self, mut out: Vec<Val>);
+}
+/// What a screen says, as plain values.
+pub fn said_by<S: Screen>(s: S) -> Rec {
+    let vals: Vec<Val> = []
+    s.put(mut vals)
+    Rec { tag: S.name(), id: 0, path: "StarterGui.${S.name()}", vals }
+}
+/// A screen that says nothing yet.
+pub fn new_screen<S: Screen>() -> S { S.blank() }
+pub fn screen_kind<S: Screen>() -> Kind {
+    let keys: Vec<Key> = []
+    S.keys(mut keys)
+    Kind { tag: S.name(), keys, blank: [], field: "", one: true }
+}
+
+/// A list on a screen. In the place it is a frame that holds one card, laid out by hand; every row shows a copy of it.
+pub struct Cards<T> { its: Vec<T> = [] }
+/// One more card, filled in by `f`. The list starts empty in every step.
+pub fn Cards.card<T: Cell>(mut c: Cards<T>, f: |mut T| -> ()) {
+    let one = T.blank()
+    f(mut one)
+    c.its.push(move one)
+}
+impl<T: Cell> Cell for Cards<T> {
+    fn keys(name: str, mut out: Vec<Key>) {
+        let card: Vec<Key> = []
+        Cell.keys<T>("", mut card)
+        out.push(Key { name: "${name}:Cards", zero: .Rows([]), card })
+    }
+    fn blank() -> Self { Cards<T> { its: [] } }
+    fn put(v: Self, mut out: Vec<Val>) {
+        let rows: Vec<Vec<Val>> = []
+        for it in v.its { let vals: Vec<Val> = []; Cell.put<T>(it, mut vals); rows.push(vals) }
+        out.push(.Rows(rows))
+    }
+    fn take(mut from: Reader, _or: Self) -> Self { let _ = from.next(); Cards<T> { its: [] } }
+}
+
+/// One label or button that a player sees: `card` is the number of its card, 0 when it stands on the screen itself.
+pub struct Seen { screen: str, card: u32, name: str, text: str, ask: str }
+/// Everything the open screens show, from top to bottom, with the buttons that stand in the place with an `Asks`.
+pub fn seen_on(nodes: Vec<Node>, kinds: Vec<Kind>, screens: Vec<Rec>) -> Vec<Seen> {
+    let out: Vec<Seen> = []
+    for i in 0..screens.len() {
+        let s = screens[i]
+        let which = 0u64
+        for j in 0..kinds.len() { if kinds[j].tag == s.tag { which = j } }
+        let k = kinds[which]
+        let open = true
+        for j in 0..k.keys.len() { if k.keys[j].name == ":Enabled" { open = s.vals[j] == .Flag(true) } }
+        if !open { continue }
+        for j in 0..k.keys.len() {
+            if s.vals[j] is .Rows(rows) {
+                for r in 0..rows.len() { for c in 0..rows[r].len() { see(s.tag, r.to_u32() + 1, k.keys[j].card[c], rows[r][c], mut out) } }
+            } else { see(s.tag, 0, k.keys[j], s.vals[j], mut out) }
+        }
+        for n in nodes {
+            if !n.path.starts_with("${s.path}.") { continue }
+            if n.get("Asks") is .Text(ask) { out.push(Seen { screen: s.tag.clone(), card: 0, name: n.name.clone(), text: "", ask: ask.clone() }) }
+        }
+    }
+    out
+}
+priv fn see(screen: str, card: u32, k: Key, v: Val, mut out: Vec<Seen>) {
+    let .Text(text) = v else { return }
+    let .Ok(i) = try k.name.find(":") else { return }
+    let one = Seen { screen: screen.clone(), card, name: k.name[0..i].clone(), text: text.clone(), ask: "" }
+    if k.name.ends_with(":@Asks") { one.ask = text.clone(); one.text = "" }
+    out.push(move one)
+}

@@ -1,0 +1,31 @@
+@derive(Copy, Word) pub enum Mood { Walking, Roaring, Charging, Stunned, Dead }
+
+/// The boss. Blows do not take its health below `spare`.
+@derive(Thing) @Thing(many: "kaiju")
+pub struct Kaiju { body: Body, full: f64 = 300.0, health: f64 = 300.0, spare: f64 = 0.0, mood: Phase<Mood> }
+
+namespace kaiju
+
+/// Walks to the nearest pilot, roars, charges straight ahead, and is stunned when a wall stops it.
+pub fn hunt(mut k: Kaiju, mut mechs: Things<Mech>, step: Step) {
+    if k.health <= 0.0 && !k.mood.is(.Dead) { k.mood.go(.Dead, step); k.body.stop() }
+    let age = k.mood.age(step)
+    let to = match mechs.nearest(k.body.at, { m => m.seat.who.is_some() }) {
+        .Some(m) => m.body.at.sub(k.body.at), .None => Vector3 {}
+    }
+    match k.mood.now {
+        .Walking => {
+            k.body.run(to, 10.0)
+            if age > 3.0 && to.magnitude() > 0.0 && to.magnitude() < 60.0 { k.body.stop(); k.mood.go(.Roaring, step) }
+        }
+        .Roaring if age > 1.0 => { k.body.run(to, 70.0); k.mood.go(.Charging, step) }
+        .Charging if k.body.stopped() => k.mood.go(.Stunned, step)
+        .Charging if age > 1.5 => k.mood.go(.Walking, step)
+        .Charging => mechs.near(k.body.at, 8.0) { mut m =>
+            if m.hurt.ago(step) > 2.0 { m.hurt.mark(step); m.health = (m.health - 25.0).max(0.0) }
+        }
+        .Stunned if age > 3.0 => k.mood.go(.Walking, step)
+        .Dead if age > 3.0 => k.body.here = false
+        .Roaring | .Stunned | .Dead => {}
+    }
+}

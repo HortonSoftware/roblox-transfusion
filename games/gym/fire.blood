@@ -1,0 +1,18 @@
+//! Fire: whatever can burn, burns.
+/// What a thing needs so that it can burn. Give the field to anything.
+@derive(Cell)
+pub struct Heat { lit: Moment, burnt: Moment }
+
+namespace fire
+const LASTS: f64 = 5.0
+
+/// Runs for everything that has a body and a heat: today the mechs and the crawlers.
+pub fn burn(mut body: Body, mut heat: Heat, step: Step) {
+    if heat.lit.ago(step) < LASTS || heat.lit.at <= heat.burnt.at { return }
+    heat.burnt.mark(step)
+    body.here = false
+}
+/// A credit for every crawler that burnt down.
+pub fn bounty(mut p: Pilot, crawlers: Things<Crawler>, step: Step) {
+    p.kept.credits += crawlers.just(step) { c => c.heat.burnt }
+}

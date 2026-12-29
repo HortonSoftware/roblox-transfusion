@@ -1,0 +1,26 @@
+/// On a struct: the tag its instances carry (its own name when left
+/// out). On a field: another key than the field's name.
+/// `one: true`: a place has one of it, and a function takes it by its bare name. `many: "kaiju"`: how to call several.
+pub struct ThingAt { pub tag: str = "", pub at: str = "", pub one: bool = false, pub many: str = "" }
+
+/// A struct that says what a tagged instance carries. Every field is an attribute, or a property of a child.
+@deriver(derive_thing, attrs: ThingAt)
+pub trait Thing {
+    fn tag() -> str;
+    fn keys(mut out: Vec<Key>);
+    fn blank() -> Self;
+    fn put(t: Self, mut out: Vec<Val>);
+    fn take(mut from: Reader, or: Self) -> Self;
+    /// Where it stands; a blank one when it has no body.
+    fn body(t: Self) -> Body;
+    fn stands(t: Self) -> Vector3;
+    /// Whether it is in the world now, and not put away.
+    fn here(t: Self) -> bool;
+    fn set_body(mut t: Self, to: Body);
+    /// Who sits in its first seat. They drive it, so their own device works it out ahead.
+    fn rider(t: Self) -> Who;
+    /// Everybody who sits in it, the driver first.
+    fn riders(t: Self, mut out: Vec<Who>);
+    /// They jumped out, or they are gone.
+    fn let_go(mut t: Self, who: Who);
+}

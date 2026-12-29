@@ -1,0 +1,61 @@
+@budget(max_steps: 4000000)
+pub fn derive_place(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { plan_place(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
+}
+priv fn plan_place(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let .Struct { fields, .. } = std.meta.def_info(s, s.target).shape else {
+        fail no("", "a place is a struct with a field for each kind of thing")
+    }
+    let b = std.meta.builder(s)
+    let me = s.target
+    let part = quote { Part }
+    let (a, c, d) = (std.meta.param(mut b, 0), std.meta.param(mut b, 1), std.meta.param(mut b, 2))
+    let empty: Vec<std.meta.FieldInit> = []
+    let (kinds, rows): (Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [])
+    let (load, lose): (Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [])
+    let (own, bodies, moved): (Vec<std.meta.Expr>, Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [], [])
+    let (homes, people): (Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [])
+    for f in fields {
+        let (field, ty) = (f.name.clone(), f.ty)
+        if field.ends_with("_at") && fields.any({ one => "${one.name}_at" == field }) {
+            empty.push(std.meta.FieldInit { name: field.clone(), value: quote { Placed.nowhere() } })
+            continue
+        }
+        if std.meta.instance_item(s, ty, "Things") is .None {
+            let at = "${field}_at"
+            if !fields.any({ one => one.name == at }) { fail no(field, "is not `Things<..>`; a single thing needs `$at: Placed` beside it") }
+            let thing = quote { Thing }
+            empty.push(std.meta.FieldInit { name: field.clone(), value: quote { $thing.blank::<$ty>() } })
+            let one = quote { one_kind::<$ty>($field) }
+            kinds.push(quote { std.Vec.push(mut $a, $one) })
+            load.push(quote { one_load::<$ty>(mut $a.$field, mut $a.$at, $c, $d) })
+            lose.push(quote { one_lost::<$ty>(mut $a.$field, mut $a.$at, $c, $d) })
+            rows.push(quote { one_row::<$ty>($a.$field, $a.$at, $c, mut $d) })
+            own.push(quote { one_own(mut $a.$at, $c) })
+            homes.push(quote { one_home::<$ty>(mut $a.$field, $a.$at, $c) })
+            continue
+        }
+        people.push(quote { $part.people::<$ty>($a.$field, mut $c) })
+        empty.push(std.meta.FieldInit { name: field.clone(), value: quote { $part.empty::<$ty>() } })
+        kinds.push(quote { std.Vec.push(mut $a, $part.kind::<$ty>($field)) })
+        load.push(quote { if $c.tag == $part.tag::<$ty>() { $part.load::<$ty>(mut $a.$field, $c, $d) } })
+        lose.push(quote { if $c == $part.tag::<$ty>() { $part.lose::<$ty>(mut $a.$field, $d) } })
+        rows.push(quote { $part.rows::<$ty>($a.$field, $c, mut $d) })
+        own.push(quote { $part.own::<$ty>(mut $a.$field, $c) })
+        homes.push(quote { $part.homes::<$ty>(mut $a.$field, $c) })
+        bodies.push(quote { $part.bodies::<$ty>($a.$field, mut $c) })
+        moved.push(quote { $part.moved::<$ty>(mut $a.$field, $c, mut $d) })
+    }
+    std.meta.emit(b, [
+        method("empty", quote { $me { ..$empty } })
+        method("kinds", std.meta.block_stmts(mut b, kinds))
+        method("load", std.meta.block_stmts(mut b, load))
+        method("lose", std.meta.block_stmts(mut b, lose))
+        method("rows", std.meta.block_stmts(mut b, rows))
+        method("own", std.meta.block_stmts(mut b, own))
+        method("bodies", std.meta.block_stmts(mut b, bodies))
+        method("moved", std.meta.block_stmts(mut b, moved))
+        method("home_in", std.meta.block_stmts(mut b, homes))
+        method("people", std.meta.block_stmts(mut b, people))
+    ])
+}

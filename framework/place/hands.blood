@@ -1,0 +1,53 @@
+/// What one player does in this step. A press is a name and carries nothing else, so there is nothing in it to trust.
+/// `used`: the thing whose prompt they used. `at`: where this side knows them to be.
+pub struct Hand {
+    who: Who
+    new: Vec<str> = []
+    down: Vec<str> = []
+    push: Vector3 = Vector3 {}
+    used: u64 = 0
+    at: Vector3 = Vector3 {}
+}
+
+/// What all players do in this step. On a player's device only their own hand is in it.
+/// `prompts`: which thing's prompt asks for what, as the place says.
+pub struct Hands { all: Vec<Hand> = [], keys: Vec<(str, str)> = [], prompts: Vec<(u64, str)> = [] }
+/// What the prompt of this thing asks for; empty when it has none.
+pub fn Hands.prompt(h: Hands, thing: u64) -> str {
+    for (id, ask) in h.prompts { if id == thing { return ask.clone() } }
+    ""
+}
+
+priv fn listed(names: Vec<str>, name: str) -> bool { for n in names { if n == name { return true } }; false }
+/// Pressed in this step.
+pub fn Hands.pressed<A: Word>(h: Hands, who: Who, ask: A) -> bool {
+    for one in h.all { if one.who == who && one.new.len() > 0 { return listed(one.new, name_of(ask)) } }
+    false
+}
+/// Pressed or still held.
+pub fn Hands.held<A: Word>(h: Hands, who: Who, ask: A) -> bool {
+    for one in h.all { if one.who == who && one.down.len() > 0 { return listed(one.down, name_of(ask)) } }
+    false
+}
+/// Where the player pushes to walk, as a direction in the world. A device can say anything: what is no number is
+/// nothing, and more than all the way is all the way.
+pub fn Hands.push(h: Hands, who: Who) -> Vector3 {
+    for one in h.all {
+        if one.who != who { continue }
+        let far = one.push.magnitude()
+        return if !(far < 1.0e18) { Vector3 {} } else if far > 1.0 { one.push.unit() } else { one.push }
+    }
+    Vector3 {}
+}
+pub fn Hand.same(h: Hand) -> Hand {
+    Hand {
+        new: [n.clone() for n in h.new]
+        down: [n.clone() for n in h.down]
+        ..h
+    }
+}
+/// The key that presses this on a keyboard, as the place says; empty when none does.
+pub fn Hands.key<A: Word>(h: Hands, ask: A) -> str {
+    for (name, key) in h.keys { if name == name_of(ask) { return key.clone() } }
+    ""
+}

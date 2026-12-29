@@ -1,0 +1,192 @@
+/// A value Roblox can keep on an instance: show in Properties, send, save and roll back.
+@derive(Eq, Show) pub enum Val { Unset, Flag(bool), Num(f64), Text(str), Spot(Vector3), Rows(Vec<Vec<Val>>) }
+
+/// Where one value stands on an instance: an attribute (`Health`), its own property (`:Position`) or a child's
+/// (`Prompt:ActionText`). `cue`: a change of it is something to see and hear; `=` stands for the name of the
+/// state before it. `saved`: the version of the save it belongs to, 0 for what is not kept. `field`: where the value
+/// stands in the struct, `leaf.since`, so that the engine's side goes straight there. `time`: a time of this server's
+/// clock. `words`: the names that may stand there, one of them or, with `many`, any of them. `long`: it can have more
+/// letters than an attribute may, so it stands in a StringValue with this name under the instance.
+pub struct Key {
+    name: str, zero: Val, class: str = "", cue: str = "", saved: u32 = 0, time: bool = false
+    field: str = "", card: Vec<Key> = [], words: Vec<str> = [], many: bool = false, long: bool = false
+}
+/// Why this value cannot stand at this key, empty when it can.
+pub fn Key.misfit(k: Key, v: Val) -> str {
+    if !same_type(k.zero, v) { return "it wants ${type_name(k.zero)}" }
+    let .Text(text) = v else { return "" }
+    if k.words.len() == 0 { return "" }
+    let said: Vec<str> = []
+    if k.many { for w in text.split(", ") { said.push(w.clone()) } } else { said.push(text.clone()) }
+    for word in said { if word != "" && !(k.words.any { w => w == word }) { return "there is no `$word`; it knows ${listing(k.words)}" } }
+    ""
+}
+
+/// The values of one instance, read in the order of its keys. `mine`: this side simulates it. `id` and `of`: which
+/// thing it is, and which one's model it stands in.
+pub struct Reader { vals: Vec<Val>, at: u64 = 0, mine: bool = false, id: u64 = 0, of: u64 = 0 }
+pub fn Reader.next(mut r: Reader) -> Val {
+    let i = r.at
+    r.at += 1
+    if i < r.vals.len() { r.vals[i].clone() } else { .Unset }
+}
+
+pub struct CellAt { pub saved: i64 = 0, pub class: str = "" }
+
+/// A type a field of a thing may have. Derive it on a struct to use the struct as a group of fields.
+/// `@Cell(saved: 2)`: the group is what a player keeps, in its second shape. `@Cell(class: "SpotLight")`: its fields
+/// are properties of a child of this Roblox class, and the field of the thing that has this type names the child.
+@deriver(derive_cell, attrs: CellAt)
+pub trait Cell {
+    fn keys(name: str, mut out: Vec<Key>);
+    fn blank() -> Self;
+    fn put(v: Self, mut out: Vec<Val>);
+    /// Reads it back; what the place does not say stays as in `or`.
+    fn take(mut from: Reader, or: Self) -> Self;
+}
+
+impl Cell for bool {
+    fn keys(name: str, mut out: Vec<Key>) { out.push(Key { name: name.clone(), zero: .Flag(false) }) }
+    fn blank() -> Self { false }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Flag(v)) }
+    fn take(mut from: Reader, or: Self) -> Self { match from.next() { .Flag(x) => x, _ => or } }
+}
+impl Cell for f64 {
+    fn keys(name: str, mut out: Vec<Key>) { out.push(Key { name: name.clone(), zero: .Num(0.0) }) }
+    fn blank() -> Self { 0.0 }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Num(v)) }
+    fn take(mut from: Reader, or: Self) -> Self { match from.next() { .Num(x) => x, _ => or } }
+}
+impl Cell for u32 {
+    fn keys(name: str, mut out: Vec<Key>) { out.push(Key { name: name.clone(), zero: .Num(0.0) }) }
+    fn blank() -> Self { 0 }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Num(v.to_f64())) }
+    fn take(mut from: Reader, or: Self) -> Self {
+        match from.next() { .Num(x) if x >= 0.0 && x < 4294967296.0 => x.to_u32(), _ => or }
+    }
+}
+impl Cell for str {
+    fn keys(name: str, mut out: Vec<Key>) { out.push(Key { name: name.clone(), zero: .Text("") }) }
+    fn blank() -> Self { "" }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Text(v.clone())) }
+    fn take(mut from: Reader, or: Self) -> Self { match from.next() { .Text(x) => x, _ => or.clone() } }
+}
+impl Cell for Vector3 {
+    fn keys(name: str, mut out: Vec<Key>) { out.push(Key { name: name.clone(), zero: .Spot(Vector3 {}) }) }
+    fn blank() -> Self { Vector3 {} }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Spot(v)) }
+    fn take(mut from: Reader, or: Self) -> Self { match from.next() { .Spot(x) => x, _ => or } }
+}
+
+/// A state and when it began. In Properties: `Leaf = Open` and `LeafSince = 12.4`.
+@derive(Copy) pub struct Phase<E> { now: E, since: f64 = 0.0 }
+pub fn Phase.go<E: std.Copy>(mut p: Phase<E>, to: E, step: Step) { p.now = to; p.since = step.now }
+pub fn Phase.age<E>(p: Phase<E>, step: Step) -> f64 { step.now - p.since }
+pub fn Phase.is<E: Word>(p: Phase<E>, e: E) -> bool { p.now.index() == e.index() }
+/// It became this in the step before.
+pub fn Phase.just<E: Word>(p: Phase<E>, e: E, step: Step) -> bool { p.is(e) && (Moment { at: p.since }).just(step) }
+impl<E: Word> Cell for Phase<E> {
+    fn keys(name: str, mut out: Vec<Key>) {
+        out.push(Key { name: name.clone(), zero: .Text(E.name_at(0)), field: "now", words: names_of<E>() })
+        out.push(Key { name: "${name}Since", zero: .Num(0.0), cue: "=", time: true, field: "since" })
+    }
+    fn blank() -> Self { Phase<E> { now: E.at(0) } }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Text(name_of(v.now))); out.push(.Num(v.since)) }
+    fn take(mut from: Reader, or: Self) -> Self {
+        let n = match from.next() { .Text(x) => number_named<E>(x) ?? or.now.index(), _ => or.now.index() }
+        Phase<E> { now: E.at(n), since: match from.next() { .Num(x) => x, _ => or.since } }
+    }
+}
+
+/// Two moments closer than this are one and the same, which the server
+/// has put right by a little; it plays its cue once.
+pub const SAME_MOMENT: f64 = 0.3
+/// The time of what never was. A wait of a day that began a week before this server did is a time like any other.
+pub const NEVER: f64 = -1.0e9
+/// When something last happened. A change of it plays the cue with its name on every screen.
+@derive(Copy, Eq, Show) pub struct Moment { at: f64 = NEVER }
+pub fn Moment.mark(mut m: Moment, step: Step) { m.at = step.now }
+pub fn Moment.ago(m: Moment, step: Step) -> f64 { step.now - m.at }
+/// It happened in the step before. This is how rules hear of each other: every rule sees it in one step and no more,
+/// whichever of them runs first.
+pub fn Moment.just(m: Moment, step: Step) -> bool { m.ago(step) > step.dt * 0.5 && m.ago(step) < step.dt * 1.5 }
+/// Whole seconds until it may happen again; 0 when it may.
+pub fn Moment.left(m: Moment, step: Step, after: f64) -> u32 { (after - m.ago(step)).ceil().max(0.0).to_u32() }
+/// It happens again, at the earliest so many seconds after the last time. Too early, it is refused with the seconds left.
+pub fn Moment.again(mut m: Moment, step: Step, after: f64) fails { No } {
+    if m.ago(step) < after { fail because("Ready in ${m.left(step, after)}") }
+    m.at = step.now
+}
+impl Cell for Moment {
+    fn keys(name: str, mut out: Vec<Key>) {
+        out.push(Key { name: name.clone(), zero: .Num(NEVER), cue: name.clone(), time: true, field: "at" })
+    }
+    fn blank() -> Self { Moment {} }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Num(v.at)) }
+    fn take(mut from: Reader, or: Self) -> Self { match from.next() { .Num(x) => Moment { at: x }, _ => or } }
+}
+
+/// A line of text and when it was said. Its cue carries the text.
+pub struct Said { text: str = "", at: f64 = NEVER }
+pub fn Said.say(mut s: Said, text: str, step: Step) { s.text = text.clone(); s.at = step.now }
+impl Cell for Said {
+    fn keys(name: str, mut out: Vec<Key>) {
+        out.push(Key { name: name.clone(), zero: .Text(""), field: "text", long: true })
+        out.push(Key { name: "${name}At", zero: .Num(NEVER), cue: name.clone(), time: true, field: "at" })
+    }
+    fn blank() -> Self { Said {} }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Text(v.text.clone())); out.push(.Num(v.at)) }
+    fn take(mut from: Reader, or: Self) -> Self {
+        Said { text: Cell.take<str>(mut from, or.text), at: Cell.take<f64>(mut from, or.at) }
+    }
+}
+
+/// Some names of a list: what a player owns, which films they have seen. In Properties: `Owns = Power, Coolant`. A name
+/// that this code does not know stays in it; newer code may have put it there.
+@derive(Eq) pub struct Set<E> { priv names: str = "" }
+pub fn Set.has<E: Word>(s: Set<E>, e: E) -> bool { is_among(s.names, name_of(e)) }
+pub fn Set.add<E: Word>(mut s: Set<E>, e: E) { s.put(e, true) }
+pub fn Set.remove<E: Word>(mut s: Set<E>, e: E) { s.put(e, false) }
+fn is_among(names: str, name: str) -> bool { ", $names, ".contains(", $name, ") }
+/// The names in the order of the list, so that the same set is always the same text, then those it does not know.
+priv fn Set.put<E: Word>(mut s: Set<E>, e: E, there: bool) {
+    let out: Vec<str> = []
+    for i in 0u32..E.count() { let name = E.name_at(i); if if i == e.index() { there } else { is_among(s.names, name) } { out.push(name) } }
+    for name in s.names.split(", ") { if name != "" && number_named<E>(name) is .None { out.push(name.clone()) } }
+    s.names = listing(out)
+}
+impl<E: Word> Cell for Set<E> {
+    fn keys(name: str, mut out: Vec<Key>) {
+        let words = names_of<E>()
+        let long = listing(words).len() > LETTERS
+        out.push(Key { name: name.clone(), zero: .Text(""), field: "names", words, many: true, long })
+    }
+    fn blank() -> Self { Set<E> { names: "" } }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Text(v.names.clone())) }
+    fn take(mut from: Reader, or: Self) -> Self { Set<E> { names: Cell.take<str>(mut from, or.names) } }
+}
+
+// An enum that derives `Word` and `Cell` is a field by itself: `chapter: Chapter`. In Properties: `Chapter = Docks`.
+pub fn word_keys<E: Word>(name: str, mut out: Vec<Key>) { out.push(Key { name: name.clone(), zero: .Text(E.name_at(0)), words: names_of<E>() }) }
+pub fn word_put<E: Word>(e: E, mut out: Vec<Val>) { out.push(.Text(E.name_at(e.index()))) }
+pub fn word_take<E: Word>(mut from: Reader, or: E) -> E {
+    match from.next() { .Text(x) => E.at(number_named<E>(x) ?? or.index()), _ => E.at(or.index()) }
+}
+
+/// A player, by UserId. As a field it is a plain number, so it still means the same player after they left.
+@derive(Copy, Eq, Show) pub struct Who { priv user: u64 = 0 }
+pub fn Who.none() -> Who { Who {} }
+pub fn Who.is_none(w: Who) -> bool { w.user == 0 }
+pub fn Who.is_some(w: Who) -> bool { w.user != 0 }
+impl Cell for Who {
+    fn keys(name: str, mut out: Vec<Key>) { out.push(Key { name: name.clone(), zero: .Num(0.0), field: "user" }) }
+    fn blank() -> Self { Who {} }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Num(v.user.to_f64())) }
+    fn take(mut from: Reader, or: Self) -> Self {
+        match from.next() { .Num(x) if x >= 0.0 => Who { user: x.to_u64() }, _ => or }
+    }
+}
+
+/// For the engine and its stand-in: the player with this UserId, and back.
+pub fn who_from(user: u64) -> Who { Who { user } }
+pub fn Who.user_id(w: Who) -> u64 { w.user }

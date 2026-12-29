@@ -1,0 +1,8 @@
+/// One step of the game: the time, how long a step is, and what all players do in it. Only the framework makes one.
+pub struct Step { now: f64, dt: f64 = 0.05, hands: Hands }
+/// Where a player pushes to walk, as a direction in the world.
+pub fn Step.push(s: Step, who: Who) -> Vector3 { s.hands.push(who) }
+/// Held down, also when it was pressed earlier.
+pub fn Step.holds<A: Word>(s: Step, who: Who, ask: A) -> bool { s.hands.held(who, ask) }
+/// A step for the test of one rule: the time, and nobody presses anything.
+pub fn at(now: f64) -> Step { Step { now, hands: Hands {} } }

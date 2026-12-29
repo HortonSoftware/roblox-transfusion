@@ -1,0 +1,139 @@
+/// A scene on its way: an instance with the scene's name. All it knows stands there, so it goes on from there after new
+/// code, in a test that begins in the middle, or in a moment that somebody wrote down.
+@derive(Thing)
+pub struct Scene {
+    /// The chapter it is in. Type another one, and it begins there.
+    chapter: str
+    /// The beat it waits at. Type one into `Hurry`, and it plays on to that beat without waiting.
+    waits: str
+    hurry: str
+    said: Said
+    /// The shot of the film that is on, who looks on, and who of them has had enough.
+    shot: str
+    lookers: Vec<Who>
+    skips: Vec<Who>
+    /// The list that the open question offers, and what was answered so far.
+    question: str
+    voices: Vec<Voice>
+    /// What stood in the story and is no longer in the code.
+    lost: str
+    behind: Log
+}
+
+/// The story so far: every beat that is behind the scene, with the answer it gave. One line each,
+/// `12.35 who is new to it -> "101 102"`; the one it waits at has a `>` in front. The first line is the chapter.
+pub struct Log { priv text: str = "", priv read: bool = true, priv chapter: str = "", priv marks: Vec<Mark> = [] }
+priv struct Mark { beat: str, at: f64, open: bool = true, answer: str = "", met: bool = false }
+impl Cell for Log {
+    fn keys(name: str, mut out: Vec<Key>) { out.push(Key { name: name.clone(), zero: .Text(""), field: "text", long: true }) }
+    fn blank() -> Self { Log {} }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Text(v.text.clone())) }
+    fn take(mut from: Reader, or: Self) -> Self {
+        match from.next() { .Text(t) if t != or.text => Log { text: t, read: false }, _ => or.clone() }
+    }
+}
+/// A new line or an arrow inside a beat or an answer would look like those of the log.
+priv fn hidden(t: str) -> str { t.replace("\\", "\\\\").replace("\n", "\\l").replace(" -> ", " \\-> ") }
+fn Log.write(mut l: Log) {
+    let out = hidden(l.chapter)
+    for m in l.marks {
+        let (sign, answer) = (if m.open { "> " } else { "" }, if m.answer == "" { "" } else { " -> ${hidden(m.answer)}" })
+        out.push("\n$sign${m.at} ${hidden(m.beat)}$answer")
+    }
+    l.text = out
+}
+fn Log.parse(mut l: Log) {
+    let lines = l.text.split("\n")
+    l.read = true
+    l.chapter = plain(lines[0])
+    l.marks = []
+    for i in 1..lines.len() {
+        let open = lines[i].starts_with("> ")
+        let line = lines[i][(if open { 2u64 } else { 0u64 })..lines[i].len()].clone()
+        let gap = line.find(" ") ?? continue
+        let at = std.num.parse_f64(line[0..gap]) ?? continue
+        let rest = line[gap + 1..line.len()].clone()
+        let end = rest.find(" -> ") ?? rest.len()
+        let answer = if end < rest.len() { rest[end + 4..rest.len()].clone() } else { "" }
+        l.marks.push(Mark { beat: plain(rest[0..end].clone()), at, open, answer: plain(answer) })
+    }
+}
+
+// Players as a field: `Lookers = 101 102`. Several make a long text, so it stands in a StringValue.
+impl Cell for Vec<Who> {
+    fn keys(name: str, mut out: Vec<Key>) { out.push(Key { name: name.clone(), zero: .Text(""), long: true }) }
+    fn blank() -> Self { [] }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Text(std.text.join(["${w.user}" for w in v], " "))) }
+    fn take(mut from: Reader, or: Self) -> Self {
+        let .Text(t) = from.next() else { return or.clone() }
+        [who_from(std.num.parse_u64(one) ?? 0) for one in t.split(" ") if one != ""]
+    }
+}
+/// What a player answered. In Properties: `Voices = 101 Bridge, 102 Docks`.
+pub struct Voice { who: Who, word: str }
+impl Cell for Vec<Voice> {
+    fn keys(name: str, mut out: Vec<Key>) { out.push(Key { name: name.clone(), zero: .Text(""), long: true }) }
+    fn blank() -> Self { [] }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Text(listing(["${one.who.user} ${one.word}" for one in v]))) }
+    fn take(mut from: Reader, or: Self) -> Self {
+        let .Text(t) = from.next() else { return or.clone() }
+        let out: Vec<Voice> = []
+        for one in t.split(", ") {
+            let gap = one.find(" ") ?? continue
+            out.push(Voice { who: who_from(std.num.parse_u64(one[0..gap]) ?? 0), word: one[gap + 1..one.len()].clone() })
+        }
+        out
+    }
+}
+/// What a beat answered, as text, and back: whatever can be a field can be an answer.
+priv fn as_answer<T: Cell>(x: T) -> str { let vals: Vec<Val> = []; T.put(x, mut vals); std.text.join([written(v) for v in vals], " ") }
+priv fn from_answer<T: Cell>(t: str) -> T { let from = Reader { vals: [value(w) for w in words(t)] }; T.take(mut from, T.blank()) }
+
+/// The beginning of a text that has to fit into an attribute.
+priv fn cut_short(t: str) -> str {
+    if t.len() <= LETTERS { return t.clone() }
+    let cut = LETTERS - 2
+    // Never through the middle of a letter that takes several bytes.
+    while cut > 0 && t.byte(cut).to_u32() >= 128 && t.byte(cut).to_u32() < 192 { cut -= 1 }
+    "${t[0..cut]}.."
+}
+
+/// What was said last, by any scene.
+pub fn Things.line(t: Things<Scene>) -> str {
+    let (line, at): (str, f64) = ("", NEVER)
+    for s in t.its { if s.said.at > at { at = s.said.at; line = s.said.text.clone() } }
+    line
+}
+/// The shot that this player sees; empty when no film is on for them.
+pub fn Things.shot_for(t: Things<Scene>, who: Who) -> str {
+    for s in t.its { if s.shot != "" && s.lookers.any({ w => w == who }) { return s.shot.clone() } }
+    ""
+}
+
+// What follows is called by the file the build writes, never by a page of the game.
+
+/// The rows of the scenes with this name that this side plays.
+pub fn Things.named(t: Things<Scene>, name: str) -> Vec<u64> { [i for i in 0..t.its.len() if t.slots[i].mine && ends_on(t.slots[i].path, name)] }
+/// Takes one out to play a step of it, and puts it back.
+pub fn Things.lend(mut t: Things<Scene>, row: u64) -> Scene { std.mem.replace(mut t.its[row], blank<Scene>()) }
+pub fn Things.back(mut t: Things<Scene>, row: u64, move it: Scene) { t.its[row] = it }
+/// Enough of the film.
+pub fn Things.skip(mut t: Things<Scene>, who: Who) fails { No } {
+    for i in 0..t.its.len() {
+        if !t.slots[i].mine || !t.its[i].lookers.any({ w => w == who }) { continue }
+        if t.its[i].skips.any({ w => w == who }) { fail because("Waiting for the others") }
+        t.its[i].skips.push(who)
+        return
+    }
+    fail because("Nothing to skip")
+}
+/// An answer to the question that is open. Whoever thinks better of it answers again.
+pub fn Things.answer<T: Word>(mut t: Things<Scene>, who: Who, with: T) fails { No } {
+    for i in 0..t.its.len() {
+        if !t.slots[i].mine || t.its[i].question != T.list() { continue }
+        t.its[i].voices.retain { v => v.who != who }
+        t.its[i].voices.push(Voice { who, word: name_of(with) })
+        return
+    }
+    fail because("Not now")
+}

@@ -1,0 +1,10 @@
+@derive(Copy, Eq, Show, Word) pub enum TryGood { Armor, Power, Legs }
+@derive(Copy, Eq, Show, Word) pub enum Press { Walk, Boost, Buy(TryGood), Leave }
+
+test "names count through a list inside a list" {
+    assert Press.count() == 6
+    assert [name_of(p) for p in all_of<Press>()] == ["Walk", "Boost", "BuyArmor", "BuyPower", "BuyLegs", "Leave"]
+    for i in 0u32..6u32 { assert Press.at(i).index() == i }
+    assert number_named<Press>("BuyLegs") == .Some(4)
+    assert number_named<Press>("nothing") is .None
+}

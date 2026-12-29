@@ -1,0 +1,49 @@
+@derive(Copy, Word) pub enum Act { Calm, Fight, Results }
+
+/// How far the evening is.
+@derive(Thing) @Thing(one: true)
+pub struct Mission {
+    act: Phase<Act>, run: u32, won: bool, reward: u32 = 100
+    /// Who has fought in it. It stands here and not on the player, whose row goes when they leave.
+    crew: Vec<Who>
+}
+/// Where a kaiju may come down.
+@derive(Thing) @Thing(tag: "LandingSite")
+pub struct Site { body: Body }
+
+namespace mission
+
+/// Whoever sits in a mech during a fight has taken part in it, also when they leave and come back.
+pub fn enlist(mut mission: Mission, mechs: Things<Mech>, _: Step) {
+    if !mission.act.is(.Fight) { return }
+    for m in mechs.all() { if m.seat.who.is_some() && !mission.crew.contains(m.seat.who) { mission.crew.push(m.seat.who) } }
+}
+
+/// The first mission, from the first word on the radio to the reward.
+pub fn first_contact(mut s: Story<World>, step: Step) fails { Later } {
+    s.until("somebody gets in") { w => w.mechs.any { m => m.seat.who.is_some() } }?
+    s.once("the mission begins") { mut w => w.mission.run += 1; w.mission.crew = []; w.mission.act.go(.Fight, step) }
+    s.say("Something big is coming down. Stay in your mechs.", 4.0)?
+
+    s.once("landing") { mut w =>
+        let site = w.sites.all()[(w.mission.run.to_u64() - 1) % w.sites.all().len()].body.at
+        w.kaiju.wake(1) { mut k => k.body.at = site; k.mood.go(.Walking, step) }
+    }
+    s.say("Impact! It is down.")?
+    s.until("it is half dead") { w => w.kaiju.none { k => k.health >= k.full / 2.0 } }?
+
+    s.once("swarm") { mut w => w.crawlers.wake(200) { _ => } }
+    s.say("It is calling the small ones!")?
+    s.until("one side is down") { w => w.kaiju.none({ k => k.health > 0.0 }) || w.mechs.none({ m => m.health > 0.0 }) }?
+
+    let won = s.note("we won") { w => w.kaiju.none { k => k.health > 0.0 } }
+    s.once("the reward") { mut w =>
+        w.mission.won = won
+        w.mission.act.go(.Results, step)
+        let (crew, reward) = (w.mission.crew.clone(), if won { w.mission.reward } else { w.mission.reward / 4 })
+        w.pilots.each { mut p => if crew.contains(p.who) { p.kept.credits += reward; p.kept.missions += 1 } }
+    }
+    s.say(if won { "It is dead. Well done." } else { "We lost them all." }, 8.0)?
+    s.once("home") { mut w => w.kaiju.home(); w.mechs.home(); w.crawlers.home(); w.mission.act.go(.Calm, step) }
+    s.again()?
+}

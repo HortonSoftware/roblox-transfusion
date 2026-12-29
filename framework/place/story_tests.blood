@@ -1,0 +1,342 @@
+@derive(Thing) @Thing(tag: "Player") pub struct Sailor { @Thing(at: ":UserId") who: Who, seen: bool, credits: u32 }
+@derive(Thing) pub struct Buoy { doors_open: bool = true, crawlers: u32, plates: u32 = 6, wires: u32 = 3, hold: u32 }
+@derive(Place) pub struct Bay { sailors: Things<Sailor>, buoy: Buoy, buoy_at: Placed }
+@derive(Copy, Eq, Show, Word) pub enum Leg { Water, Bridge, Dam, Heart }
+@derive(Copy, Eq, Show, Word, Cell) pub enum Road { Bridge, Dam }
+
+fn Bay.standing(w: Bay) -> u32 { w.sailors.count { p => p.credits < 1000 } }
+
+/// Everything in small: a film for who is new to it, a question, three waves, two strands, a pay.
+fn evening(mut s: Story<Bay>) fails { Later } {
+    match s.chapter(Leg.Water) {
+        .Water => {
+            let new = s.note("who is new to it") { w => [p.who for p in w.sailors.all() if !p.seen] }
+            s.film(new) { mut s =>
+                s.once("the doors close") { mut w => w.buoy.doors_open = false }
+                s.look("Harbour")
+                s.say("Radar is dead.", 2.0)?
+                s.look("Water")
+                s.say("Something is standing in the water.", 2.0)?
+                s.once("they have seen it") { mut w => w.sailors.each { mut p => for who in new { if who == p.who { p.seen = true } } } }
+            }?
+            let road: Road = s.choose("Bridge or dam?", 20.0)?
+            s.go(match road { .Bridge => Leg.Bridge, .Dam => Leg.Dam })?
+        }
+        .Bridge => {
+            s.say("Hold the bridge.", 1.0)?
+            for wave in 1u32..4u32 {
+                s.once("a wave comes") { mut w => w.buoy.crawlers = wave }
+                let dead = s.within("the wave is dead", 5.0) { w => w.buoy.crawlers == 0 }?
+                if !dead { s.say("Too slow.", 1.0)? }
+                let left = s.note("how many still stand") { w => w.standing() }
+                if wave < 3 { s.say("$left of us still stand.", 1.0)? }
+            }
+            s.go(Leg.Heart)?
+        }
+        .Dam => {
+            s.both(
+                { mut s => try hold_the_wall(mut s) }
+                { mut s => try cut_the_wires(mut s) }
+            )?
+            s.go(Leg.Heart)?
+        }
+        .Heart => {
+            s.once("pay") { mut w => w.sailors.each { mut p => p.credits += 300 } }
+            s.say("The harbour stands.", 3.0)?
+        }
+    }
+}
+fn hold_the_wall(mut s: Story<Bay>) fails { Later } {
+    for _ in 0..3 {
+        s.once("five more") { mut w => w.buoy.crawlers += 5 }
+        s.wait("until the next", 4.0)?
+    }
+}
+fn cut_the_wires(mut s: Story<Bay>) fails { Later } {
+    s.say("Somebody has to cut the wires.")?
+    s.until("the wires are cut") { w => w.buoy.wires == 0 }?
+    s.say("The bomb is cold.", 2.0)?
+}
+
+/// `cold`: after each step only what stands on the instance is left of the scene, as after a load of new code.
+struct Night { w: Bay, it: Scene, now: f64 = 0.0, cold: bool = false, heard: Vec<str> = [] }
+fn new_night(names: u32) -> Night {
+    let w = Place.empty<Bay>()
+    let who = [Sailor { who: who_from(i.to_u64()), seen: false, credits: 0 } for i in 1u32..names + 1]
+    w.sailors = Things.from(who)
+    Night { w: move w, it: blank<Scene>() }
+}
+fn Night.run(mut n: Night, seconds: f64, scene: |mut Story<Bay>| -> Result<(), Later>) {
+    for _ in 0..(seconds * 10.0).round().to_u32() {
+        n.now += 0.1
+        play_scene(mut n.w, mut n.it, n.now, scene)
+        if n.cold { let vals: Vec<Val> = []; n.it.put(mut vals); let from = Reader { vals }; n.it = Scene.take(mut from, blank<Scene>()) }
+        let last = if n.heard.is_empty() { "" } else { n.heard[n.heard.len() - 1].clone() }
+        if n.it.said.text != last { n.heard.push(n.it.said.text.clone()) }
+    }
+}
+fn Night.play(mut n: Night, seconds: f64) { n.run(seconds) { mut s => try evening(mut s) } }
+fn Night.speaks(mut n: Night, who: u64, word: str) { n.it.voices.push(Voice { who: who_from(who), word: word.clone() }) }
+/// All that stands on the instance.
+fn Night.page(n: Night) -> Vec<Val> { let vals: Vec<Val> = []; n.it.put(mut vals); vals }
+
+test "a whole evening" {
+    let n = new_night(2)
+    n.play(1.0)
+    assert !n.w.buoy.doors_open && n.it.shot == "Harbour" && n.it.lookers == [who_from(1), who_from(2)]
+    assert n.it.waits == "Radar is dead."
+    n.play(3.5)
+    assert n.it.shot == "" && n.it.lookers == [] && n.w.sailors.all().all { p => p.seen }
+    assert n.it.waits == "Bridge or dam?" && n.it.question == "Road"
+    n.speaks(1, "Bridge")
+    n.play(0.5)
+    assert n.it.chapter == "Water"                    // the other one has not spoken
+    n.speaks(2, "Bridge")
+    n.play(0.5)
+    assert n.it.chapter == "Bridge" && n.it.question == ""
+    let waves = 0u32
+    for _ in 0..12 { if n.w.buoy.crawlers > 0 && waves < 2 { waves += 1; n.w.buoy.crawlers = 0 }; n.play(2.0) }
+    assert n.it.chapter == "Heart" && n.w.sailors.all().all { p => p.credits == 300 }
+    assert n.heard == [
+        "Radar is dead.", "Something is standing in the water.", "Bridge or dam?", "Hold the bridge."
+        "2 of us still stand.", "Too slow.", "The harbour stands."
+    ]
+    assert n.it.lost == ""
+}
+
+test "a scene that is written down and read again after every step goes on to the step like one that is not" {
+    let (a, b) = (new_night(3), new_night(3))
+    b.cold = true
+    for i in 0u32..500 {
+        if i == 60 { a.speaks(1, "Dam"); b.speaks(1, "Dam") }
+        if i == 180 { a.w.buoy.wires = 0; b.w.buoy.wires = 0 }
+        a.play(0.1); b.play(0.1)
+        assert a.page() == b.page()
+    }
+    assert a.it.chapter == "Heart" && a.w.sailors.all().all { p => p.credits == 300 }
+}
+
+test "only who is new looks on, and an answer from somewhere else does not count" {
+    let n = new_night(2)
+    n.w.sailors.each { mut p => if p.who.user == 1 { p.seen = true } }
+    n.speaks(1, "Dam"); n.speaks(2, "Dam")
+    n.play(1.0)
+    assert n.it.lookers == [who_from(2)] && n.it.skips == []
+    n.w.sailors.load(Rec { tag: "Player", id: 3, path: "Players.Cat", vals: [.Num(3.0), .Unset, .Unset] }, true)
+    n.w.sailors.own(Who.none())
+    n.it.skips.push(who_from(2))                      // the only one who looks on has had enough
+    n.play(0.5)
+    assert [p.seen for p in n.w.sailors.all()] == [true, true, false]
+    assert n.it.said.text == "Bridge or dam?" && n.it.chapter == "Water" && !n.w.buoy.doors_open
+    n.speaks(1, "Dam")
+    n.w.sailors.lose(1)                               // a voice leaves with its player
+    n.play(18.0)
+    assert n.it.chapter == "Water"                    // nobody who is here has spoken
+    n.play(3.0)
+    assert n.it.chapter == "Bridge"                   // the time is over, and nobody wanted anything: the first of the list
+}
+
+test "it goes on with what most of them want, and a draw goes to the first of the list" {
+    for (cat, road) in [("Bridge", "Bridge"), ("Dam", "Dam"), ("", "Bridge")] {
+        let n = new_night(3)
+        n.w.sailors.each { mut p => p.seen = true }
+        n.play(0.1)
+        n.speaks(1, "Bridge"); n.speaks(2, "Dam")
+        if cat != "" { n.speaks(3, cat) } else { n.w.sailors.lose(3) }
+        n.play(0.2)
+        assert n.it.chapter == road
+    }
+}
+
+test "when everybody has seen a film it is left out, with all that is in it" {
+    let n = new_night(1)
+    n.w.sailors.each { mut p => p.seen = true }
+    n.play(0.2)
+    assert n.it.said.text == "Bridge or dam?" && n.w.buoy.doors_open && n.it.lookers == []
+}
+
+test "a film goes on without who left, and is over when nobody of them is there" {
+    let n = new_night(2)
+    n.play(0.5)
+    n.it.skips.push(who_from(1))
+    n.play(0.5)
+    assert n.it.said.text == "Radar is dead."
+    n.w.sailors.lose(2)
+    n.play(0.2)
+    assert n.it.said.text == "Bridge or dam?" && !n.w.buoy.doors_open
+}
+
+test "two strands go on beside each other, and wait for each other at the end" {
+    let n = new_night(2)
+    n.it.chapter = "Dam"
+    n.play(9.0)
+    assert n.w.buoy.crawlers == 15 && n.heard == ["Somebody has to cut the wires."]
+    assert n.it.waits == "until the next, 3 and the wires are cut"
+    n.w.buoy.wires = 0
+    n.play(1.0)
+    assert n.heard == ["Somebody has to cut the wires.", "The bomb is cold."] && n.it.chapter == "Dam"
+    n.play(4.0)
+    assert n.it.chapter == "Heart" && n.w.buoy.crawlers == 15
+    let late = new_night(2)
+    late.it.chapter = "Dam"
+    late.play(20.0)                                   // the wall has long been held, and the wires are not cut
+    assert late.it.chapter == "Dam" && late.it.waits == "the wires are cut"
+}
+
+fn a_strand_that_ends_it(mut s: Story<Bay>) fails { Later } {
+    match s.chapter(Leg.Water) {
+        .Water => s.both(
+            { mut s => try { s.wait("a while", 1.0)?; s.go(Leg.Dam)? } }
+            { mut s => try { s.wait("just as long", 1.0)?; s.once("too late") { mut w => w.buoy.hold += 1 } } }
+        )?
+        _ => s.wait("the end", 9.0)?
+    }
+}
+test "when one strand ends the chapter, the other one does nothing more" {
+    let n = new_night(1)
+    n.run(2.0) { mut s => try a_strand_that_ends_it(mut s) }
+    assert n.it.chapter == "Dam" && n.w.buoy.hold == 0 && n.it.behind.text == "Dam\n> 1.2 the end"
+}
+
+// The same scene in four versions of its code.
+fn first_version(mut s: Story<Bay>) fails { Later } {
+    s.once("doors") { mut w => w.buoy.doors_open = false }
+    let n = s.note("count us") { w => w.standing() }
+    s.wait("a while", 5.0)?
+    s.once("wires") { mut w => w.buoy.wires = n }
+}
+fn more_in_front(mut s: Story<Bay>) fails { Later } {
+    s.once("doors") { mut w => w.buoy.doors_open = false }
+    s.once("a new deed in front") { mut w => w.buoy.crawlers = 99 }
+    s.say("A new line in front.", 60.0)?
+    let seven = s.within("a new wait in front", 60.0) { w => w.buoy.crawlers == 7 }?
+    if seven { s.once("and a deed in it") { mut w => w.buoy.crawlers = 98 } }
+    let more = s.note("a new question in front") { w => w.buoy.plates }
+    let n = s.note("count us") { w => w.standing() }
+    s.wait("a while", 5.0)?
+    s.once("wires") { mut w => w.buoy.wires = n + more }
+}
+fn the_wait_is_gone(mut s: Story<Bay>) fails { Later } {
+    s.once("doors") { mut w => w.buoy.doors_open = false }
+    s.wait("another while", 2.0)?
+    s.once("wires") { mut w => w.buoy.wires = 50 }
+}
+fn a_deed_renamed(mut s: Story<Bay>) fails { Later } {
+    s.once("all the doors") { mut w => w.buoy.doors_open = false; w.buoy.crawlers += 1 }
+    s.wait("a while", 5.0)?
+    s.once("wires") { mut w => w.buoy.wires = 60 }
+}
+fn first_two_seconds() -> Night {
+    let n = new_night(2)
+    n.run(2.0) { mut s => try first_version(mut s) }
+    let vals: Vec<Val> = []
+    n.it.put(mut vals)
+    let from = Reader { vals }
+    n.it = Scene.take(mut from, blank<Scene>())       // new code knows of the scene what stands on the instance
+    n
+}
+test "the code changes while the scene waits: what is new in front of it is passed over, and what is gone is forgotten" {
+    let a = first_two_seconds()
+    a.run(2.9) { mut s => try more_in_front(mut s) }
+    assert a.w.buoy.crawlers == 0 && a.heard == [] && a.w.buoy.wires == 3 && a.it.waits == "a while" && a.it.lost == ""
+    a.run(0.3) { mut s => try more_in_front(mut s) }
+    assert a.w.buoy.wires == 8                        // two of us, and the new question: six plates
+    let b = first_two_seconds()
+    b.run(1.0) { mut s => try the_wait_is_gone(mut s) }
+    assert b.w.buoy.wires == 3 && b.it.lost == "a while" && b.it.waits == "another while"
+    b.run(1.5) { mut s => try the_wait_is_gone(mut s) }
+    assert b.w.buoy.wires == 50
+    let c = first_two_seconds()
+    c.run(4.0) { mut s => try a_deed_renamed(mut s) }
+    assert c.w.buoy.crawlers == 0 && c.w.buoy.wires == 60 && c.it.lost == "doors"
+}
+
+test "whoever types another chapter into Properties, or empties what is behind it, begins that chapter" {
+    let n = new_night(1)
+    n.play(1.0)
+    n.it.chapter = "Heart"
+    n.play(0.1)
+    assert n.w.sailors.all()[0].credits == 300 && n.it.lookers == [] && n.it.shot == ""
+    n.it.behind = Log {}
+    n.play(0.1)
+    assert n.w.sailors.all()[0].credits == 600
+    n.it.chapter = "Heard"
+    n.play(0.1)
+    assert n.it.chapter == "Water" && n.it.lost == "the chapter Heard"
+}
+
+test "a scene hurries on to a beat, with everything done that lies before it" {
+    let n = new_night(1)
+    n.it.hurry = "Bridge or dam?"
+    n.play(0.1)
+    assert n.w.sailors.all()[0].seen && !n.w.buoy.doors_open && n.it.hurry == "" && n.it.waits == "Bridge or dam?"
+    assert n.heard == ["Bridge or dam?"]
+}
+
+fn odd_texts(mut s: Story<Bay>) fails { Later } {
+    s.once("a -> b\nand > c") { mut w => w.buoy.hold += 1 }
+    let words = s.note("two -> lines") { _ => "one -> two\nthree \"four\"" }
+    if words != "one -> two\nthree \"four\"" { s.once("no") { mut w => w.buoy.hold = 100 } }
+    let who = s.note("who") { w => [p.who for p in w.sailors.all()] }
+    if who.len() != 2 { s.once("no") { mut w => w.buoy.hold = 200 } }
+    let road = s.note("the road") { _ => Road.Dam }
+    let much: f64 = s.note("how much") { _ => 2.5f64 }
+    if !(road is .Dam) || much != 2.5 { s.once("no") { mut w => w.buoy.hold = 300 } }
+    s.until("never") { _ => false }?
+}
+test "what is behind a scene can be read, and any text and any answer comes back out of it" {
+    let n = new_night(2)
+    n.cold = true
+    n.run(1.0) { mut s => try odd_texts(mut s) }
+    assert n.w.buoy.hold == 1 && n.it.lost == ""
+    let vals: Vec<Val> = []
+    n.it.put(mut vals)
+    assert vals[vals.len() - 1] == .Text(std.text.join([
+        "", "0.1 a \\-> b\\land > c", "0.1 two \\-> lines -> \"one \\-> two\\\\lthree \\\\qfour\\\\q\"", "0.1 who -> \"1 2\""
+        "0.1 the road -> \"Dam\"", "0.1 how much -> 2.5", "> 0.1 never"
+    ], "\n"))
+}
+
+fn two_questions(mut s: Story<Bay>) fails { Later } {
+    s.both(
+        { mut s => try ask_one(mut s) }
+        { mut s => try ask_two(mut s) }
+    )?
+}
+fn ask_one(mut s: Story<Bay>) fails { Later } { let road: Road = s.choose("One?", 2.0)?; s.once("one") { mut w => w.buoy.crawlers = road.index() + 1 } }
+fn ask_two(mut s: Story<Bay>) fails { Later } { let road: Road = s.choose("Two?", 2.0)?; s.once("two") { mut w => w.buoy.plates = road.index() + 1 } }
+test "one question at a time" {
+    for cold in [false, true] {
+        let n = new_night(1)
+        n.cold = cold
+        n.run(1.0) { mut s => try two_questions(mut s) }
+        assert n.heard == ["One?"] && n.it.waits == "One? and Two?"
+        n.speaks(1, "Dam")
+        n.run(0.2) { mut s => try two_questions(mut s) }
+        assert n.w.buoy.crawlers == 2 && n.heard == ["One?", "Two?"] && n.it.voices.is_empty()
+        n.run(1.5) { mut s => try two_questions(mut s) }
+        assert n.w.buoy.plates == 6
+        n.run(1.0) { mut s => try two_questions(mut s) }
+        assert n.w.buoy.plates == 1
+    }
+}
+
+fn once_more(mut s: Story<Bay>) fails { Later } {
+    match s.chapter(Leg.Water) {
+        .Water => { s.once("begin") { mut w => w.buoy.hold += 1 }; s.wait("a while", 1.0)?; s.go(Leg.Dam)? }
+        _ => {
+            s.once("try") { mut w => w.buoy.wires += 10 }
+            s.wait("a while", 1.0)?
+            let tries = s.note("how often") { w => w.buoy.wires / 10 }
+            if tries < 3 { s.retry()? }
+            s.again()?
+        }
+    }
+}
+test "a chapter is tried again, and a scene begins again from the top" {
+    let n = new_night(1)
+    n.run(4.3) { mut s => try once_more(mut s) }
+    assert n.w.buoy.hold == 1 && n.w.buoy.wires == 33 && n.it.chapter == "Dam"
+    n.run(1.0) { mut s => try once_more(mut s) }
+    assert n.w.buoy.hold == 2 && n.it.chapter == "Water"
+}

@@ -1,0 +1,303 @@
+//! What a test does as a person would: join, walk, press, click and read. Everything goes by the names in the place.
+
+/// A player comes in. They are in the place as soon as their save is open. The answer is their number for all other calls.
+pub fn Stage.join<G: Place + Game>(mut s: Stage<G>, name: str) -> u64 {
+    let user = s.user_named(name)
+    s.vault.come(user)
+    s.devices.push(new_device<G>(who_from(user), name))
+    s.devices.len() - 1
+}
+/// Somebody who is in the game already, as a moment says.
+fn Stage.enters_with<G: Place + Game>(mut s: Stage<G>, r: Rec) {
+    let (name, keys, saved) = (r.path[8..r.path.len()].clone(), player_keys<G>(), Saved { version: s.version, vals: [] })
+    for i in 0..keys.len() { if keys[i].saved > 0 && !(r.vals[i] is .Unset) { saved.put(keys[i].name, stored(keys[i], r.vals[i], s.started)) } }
+    s.people.push((r.id, name.clone()))
+    let visit = s.vault.already(r.id, saved)
+    let i = s.on_shelf(r.id)
+    s.shelf[i].1 = Locker { saved, visit, lease: s.started + s.now() + LEASE }.table()
+    let d = new_device<G>(who_from(r.id), name)
+    d.inside = true
+    s.devices.push(move d)
+}
+/// What a player did at the moment that is told: `Hands.Ada Press="Punch" Used="Workspace.Hangar.MechA"`.
+fn hand_in(n: Node, who: Who, things: Vec<Rec>) -> Hand {
+    let hand = Hand { who }
+    if n.get("Press") is .Text(names) { hand.new = [x.clone() for x in names.split(", ")] }
+    if n.get("Push") is .Spot(to) { hand.push = to }
+    if n.get("Used") is .Text(path) { for r in things { if r.path == path { hand.used = r.id } } }
+    hand
+}
+/// What a player who is not in the place yet reads there; empty for one who is in.
+pub fn Stage.outside<G>(s: Stage<G>, p: u64) -> str { s.devices[p].outside.clone() }
+/// The player's connection ends, whatever they were doing. What they keep reaches the data store a moment later.
+pub fn Stage.leave<G: Place + Game>(mut s: Stage<G>, p: u64) {
+    let (user, zero) = (s.devices[p].who.user_id(), s.zero())
+    s.vault.went(s.server, user, zero)
+    s.devices[p].on = false; s.devices[p].inside = false
+    Place.lose(mut s.server, "Player", user)
+}
+
+priv fn same_word(a: str, b: str) -> bool { a.lower() == b.lower() }
+/// Presses a control once: an `InputAction` by its name, or the engine's own `jump`.
+pub fn Stage.press<G>(mut s: Stage<G>, p: u64, control: str) needs { std.test.Asserts } {
+    if same_word(control, "Jump") { s.devices[p].wish.new.push("Jump"); return }
+    for n in s.nodes {
+        if n.class == "InputAction" && same_word(n.name, control) { s.devices[p].wish.new.push(n.name.clone()); return }
+    }
+    let there = listing([n.name.clone() for n in s.nodes if n.class == "InputAction"])
+    std.test.fail_msg("no InputAction `$control` in the place; it has: $there")
+}
+/// Walks there on foot, or drives there in what the player sits in.
+pub fn Stage.walk<G: Place + Game>(mut s: Stage<G>, p: u64, to: Vector3) -> bool needs { std.test.Asserts } {
+    s.devices[p].goal = .Some(to)
+    let there = s.run_until(30.0) { s => s.devices[p].goal is .None }
+    s.devices[p].goal = .None; s.devices[p].wish.push = Vector3 {}
+    there
+}
+/// Holds the stick in a direction until told otherwise.
+pub fn Stage.push<G>(mut s: Stage<G>, p: u64, dir: Vector3) { s.devices[p].wish.push = dir }
+/// Uses the prompt on a thing. The answer is what the player reads there instead: why it cannot be used now,
+/// or that it is too far away. Empty when it was used.
+pub fn Stage.use<G: Place + Game>(mut s: Stage<G>, p: u64, thing: str) -> str needs { std.test.Asserts } {
+    for (id, ask) in s.prompts {
+        if !ends_on(s.nodes[id - FIRST_THING].path, thing) { continue }
+        if s.devices[p].place_of(id).distance(s.devices[p].at()) > 12.0 { return "Too far away" }
+        let why = s.refuses(p, id, ask)
+        if why == "" { s.devices[p].wish.used = id }
+        return why
+    }
+    std.test.fail_msg("no prompt with `Asks` in `$thing`")
+    ""
+}
+/// Why this player cannot ask for it now, as their own device knows it.
+fn Stage.refuses<G: Place + Game>(s: Stage<G>, p: u64, used: u64, ask: str) -> str {
+    let d = s.devices[p]
+    let hand = Hand { who: d.who, used, at: d.at() }
+    Game.why(d.place, hand, ask, Step { now: s.device_now(), hands: s.hands_of([hand.same()]) })
+}
+priv fn is_at(n: Node, path: str) -> bool { ends_on(n.path, path) }
+
+/// Takes an instance out of the place, as somebody in Studio or old code can at any time.
+pub fn Stage.remove<G: Place>(mut s: Stage<G>, thing: str) {
+    for r in s.last { if ends_on(r.path, thing) { Place.lose(mut s.server, r.tag, r.id) } }
+}
+
+/// What a changed client could send: any name and any prompt, from anywhere.
+pub fn Stage.forge<G>(mut s: Stage<G>, p: u64, name: str, prompt: str) {
+    if name != "" { s.devices[p].wish.new.push(name.clone()) }
+    for i in 0..s.nodes.len() {
+        if prompt != "" && is_at(s.nodes[i], prompt) { s.devices[p].wish.used = FIRST_THING + i }
+    }
+}
+/// Everything the player's open screens show now, from top to bottom.
+pub fn Stage.screens<G: Game>(s: Stage<G>, p: u64) -> Vec<Seen> needs { std.test.Asserts } {
+    let (step, stopped) = (Step { now: s.device_now(), hands: s.hands_of([]) }, Vec.new<Stop>())
+    let all = seen_on(s.nodes, Game.screen_kinds<G>(), screens_of(s.devices[p].place, s.devices[p].who, step, mut stopped))
+    if !s.may_stop { for one in stopped { std.test.fail_msg("${one.what} stopped for ${s.devices[p].name}: ${one.why}") } }
+    all
+}
+/// The text of a label on an open screen, by its name; empty while its screen is closed.
+pub fn Stage.reads<G: Game>(s: Stage<G>, p: u64, label: str) -> str needs { std.test.Asserts } {
+    for x in s.screens(p) { if same_word(x.name, label) { return x.text.clone() } }
+    let there = [n.name.clone() for n in s.nodes if n.class == "TextLabel" && n.path.starts_with("StarterGui.")]
+    if !(there.any { name => same_word(name, label) }) { std.test.fail_msg("no TextLabel `$label` under StarterGui; it has: ${listing(there)}") }
+    ""
+}
+/// Clicks the button that has this name, or the one on the card that shows these words.
+/// The answer is what the button says when it is grey. Empty when it was pressed.
+pub fn Stage.click<G: Place + Game>(mut s: Stage<G>, p: u64, button: str) -> str needs { std.test.Asserts } {
+    let all = s.screens(p)
+    for x in all {
+        if !(x.name == button || x.text == button) { continue }
+        for b in all {
+            if b.ask == "" || b.screen != x.screen || b.card != x.card || (x.card == 0 && b.name != x.name) { continue }
+            let why = s.refuses(p, 0, b.ask)
+            if why == "" { s.devices[p].wish.new.push(b.ask.clone()) }
+            return why
+        }
+    }
+    std.test.fail_msg("no button `$button` on an open screen; they show: ${listing([x.text.clone() for x in all if x.text != ""])}")
+    ""
+}
+/// The shot of a film that this player's camera follows; empty when they look through their own eyes.
+pub fn Stage.sees<G: Place>(s: Stage<G>, p: u64) -> str {
+    let (rows, me) = (Vec.new<Rec>(), s.devices[p].who.user_id())
+    Place.rows(s.devices[p].place, .All, mut rows)
+    for r in rows {
+        if r.tag != "Scene" { continue }
+        let (keys, shot, lookers) = (keys_of(s.kinds, r.tag), "", "")
+        for i in 0..keys.len() {
+            if keys[i].name == "Shot" { shot = word(r.vals[i]) }
+            if keys[i].name == "Lookers" { lookers = word(r.vals[i]) }
+        }
+        if shot != "" && " $lookers ".contains(" $me ") { return shot }
+    }
+    ""
+}
+/// Where every scene stands, and who waits outside: what one wants to know when something does not come.
+pub fn Stage.scenes<G: Place>(s: Stage<G>) -> Vec<str> {
+    let (rows, out) = (Vec.new<Rec>(), Vec.new<str>())
+    Place.rows(s.server, .All, mut rows)
+    for r in rows {
+        if r.tag != "Scene" { continue }
+        let (keys, chapter, waits) = (keys_of(s.kinds, r.tag), "", "")
+        for i in 0..keys.len() {
+            if keys[i].name == "Chapter" && word(r.vals[i]) != "" { chapter = " in the chapter ${word(r.vals[i])}" }
+            if keys[i].name == "Waits" { waits = word(r.vals[i]) }
+        }
+        out.push("${r.path} waits at \"$waits\"$chapter")
+    }
+    for d in s.devices { if d.on && !d.inside { out.push("${d.name} is not in the place, and reads \"${d.outside}\"") } }
+    out
+}
+/// How often the player saw and heard something, by the name of its cue: `Mech.Swung`.
+pub fn Stage.heard<G>(s: Stage<G>, p: u64, cue: str) -> u32 needs { std.test.Asserts } {
+    if !(s.cues.any { name => same_word(name, cue) }) {
+        std.test.fail_msg("nothing in the place plays at `$cue`, so nobody can hear it; ReplicatedStorage.Cues has: ${listing(s.cues)}")
+    }
+    let n = 0u32
+    for c in s.devices[p].cues { if same_word(c.name, cue) { n += 1 } }
+    n
+}
+
+priv fn value_in<G: Place>(place: G, kinds: Vec<Kind>, thing: str, key: str) -> Val needs { std.test.Asserts } {
+    let rows: Vec<Rec> = []
+    Place.rows(place, .At(thing.clone()), mut rows)
+    for r in rows {
+        let keys = keys_of(kinds, r.tag)
+        for i in 0..keys.len() { if same_word(keys[i].name, key) { return r.vals[i].clone() } }
+        std.test.fail_msg("`$thing` has no `$key`; it has: ${listing([k.name.clone() for k in keys])}")
+    }
+    .Unset
+}
+/// A value as the Properties window shows it on the server.
+pub fn Stage.get<G: Place>(s: Stage<G>, thing: str, key: str) -> Val needs { std.test.Asserts } {
+    value_in(s.server, s.kinds, thing, key)
+}
+/// The same on a player's device.
+pub fn Stage.get_on<G: Place>(s: Stage<G>, p: u64, thing: str, key: str) -> Val needs { std.test.Asserts } {
+    value_in(s.devices[p].place, s.kinds, thing, key)
+}
+pub fn Stage.num<G: Place>(s: Stage<G>, thing: str, key: str) -> f64 needs { std.test.Asserts } {
+    match s.get(thing, key) { .Num(x) => x, _ => 0.0 }
+}
+pub fn Stage.text<G: Place>(s: Stage<G>, thing: str, key: str) -> str needs { std.test.Asserts } {
+    match s.get(thing, key) { .Text(x) => x, _ => "" }
+}
+pub fn Stage.spot<G: Place>(s: Stage<G>, thing: str) -> Vector3 needs { std.test.Asserts } {
+    match s.get(thing, ":Position") { .Spot(x) => x, _ => Vector3 {} }
+}
+/// Types a value into the server's Properties window.
+pub fn Stage.set<G: Place>(mut s: Stage<G>, thing: str, key: str, move to: Val) needs { std.test.Asserts } {
+    let rows: Vec<Rec> = []
+    Place.rows(s.server, .At(thing.clone()), mut rows)
+    for one in rows {
+        let (r, keys) = (one.same(), keys_of(s.kinds, one.tag))
+        for i in 0..keys.len() {
+            if !same_word(keys[i].name, key) { continue }
+            let why = keys[i].misfit(to)
+            if why != "" { std.test.fail_msg("`$thing` `$key`: $why") }
+            r.vals[i] = move to; s.past.put(r); Place.load(mut s.server, r, false)
+            return
+        }
+    }
+    std.test.fail_msg("nothing to set at `$thing` `$key`")
+}
+/// Why a value on the server is what it is: since when, who did it, and what it took.
+pub fn Stage.why<G: Place + Game>(s: Stage<G>, thing: str, key: str) -> str {
+    let now: Vec<Rec> = []
+    Place.rows(s.server, .All, mut now)
+    s.past.why<G>(now, thing, key)
+}
+/// The same for the value it had when so many steps were done, new code and next servers counted in.
+pub fn Stage.why_then<G: Place + Game>(s: Stage<G>, thing: str, key: str, steps: u64) -> str {
+    let first = 0u64
+    for page in s.pages {
+        if steps <= first + page.past.steps.len() { return page.past.why<G>(page.end, thing, key, steps - first) }
+        first += page.past.steps.len()
+    }
+    let now: Vec<Rec> = []
+    Place.rows(s.server, .All, mut now)
+    s.past.why<G>(now, thing, key, steps - first)
+}
+/// Everything that changed on the server since the test began, one line for each change.
+pub fn Stage.lines<G: Place + Game>(s: Stage<G>) -> Vec<str> {
+    let out: Vec<str> = []
+    let first = 0u64
+    for page in s.pages { for l in page.past.lines<G>(page.end, first) { out.push(l.clone()) }; first += page.past.steps.len() }
+    let now: Vec<Rec> = []
+    Place.rows(s.server, .All, mut now)
+    for l in s.past.lines<G>(now, first) { out.push(l.clone()) }
+    out
+}
+
+/// So many seconds in which everybody does whatever the place and their screens offer, as the dice fall: they go to
+/// things, use prompts, click what is not grey, press controls, push the stick, and now and then leave and come back.
+/// Nobody says what should come of it. The laws say what must not, and no rule may stop. `cheats`: the one who came last
+/// has a changed client. They go where the others go, and from there they send what no button of theirs offers.
+pub fn Stage.wild<G: Place + Game>(mut s: Stage<G>, seconds: f64, cheats: bool = false) needs { std.test.Asserts } {
+    let (steps, asks) = ((seconds * s.hz.to_f64() + 0.5).to_u32(), Game.asks<G>())
+    for _ in 0u32..steps {
+        for p in 0..s.devices.len() { if s.devices[p].on && s.devices[p].inside && s.dice.roll(8) == 0 { s.whim(p) } }
+        let last = s.devices.len() - 1
+        if cheats && s.devices[last].on && asks.len() > 0 && s.dice.roll(4) == 0 {
+            s.devices[last].wish.new.push(asks[s.dice.roll(asks.len().to_u32()).to_u64()].clone())
+            s.devices[last].wish.used = if s.dice.roll(2) == 0 { 0 } else { FIRST_THING + s.dice.roll(s.nodes.len().to_u32()).to_u64() }
+            // Of its stick, too, a changed device can say what it likes.
+            if s.dice.roll(8) == 0 { s.devices[last].wish.push = if s.dice.roll(2) == 0 { Vector3.new(40.0, 0.0, 0.0) } else { Vector3.new(0.0 / 0.0, 0.0, 0.0) } }
+        }
+        s.tick()
+    }
+}
+/// One thing that a player just feels like.
+priv fn Stage.whim<G: Place + Game>(mut s: Stage<G>, p: u64) needs { std.test.Asserts } {
+    // Curious first: what they can do right now and nobody has done yet.
+    if s.never().len() > 0 {
+        let new: Vec<(u64, str)> = []
+        for (i, a) in s.prompts { if s.devices[p].place_of(i).distance(s.devices[p].at()) <= 12.0 { new.push((i, a.clone())) } }
+        for b in s.screens(p) { if b.ask != "" { new.push((0, b.ask.clone())) } }
+        for n in s.nodes { if n.class == "InputAction" { new.push((0, n.name.clone())) } }
+        new.retain { one => !s.got.any({ x => x == one.1 }) }
+        if new.len() > 0 {
+            let k = s.dice.roll(new.len().to_u32()).to_u64()
+            if s.refuses(p, new[k].0, new[k].1) == "" {
+                if new[k].0 != 0 { s.devices[p].wish.used = new[k].0 } else { s.devices[p].wish.new.push(new[k].1.clone()) }
+                return
+            }
+        }
+    }
+    let what = s.dice.roll(100)
+    // Who is on the way somewhere mostly gets there, and presses this and that as they go.
+    let under_way = s.devices[p].goal is .Some(_) && s.dice.roll(40) > 0
+    if what < 30 {
+        if under_way { return }
+        // Off to somewhere: a thing with a prompt, or anything that has a tag.
+        let there = [n.at for n in s.nodes if n.tags.len() > 0 && !n.path.starts_with("ServerStorage.")]
+        let i = s.dice.roll(there.len().to_u32()).to_u64()
+        if s.prompts.len() > 0 && s.dice.roll(3) > 0 { let k = s.dice.roll(s.prompts.len().to_u32()).to_u64(); s.devices[p].goal = .Some(s.devices[p].place_of(s.prompts[k].0).add(Vector3.new(0.0, 0.0, 4.0))) }
+        else if there.len() > 0 { s.devices[p].goal = .Some(there[i]) }
+    } else if what < 55 {
+        let near = [(i, a.clone()) for (i, a) in s.prompts if s.devices[p].place_of(i).distance(s.devices[p].at()) <= 12.0]
+        if near.len() == 0 { return }
+        let k = s.dice.roll(near.len().to_u32()).to_u64()
+        if s.refuses(p, near[k].0, near[k].1) == "" { s.devices[p].wish.used = near[k].0 }
+    } else if what < 80 {
+        let names = [n.name.clone() for n in s.nodes if n.class == "InputAction"]
+        names.push("Jump")
+        let k = s.dice.roll(names.len().to_u32()).to_u64()
+        s.devices[p].wish.new.push(names[k].clone())
+    } else if what < 90 {
+        let offered = [b.ask.clone() for b in s.screens(p) if b.ask != ""]
+        if offered.len() == 0 { return }
+        let k = s.dice.roll(offered.len().to_u32()).to_u64()
+        if s.refuses(p, 0, offered[k]) == "" { s.devices[p].wish.new.push(offered[k].clone()) }
+    } else if what < 99 {
+        if under_way { return }
+        let (x, z) = (s.dice.roll(3).to_f64() - 1.0, s.dice.roll(3).to_f64() - 1.0)
+        s.devices[p].goal = .None; s.devices[p].wish.push = Vector3.new(x, 0.0, z)
+    } else {
+        let name = s.devices[p].name.clone()
+        s.leave(p)
+        let _ = s.join(name)
+    }
+}

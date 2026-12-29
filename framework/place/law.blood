@@ -1,0 +1,4 @@
+/// What must always hold. A function that gives back a `Law` is asked after every step of every test, and in the running game.
+@derive(Eq, Show) pub enum Law { Holds, Broken(str) }
+/// Holds if it is so; else it is broken, and `why` says what is wrong.
+pub fn must(so: bool, why: str) -> Law { if so { .Holds } else { .Broken(why.clone()) } }

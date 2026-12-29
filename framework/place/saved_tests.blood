@@ -1,0 +1,46 @@
+@derive(Cell) @Cell(saved: 3) pub struct Bag { coins: u32, hats: Set<TryGood>, title: str, flown: Moment }
+@derive(Thing) @Thing(tag: "Player") pub struct Shopper { bag: Bag }
+@derive(Place) pub struct Market { shoppers: Things<Shopper> }
+
+test "a released save cannot lose anything by accident" {
+    assert save_shape<Market>() == "3: Coins = a number; Hats = any of Armor/Power/Legs; Title = text; Flown = a number"
+    assert lost_saves<Market>("3: Coins = a number; Title = text") == []
+    assert lost_saves<Market>("2: Gold = a number") == []
+    let how = "write `saved: 4` and say in `upgrade` what becomes of it"
+    assert lost_saves<Market>("3: Gold = a number; Title = a number") == [
+        "`Gold` was a number in every save of version 3 and is gone now; $how"
+        "`Title` was a number in every save of version 3 and is text now; $how"
+    ]
+    assert lost_saves<Market>("4: Coins = a number").len() == 1
+    // A list may grow; a name that is gone from it lies in somebody's save.
+    assert lost_saves<Market>("3: Hats = any of Armor/Legs") == []
+    assert lost_saves<Market>("3: Hats = any of Armor/Cape/Legs") == ["`Hats` can be `Cape` in a save of version 3, and there is no `Cape` now; $how"]
+}
+
+test "a time from long before this server stays in the save, and one that never was does not stand there" {
+    let key = Key { name: "Flown", zero: .Num(NEVER), saved: 3, time: true }
+    assert stored(key, .Num(-90000.0), 1.8e9) == .Num(1.8e9 - 90000.0) && stored(key, .Num(NEVER), 1.8e9) == .Unset
+    assert restored(key, .Num(1.8e9 - 90000.0), 1.8e9 + 500.0) == .Num(-90500.0)
+}
+
+test "a purchase is paid once, and the notes about it do not grow for ever" {
+    let s = Saved { version: 3, vals: [("Coins", Val.Num(5.0))] }
+    for i in 0..60 { assert s.paid("p$i") && !s.paid("p$i") }
+    assert s.vals.len() == 51 && !s.paid("p59") && s.num("Coins") == 5.0
+}
+
+/// From version 2 on a coin is worth ten times as much.
+@derive(Place) pub struct Fair { shoppers: Things<Shopper> }
+impl Game for Fair {
+    fn rules() -> Vec<str> { [] }
+    fn run(mut _t: Self, _rule: u32, _step: Step) {}
+    fn ask(mut _t: Self, _hand: Hand, _ask: str, _step: Step) {}
+    fn broken(_t: Self, _step: Step) -> Vec<str> { [] }
+    fn why(_w: Self, _hand: Hand, _ask: str, _: Step) -> str { "" }
+    fn screen(_w: Self, _which: u32, _me: Who, _: Step, mut _out: Vec<Rec>) {}
+    fn screen_kinds() -> Vec<Kind> { [] }
+    fn asks() -> Vec<str> { [] }
+    fn about(_ask: str) -> str { "" }
+    fn upgrade(from: u32, mut old: Saved) { if from == 1 { let more = old.num("Coins") * 10.0; old.put("Coins", .Num(more)) } }
+    fn grow(_model: Rec, mut _out: Vec<Rec>) {}
+}

@@ -1,0 +1,48 @@
+/// A line between a player and the server: steps on the way, how much that varies, how many of a hundred packets come
+/// late once more, and how many of a hundred changed instances wait for a later step. Roblox promises no order there.
+@derive(Copy) pub struct Net { delay: u32 = 1, jitter: u32 = 0, loss: u32 = 0, apart: u32 = 0 }
+pub fn Net.good() -> Net { Net {} }
+/// About 150 ms there and back, uneven, and every tenth packet has to be sent again.
+pub fn Net.bad() -> Net { Net { delay: 2, jitter: 2, loss: 10, apart: 20 } }
+/// Dice that fall the same way for the same seed, also in Luau: no number in it goes past 2^53.
+pub struct Dice { state: u64 }
+pub fn Dice.roll(mut d: Dice, below: u32) -> u32 {
+    d.state = d.state * 48271 % 2147483647
+    if below == 0 { 0 } else { (d.state / 256 % below.to_u64()).to_u32() }
+}
+/// The step in which something sent now arrives.
+pub fn Net.arrives(n: Net, at: u32, mut dice: Dice) -> u32 {
+    at + n.delay + dice.roll(n.jitter + 1) + (if dice.roll(100) < n.loss { n.delay * 2 + 1 } else { 0 })
+}
+
+/// A box that stops what moves, from the place's parts that have a size.
+@derive(Copy) pub struct Wall { at: Vector3, half: Vector3 }
+pub fn Wall.has(w: Wall, p: Vector3) -> bool {
+    (p.x - w.at.x).abs() <= w.half.x && (p.y - w.at.y).abs() <= w.half.y && (p.z - w.at.z).abs() <= w.half.z
+}
+
+/// Moves bodies for one step as the engine would: a wall stops them, a player on foot goes where they
+/// push, a rider sits where the seat is and gets out of it with a jump or when they are gone. `me`: on whose device this
+/// is, which knows of nobody else whether they jump; none on the server.
+pub fn physics(mut all: Vec<Moving>, walls: Vec<Wall>, hands: Hands, dt: f64, me: Who) {
+    for m in mut all {
+        if m.mine { m.riders.retain { who => (me.is_some() && who != me) || hands.all.any { h => h.who == who && !h.new.contains("Jump") } } }
+    }
+    for m in mut all {
+        if !m.mine { continue }
+        if m.id < FIRST_THING { m.body.vel = hands.push(player(m.id)).unit().mul(16.0) }
+        let v = m.body.vel
+        if v.x == 0.0 && v.y == 0.0 && v.z == 0.0 { continue }
+        let to = m.body.at.add(v.mul(dt))
+        let free = true
+        for w in walls { if w.has(to) { free = false } }
+        if free { m.body.at = to } else { m.body.vel = Vector3 {} }
+    }
+    for i in 0..all.len() {
+        if all[i].riders.is_empty() { continue }
+        let (riders, at) = (all[i].riders.clone(), all[i].body.at)
+        for m in mut all { if m.mine && m.id < FIRST_THING && riders.contains(player(m.id)) { m.body.at = at } }
+    }
+}
+
+pub fn player(id: u64) -> Who { who_from(id) }

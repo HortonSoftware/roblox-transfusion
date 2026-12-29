@@ -1,0 +1,64 @@
+/// Why something is refused, in words for the player.
+@derive(Eq, Show) pub struct No { why: str }
+pub fn because(why: str) -> No { No { why: why.clone() } }
+
+/// Runs an ask on the one it is about: the thing whose prompt was used, else what belongs to the player who asks, their
+/// own row or what they sit in. So the prompt of a repair station can ask for something about the mech.
+pub fn Things.about<T: Thing>(mut t: Things<T>, hand: Hand, f: |mut T| -> () fails E) fails { No, E } {
+    for i in 0..t.its.len() {
+        if hand.used == 0 || t.slots[i].id != hand.used { continue }
+        if !t.slots[i].mine || !t.its[i].here() { fail because("Not now") }
+        if t.its[i].stands().distance(hand.at) > PROMPT_REACH { fail because("Too far away") }
+        return f(mut t.its[i])?
+    }
+    for i in 0..t.its.len() {
+        if !t.slots[i].mine || !t.its[i].here() { continue }
+        if t.slots[i].id == hand.who.user || sits_in(t.its[i], hand.who) { return f(mut t.its[i])? }
+    }
+    fail because("You have no ${T.tag().lower()}")
+}
+/// The same things again, to try an ask on. Nothing that happens to a copy is ever stored.
+pub fn Things.again<T: Thing>(t: Things<T>) -> Things<T> {
+    let its: Vec<T> = []
+    for i in 0..t.its.len() {
+        let vals: Vec<Val> = []
+        t.its[i].put(mut vals)
+        let from = Reader { vals, mine: true, id: t.slots[i].id, of: t.slots[i].of }
+        its.push(T.take(mut from, T.blank()))
+    }
+    let slots: Vec<Placed> = []
+    for s in t.slots { slots.push(Placed { id: s.id, path: s.path.clone(), mine: true, home: [], of: s.of }) }
+    Things<T> { slots: move slots, its: move its }
+}
+/// Runs `f` on every one that stands within so many studs.
+pub fn Things.near<T: Thing>(mut t: Things<T>, at: Vector3, within: f64, f: |mut T| -> ()) {
+    for i in 0..t.its.len() { if t.slots[i].mine && t.its[i].here() && t.its[i].stands().distance(at) <= within { f(mut t.its[i]) } }
+}
+
+/// A button and what it asks. While the ask would refuse, the framework makes it grey and shows why.
+/// A button that always asks the same needs no code: it stands in the place with `Asks="Boost"`.
+pub struct Button { ask: str = "" }
+pub fn Button.asks<A: Word>(mut b: Button, ask: A) { b.ask = name_of(ask) }
+impl Cell for Button {
+    fn keys(name: str, mut out: Vec<Key>) { out.push(Key { name: "${name}:@Asks", zero: .Text(""), class: "TextButton" }) }
+    fn blank() -> Self { Button {} }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Text(v.ask.clone())) }
+    fn take(mut from: Reader, or: Self) -> Self { Button { ask: Cell.take<str>(mut from, or.ask) } }
+}
+
+// What follows is called by the file the build writes, never by a page of the game.
+
+/// The hand that asks for this now: by a key or a button, or by the prompt of a thing.
+pub fn Step.asked(s: Step, hand: Hand, ask: str) -> Option<Hand> {
+    if hand.used != 0 && s.hands.prompt(hand.used) == ask { return .Some(hand.same()) }
+    for n in hand.new { if n == ask { let h = hand.same(); h.used = 0; return .Some(h) } }
+    .None
+}
+/// Runs `f` on the row of a player, where it is simulated.
+pub fn Things.row<T: Thing>(mut t: Things<T>, who: Who, f: |mut T| -> () fails E) fails { No, E } {
+    for i in 0..t.its.len() { if t.slots[i].id == who.user && t.slots[i].mine { return f(mut t.its[i])? } }
+    fail because("Not now")
+}
+
+/// The words of a refusal; empty when it was done.
+pub fn refusal(r: Result<(), No>) -> str { match r { .Ok(_) => "", .Err(no) => no.why.clone() } }

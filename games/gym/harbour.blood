@@ -1,0 +1,137 @@
+//! The second mission: the harbour, and what stands in the water.
+@derive(Copy, Eq, Word, Cell) pub enum Stand { Bridge, Docks }
+@derive(Copy, Word) pub enum Film { Arrival }
+@derive(Copy, Eq, Word, Cell) pub enum Chapter { Water, Bridge, Docks, Heart }
+
+/// A plate of the kaiju's armour. It stands inside its model and moves with it.
+@derive(Thing)
+pub struct Plate { body: Body, health: f64 = 60.0, broken: Moment }
+/// Where the crew can make its stand.
+@derive(Thing)
+pub struct Spot { body: Body, stand: Stand }
+
+/// Everybody sits in a mech, or there is none left for those who do not.
+fn World.all_aboard(w: World) -> bool {
+    let free = w.mechs.any { m => m.seat.who.is_none() && m.health > 0.0 }
+    w.mechs.any({ m => m.seat.who.is_some() }) && (!free || w.pilots.none { p => w.mechs.none { m => m.seat.who == p.who } })
+}
+fn World.lost(w: World) -> bool { w.mechs.none { m => m.health > 0.0 } }
+fn World.plates_broken(w: World) -> bool { w.plates.none { p => p.health > 0.0 } }
+/// The chapter that everybody has reached.
+fn World.so_far(w: World) -> Chapter {
+    let least = Chapter.Heart
+    for p in w.pilots.all() { if p.kept.chapter.index() < least.index() { least = p.kept.chapter } }
+    least
+}
+/// How a chapter begins, whether the crew got here by playing or comes back to it: whole mechs, nothing left of what ran
+/// about before, and it is written down.
+fn World.begin(mut w: World, c: Chapter, step: Step) {
+    w.mission.act.go(.Fight, step)
+    w.crawlers.home()
+    w.mechs.each { mut m => m.health = 100.0 }
+    w.pilots.each { mut p => if p.kept.chapter.index() < c.index() { p.kept.chapter = c } }
+}
+/// It comes out of the water, whole; it cannot die before its heart lies open.
+fn World.surfaces(mut w: World, stand: Stand, step: Step) {
+    w.kaiju.home(); w.plates.home()
+    let there = [s.body.at for s in w.spots.all() if s.stand == stand]
+    w.kaiju.wake(1) { mut k => k.body.at = there[0]; k.mood.go(.Walking, step); k.spare = k.full / 2.0 }
+}
+
+namespace harbour
+
+/// While a plate is left, blows only break plates.
+pub fn armour(mut plate: Plate, step: Step) {
+    if plate.health <= 0.0 { plate.broken.mark(step); plate.body.here = false }
+}
+
+/// The mission from the first word to the last.
+pub fn harbour(mut s: Story<World>, step: Step) fails { Later } {
+    match s.chapter(Chapter.Water) {
+        .Water => {
+            s.until("the crew is aboard") { w => w.all_aboard() }?
+            let so_far = s.note("how far this crew has come") { w => w.so_far() }
+            if so_far != .Water { s.go(so_far)? }
+            arrival(mut s, step)?
+            let stand: Stand = s.choose("Bridge or docks? Where do we stand?", 20.0)?
+            s.go(match stand { .Bridge => Chapter.Bridge, .Docks => Chapter.Docks })?
+        }
+        .Bridge => {
+            s.once("the fight for the bridge") { mut w => w.begin(.Bridge, step); w.surfaces(.Bridge, step) }
+            s.say("Hold the bridge. Break its plates.", 3.0)?
+            s.until("its plates are broken") { w => w.plates_broken() || w.lost() }?
+            once_more(mut s)?
+            s.say("It is bleeding. It runs for the docks!", 2.0)?
+            s.go(Chapter.Heart)?
+        }
+        .Docks => {
+            s.once("the fight for the docks") { mut w => w.begin(.Docks, step); w.surfaces(.Docks, step) }
+            for wave in 1u32..4u32 {
+                s.once("a wave comes") { mut w => w.crawlers.wake(wave * 10) { _ => } }
+                let _ = s.within("the wave is dead", 30.0) { w => w.crawlers.none({ _ => true }) || w.lost() }?
+            }
+            s.until("its plates are broken") { w => w.plates_broken() || w.lost() }?
+            once_more(mut s)?
+            s.go(Chapter.Heart)?
+        }
+        .Heart => {
+            s.once("its heart lies open") { mut w =>
+                w.begin(.Heart, step)
+                if w.kaiju.none({ _ => true }) { w.surfaces(.Docks, step) }
+                w.plates.each { mut p => p.health = 0.0 }
+                w.kaiju.each { mut k => k.health = k.full / 2.0; k.spare = 0.0; k.mood.go(.Walking, step) }
+            }
+            s.say("Now. Hit the heart!")?
+            s.until("it is down") { w => w.kaiju.none({ k => k.health > 0.0 }) || w.lost() }?
+            let won = s.note("we won") { w => w.kaiju.none { k => k.health > 0.0 } }
+            s.once("the reward") { mut w =>
+                w.mission.won = won
+                w.mission.act.go(.Results, step)
+                let crew = w.mission.crew.clone()
+                if won { w.pilots.each { mut p => p.kept.chapter = .Water; if crew.contains(p.who) { p.kept.credits += 300 } } }
+            }
+            s.say(if won { "The harbour stands." } else { "We lost them all." }, 8.0)?
+            s.once("the crew goes home") { mut w =>
+                w.kaiju.home(); w.plates.home(); w.mechs.home(); w.crawlers.home()
+                w.mission.crew = []
+                w.mission.act.go(.Calm, step)
+            }
+            s.again()?
+        }
+    }
+}
+
+/// The film at the beginning, for those who are new to it. Whoever has seen it sits in their mech and waits.
+fn arrival(mut s: Story<World>, step: Step) fails { Later } {
+    let new = s.note("who is new to it") { w => [p.who for p in w.pilots.all() if !p.kept.seen.has(.Arrival)] }
+    s.film(new) { mut s =>
+        s.once("the doors shut") { mut w => w.doors.each { mut d => d.leaf.go(.Closing, step) } }
+        s.look("Harbour")
+        s.say("Harbour control to all pilots: radar is dead.", 3.0)?
+        s.say("Something is standing in the water.", 3.0)?
+        s.look("Eye")
+        s.wait("it opens one eye", 2.0)?
+        s.once("they have seen it") { mut w => w.pilots.each { mut p => if new.contains(p.who) { p.kept.seen.add(.Arrival) } } }
+    }?
+}
+
+/// A crew that lost everything gets another try at the chapter it is in.
+fn once_more(mut s: Story<World>) fails { Later } {
+    let lost = s.note("we lost them all") { w => w.lost() }
+    if lost {
+        s.say("All units down. Once more!", 2.0)?
+        s.retry()?
+    }
+}
+
+/// Runs beside the fight, on its own clock: somebody on the radio loses their nerve.
+pub fn nerves(mut s: Story<World>) fails { Later } {
+    s.until("the fight is on") { w => w.mission.act.is(.Fight) }?
+    s.until("one of us is badly hurt") { w =>
+        w.mechs.any({ m => m.health > 0.0 && m.health < 40.0 }) || !w.mission.act.is(.Fight)
+    }?
+    let still = s.note("the fight is still on") { w => w.mission.act.is(.Fight) }
+    if still { s.say("Get out of there! That is an order.", 5.0)? }
+    s.until("the fight is over") { w => !w.mission.act.is(.Fight) }?
+    s.again()?
+}

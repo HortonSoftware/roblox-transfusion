@@ -1,0 +1,27 @@
+@derive(Copy, Word) pub enum Leaf { Closed, Opening, Open, Closing }
+
+/// A door on a hinge.
+@derive(Thing)
+pub struct Door { body: Body, hinge: Hinge, leaf: Phase<Leaf>, stay: f64 = 3.0 }
+
+namespace door
+
+/// Open.
+pub fn open(by: Pilot, mut door: Door, mission: Mission, step: Step) fails { No } {
+    if mission.act.is(.Results) { fail because("Locked until the results are read") }
+    if door.leaf.is(.Closed) || door.leaf.is(.Closing) { door.leaf.go(.Opening, step) }
+}
+
+/// Stays open for a while and closes by itself, but never on somebody who stands in it.
+pub fn swing(mut door: Door, pilots: Things<Pilot>, step: Step) {
+    let age = door.leaf.age(step)
+    let blocked = pilots.any { p => p.body.near(door.body.at, 6.0) }
+    match door.leaf.now {
+        .Opening if age >= 0.5 => door.leaf.go(.Open, step)
+        .Open if age >= door.stay && !blocked => door.leaf.go(.Closing, step)
+        .Closing if blocked => door.leaf.go(.Opening, step)
+        .Closing if age >= 0.5 => door.leaf.go(.Closed, step)
+        .Closed | .Opening | .Open | .Closing => {}
+    }
+    door.hinge.target_angle = if door.leaf.is(.Opening) || door.leaf.is(.Open) { 90.0 } else { 0.0 }
+}

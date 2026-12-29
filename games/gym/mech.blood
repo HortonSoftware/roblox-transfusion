@@ -1,0 +1,70 @@
+/// A machine to get into. Whoever sits in it drives it.
+@derive(Thing)
+pub struct Mech {
+    body: Body
+    seat: Seat
+    lamp: SpotLight
+    motor: AudioPlayer
+    model: str = "Scout"
+    health: f64 = 100.0
+    boosted: Moment, flared: Moment
+    heat: Heat
+    swung: Moment
+    hurt: Moment
+}
+
+namespace mech
+
+/// A flare, once in half a minute; leaving and coming back does not shorten it.
+pub fn flare(mut by: Pilot, mut mech: Mech, step: Step) fails { No } {
+    by.kept.flare.again(step, 30.0)?
+    mech.flared.mark(step)
+}
+
+const WALK: f64 = 24.0
+const BOOST: f64 = 90.0
+const BOOST_FOR: f64 = 0.3
+const REACH: f64 = 14.0
+
+/// Get in.
+pub fn board(by: Pilot, mut mech: Mech, others: Things<Mech>) fails { No } {
+    if mech.health <= 0.0 { fail because("It is a wreck") }
+    if mech.seat.who.is_some() { fail because("Taken") }
+    if others.any({ m => m.seat.who == by.who }) { fail because("Get out of yours first") }
+    mech.seat.who = by.who
+}
+
+/// A short dash, every three seconds; every two with Coolant.
+pub fn boost(by: Pilot, mut mech: Mech, step: Step) fails { No } {
+    mech.boosted.again(step, if by.kept.owns.has(.Coolant) { 2.0 } else { 3.0 })?
+}
+
+/// A swing. The pilot sees it at once; only the server has the kaiju to hurt.
+pub fn punch(by: Pilot, mut mech: Mech, mut kaiju: Things<Kaiju>, mut plates: Things<Plate>, step: Step) fails { No } {
+    mech.swung.again(step, 0.4)?
+    let power = if by.kept.owns.has(.Power) { 20.0 } else { 10.0 }
+    // While a kaiju still has a plate, only its plates give way.
+    kaiju.near(mech.body.at, REACH) { mut k =>
+        if k.health > k.spare && plates.none({ p => p.health > 0.0 && p.body.part_of(k.body) }) { k.health = (k.health - power).max(k.spare) }
+    }
+    plates.near(mech.body.at, REACH) { mut p => p.health = (p.health - power).max(0.0) }
+}
+
+/// Walks where its pilot pushes, and only ahead in a boost. A wreck throws its pilot out.
+pub fn drive(mut mech: Mech, step: Step) {
+    if mech.health <= 0.0 { mech.seat.who = Who.none(); mech.body.stop() }
+    else if mech.boosted.ago(step) < BOOST_FOR { mech.body.ahead(BOOST) }
+    else { mech.body.run(step.push(mech.seat.who), WALK) }
+}
+
+/// The motor howls with speed; the lamp is on for a pilot, and bright in a boost.
+pub fn glow(mut mech: Mech, step: Step) {
+    mech.motor.playback_speed = 0.5 + mech.body.vel.magnitude() / 40.0
+    mech.lamp.enabled = mech.seat.who.is_some()
+    mech.lamp.brightness = if mech.boosted.ago(step) < BOOST_FOR { 8.0 } else { 2.0 }
+}
+
+/// Nobody sits in two at once.
+pub fn one_seat(p: Pilot, mechs: Things<Mech>) -> Law {
+    must(mechs.count({ m => m.seat.who == p.who }) <= 1, "${p.kept.missions} missions, and they sit in two mechs")
+}

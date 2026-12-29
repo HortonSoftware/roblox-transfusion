@@ -1,0 +1,231 @@
+fn purse(version: u32, coins: f64) -> Saved { Saved { version, vals: [("Coins", Val.Num(coins))] } }
+fn errand(visit: str, no: u32, want: Want, move saved: Saved) -> Errand { Errand { user: 7, visit: visit.clone(), no, want, saved } }
+fn lies_in(table: Vec<(str, Val)>, name: str) -> f64 { if locker_of(table) is .Some(l) { l.saved.num(name) } else { -1.0 } }
+
+/// A server with its fair, whose calls reach the data store at once.
+struct Booth { v: Vault, fair: Fair, now: f64 = 0.0 }
+fn new_booth(name: str) -> Booth { Booth { v: new_vault(name), fair: Place.empty<Fair>() } }
+/// So many seconds pass. `lost`: the data store does what it is asked, and the answer gets lost.
+fn Booth.pass(mut b: Booth, mut table: Vec<(str, Val)>, seconds: f64, lost: bool = false) {
+    b.now += seconds
+    for e in b.v.step(b.fair, b.now, 0.0) {
+        let (next, says) = swap_table(table, e, b.now)
+        if next is .Some(new) { table = [(k.clone(), v.clone()) for (k, v) in new] }
+        if lost { b.v.hear<Fair>(e.no, .Down, b.now) } else { b.v.hear<Fair>(e.no, says, b.now) }
+    }
+}
+fn Booth.enter(mut b: Booth) {
+    let vals = b.v.first_vals<Fair>(7, [k.zero.clone() for k in player_keys<Fair>()], 0.0)
+    Place.load(mut b.fair, Rec { tag: "Player", id: 7, path: "Players.Ada", vals }, true)
+    Place.own(mut b.fair, Who.none())
+    assert b.v.stands(b.fair, 7) && b.v.stay(7) == .Here
+}
+fn Booth.coins(b: Booth) -> f64 { let out = -1.0f64; for p in b.fair.shoppers.all() { out = p.bag.coins.to_f64() }; out }
+
+/// Whose ask comes first in the step of this time, when two ask in it.
+fn first_of(now: f64) -> u64 {
+    let all = [Hand { who: who_from(1), new: ["A", "A"] }, Hand { who: who_from(2), new: ["A"] }]
+    let deeds = doers<Fair>(Step { now, hands: Hands { all: all.to_vec() } })
+    if deeds.len() != 3 { return 0 }
+    match deeds[0] { .Asks { hand, .. } => hand.who.user_id(), _ => 0 }
+}
+test "when two ask in one step the first one is another one in the next step, and every press counts" {
+    assert first_of(1.0) + first_of(1.05) == 3 && first_of(1.0) != first_of(1.05)
+}
+
+test "an old server does not open a save with a name that only newer code knows" {
+    let old = Locker { saved: Saved { version: 3, vals: [("Chapter", Val.Text("Sky"))] } }
+    let e = errand("a/1", 1, .Take, Saved { version: 3, vals: [] })
+    assert swap(old, e, 0.0).1 is .Yes(_)
+    e.knows = [("Chapter", "Water, Docks")]
+    assert swap(old, e, 0.0).1 is .Newer
+    old.saved.put("Chapter", .Text("Docks"))
+    assert swap(old, e, 0.0).1 is .Yes(_)
+    // What an older version called it is for `upgrade` to say.
+    old.saved.put("Chapter", .Text("Sea")); old.saved.version = 2
+    assert swap(old, e, 0.0).1 is .Yes(_)
+}
+
+test "a lost answer costs seconds and not the whole lease; a name that this code does not know stays in the save" {
+    let table = Locker { saved: Saved { version: 3, vals: [("Coins", Val.Num(50.0)), ("Hat", Val.Text("red"))] } }.table()
+    let (one, two) = (new_booth("one"), new_booth("two"))
+    one.v.come(7)
+    one.pass(mut table, 0.1, true)
+    assert one.v.stay(7) == .Coming && one.v.words(7) == "The data store does not answer. Trying again"
+    one.pass(mut table, 3.0)
+    assert one.v.stay(7) == .Open && one.v.words(7) == ""
+    // Who leaves in good order is let in elsewhere at once.
+    one.enter()
+    one.fair.shoppers.each { mut p => p.bag.coins += 40 }
+    one.v.went(one.fair, 7, 0.0)
+    one.pass(mut table, 0.1)
+    assert one.v.quiet()
+    two.v.come(7)
+    two.pass(mut table, 0.1)
+    assert two.v.stay(7) == .Open
+    two.enter()
+    assert two.coins() == 90.0 && table.any({ row => row.0 == "Hat" && row.1 == .Text("red") })
+}
+
+test "who comes back before the old save has closed waits for it, and goes on with what they had" {
+    let (table, one): (Vec<(str, Val)>, Booth) = ([], new_booth("one"))
+    one.v.come(7)
+    one.pass(mut table, 0.1)
+    one.enter()
+    one.fair.shoppers.each { mut p => p.bag.coins += 40 }
+    one.v.went(one.fair, 7, 0.0)
+    Place.lose(mut one.fair, "Player", 7)
+    one.v.come(7)
+    assert one.v.stay(7) == .Coming && one.v.words(7) == "Your last visit is still being saved"
+    one.pass(mut table, 0.1)
+    one.pass(mut table, 0.1)
+    assert one.v.stay(7) == .Open
+    one.enter()
+    assert one.coins() == 40.0
+}
+
+test "a save that did not come through to its player is given back as it was" {
+    let table = Locker { saved: purse(3, 50.0) }.table()
+    let one = new_booth("one")
+    one.v.come(7)
+    one.pass(mut table, 0.1)
+    let _ = one.v.first_vals<Fair>(7, [k.zero.clone() for k in player_keys<Fair>()], 0.0)
+    // The border stops halfway: a player stands in the place, with nothing of what they had.
+    Place.load(mut one.fair, Rec { tag: "Player", id: 7, path: "Players.Ada", vals: [k.zero.clone() for k in player_keys<Fair>()] }, true)
+    one.pass(mut table, WRITE_EVERY + 1.0)
+    assert lies_in(table, "Coins") == 50.0
+    assert !one.v.stands(one.fair, 7)
+    one.pass(mut table, 0.1)
+    assert one.v.stay(7) == .Away && one.v.words(7) == "Your save did not come through. It was not touched"
+    one.v.went(one.fair, 7, 0.0)
+    assert one.v.quiet() && lies_in(table, "Coins") == 50.0
+    // Another server can open it at once.
+    let two = new_booth("two")
+    two.v.come(7)
+    two.pass(mut table, 0.1)
+    assert two.v.stay(7) == .Open
+}
+
+/// Somebody hops between two servers, earns coins, and gives some to a friend. The data store has a bad day: calls come
+/// twice and out of order, some take most of a minute, some never arrive, and some are written and say they failed.
+test "whatever the data store does, no coin is lost and none is doubled" (seed: u64, mut t: std.Tape) {
+    let table: Vec<(str, Val)> = []
+    let calls: Vec<(f64, u64, Errand)> = []
+    let vaults: Vec<Vault> = [new_vault("one"), new_vault("two")]
+    let fairs: Vec<Fair> = [Place.empty<Fair>(), Place.empty<Fair>()]
+    let (now, earned, friend, at, inside): (f64, u32, u32, u64, bool) = (0.0, 0, 0, 2, false)
+    for turn in 0u32..800u32 {
+        now += 0.5
+        // In the end the store is well again, and everybody goes home.
+        let calm = turn >= 420
+        for i in 0..calls.len() {
+            if calls[i].0 > now { continue }
+            let luck = if calm { 9u64 } else { t.pick(6) }
+            let answer: Answer = .Down
+            if luck != 0 {
+                let (next, says) = swap_table(table, calls[i].2, now)
+                if next is .Some(new) { table = [(k.clone(), v.clone()) for (k, v) in new] }
+                if luck != 1 { answer = move says }
+            }
+            vaults[calls[i].1].hear<Fair>(calls[i].2.no, answer, now)
+        }
+        calls.retain { c => c.0 > now }
+        for k in 0..2 { for e in vaults[k].step(fairs[k], now, 0.0) { calls.push((now + if calm { 0.5 } else { t.pick(if t.pick(4) == 0 { 90 } else { 6 }).to_f64() / 2.0 }, k, e.same())) } }
+        if at == 2 {
+            if !calm { at = t.pick(2); vaults[at].come(7) }
+            continue
+        }
+        if !inside && vaults[at].stay(7) == .Open {
+            let vals = vaults[at].first_vals<Fair>(7, [k.zero.clone() for k in player_keys<Fair>()], 0.0)
+            Place.load(mut fairs[at], Rec { tag: "Player", id: 7, path: "Players.Ada", vals }, true)
+            Place.own(mut fairs[at], Who.none())
+            inside = vaults[at].stands(fairs[at], 7)
+            assert inside
+        }
+        let (does, coins) = (t.pick(12), 0u32)
+        if inside {
+            if does < 4 { fairs[at].shoppers.each { mut p => p.bag.coins += 10 }; earned += 10 }
+            for p in fairs[at].shoppers.all() { coins = p.bag.coins }
+            if does == 4 && coins >= 10 { fairs[at].shoppers.each { mut p => p.bag.coins -= 10 }; friend += 10 }
+            assert coins + friend <= earned + 10
+        }
+        if (if inside { does == 5 } else { t.pick(30) == 0 }) || calm {
+            vaults[at].went(fairs[at], 7, 0.0)
+            Place.lose(mut fairs[at], "Player", 7)
+            at = 2; inside = false
+        }
+    }
+    assert vaults[0].quiet() && vaults[1].quiet()
+    assert lies_in(table, "Coins") + friend.to_f64() == earned.to_f64()
+}
+
+test "a server that died never writes again, and after a while the save opens with what was written last" {
+    let l = Locker {}
+    let (a, _) = swap(l, errand("one/1", 2, .Take, purse(3, 0.0)), 0.0)
+    let .Some(taken) = a else { std.test.fail_msg("it did not open"); return }
+    let (b, _) = swap(taken, errand("one/1", 3, .Keep, purse(3, 50.0)), 30.0)
+    let .Some(kept) = b else { std.test.fail_msg("it was not written"); return }
+    // It dies here. Another server asks at once, and once more when the lease is over.
+    assert swap(kept, errand("two/1", 2, .Take, purse(3, 0.0)), 31.0).1 is .Held
+    let (c, says) = swap(kept, errand("two/1", 2, .Take, purse(3, 0.0)), 30.0 + LEASE)
+    let .Some(again) = c else { std.test.fail_msg("it did not open for the next"); return }
+    assert (if says is .Yes(s) { s.num("Coins") } else { -1.0 }) == 50.0
+    assert swap(again, errand("one/1", 4, .Keep, purse(3, 999.0)), 121.0).1 is .Lost
+}
+
+test "a call that was on its way for very long changes nothing, not even the lease" {
+    let (l, late) = (Locker {}, errand("one/1", 3, .Keep, purse(3, 50.0)))
+    for e in [errand("one/1", 2, .Take, purse(3, 0.0)), errand("one/1", 3, .Keep, purse(3, 50.0)), errand("one/1", 4, .Give, purse(3, 80.0))] {
+        let (next, _) = swap(l, e, 10.0)
+        if move next is .Some(new) { l = new }
+    }
+    let (next, says) = swap(l, late, 60.0)
+    assert next is .None && says is .Lost && l.lease == 0.0 && l.saved.num("Coins") == 80.0
+}
+
+test "a purchase that Roblox reports again is paid once, wherever the server died" {
+    for died_before_the_write in [false, true] {
+        let l = Locker {}
+        for n in 1u32..4u32 {
+            let visit = "server-$n"
+            let (a, _) = swap(l, errand(visit, 1, .Take, purse(3, 0.0)), n.to_f64() * 100.0)
+            let .Some(open) = a else { std.test.fail_msg("it did not open"); return }
+            let mine = open.saved.same()
+            if mine.paid("order-77") { let more = mine.num("Coins") + 500.0; mine.put("Coins", .Num(more)) }
+            l = open
+            // The first server dies here: with nothing written, or written and not yet answered.
+            if n == 1 && died_before_the_write { continue }
+            let (b, _) = swap(l, errand(visit, 2, .Give, move mine), n.to_f64() * 100.0 + 1.0)
+            if move b is .Some(done) { l = done }
+        }
+        assert l.saved.num("Coins") == 500.0
+    }
+}
+
+test "old code, new code, old code, new code: a save is brought up once and never read by code that is older" {
+    // Twenty coins of version 1 are two hundred of version 3. A new server, an old one, and a new one again.
+    let table = Locker { saved: purse(1, 20.0) }.table()
+    let new = new_vault("new")
+    new.come(7)
+    for e in new.step(Place.empty<Fair>(), 0.0, 0.0) {
+        let (next, says) = swap_table(table, e, 0.0)
+        if next is .Some(t) { table = [(k.clone(), v.clone()) for (k, v) in t] }
+        new.hear<Fair>(e.no, says, 0.0)
+    }
+    assert new.stay(7) == .Open && new.first_vals<Fair>(7, [k.zero.clone() for k in player_keys<Fair>()], 0.0).contains(.Num(200.0))
+    assert lies_in(table, "Coins") == 20.0
+    let (_, old) = swap_table(table, errand("old/1", 1, .Take, purse(2, 0.0)), 1000.0)
+    assert old is .Yes(_)
+    let up = Locker { saved: upgraded<Fair>(purse(1, 20.0), 3) }.table()
+    assert swap_table(up, errand("old/1", 1, .Take, purse(2, 0.0)), 1000.0).1 is .Newer && lies_in(up, "Coins") == 200.0
+}
+
+test "what is no save of ours is not touched" {
+    let strange: Vec<Vec<(str, Val)>> = [[("coins", Val.Num(5.0))].to_vec(), [("@Version", Val.Num(1.0)), ("Bag", Val.Unset)].to_vec()]
+    for table in strange {
+        let (next, says) = swap_table(table, errand("one/1", 1, .Take, purse(3, 0.0)), 0.0)
+        assert next is .None && says is .Unread
+    }
+}
+
+
