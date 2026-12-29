@@ -33,6 +33,23 @@ test "a set is one text in the order of its list, and a name from newer code sta
     assert vals == [Val.Text("Armor, Power, Jetpack")] && mine.has(.Power) && !mine.has(.Legs)
 }
 
+test "counts are one text in the order of the list; there is never less than none, and a name from newer code stays" {
+    let from = Reader { vals: [.Text("Jetpack 2, Armor 3")] }
+    let mine = Cell.take<Counts<TryGood>>(mut from, Cell.blank<Counts<TryGood>>())
+    mine.add(.Legs); mine.add(.Power, 5); mine.add(.Legs, 4)
+    assert mine.of(.Armor) == 3 && mine.of(.Legs) == 5
+    assert refusal(try mine.take(.Armor, 5)) == "2 more Armor" && mine.of(.Armor) == 3
+    assert refusal(try mine.take(.Armor, 3)) == "" && refusal(try mine.take(.Armor)) == "1 more Armor"
+    let vals: Vec<Val> = []
+    Cell.put<Counts<TryGood>>(mine, mut vals)
+    assert vals == [Val.Text("Power 5, Legs 5, Jetpack 2")]
+    let keys: Vec<Key> = []
+    Cell.keys<Counts<TryGood>>("Bag", mut keys)
+    assert keys[0].misfit(.Text("Power 5, Legs 5")) == "" && keys[0].misfit(.Text("")) == ""
+    assert keys[0].misfit(.Text("Power")) == "`Power` does not say how many; `Armor 12` does"
+    assert keys[0].misfit(.Text("Wings 2")) == "there is no `Wings`; it knows Armor, Power, Legs"
+}
+
 @derive(Thing) pub struct Tank { body: Body, seat: Seat, gunner: Seat, fuel: Purse, spare: Purse }
 
 test "a thing with two seats: the first one drives, and who jumps out leaves the other one in" {

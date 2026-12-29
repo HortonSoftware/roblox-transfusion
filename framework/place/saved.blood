@@ -70,7 +70,7 @@ priv fn saved_keys<G: Place>() -> Vec<Key> {
     Place.kinds<G>(mut kinds)
     for kind in kinds {
         for key in kind.keys {
-            if key.saved > 0 { out.push(Key { name: key.name.clone(), zero: key.zero.clone(), saved: key.saved, words: key.words.clone(), many: key.many }) }
+            if key.saved > 0 { out.push(key.clone()) }
         }
     }
     out
@@ -78,10 +78,17 @@ priv fn saved_keys<G: Place>() -> Vec<Key> {
 /// What a save may hold at this key. The names of a list are a part of the shape: players have them in their saves.
 priv fn kept_as(k: Key) -> str {
     if k.words.len() == 0 { return type_name(k.zero) }
-    "${if k.many { "any" } else { "one" }} of ${std.text.join(k.words, "/")}"
+    "${k.how()} ${std.text.join(k.words, "/")}"
+}
+/// The names of the list in such a text, `any of A/B`, when it is kept in this way: `any of`.
+priv fn words_in(kept: str, how: str) -> Option<Vec<str>> {
+    if !kept.starts_with("$how ") { return .None }
+    .Some([w.clone() for w in kept[how.len() + 1..kept.len()].clone().split("/")])
 }
 /// Where the save holds one name of a list, and which names this code knows. Another name there was put by newer code.
-pub fn known_words<G: Place>() -> Vec<(str, str)> { [(k.name.clone(), listing(k.words)) for k in saved_keys<G>() if k.words.len() > 0 && !k.many] }
+pub fn known_words<G: Place>() -> Vec<(str, str)> {
+    [(k.name.clone(), listing(k.words)) for k in saved_keys<G>() if k.words.len() > 0 && k.how() == "one of"]
+}
 /// The shape of the save as text, which every release writes down: `2: Credits = a number; OwnsPower = a check box`.
 pub fn save_shape<G: Place>() -> str {
     let keys = saved_keys<G>()
@@ -105,15 +112,17 @@ pub fn lost_saves<G: Place>(released: str) -> Vec<str> {
     for part in rest.split("; ") {
         let eq = part.find(" = ") ?? continue
         let (name, was) = (part[0..eq].clone(), part[eq + 3..part.len()].clone())
-        let (is, how) = ("gone", "write `saved: ${then + 1}` and say in `upgrade` what becomes of it")
-        for k in keys { if k.name == name { is = kept_as(k) } }
-        // A list may grow. A name that is gone from it still stands in somebody's save.
-        if is.len() > 7 && was.len() > 7 && is[0..7] == was[0..7] && (is.starts_with("one of ") || is.starts_with("any of ")) {
-            let (now_it_can, it_could) = (is[7..is.len()].clone(), was[7..was.len()].clone())
-            for word in it_could.split("/") {
-                if !now_it_can.split("/").contains(word) { out.push("`$name` can be `$word` in a save of version $then, and there is no `$word` now; $how") }
-            }
-        } else if is != was { out.push("`$name` was $was in every save of version $then and is $is now; $how") }
+        let (kept, how) = ("gone", "write `saved: ${then + 1}` and say in `upgrade` what becomes of it")
+        let gone: Option<Vec<str>> = .None
+        for k in keys {
+            if k.name != name { continue }
+            kept = kept_as(k)
+            // A list may grow. A name that is gone from it still stands in somebody's save.
+            if k.words.len() > 0 { if words_in(was, k.how()) is .Some(all) { gone = .Some([w.clone() for w in all if !k.words.contains(w)]) } }
+        }
+        if gone is .Some(words) {
+            for word in words { out.push("`$name` can be `$word` in a save of version $then, and there is no `$word` now; $how") }
+        } else if kept != was { out.push("`$name` was $was in every save of version $then and is $kept now; $how") }
     }
     out
 }
@@ -128,10 +137,9 @@ pub fn left_over<G: Place + Game>(released: str) -> Vec<str> {
         let eq = part.find(" = ") ?? continue
         let (name, was) = (part[0..eq].clone(), part[eq + 3..part.len()].clone())
         let could: Vec<Val> = []
-        if was.starts_with("one of ") || was.starts_with("any of ") { for w in was[7..was.len()].clone().split("/") { could.push(.Text(w.clone())) } }
-        else if was == "a number" { could.push(.Num(7.0)) }
-        else if was == "a check box" { could.push(.Flag(true)) }
-        else { could.push(.Text("x")) }
+        for how in ["one of", "any of"] { if words_in(was, how) is .Some(all) { for w in all { could.push(.Text(w.clone())) } } }
+        if words_in(was, "how many of") is .Some(all) { for w in all { could.push(.Text("$w 7")) } }
+        if could.is_empty() { could.push(if was == "a number" { .Num(7.0) } else if was == "a check box" { .Flag(true) } else { .Text("x") }) }
         for v in could {
             let now = upgraded<G>(Saved { version: then, vals: [(name.clone(), v.clone())] }, version_of<G>())
             for (n, x) in now.vals {

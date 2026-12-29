@@ -166,6 +166,7 @@ priv fn weight(k: Key) -> u64 {
 /// How many letters may stand there: of a list the longest name, or all of them.
 priv fn longest(k: Key) -> u64 {
     if k.many { return listing(k.words).len() }
+    if k.counts { return most_counted(k.words).len() }
     let most = 0u64
     for w in k.words { if w.len() > most { most = w.len() } }
     if k.words.len() == 0 { LETTERS } else { most }
@@ -335,7 +336,7 @@ pub fn field_table<G: Place>() -> str {
         let others: Vec<str> = []
         for key in k.keys {
             if key.name.contains(":") { others.push(key.name.clone()); continue }
-            let what = if key.words.len() > 0 { "${if key.many { "any" } else { "one" }} of ${listing(key.words)}" } else if key.time { "a time" } else { type_name(key.zero) }
+            let what = if key.words.len() > 0 { "${key.how()} ${listing(key.words)}" } else if key.time { "a time" } else { type_name(key.zero) }
             let bytes = if key.long { "a StringValue" } else { "${weight(key)}" }
             let kept = if key.is_private() { "  in the save, for nobody else; after the server" } else { "  in the save; after the server" }
             let when = if !me { "" } else if key.saved == 0 { "  felt at once" } else { kept }

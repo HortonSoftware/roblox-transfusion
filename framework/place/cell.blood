@@ -6,11 +6,11 @@
 /// state before it. `saved`: the version of the save it belongs to, 0 for what is not kept. `seen`: who else gets what
 /// is kept, `all` or, when it is empty, nobody. `field`: where the value stands in the struct, `leaf.since`, so that the
 /// engine's side goes straight there. `time`: a time of this server's clock. `words`: the names that may stand there, one
-/// of them or, with `many`, any of them. `long`: it can have more letters than an attribute may, so it stands in a
-/// StringValue with this name under the instance.
+/// of them or, with `many`, any of them, or, with `counts`, how many of each. `long`: it can have more letters than an
+/// attribute may, so it stands in a StringValue with this name under the instance.
 pub struct Key {
     name: str, zero: Val, class: str = "", cue: str = "", saved: u32 = 0, seen: str = "", time: bool = false
-    field: str = "", card: Vec<Key> = [], words: Vec<str> = [], many: bool = false, long: bool = false
+    field: str = "", card: Vec<Key> = [], words: Vec<str> = [], many: bool = false, counts: bool = false, long: bool = false
 }
 /// It reaches the device of the player who keeps it, and no other one.
 pub fn Key.is_private(k: Key) -> bool { k.saved > 0 && k.seen != "all" }
@@ -20,10 +20,16 @@ pub fn Key.misfit(k: Key, v: Val) -> str {
     let .Text(text) = v else { return "" }
     if k.words.len() == 0 { return "" }
     let said: Vec<str> = []
-    if k.many { for w in text.split(", ") { said.push(w.clone()) } } else { said.push(text.clone()) }
-    for word in said { if word != "" && !(k.words.any { w => w == word }) { return "there is no `$word`; it knows ${listing(k.words)}" } }
+    if k.many || k.counts { for w in text.split(", ") { said.push(w.clone()) } } else { said.push(text.clone()) }
+    for part in said {
+        if part == "" { continue }
+        let word = if !k.counts { part.clone() } else if counted(part) is .Some(c) { c.0.clone() } else { return "`$part` does not say how many; `${k.words[0]} 12` does" }
+        if !(k.words.any { w => w == word }) { return "there is no `$word`; it knows ${listing(k.words)}" }
+    }
     ""
 }
+/// How the names of a list stand at this key.
+pub fn Key.how(k: Key) -> str { if k.counts { "how many of" } else if k.many { "any of" } else { "one of" } }
 
 /// The values of one instance, read in the order of its keys. `mine`: this side simulates it. `id` and `of`: which
 /// thing it is, and which one's model it stands in.
@@ -169,6 +175,51 @@ impl<E: Word> Cell for Set<E> {
     fn blank() -> Self { Set<E> { names: "" } }
     fn put(v: Self, mut out: Vec<Val>) { out.push(.Text(v.names.clone())) }
     fn take(mut from: Reader, or: Self) -> Self { Set<E> { names: Cell.take<str>(mut from, or.names) } }
+}
+
+/// How many of each name of a list: the ore in somebody's bag. In Properties: `Ore = Iron 12, Gold 3`. A name that this
+/// code does not know stays in it, as in a set.
+@derive(Eq) pub struct Counts<E> { priv text: str = "" }
+pub fn Counts.of<E: Word>(c: Counts<E>, e: E) -> u32 { count_in(c.text, name_of(e)) }
+pub fn Counts.add<E: Word>(mut c: Counts<E>, e: E, n: u32 = 1) { let has = c.of(e); c.put(e, has + n) }
+/// Takes so many out. When there are fewer it takes none and refuses with what is missing: "2 more Iron".
+pub fn Counts.take<E: Word>(mut c: Counts<E>, e: E, n: u32 = 1) fails { No } {
+    let has = c.of(e)
+    if has < n { fail because("${n - has} more ${name_of(e)}") }
+    c.put(e, has - n)
+}
+/// `Iron 12` as the name and how many; nothing when it does not say how many.
+fn counted(part: str) -> Option<(str, u32)> {
+    let at = part.find(" ") ?? return .None
+    let n = std.num.parse_u32(part[at + 1..part.len()]) ?? return .None
+    .Some((part[0..at].clone(), n))
+}
+fn count_in(text: str, name: str) -> u32 {
+    for part in text.split(", ") { if counted(part) is .Some(c) { if c.0 == name { return c.1 } } }
+    0
+}
+/// The longest text that can stand there: every name of the list, with a number of ten digits.
+fn most_counted(words: Vec<str>) -> str { listing(["$w ${4294967295u32}" for w in words]) }
+/// In the order of the list, as the names of a set, then what it does not know. None of a good is not written down.
+priv fn Counts.put<E: Word>(mut c: Counts<E>, e: E, n: u32) {
+    let out: Vec<str> = []
+    for i in 0u32..E.count() {
+        let name = E.name_at(i)
+        let has = if i == e.index() { n } else { count_in(c.text, name) }
+        if has > 0 { out.push("$name $has") }
+    }
+    for part in c.text.split(", ") { if counted(part) is .Some(x) { if number_named<E>(x.0) is .None { out.push(part.clone()) } } }
+    c.text = listing(out)
+}
+impl<E: Word> Cell for Counts<E> {
+    fn keys(name: str, mut out: Vec<Key>) {
+        let words = names_of<E>()
+        let long = most_counted(words).len() > LETTERS
+        out.push(Key { name: name.clone(), zero: .Text(""), field: "text", words, counts: true, long })
+    }
+    fn blank() -> Self { Counts<E> { text: "" } }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Text(v.text.clone())) }
+    fn take(mut from: Reader, or: Self) -> Self { Counts<E> { text: Cell.take<str>(mut from, or.text) } }
 }
 
 // An enum that derives `Word` and `Cell` is a field by itself: `chapter: Chapter`. In Properties: `Chapter = Docks`.
