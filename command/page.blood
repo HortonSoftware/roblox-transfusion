@@ -205,7 +205,7 @@ priv fn game_of(repo: str, m: bands.Module) -> Map<str, str> needs { std.sys.Fs 
         let from = text.find(e.from) ?? sys.stop<u64>(gone)?
         files.insert(e.file.clone(), "${text[0..from]}${e.to}${text[from + e.from.len()..]}")
     }
-    if sys.is_there("$at/places_tests.blood") { files.insert("places.blood", sys.read("$at/places_tests.blood")?) }
+    for page in ["places", "placed"] { if sys.is_there("$at/${page}_tests.blood") { files.insert("$page.blood", sys.read("$at/${page}_tests.blood")?) } }
     files
 }
 /// The .blood files of a folder and what is in them, without the tests.

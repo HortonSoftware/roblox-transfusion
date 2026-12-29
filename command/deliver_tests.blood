@@ -112,6 +112,12 @@ test "a model by hand has to have what the text names, and only what Roblox know
         ": Hud.Score.Text has to be a string, and it is 7"
     ]
 }
+test "nothing that a place says ends the text in which plain.luau carries it" {
+    let said = in_luau(Plain { nodes: [node("Workspace.Sign", "TextLabel", r#"[[":Text",{"value":"a]==]==]b","tag":"Text"}]]"#)], grown: .Null })
+    assert said.starts_with("[==[{") && said.find("]==]")? == said.len() - 4
+    let back = std.json.decode<Plain>(said[4..said.len() - 4])?
+    assert named(back.nodes[0].vals[0]).1.as_str() == .Some("a]==]==]b")
+}
 test "a project file has to map each of the services, and may say more" {
     let want = value(r#"{"Workspace":{"$className":"Workspace","$properties":{"Level":5}}}"#)
     let out: Vec<str> = []
@@ -126,9 +132,13 @@ namespace deliver
 test "the game goes on after a mistake, and the rest of its Luau stays as it was printed" {
     let head = "local own = {}\nfunction own.mistake_in(name, f)\n"
     let .Some(held) = holding("$head\tif x then\n\t\tf()\n\tend\n\treturn \"\"\nend\nreturn own\n") else { return std.test.fail_msg("it is not held") }
-    assert held.starts_with("$head\t-- the profiler") && held.contains("\n\tlocal fine, why = xpcall(f,")
-    assert held.ends_with("else why\nend\nreturn own\n")
+    assert held.text.starts_with("$head\t-- the profiler") && held.text.contains("\n\tlocal fine, why = xpcall(f,")
+    assert held.text.ends_with("else why\nend\nreturn own\n") && held.first == 3 && held.was == 4 && held.now == 5
     assert holding("local function mistake(f)\n\tf()\nend\n").is_none()
+}
+test "the lines behind it still lead back to their lines of Blood" {
+    let map = "# place/past.blood\n2 40\n4 42\n6 44\n7 50\n# game/door.blood\n9 3\n"
+    assert moved_map(map, Held { text: "", first: 3, was: 4, now: 5 }) == "# place/past.blood\n2 40\n8 50\n# game/door.blood\n10 3\n"
 }
 test "letters are counted as Studio counts them" {
     assert letters("lamp") == 4 && letters("Grüße") == 5 && letters("日本") == 2 && letters("🙂") == 2

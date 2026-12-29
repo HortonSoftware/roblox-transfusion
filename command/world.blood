@@ -43,11 +43,13 @@ pub fn files(roblox: api.Classes, root: str, game: str, nodes: Vec<Node>, grown:
         }
     }
     let inside = [n.clone() for n in nodes if n.path.starts_with("Workspace.")]
-    let given = std.json.encode(Plain { nodes: inside, grown: grown.clone() })
+    let given = in_luau(Plain { nodes: inside, grown: grown.clone() })
     let builder = sys.read("$root/framework/tools/plain.luau")?
-    made.files.insert("plain.luau", "$builder\nreturn build(game:GetService(\"HttpService\"):JSONDecode([==[$given]==]))\n")
+    made.files.insert("plain.luau", "$builder\nreturn build(game:GetService(\"HttpService\"):JSONDecode($given))\n")
     made
 }
+/// JSON as a text of Luau. `]==]` would end it; in JSON that can only stand in quotes, where a bracket may also be written by its number.
+priv fn in_luau(p: Plain) -> str { "[==[${std.json.encode(p).replace("]==]", "]==\\u005d")}]==]" }
 /// Has the project file map something below a service.
 priv fn map(mut tree: Map<str, Map<str, std.json.Value>>, service: str, name: str, what: std.json.Value) {
     let i = tree.ensure(service.clone(), [])

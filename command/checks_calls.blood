@@ -38,7 +38,7 @@ priv fn refusals() -> Vec<Refusal> {
 }
 
 /// Which calls there are, by the names that `only` knows them by.
-pub const NAMES: Vec<str> = ["refused", "names", "lost"]
+pub const NAMES: Vec<str> = ["refused", "names", "lines", "lost"]
 
 /// Makes the calls of these names, says how many are as they should be, and shows the others. Answers how many those are.
 pub fn play(b: checks.Bench, names: Vec<str>) -> u64 needs { sys.Here, std.tasks.Tasks } fails { sys.Stop } {
@@ -52,6 +52,7 @@ pub fn play(b: checks.Bench, names: Vec<str>) -> u64 needs { sys.Here, std.tasks
             calls.push_linear(fork { numbers_from_outside(b)? })
         }
         if names.contains("names") { calls.push_linear(fork { by_name(b)? }) }
+        if names.contains("lines") { calls.push_linear(fork { arm_by_arm(b)? }) }
         if names.contains("lost") { calls.push_linear(fork { going_nowhere(b)? }) }
         for c in move calls { done.push(std.tasks.Task.join(move c)) }
     }
@@ -138,6 +139,25 @@ priv fn by_name(b: checks.Bench) -> Vec<Heard> needs { sys.Here } fails { sys.St
     print(lent[1][lent[2]]())
     """
     played(b, "--names", job, program, "Mech { hp: 10, name: m } Mech { hp: 10, name: m }")?
+}
+
+/// The map leads the test of each arm of a `match` to that arm: `elseif key.tag == "Left" then` to the line of `.Left => ..`.
+priv fn arm_by_arm(b: checks.Bench) -> Vec<Heard> needs { sys.Here } fails { sys.Stop } {
+    let job = b.job("${b.folder()}/exam/small3", "${b.cache()}/checks/arms", ["small3.b9_text_field"])
+    let p = printer.to_luau(b.root, job)?
+    if p.code != 0 { return [Heard { what: "the map", ok: false, code: p.code, said: p.said, wrote: "" }] }
+    let blood = sys.read("${job.project}/small3.blood")?.split("\n")
+    let luau = sys.read("${job.out}/small3.luau")?.split("\n")
+    let led: Vec<str> = []
+    let astray = 0u64
+    for i in 0..luau.len() {
+        let arm = (luau[i].split_once("elseif key.tag == \"") ?? continue).after.split("\"")[0].clone()
+        let at = tools.blood_line("${job.out}/small3.map", (i + 1).to_u32())? ?? continue
+        let n = std.num.parse_u64((at.split_once(":") ?? continue).after) ?? continue
+        led.push("$arm: ${blood[n - 1].trim()}")
+        if !blood[n - 1].trim().starts_with(".$arm") { astray += 1 }
+    }
+    [Heard { what: "the map", ok: led.len() > 2 && astray == 0, code: 0, said: std.text.join(led, "\n"), wrote: "" }]
 }
 
 /// `print.exe TREE --lost` names the changes that go nowhere, and no others.

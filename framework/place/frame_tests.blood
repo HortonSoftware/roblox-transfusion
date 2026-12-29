@@ -1,6 +1,6 @@
 /// Lanterns with these numbers.
 fn lanterns(ids: Vec<u64>) -> Things<Lantern> {
-    Things<Lantern> { its: [Lantern { turns: 0 } for _ in ids], slots: [Placed { id } for id in ids] }
+    Things<Lantern> { its: [Lantern { turns: 0, share: 0 } for _ in ids], slots: [Placed { id } for id in ids] }
 }
 
 test "a memory stays with its thing, whatever comes and goes around it" {

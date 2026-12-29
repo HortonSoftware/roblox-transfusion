@@ -55,12 +55,19 @@ local function grows(k, n)
 	return out
 end
 local text = places[NAME]()
+-- What gate wrote of the place, it also delivers: the build makes only what stands beside that.
+local by_gate = make["game_placed"] and need("game_placed")
+local by_hand = text
+if by_gate then
+	local from, to = string.find(text, by_gate.PLACED, 1, true)
+	if from then by_hand = string.sub(text, 1, from - 1) .. string.sub(text, to + 1) end
+end
 local grown = {}
-for _, n in code.nodes(text) do
+for _, n in code.nodes(by_hand) do
 	for _, k in kinds do
 		if n.tags[1] ~= k.tag then continue end
 		local out = grows(k, n)
 		if #out > 0 then grown[n.path] = out end
 	end
 end
-print("@@" .. json({ kinds = kinds, nodes = code.nodes(text), misfits = code.misfit(text), grown = if next(grown) then grown else nil }))
+print("@@" .. json({ kinds = kinds, nodes = code.nodes(by_hand), misfits = code.misfit(text), grown = if next(grown) then grown else nil }))

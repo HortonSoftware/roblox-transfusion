@@ -9,8 +9,9 @@ pub fn stop<T>(why: str) -> T fails { Stop } { fail Stop { why: why.clone() } }
 
 /// What another program said, both streams one after the other, and whether it ended well.
 pub struct Ran { ok: bool, code: u32, out: str }
-/// A program to be run: the words of its call, the folder, and what its environment has besides what is there now.
-pub struct Call { words: Vec<str>, at: str, env: Vec<Var> }
+/// A program to be run: the words of its call, the folder, what its environment has besides what is there now, and after how many minutes it is
+/// stopped. On a slow computer, or a slow line, everything may take many times as long as here.
+pub struct Call { words: Vec<str>, at: str, env: Vec<Var>, minutes: f64 = 30.0 }
 /// A name and its value in an environment; no value takes the name away.
 pub struct Var { name: str, value: Option<str> }
 
@@ -87,20 +88,29 @@ priv fn command_of(c: Call) -> std.sys.Command needs { std.sys.Env } {
     for (name, value) in std.sys.Env.vars() { if !upper.contains(std.text.ascii_upper_str(name)) { env.push("$name=$value") } }
     for v in c.env { if v.value is .Some(x) { env.push("${v.name}=$x") } }
     cmd.env = .Some(env)
+    std.sys.timeout(mut cmd, (c.minutes * 60_000_000_000.0).to_u64())
     cmd
 }
-priv fn ran(o: std.sys.Output) -> Ran {
+priv fn ran(c: Call, o: std.sys.Output) -> Ran fails { Stop } {
+    let (program, long) = (std.path.file_name(slash(c.words[0])) ?? "", std.text.fmt_f64_fixed(c.minutes, 0))
+    if o.timed_out { stop<()>("$program did not come to an end within $long minutes, and was stopped")? }
     let code: u32 = match o.status { .Code { code } => code.to_u32(), .Signal { number } => 128 + number.to_u32(), .Unknown => 255 }
     Ran { ok: code == 0, code, out: "${o.stdout}${o.stderr}".replace("\r", "") }
 }
 /// Runs a program to its end.
 pub fn run(c: Call) -> Ran needs { std.sys.Process, std.sys.Env } fails { Stop } {
-    try { ran(std.sys.Process.run_status(command_of(c))?) } catch { _ => stop<Ran>("cannot start ${c.words[0]}")? }
+    let o = try { std.sys.Process.run_status(command_of(c))? } catch {
+        // one program alone fails at its limit, and one of several says so in what it answers
+        std.sys.IoError { kind: .TimedOut, .. } => std.sys.Output { status: .Unknown, stdout: "", stderr: "", timed_out: true }
+        _ => stop<std.sys.Output>("cannot start ${c.words[0]}")?
+    }
+    ran(c, o)?
 }
 /// Runs several beside each other, `at_once` at most, and answers in the order of the calls.
 pub fn run_all(calls: [Call], at_once: u64) -> Vec<Ran> needs { std.sys.Process, std.sys.Env } fails { Stop } {
     let all: Vec<std.sys.Command> = [command_of(c) for c in calls]
-    try { [ran(o) for o in std.sys.run_batch(all, at_once)?] } catch { _ => stop<Vec<Ran>>("cannot start ${calls[0].words[0]}")? }
+    let done = try { std.sys.run_batch(all, at_once)? } catch { _ => stop<Vec<std.sys.Output>>("cannot start ${calls[0].words[0]}")? }
+    [ran(calls[i], done[i])? for i in 0..calls.len()]
 }
 
 /// What nearly every part of the command needs of the computer.
