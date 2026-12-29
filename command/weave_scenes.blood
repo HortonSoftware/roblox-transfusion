@@ -70,76 +70,73 @@ fn walk(f: Func, pages: Vec<Page>, all: Vec<Func>, k: Kinds, mut r: Reader) {
     if r.seen.contains(f.full()) { return }
     r.seen.push(f.full())
     let .Some(p) = page_of(pages, f.file) else { return }
-    let s = f.params[0].name.clone()
     // the whole file, in which all that happens in a beat becomes blank: what is left runs in every step
     let bare = std.bytes.of_str(p.text)
-    for c in calls_in(p.text, f, s) {
-        if c.what == "film" {
-            r.told.films = true
-            continue
-        }
-        let end = closes(p.text, c.open)
-        let args = split(p.text[c.open + 1..end])
-        let words = if args.is_empty() { [] } else { quoted(args[0]) }
-        for w in words { r.beats.push(Said { text: if c.what == "look" { "look: $w" } else { w.clone() }, at: p.place(c.at) }) }
-        match c.what {
-            "choose" => choice(declared(p.text, c.at, r.declared), words.get_cloned(0) ?? "", s, p.place(c.at), k, mut r.told)
-            "once" | "note" | "until" | "within" => {
-                let open = after_space(p.text, std.num.min(end + 1, p.text.len()))
-                if !p.text.matches_at(open, "{") { continue }
-                let shut = closes(p.text, open)
-                blank(mut bare, open, shut)
-                for w in forgotten(p.text[open + 1..shut], r) {
-                    r.told.wrong.add(p.place(open + 1 + w.at), [
-                        "this beat writes into `${w.name}`, which is new in every step, so the scene forgets it;"
-                        "let the beat answer it: `let ${w.name} = $s.note(\"..\") { w => .. }`"
-                    ])
-                }
-            }
-            _ => {}
-        }
-    }
-    for l in lines_of(std.text.from_utf8_lossy(bare.view_of()[f.from..f.to])) {
+    for c in calls_in(p.text, f) { hear(c, f, p, k, mut r, mut bare) }
+    for l in lines_of(body_in(bare, f)) {
         let note = l.text.find("//") ?? continue
         blank(mut bare, f.from + l.at + note, f.from + l.at + l.text.len())
     }
-    for c in find_all(r.parts, std.text.from_utf8_lossy(bare.view_of()[f.from..f.to])) {
+    for c in find_all(r.parts, body_in(bare, f)) {
         let .Some(part) = telling(all, if c.all[1] == "" { f.ns } else { c.all[1] }, c.all[2]) else { continue }
         walk(part, pages, all, k, mut r)
         blank(mut bare, f.from + c.at, f.from + c.to)
     }
-    if find_word(std.text.from_utf8_lossy(bare.view_of()[f.from..f.to]), "step") is .Some(at) {
+    if find_word(body_in(bare, f), "step") is .Some(at) {
         r.told.wrong.add(p.place(f.from + at), [
             "outside of a beat `step` is another one in every step that the scene waits; look at it inside of one"
         ])
     }
 }
+fn body_in(bare: Vec<u8>, f: Func) -> str { std.text.from_utf8_lossy(bare.view_of()[f.from..f.to]) }
+/// Spaces instead of what stands there; the lines stay.
+fn blank(mut t: Vec<u8>, from: u64, to: u64) { for i in from..to { if t[i] != '\n' { t[i] = ' ' } } }
 fn page_of(pages: Vec<Page>, name: str) -> Option<view Page> from { pages } {
     for p in pages { if p.name == name { return .Some(p) } }
     .None
 }
-/// Spaces instead of what stands there; the lines stay.
-fn blank(mut t: Vec<u8>, from: u64, to: u64) { for i in from..to { if t[i] != '\n' { t[i] = ' ' } } }
 
 /// `s.once(..)` in the body of a function: where it begins, what is called, and where its bracket opens.
 struct Call { at: u64, what: str, open: u64 }
 const TELLS: str = " once note until within wait say choose film look "
-fn calls_in(t: str, f: Func, s: str) -> Vec<Call> {
+fn calls_in(t: str, f: Func) -> Vec<Call> {
     let out: Vec<Call> = []
+    let s = "${f.params[0].name}."
     let at = f.from
     loop {
-        at = t.find_from("$s.", at) ?? break
-        let what = word_at(t, at + s.len() + 1)
-        let open = at + s.len() + 1 + what.len()
+        at = t.find_from(s, at) ?? break
+        let what = word_at(t, at + s.len())
+        let open = at + s.len() + what.len()
         if open >= f.to { break }
-        if begins(t, at, s) && TELLS.contains(" $what ") && t.matches_at(open, "(") {
-            out.push(Call { at, what, open })
-            at = open
-        }
+        if begins(t, at, s) && TELLS.contains(" $what ") && t.matches_at(open, "(") { out.push(Call { at, what, open }) }
         at += 1
     }
     out
 }
+/// What one call says, asks or does. The block of a beat becomes blank in `bare`.
+fn hear(c: Call, f: Func, p: Page, k: Kinds, mut r: Reader, mut bare: Vec<u8>) {
+    if c.what == "film" {
+        r.told.films = true
+        return
+    }
+    let s = f.params[0].name.clone()
+    let end = closes(p.text, c.open)
+    let args = split(p.text[c.open + 1..end])
+    let words = if args.is_empty() { [] } else { quoted(args[0]) }
+    for w in words { r.beats.push(Said { text: if c.what == "look" { "look: $w" } else { w.clone() }, at: p.place(c.at) }) }
+    if c.what == "choose" { choice(declared(p.text, c.at, r.declared), words.get_cloned(0) ?? "", s, p.place(c.at), k, mut r.told) }
+    let open = after_space(p.text, std.num.min(end + 1, p.text.len()))
+    if !BEATS.contains(" ${c.what} ") || !p.text.matches_at(open, "{") { return }
+    let shut = closes(p.text, open)
+    blank(mut bare, open, shut)
+    for w in forgotten(p.text[open + 1..shut], r) {
+        r.told.wrong.add(p.place(open + 1 + w.at), [
+            "this beat writes into `${w.name}`, which is new in every step, so the scene forgets it;"
+            "let the beat answer it: `let ${w.name} = $s.note(\"..\") { w => .. }`"
+        ])
+    }
+}
+const BEATS: str = " once note until within "
 
 /// The type in `let stand: Stand = `, when that is what stands in front of `i`.
 fn declared(t: str, i: u64, pattern: regex.PcreMatcher) -> str {
