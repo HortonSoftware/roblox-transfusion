@@ -176,7 +176,7 @@ priv fn blood(p: Page, part: str, words: [str]) needs { sys.Here } fails { sys.S
     for w in words { call.push(w.clone()) }
     let r = sys.run(sys.Call { words: call, at: "$own/ws", env })?
     if r.ok { return }
-    let copies = "${sys.slash(std.path.relative(p.repo, own))}/ws/site is site/app, and the rest stands where it is called so."
+    let copies = "${seen_from(p.repo, own)}/ws/site is site/app, and the rest stands where it is called so."
     let what = "blood ${std.text.join(std.slice.to_vec(words), " ")}: ${r.code}"
     sys.stop<()>("${r.out.trim()}\n\n$what\nThe files named above are copies: $copies")?
 }
@@ -331,13 +331,13 @@ priv fn say_sizes(p: Page) needs { sys.Here } fails { sys.Stop } {
         raw += bytes.len()
         small += zipped
         let code = f.ends_with(".html") || f.ends_with(".css") || f.ends_with(".wasm") || f.ends_with(".js")
-        if code || bytes.len() > 20_000 { say_size(bytes.len(), zipped, std.path.relative(p.dist, f)) }
+        if code || bytes.len() > 20_000 { say_size(bytes.len(), zipped, seen_from(p.dist, f)) }
     }
-    say_size(raw, small, "in all, in ${std.path.relative(p.repo, p.dist)}")
+    say_size(raw, small, "in all, in ${seen_from(p.repo, p.dist)}")
 }
-priv fn say_size(raw: u64, small: u64, what: str) needs { std.sys.Stdio } {
-    sys.say("${right("$raw", 9)} ${right("$small", 8)} gzip  ${sys.slash(what)}")
-}
+priv fn say_size(raw: u64, small: u64, what: str) needs { std.sys.Stdio } { sys.say("${right("$raw", 9)} ${right("$small", 8)} gzip  $what") }
+/// The way from a folder to a file; whole when it is on another drive.
+priv fn seen_from(folder: str, path: str) -> str { sys.slash(std.path.relative_in(.Windows, folder, path)) }
 priv fn files_under(dir: str) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } {
     let all: Vec<str> = []
     for e in entries(dir)? { if e.kind is .Dir { all.append_move(files_under("$dir/${e.name}")?) } else { all.push("$dir/${e.name}") } }

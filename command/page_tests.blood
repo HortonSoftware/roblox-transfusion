@@ -53,6 +53,10 @@ test "what the words of the call ask for" {
     }
 }
 
+test "a file is named by its way from the folder, or whole on another drive" {
+    assert seen_from("C:/repo", "c:/repo/site/a.css") == "site/a.css" && seen_from("C:/repo", "D:/out") == "D:/out"
+}
+
 test "a folder is made to hold the files that are wanted, and no others" {
     provide { std.sys.MemFs } {
         let files: Map<str, str> = Map.new()

@@ -27,7 +27,8 @@ priv fn make(root: str, still: str) needs { sys.Here } fails { sys.Stop } {
     let words: Vec<str> = [
         chrome()?, "--headless=new", "--mute-audio", "--user-data-dir=$made/chrome", "--no-first-run", "--no-default-browser-check", "--disable-sync"
         "--disable-extensions", "--disable-background-networking", "--disable-component-update", "--disable-default-apps", "--hide-scrollbars"
-        "--force-color-profile=srgb", "--force-device-scale-factor=1", "--window-size=1200,630", "--screenshot=$made/card.png", "file:///$made/card.html"
+        "--force-color-profile=srgb", "--force-device-scale-factor=1", "--window-size=1200,630", "--screenshot=$made/card.png"
+        "file:///$made/card.html"
     ]
     let r = sys.run(sys.Call { words, at: made.clone(), env: [] })?
     if !sys.is_there("$made/card.png") { return sys.stop<()>("Chrome takes no picture: ${r.out.trim()}")? }
@@ -77,7 +78,7 @@ priv fn page(still: str, fonts: [str]) -> str {
 }
 
 /// What runs down from a brick: where, half its width, and how far.
-priv struct Drip { x: i64, wide: i64, long: i64 }
+@derive(Copy) priv struct Drip { x: i64, wide: i64, long: i64 }
 
 /// A letter takes 103 of the width; the brick is 158 high and has studs of 26 on top.
 const LETTER: i64 = 103
