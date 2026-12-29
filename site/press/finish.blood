@@ -18,21 +18,22 @@ pub fn Print.finish(mut p: Print) -> [u8] {
         let (looks, at) = (p.looks(y), p.cells.row(y))
         let to = at + (w + 3) / 4 * 4
         let air = p.line_of.view_of_mut()
-        if p.air.used { p.air.line(y, mut air) } else { air = air[..0] }
+        if p.air.over(y) { p.air.line(y, mut air) } else { air = air[..0] }
         let (white, red) = (p.white.slice_mut(at, to), p.red.slice_mut(at, to))
         light_row(looks, p.sunny, p.cells, p.taps, y, p.clear, air, mut p.shade, mut white, mut red)
     }
     p.mirror()
     let small = 1.0 / (p.cells.sharp * p.cells.sharp)
     for y in 0..h {
-        if p.air.used {
+        let lit = p.air.over(y)
+        if lit {
             let air = p.line_of.view_of_mut()
             p.air.line(y, mut air)
         }
         let climb = p.cells.ahead.y + (y.to_f32() + 0.5 - p.cells.my) * p.cells.down_way.y * small
         let x: u64 = 0
         while x < w {
-            std.simd.u32x4.store(four(p, x, y, climb), mut p.rgba, (y * w + x) * 4)
+            std.simd.u32x4.store(four(p, x, y, climb, lit), mut p.rgba, (y * w + x) * 4)
             x += 4
             if x < w && x + 4 > w { x = w - 4 }
         }
@@ -60,14 +61,14 @@ fn Layer.border(mut l: Layer) {
 }
 
 /// The tones of four cells beside each other in row `y`, from `x` on. `climb` is how fast looks through their row climb: with how far they go
-/// that gives the height of what they meet. What few cells need stands in branches.
+/// that gives the height of what they meet. `lit` says whether there is light in the air over them. What few cells need stands in branches.
 @inline(always) @overflow(wrap)
-priv fn four(p: Print, x: u64, y: u64, climb: f32) -> simd<u32, 4> {
+priv fn four(p: Print, x: u64, y: u64, climb: f32, lit: bool) -> simd<u32, 4> {
     let (i, wide, none) = (p.cells.row(y) + x, p.cells.wide, u4(0))
     let near = load(p.cells.near, i)
     // Light on its way lies over everything.
-    let (pale, rose, airy) = (f4(0.0), f4(0.0), p.hazy || p.air.used)
-    if p.air.used {
+    let (pale, rose, airy) = (f4(0.0), f4(0.0), p.hazy || lit)
+    if lit {
         let (white, red, close) = lit_air(p.line_of, x)
         // It ends where a thing stands: before the empty dark one sees all of it, beside what glows half, and little where it glows behind.
         let seen = f4(AIR) * share(f4(1.95) - f4(1.5) * near * (white + red) / (close + f4(0.000_001)))
