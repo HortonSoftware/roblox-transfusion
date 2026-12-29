@@ -1,0 +1,28 @@
+//! Tests play like a person, by the names in the place.
+namespace play
+
+test "the place has all that the code needs" {
+    for wrong in misfits<World>(hello()) { std.test.fail_msg(wrong) }
+}
+
+test "somebody switches the lamp on, and everybody sees it" {
+    let s = Stage.open<World>(hello(), Net.good(), 1)
+    let (ada, ben) = (s.join("Ada"), s.join("Ben"))
+    s.run(0.5)
+    assert s.walk(ada, s.spot("Lamp").add(Vector3.new(0.0, 0.0, 6.0)))
+    assert s.use(ada, "Lamp") == ""
+    s.run(0.5)
+    assert s.get("Lamp", "Bulb:Enabled") == .Flag(true) && s.get_on(ben, "Lamp", "Lit") == .Flag(true)
+    assert s.reads(ada, "Presses") == "1" && s.reads(ben, "Presses") == "0"
+}
+
+test "the count is there again on the next server" {
+    let s = Stage.open<World>(hello(), Net.good(), 1)
+    let ada = s.join("Ada"); s.run(0.5)
+    let _ = s.walk(ada, s.spot("Lamp"))
+    assert s.use(ada, "Lamp") == ""
+    s.run(0.5)
+    s.next_server(60.0)
+    let again = s.join("Ada"); s.run(1.0)
+    assert s.reads(again, "Presses") == "1"
+}

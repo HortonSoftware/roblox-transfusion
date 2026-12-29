@@ -1,0 +1,74 @@
+// Written by the build from the heads of the functions. Do not edit.
+
+/// Everything a player can ask for. A key, a prompt or a button in the place asks by this name.
+@derive(Copy, Word)
+pub enum Ask {
+    /// On or off, twice a second at most.
+    Switch
+}
+
+/// Everything there is.
+@derive(Place)
+pub struct World {
+    lamps: Things<Lamp>
+    persons: Things<Person>
+    scenes: Things<Scene>
+    exhibits: Things<Exhibit>
+}
+
+/// Roblox's `PointLight`: the child with the name of the field. It holds what this game touches of it.
+@derive(Copy, Cell) @Cell(class: "PointLight") pub struct PointLight { enabled: bool = false }
+
+/// Roblox's `TextLabel`: the child with the name of the field. It holds what this game touches of it.
+@derive(Cell) @Cell(class: "TextLabel") pub struct TextLabel { text: str = "" }
+
+namespace world
+
+fn ask_lamp_switch(mut all_persons: Things<Person>, mut all_lamps: Things<Lamp>, hand: Hand, step: Step) fails { No } {
+    all_persons.row(hand.who) { mut by => all_lamps.about(hand) { mut it => lamp.switch(mut by, mut it, step)? }? }?
+}
+
+fn run_lamp_shine(mut all_lamps: Things<Lamp>, step: Step) {
+    all_lamps.run_each { mut it => lamp.shine(mut it, step) }
+}
+
+fn show_hud(w: World, me: Who, step: Step) -> Rec {
+    let it = new_screen<Hud>()
+    if w.persons.of(me) is .Some(row) { hud.show(mut it, row) }
+    said_by(it)
+}
+
+impl Game for World {
+    fn rules() -> Vec<str> { ["lamp.shine", "the exhibits"] }
+    fn run(mut w: Self, rule: u32, step: Step) {
+        match rule {
+            0 => run_lamp_shine(mut w.lamps, step)
+            _ => for spot in w.exhibits.left_alone(step) { Place.home_in(mut w, spot) }
+        }
+    }
+    fn ask(mut w: Self, hand: Hand, ask: str, step: Step) {
+        if ask == "Switch" { let _ = try ask_lamp_switch(mut w.persons, mut w.lamps, hand, step) }
+    }
+    fn broken(w: Self, step: Step) -> Vec<str> {
+        let out: Vec<str> = []
+        out
+    }
+    fn why(w: Self, hand: Hand, ask: str, step: Step) -> str {
+        if ask == "Switch" { let all_persons = w.persons.again(); let all_lamps = w.lamps.again(); return refusal(try ask_lamp_switch(mut all_persons, mut all_lamps, hand, step)) }
+        ""
+    }
+    fn screen(w: Self, which: u32, me: Who, step: Step, mut out: Vec<Rec>) {
+        match which {
+            0 => out.push(show_hud(w, me, step))
+            _ => {}
+        }
+    }
+    fn screen_kinds() -> Vec<Kind> { [screen_kind<Hud>()] }
+    fn asks() -> Vec<str> { [name_of(a) for a in all_of<Ask>()] }
+    fn about(ask: str) -> str {
+        if ask == "Switch" { return "Lamp" }
+        ""
+    }
+    fn upgrade(from: u32, mut old: Saved) {  }
+    fn grow(model: Rec, mut out: Vec<Rec>) {  }
+}

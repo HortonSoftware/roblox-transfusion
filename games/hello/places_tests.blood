@@ -1,0 +1,16 @@
+//! The place as text: one instance a line, children two spaces deeper. `#Lamp` is its tag, `@` where it stands,
+//! `Name=` an attribute, `:Name=` a property. `bun blood.ts build hello` makes a real place out of it.
+namespace play
+
+pub fn hello() -> str { HELLO }
+
+const HELLO: str = """
+Workspace :AuthorityMode="Server"
+  Spawn SpawnLocation @0,3,0
+  Lamp Model #Lamp @0,3,-16
+    Bulb PointLight
+    Prompt ProximityPrompt :ActionText="Switch" Asks="Switch"
+StarterGui
+  Hud ScreenGui
+    Presses TextLabel
+"""

@@ -1,0 +1,11 @@
+/// A player in this game.
+@derive(Thing) @Thing(tag: "Player")
+pub struct Person {
+    @Thing(at: ":UserId") who: Who
+    body: Body
+    kept: Kept
+}
+
+/// What a player keeps between visits.
+@derive(Cell) @Cell(saved: 1)
+pub struct Kept { presses: u32 }

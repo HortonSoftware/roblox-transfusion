@@ -4,6 +4,7 @@ A game is a Roblox place and a few Blood files. How to write one: `GUIDE.md`. Fr
 
 | Command | What it does |
 |---|---|
+| `bun blood.ts new harbour` | a new game in `games/harbour`: a small one that works, to be changed |
 | `bun blood.ts check gym` | writes the joining code (`games/gym/build.blood`), then Blood checks everything |
 | `bun blood.ts quick gym "door"` | plays the tests with these words in their name as Blood itself, a few seconds after an edit |
 | `bun blood.ts test gym "door"` | plays them as the Luau that Roblox gets, and explains a line that fails; without words all of them |

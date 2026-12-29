@@ -1,4 +1,5 @@
 // The one command of this repo: `bun blood.ts WHAT GAME`. GAME is a folder in games/.
+//   new harbour           a new game, games/harbour, as a copy of games/hello
 //   check gym             writes the joining code, then Blood checks everything
 //   list gym              what every function is, and what it changes
 //   fields gym            what every kind of thing has, what it costs to send, and when a player feels it
@@ -12,8 +13,9 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { blood, env_for, full, games, here, luau, root, run as start, to_luau, tools, win, workspace_of } from "./parts"
 const [what = "", name = "", words = ""] = Bun.argv.slice(2), JOBS = 4, KNOWN = ["check", "list", "fields", "quick", "test", "diff", "release", "build"]
+if (what === "new") { const why = (await import("./new")).make(name); if (why) console.error(why); process.exit(why ? 2 : 0) }
 const itself = name === "framework" && ["check", "quick"].includes(what)
-if (!KNOWN.includes(what) || !(games().includes(name) || itself)) { console.error(`bun blood.ts ${KNOWN.join("|")} GAME\nthe games are: ${games().join(", ")}`); process.exit(2) }
+if (!KNOWN.includes(what) || !(games().includes(name) || itself)) { console.error(`bun blood.ts new|${KNOWN.join("|")} GAME\nthe games are: ${games().join(", ")}`); process.exit(2) }
 const cache = `${root}/.cache/games/${name}`, at = itself ? "framework/place" : `games/${name}`, game = `${root}/${at}`, printer = `${tools}/printer`
 const { env, clang } = env_for(cache), run = (cmd: string[], cwd = root) => start(cmd, cwd, env)
 const from = performance.now(), done = (code: number): never => { console.log(`(${((performance.now() - from) / 1000).toFixed(1)} s)`); process.exit(code) }

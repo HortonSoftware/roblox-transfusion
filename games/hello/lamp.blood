@@ -1,0 +1,17 @@
+/// A lamp with a button.
+@derive(Thing)
+pub struct Lamp { body: Body, bulb: PointLight, lit: bool, switched: Moment }
+
+namespace lamp
+
+/// On or off, twice a second at most.
+pub fn switch(mut by: Person, mut lamp: Lamp, step: Step) fails { No } {
+    lamp.switched.again(step, 0.5)?
+    lamp.lit = !lamp.lit
+    by.kept.presses += 1
+}
+
+/// The bulb shows it.
+pub fn shine(mut lamp: Lamp, _: Step) {
+    lamp.bulb.enabled = lamp.lit
+}
