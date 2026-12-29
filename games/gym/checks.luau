@@ -73,6 +73,15 @@ function Do.crawler(_, i)
 	return { at = m.PrimaryPart.Position, vel = m.PrimaryPart.AssemblyLinearVelocity, here = m:GetAttribute("Here"), squashed = m:GetAttribute("Squashed") }
 end
 function Do.mark(_, i, name, v) workspace[`Late{i}`]:SetAttribute(name, v) end
+--- Gives every player something that only they may see.
+function Do.own()
+	for _, p in Players:GetPlayers() do
+		local own = Instance.new("Configuration")
+		own.Name = "Own"
+		own:SetAttribute("Secret", p.Name)
+		own.Parent = p.PlayerGui
+	end
+end
 --- Puts one somewhere, at rest.
 function Do.rest(_, i, at)
 	local p = workspace[`Late{i}`].PrimaryPart
@@ -190,6 +199,26 @@ local function play()
 			camera.CameraType = Enum.CameraType.Custom
 			must(fine, "it says nothing")
 			return `"{prompt.ObjectText}"`
+		end)
+		check("a line of more than 50 letters reaches who only looks on", function()
+			local long = string.rep("The kaiju is awake. ", 5)
+			ask("say", long)
+			must(until_true(function()
+				for _, l in me.PlayerGui:GetDescendants() do if l:IsA("TextLabel") and l.Text == long then return true end end
+				return false
+			end, 5), "it is not on their screen")
+			return `{#long} letters`
+		end)
+		check("what the server puts into one player's PlayerGui is theirs alone", function()
+			ask("own")
+			must(until_true(function() return me.PlayerGui:FindFirstChild("Own") end, 5), "it does not reach them")
+			task.wait(1)
+			local seen = {}
+			for _, p in Players:GetPlayers() do
+				if p ~= me then for _, d in p:GetDescendants() do if d.Name == "Own" then table.insert(seen, d:GetFullName()) end end end
+			end
+			must(#seen == 0, `seen here: {table.concat(seen, ", ")}`)
+			return `mine reads {me.PlayerGui.Own:GetAttribute("Secret")}`
 		end)
 		sum()
 		return

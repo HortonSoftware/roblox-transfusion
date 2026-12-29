@@ -71,6 +71,11 @@ function Host.fit(host: any, row: any)
 	if fast or side.carried(side, row) then return end
 	row.moves = true
 	regroup(side, row)
+	-- Only an ask seats somebody. Roblox would seat whoever touches it.
+	for _, seat in row.kind.seats do
+		local on = Key.child_of(row, seat.k, string.match(row.kind.keys[seat.k].name, "^(.*):"), "Seat")
+		if on then on.CanTouch = false end
+	end
 	row.inst:SetAttribute("Touch", 0)
 	if part:FindFirstChild("Upright") then return end
 	local up, keep = Instance.new("Attachment"), Instance.new("AlignOrientation")

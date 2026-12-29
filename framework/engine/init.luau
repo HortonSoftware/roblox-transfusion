@@ -80,7 +80,7 @@ function Blood.start()
 		device:start()
 	end
 	if (workspace :: any).AuthorityMode ~= Enum.AuthorityMode.Server then
-		warn("Blood: Server Authority is off in this place, so no device runs ahead, and keys do not reach the server. Switch it on: Workspace.AuthorityMode = Server.")
+		if side.server then warn("Blood: Server Authority is off in this place, so no device runs ahead, and keys do not reach the server. Switch it on in Studio, once: click Workspace in the Explorer, and in Properties set AuthorityMode to Server.") end
 	end
 	script.ChildAdded:Connect(function(child) if child:IsA("Folder") then take_new(child) end end)
 	local hz = Settings.get("StepsASecond");
