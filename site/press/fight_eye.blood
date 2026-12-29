@@ -69,9 +69,15 @@ priv fn Fight.wants_eye(f: Fight, far: f32) -> Eye {
         .Drives => {
             // From the side as much as it takes for the mech not to stand before the kaiju: the closer they are, the more.
             let aside = if tall { 0.42 } else { std.f32.lerp(1.08, 0.7, std.f32.smoothstep(12.0, 40.0, far)) }
+            let beast = f.now.kaiju
+            // Around to where it lies when it has fallen.
+            if beast.temper == .Dead { aside += std.f32.min(0.24 * beast.since, 0.6) }
             let (sin, cos) = std.f32.sin_cos(aside)
             let (high, low): (f32, f32) = if f.now.foot.is_some() { (6.0, 4.6) } else { (9.5, 7.6) }
-            let at = m.add(Turn.spin(f.yaw).of(if tall { v3(sin, 0.0, cos).mul(f.back * 1.28).add(v3(0.0, high * 2.1, 0.0)) } else { v3(sin, 0.0, cos).mul(f.back).add(v3(0.0, high, 0.0)) }))
+            let away = f.back
+            // When it rears up one looks up at it.
+            if beast.temper == .Roaring || beast.stomped > -0.6 && beast.stomped < 0.0 { low += 3.4; away += 3.0 }
+            let at = m.add(Turn.spin(f.yaw).of(if tall { v3(sin, 0.0, cos).mul(away * 1.28).add(v3(0.0, high * 2.1, 0.0)) } else { v3(sin, 0.0, cos).mul(away).add(v3(0.0, high, 0.0)) }))
             let (dm, dk) = (v3(m.x - at.x, 0.0, m.z - at.z).unit(), v3(k.x - at.x, 0.0, k.z - at.z).unit())
             let look = v3(at.x, low, at.z).add(dm.mul(0.5).add(dk.mul(0.5)).unit().mul(26.0))
             Eye { at: inside(at), look, fov: if tall { 54.0 } else { 46.0 }, clear, dark, sun }
