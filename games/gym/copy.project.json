@@ -1,7 +1,18 @@
 {
   "name": "gym-with-its-builder",
   "servePlaceIds": [90020004544678],
-  "gate": { "world": "world" },
+  "gate": {
+    "world": "world",
+    "builds": {
+      "hall": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "mechspot": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "doorspot": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "shopspot": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "spawn": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "wallnorth": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "wallsouth": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] }
+    }
+  },
   "tree": {
     "$className": "DataModel",
     "Workspace": {

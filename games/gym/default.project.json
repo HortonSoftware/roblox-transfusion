@@ -1,7 +1,19 @@
 {
   "name": "gym",
   "servePlaceIds": [90020004544678],
-  "gate": { "world": "world", "land": { "build": "bun ../../blood.ts build gym" } },
+  "gate": {
+    "world": "world",
+    "land": { "build": "bun ../../blood.ts build gym" },
+    "builds": {
+      "hall": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "mechspot": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "doorspot": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "shopspot": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "spawn": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "wallnorth": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] },
+      "wallsouth": { "builder": "games/gym/builder/init.luau", "inputs": ["games/gym/builder/**"] }
+    }
+  },
   "tree": {
     "$className": "DataModel",
     "Workspace": {
