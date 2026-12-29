@@ -39,7 +39,8 @@ fn Stage.serve_saves<G: Place + Game>(mut s: Stage<G>) {
 /// Puts a player whose save is open into the place.
 fn Stage.enter<G: Place + Game>(mut s: Stage<G>, n: u64) {
     let (user, keys, spawn) = (s.devices[n].who.user_id(), player_keys<G>(), Vector3 {})
-    let starter = [k.zero.clone() for k in keys]
+    // What nobody says is as the struct says it, in Roblox too.
+    let starter: Vec<Val> = [.Unset for _ in keys]
     for one in s.nodes {
         if one.class == "SpawnLocation" { spawn = one.at }
         if one.class == "StarterPlayer" { for i in 0..keys.len() { if keys[i].saved > 0 { starter[i] = one.get(keys[i].name) } } }
@@ -53,7 +54,10 @@ fn Stage.enter<G: Place + Game>(mut s: Stage<G>, n: u64) {
     Place.load(mut s.server, row, true)
     Place.own(mut s.server, Who.none())
     s.devices[n].inside = s.vault.stands(s.server, user)
-    if s.devices[n].inside { s.past.put(row) } else { Place.lose(mut s.server, "Player", user) }
+    if !s.devices[n].inside { Place.lose(mut s.server, "Player", user); return }
+    let came: Vec<Rec> = []
+    Place.rows(s.server, .Player(user), mut came)
+    for r in came { s.past.put(r) }
 }
 /// The UserId of somebody; the same person keeps it on every server.
 fn Stage.user_named<G>(mut s: Stage<G>, name: str) -> u64 {

@@ -28,6 +28,7 @@ priv fn in_blood(g: Game, words: str, engine: str) -> sys.Call needs { sys.Here 
     let call: Vec<str> = [tools.blood(), "test", "--engine", engine.clone()]
     if words != "" { call.push("-k"); call.push(words.clone()) }
     call.push(g.at.clone())
+    if g.name == "framework" { call.push("framework/stage") }
     sys.Call { words: call, at: parts.workspace_of(g.w, g.name, g.cache)?, env: parts.env_for(g.cache)? }
 }
 /// What Blood said, without what it says about itself.

@@ -103,21 +103,25 @@ pub fn Stage.reads<G: Game>(s: Stage<G>, p: u64, label: str) -> str needs { std.
     if !(there.any { name => same_word(name, label) }) { std.test.fail_msg("no TextLabel `$label` under StarterGui; it has: ${listing(there)}") }
     ""
 }
-/// Clicks the button that has this name, or the one on the card that shows these words.
+/// Clicks the button with this name, `s.click(ada, "Skip")`. When every card of a list has one, `card` says which card it
+/// is by something that it shows: `s.click(ada, "More", "Music")`. A card with a single button needs only that word.
 /// The answer is what the button says when it is grey. Empty when it was pressed.
-pub fn Stage.click<G: Place + Game>(mut s: Stage<G>, p: u64, button: str) -> str needs { std.test.Asserts } {
+pub fn Stage.click<G: Place + Game>(mut s: Stage<G>, p: u64, button: str, card: str = "") -> str needs { std.test.Asserts } {
     let all = s.screens(p)
-    for x in all {
-        if !(x.name == button || x.text == button) { continue }
-        for b in all {
-            if b.ask == "" || b.screen != x.screen || b.card != x.card || (x.card == 0 && b.name != x.name) { continue }
-            let why = s.refuses(p, 0, b.ask)
-            if why == "" { s.devices[p].wish.new.push(b.ask.clone()) }
-            return why
-        }
+    for b in all {
+        let meant = if b.name == button { card == "" || shows(all, b, card) } else { card == "" && shows(all, b, button) }
+        if b.ask == "" || !meant { continue }
+        let why = s.refuses(p, 0, b.ask)
+        if why == "" { s.devices[p].wish.new.push(b.ask.clone()) }
+        return why
     }
-    std.test.fail_msg("no button `$button` on an open screen; they show: ${listing([x.text.clone() for x in all if x.text != ""])}")
+    let where = if card == "" { "an open screen" } else { "a card with `$card`" }
+    std.test.fail_msg("no button `$button` on $where; the screens show: ${listing([x.text.clone() for x in all if x.text != ""])}")
     ""
+}
+/// Whether the card with this button shows these words. A button that stands alone has only its own.
+priv fn shows(all: Vec<Seen>, b: Seen, words: str) -> bool {
+    all.any { x => x.screen == b.screen && x.card == b.card && x.text == words && (b.card > 0 || x.name == b.name) }
 }
 /// The shot of a film that this player's camera follows; empty when they look through their own eyes.
 pub fn Stage.sees<G: Place>(s: Stage<G>, p: u64) -> str {
