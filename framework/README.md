@@ -23,7 +23,8 @@ A game is a Roblox place and a few Blood files. How to write one: `GUIDE.md`. Fr
 
 A second game is a folder beside `games/gym` with a `package.blood` of its own. The names of a Blood workspace are one
 list, so two games with a `Door` each cannot be checked in one. The command therefore gives every game a workspace of its
-own in `.cache/games/`, with the framework and this one game in it; there is no `workspace.blood` at the top.
+own in `.cache/games/`, with the framework and this one game in it; there is no `workspace.blood` at the top. The tools that
+the game's `package.blood` names are in it too: folders in `lib/`, beside `games/`.
 
 ## In Roblox
 

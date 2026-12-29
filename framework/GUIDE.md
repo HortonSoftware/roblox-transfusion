@@ -43,9 +43,10 @@ The build looks at every `pub fn` behind the line `namespace ..`. `blood run -- 
 | `fn boost(by: Pilot, mut mech: Mech, step: Step) fails { No }` | **an ask**: something a player can want, called `Boost` (`go_home` is `GoHome`). A key, a prompt or a button in the place asks for it by that name |
 | `fn swing(mut door: Door, pilots: Things<Pilot>, step: Step)` | **a rule**: runs by itself in every step, once for each door. Do not call it |
 | `fn burn(mut body: Body, mut heat: Heat, step: Step)` | **a rule for parts**: runs once for everything that has a field of each of these types, whatever kind it is |
+| `fn listen(mut ears: Ears, body: Body, all: Every<Noise>, step: Step)` | the same rule, and it sees **every** `Noise` there is, whatever has it: `for one in all.rows { .. one.body.at .. one.part.reach .. }`. They are copies, as they were before the rule began |
 | `fn harbour(mut s: Story<World>, step: Step) fails { Later }` | **a scene** of the story |
 | `fn show(mut hud: Hud, me: Pilot, ..)` | **a screen** of one player, filled in from nothing in every step |
-| `fn one_seat(p: Pilot, mechs: Things<Mech>) -> Law` | **a law**: what must hold after every step of every test, for each pilot. `must(so, "what is wrong otherwise")`. It only looks |
+| `fn one_seat(p: Pilot, mechs: Things<Mech>) -> Law` | **a law**: what must hold after every step of every test, for each pilot. `must(so, "what is wrong otherwise")`. It only looks. With parts, `(ears: Ears, body: Body)`, for each thing that has them |
 | `fn grow(nest: Nest) -> Vec<Crawler>` | what a procedural model grows in Studio |
 | a plain `fn`, without `pub` | your own helper in this file |
 | `pub fn Kaiju.stun(mut k: Kaiju, seconds: f64, step: Step)` **above** the line `namespace` | a helper for every file: `k.stun(4.0, step)` |
@@ -101,7 +102,7 @@ A new file for a new feature is welcome: start it with `namespace` and a name of
 | You want | You write |
 |---|---|
 | a new kind of thing | a struct with `@derive(Thing)`, and its lines in the place |
-| something that several kinds have, like a heat or a life | a struct with `@derive(Cell)`, `Heat { lit: Moment, burnt: Moment }`, a field `heat: Heat` in each kind, and a rule for parts |
+| something that several kinds have, like a heat or a life | a struct with `@derive(Cell)`, `Heat { lit: Moment, burnt: Moment }`, a field `heat: Heat` in each kind, and a rule for parts. Two of them in one thing need `@Cell(under: true)` at the struct: then `left: Heat` stands at `LeftLit`, and `right: Heat` at `RightLit` |
 | a line on the screen | a field `shield: TextLabel` in `Hud`, `hud.shield.text = ..` in its `show`, and `Shield TextLabel` in the place. What you do not fill in is empty. Two things on one screen need two names, a label and a button too |
 | a screen that is only open sometimes | a field `@Screen(at: ":Enabled") open: bool`, as in `shop.blood`. While it is closed nobody can click or read what is on it: a test reads `""` |
 | a list on the screen | `Cards<Good>` and `shop.goods.card { mut c => .. }` for each row; the card is laid out once in the place |
@@ -109,6 +110,30 @@ A new file for a new feature is welcome: start it with `namespace` and a name of
 | something to buy | a name in `Item`, its title and its price. Card, rule and save follow. Ask with `by.kept.owns.has(.Power)` |
 | something else a player keeps | a field in `Kept` (`pilot.blood`) |
 | another name or another meaning for something saved | raise `saved:`, and mend old saves in `pilot.upgrade`. `games/gym/saves.lock` holds what players have in their saves; a test run refuses what would lose any of it, also what `upgrade` forgets |
+
+## Tools: something finished, for any game
+
+A tool is a folder in `lib` with a package of its own, and one plural word is the name of all of it: `lib/doors`, `namespace doors`. A game takes it with a word in its package.blood, `deps: [Dep { name: "place" }, Dep { name: "doors" }]`. From then on its things, asks, rules, scenes, screens and laws are there as if the game had them in a file of its own, and `list` names them.
+
+- In the place its things have their tag, `Gate Model #Door`, and its asks begin with its name: `Asks="DoorsOpen"`.
+- In your code its types have its name in front: `fn guard(mut doors: Things<doors.Door>, step: Step)`. A `Door` of your own can stand beside them, with another tag: `@Thing(tag: "Plank", many: "planks")`.
+- **A tool does not know what a player is in your game.** What it needs of one is a part, and you give your player a field for it: `keys: doors.Keys`, in `Kept` when it shall be saved. Its attributes stand under the name of the field, `KeysRing`. When a part is missing, the build says which line to write.
+
+To write one, put everything below `namespace doors`:
+
+    @derive(Thing) pub struct Door { body: Body, hinge: Hinge, leaf: Phase<Leaf>, lock: str, creak: Noise }
+    @derive(Cell) pub struct Keys { ring: str }
+
+    /// Open.
+    pub fn open(by: Body, keys: Keys, mut door: Door, step: Step) fails { No } {
+        if door.lock != "" && keys.ring != door.lock { fail because("You need the ${door.lock}") }
+        door.leaf.go(.Opening, step)
+    }
+
+- `by` is a part of whoever asks, and so is every other part in that head. In `fn show(mut panel: Panel, me: Choices)` it is a part of whoever looks.
+- A scene is written for any world: `pub fn knock<W>(mut s: Story<W>, step: Step) fails { Later }`. It plays where a place has `Knock Configuration #Scene`, and a scene of a game can call it: `doors.knock(mut s, step)?`.
+- Of a class of Roblox it writes down what it touches: `@derive(Cell) @Cell(class: "SpotLight") pub struct SpotLight { brightness: f64 }`. For a game the build does that.
+- Tools do not name each other. What two of them share, like `Noise`, stands in a third one without a `namespace`, with `@Cell(under: true)`, and the package.blood of both names it: `doors` makes noises, `ears` hears them, and the game's own drum is heard too.
 
 ## A scene
 
