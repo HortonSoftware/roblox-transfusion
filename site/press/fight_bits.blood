@@ -64,13 +64,19 @@ fn Fight.hits(mut f: Fight, heavy: bool) {
     let side = v3(-ahead.z, 0.0, ahead.x).mul(if left { -1.0 } else { 1.0 })
     let out = side.mul(0.4).sub(ahead.mul(0.5)).add(to_eye.mul(0.5)).add(v3(0.0, 0.6, 0.0))
     f.felt = 0.0
-    f.flash = (at.add(out.mul(2.0)), if heavy { 2.6 } else { 1.7 }, 0.0)
+    f.flashes(at.add(out.mul(2.0)), if heavy { 2.6 } else { 1.7 })
     f.push = ahead.mul(if heavy { 2.0 } else { 0.9 })
     f.shake = std.f32.max(f.shake, if heavy { 0.7 } else { 0.35 })
     if !f.now.calm { f.holds = if heavy { 0.09 } else { 0.055 } }
     f.sparks(at, if heavy { 64 } else { 26 }, out.mul(20.0), if heavy { 46.0 } else { 32.0 })
     f.splinters(at, if heavy { 22 } else { 9 }, out.mul(13.0).add(v3(0.0, 8.0, 0.0)), 14.0)
     f.dusts(at, if heavy { 9 } else { 5 }, out.mul(5.0), 6.0, if heavy { 2.2 } else { 1.5 })
+}
+/// The light of a blow. Some eyes cannot bear more than three in a second, so a fourth one is left out.
+priv fn Fight.flashes(mut f: Fight, at: V3, strong: f32) {
+    if f.time - f.shone[0] < 1.0 { return }
+    f.shone = [f.shone[1], f.shone[2], f.time]
+    f.flash = (at, strong, 0.0)
 }
 /// Where the hand is that strikes.
 priv fn Fight.knuckles(f: Fight) -> V3 {
@@ -125,7 +131,7 @@ fn Fight.quakes(mut f: Fight) {
     f.struck = at
     f.shake = 1.2
     if !f.now.calm { f.holds = 0.06 }
-    f.flash = (at.add(v3(0.0, 1.5, 0.0)), 3.0, 0.0)
+    f.flashes(at.add(v3(0.0, 1.5, 0.0)), 3.0)
     f.splinters(at, 26, v3(0.0, 22.0, 0.0), 15.0)
     f.sparks(at, 14, v3(0.0, 18.0, 0.0), 26.0)
     f.dusts(at, 12, v3(0.0, 4.0, 0.0), 12.0, 3.0)

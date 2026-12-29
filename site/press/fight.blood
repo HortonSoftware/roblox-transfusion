@@ -84,8 +84,9 @@ pub struct Fight {
     struck: V3
     /// The way of both nozzles in a boost, and of the fist in a blow.
     trails: [Vec<V3>; 3]
-    /// The light of a blow: where, how strong, and how old.
+    /// The light of a blow: where, how strong, and how old. And when the last three have been.
     flash: (V3, f32, f32)
+    shone: [f32; 3]
     /// The eye, which way it looks from behind the mech, how far behind it is, and how a blow has pushed and shaken it.
     eye: Eye
     yaw: f32 = 0.0
@@ -109,7 +110,7 @@ pub fn Fight.new() -> Fight {
         bends: ([], []), pilot: sitting()
         hall: [dimmed(b) for b in around], over: [dimmed(b) for b in over if !b.glow], lamps: [b for b in over if b.glow]
         pools: Vec.with_capacity(POOLS.len()), said: [], now: FightSeen {}, up: [false; 6], bits: Vec.with_capacity(MOST_BITS), fallen: []
-        quake: (V3 {}, 1000.0), struck: V3 {}, trails: [[], [], []], flash: (V3 {}, 0.0, 1000.0), eye: Eye { at: V3 {}, look: V3 {} }, push: V3 {}
+        quake: (V3 {}, 1000.0), struck: V3 {}, trails: [[], [], []], flash: (V3 {}, 0.0, 1000.0), shone: [-9.0; 3], eye: Eye { at: V3 {}, look: V3 {} }, push: V3 {}
     }
 }
 
@@ -181,7 +182,8 @@ priv fn Fight.shown(mut f: Fight, time: f32) -> FightSeen {
     FightSeen { mech, kaiju, lit: a.lit + more, ..b }
 }
 
-/// The game lets them walk through each other. Here the kaiju stops before the mech, and in a charge it pushes it aside.
+/// The game lets them walk through each other. Here the kaiju stops before the mech, and in a charge it pushes it aside. The last blow throws it
+/// back, and there it falls.
 priv fn Fight.apart(mut f: Fight, said: FightSeen, dt: f32, new: bool) -> FightSeen {
     let (m, k) = (v3_of(said.mech.at), v3_of(said.kaiju.at))
     let way = v3(m.x - k.x, 0.0, m.z - k.z)
@@ -191,7 +193,8 @@ priv fn Fight.apart(mut f: Fight, said: FightSeen, dt: f32, new: bool) -> FightS
     f.round += if new { off } else if far < 1.0 { 0.0 } else { std.f32.clamp(off, -most, most) }
     f.yields = near_to_it(f.yields, if said.kaiju.temper == .Charging { 0.85 } else { 0.15 }, 12.0, dt)
     let (sin, cos) = std.f32.sin_cos(f.round)
-    let by = v3(sin, 0.0, cos).mul(std.f32.max(far, APART)).sub(way)
+    let least = APART + if said.kaiju.temper == .Dead { 11.0 * std.f32.smoothstep(0.0, 1.5, said.kaiju.since) } else { 0.0 }
+    let by = v3(sin, 0.0, cos).mul(std.f32.max(far, least)).sub(way)
     let (m, k) = (m.add(by.mul(f.yields)), k.sub(by.mul(1.0 - f.yields)))
     let mech = shapes.ScoutSeen { at: shapes.at(m.x, m.y, m.z), ..said.mech }
     FightSeen { mech, kaiju: shapes.BeastSeen { at: shapes.at(k.x, k.y, k.z), ..said.kaiju }, ..said }
@@ -259,10 +262,9 @@ pub fn Fight.put(mut f: Fight, mut p: Print) {
     p.floor(f.pools, ACROSS, ALONG)
     f.put_ring(mut p)
     let (from, m, k) = (f.eye.at, f.followed(), v3_of(f.now.kaiju.at))
-    let hall: Vec<Block> = Vec.with_capacity(f.hall.len())
-    for b in f.hall { if !in_the_way(b, from, m, k) { hall.push(b) } }
+    let hall: Vec<Block> = Vec.with_capacity(f.hall.len() + f.over.len())
+    for all in [f.hall.view_of(), f.over.view_of()] { for b in all { if !in_the_way(b, from, m, k) { hall.push(b) } } }
     p.put(hall, Pose {}, false)
-    p.put(f.over, Pose {}, false)
     for l in f.lamps { if lamp_on(l.at.z, f.now.lit) > 0.5 { let one: [Block; 1] = [l]; p.put(one, Pose {}, false) } }
     f.beast.put(mut p)
     p.paint(true)
@@ -301,7 +303,9 @@ priv fn in_the_way(b: Block, from: V3, m: V3, k: V3) -> bool {
         let to = m.add(k.sub(m).mul(i.to_f32() / 3.0))
         let way = v3(to.x - from.x, 0.0, to.z - from.z)
         let t = std.f32.clamp(here.dot(way) / std.f32.max(way.dot(way), 1.0), 0.0, 0.9)
-        if here.sub(way.mul(t)).length() < 4.0 + 0.4 * std.f32.max(b.size.x, b.size.z) { return true }
+        // What hangs higher than the look at their heads hides nothing.
+        let hangs = b.at.y - b.size.y * 0.5 > std.f32.lerp(from.y, 20.0, t)
+        if !hangs && here.sub(way.mul(t)).length() < 4.0 + 0.4 * std.f32.max(b.size.x, b.size.z) { return true }
     }
     false
 }
@@ -317,18 +321,20 @@ priv fn Fight.put_truth(mut f: Fight, mut p: Print, mech: Stands, kaiju: Stands)
     f.beast.bend(stood(Stands { at: f.now.kaiju.at, faces: f.now.kaiju.faces }), f.bends.1)
 }
 
-/// How bright a lamp of the hall is that hangs over `z`: they go on one after the other, from the front to the back, each with a stutter.
+/// How bright a lamp of the hall is that hangs over `z`: they go on one after the other, from the front to the back.
 priv fn lamp_on(z: f32, lit: f32) -> f32 {
     let t = lit - 1.6 - (40.0 - z) * 0.013
-    if t < 0.0 { 0.0 } else if t > 0.05 && t < 0.13 { 0.1 } else { 1.0 }
+    std.f32.smoothstep(0.0, 0.1, t)
 }
 priv fn Fight.lights(mut f: Fight) {
     f.pools.clear()
-    // The roar goes through the lamps too.
-    let roars = f.now.kaiju.temper == .Roaring && f.now.kaiju.since > 0.35 && !f.now.calm
+    let roars = f.now.kaiju.temper == .Roaring && !f.now.calm
     for l in POOLS {
         let on = lamp_on(l.z, f.now.lit)
-        if on > 0.0 { f.pools.push(Pool { light: l.light * on * (if roars && std.f32.sin(f.time * 61.0 + l.x) > 0.3 { 0.35 } else { 1.0 }), ..l }) }
+        if on <= 0.0 { continue }
+        // The roar goes through the lamps too: each grows dim once, one after the other.
+        if roars { on *= 1.0 - 0.6 * std.f32.sin(std.f32.PI * std.f32.clamp((f.now.kaiju.since - 0.28 - std.f32.abs(l.x) * 0.001) / 0.6, 0.0, 1.0)) }
+        f.pools.push(Pool { light: l.light * on, ..l })
     }
     // The light of the mech itself: its blood, and its lamp.
     let at = v3_of(f.now.mech.at)

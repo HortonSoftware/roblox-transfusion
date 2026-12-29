@@ -8,9 +8,9 @@ priv const HALL_SUN: V3 = V3 { x: 0.66, y: 0.66, z: 0.36 }
 /// comes at the most. The mech is always on the left.
 @derive(Copy) priv struct Shot { beast: bool = false, round: f32, high: f32, fov: f32, back: f32 }
 priv const SHOTS: [Shot; 5] = [
-    Shot { round: 0.8, high: 7.0, fov: 42.0, back: 22.0 }, Shot { beast: true, round: 0.95, high: 4.0, fov: 44.0, back: 24.0 }
+    Shot { round: 0.8, high: 7.0, fov: 42.0, back: 22.0 }, Shot { beast: true, round: 1.05, high: 5.0, fov: 44.0, back: 37.0 }
     Shot { round: 1.3, high: 3.0, fov: 32.0, back: 30.0 }, Shot { round: 0.5, high: 5.5, fov: 50.0, back: 18.0 }
-    Shot { beast: true, round: 1.2, high: 17.0, fov: 42.0, back: 30.0 }
+    Shot { beast: true, round: 1.2, high: 17.0, fov: 42.0, back: 38.0 }
 ]
 priv const SHOT_LASTS: f32 = 5.5
 
@@ -28,19 +28,33 @@ fn Fight.follows(mut f: Fight, dt: f32, new: bool) {
     let off = turned_part(0.0, std.f32.atan2(-to.x, -to.z) - f.yaw, 1.0)
     // When both are very close it does not whirl around.
     f.yaw += if new { off } else { std.f32.clamp(off * 4.0, -4.6, 4.6) * std.f32.clamp((far - 5.0) / 8.0, 0.0, 1.0) * dt }
-    let boosts = f.now.mech.boosted < 0.3
-    let back = if f.now.foot.is_some() { 15.0f32 } else if boosts { 31.0 } else if f.now.kaiju.temper == .Dead { 30.0 } else { 23.5 }
-    f.back = if new { back } else { near_to_it(f.back, back, if boosts { 9.0 } else { 2.6 }, dt) }
-    let wants = f.wants_eye(far)
+    // Out of the way of what is fast.
+    let wild = f.now.mech.boosted < 0.3 || f.now.kaiju.temper == .Charging
+    let back = if f.now.foot.is_some() { 15.0f32 } else if wild || f.now.kaiju.temper == .Dead { 31.0 } else { 23.5 }
+    f.back = if new { back } else { near_to_it(f.back, back, if wild { 9.0 } else { 2.6 }, dt) }
+    let (wants, e) = (f.wants_eye(far), f.eye)
     // A film cuts from one shot to the next. Into its first one, and behind the mech, the eye flies, but not for somebody who wants no motion.
     let cuts = f.now.seat == .Film && f.sat >= SHOT_LASTS && std.f32.rem_euclid(f.sat, SHOT_LASTS) < dt || f.now.calm && f.sat == 0.0
-    f.eye = if new || cuts { wants } else {
-        let k = 1.0 - std.f32.exp(-(if f.now.seat == .Film { 1.6 } else { 5.0 } + 6.0 * std.f32.min(f.sat * 0.6, 1.0)) * dt)
-        let e = f.eye
-        let (at, look) = (e.at.add(wants.at.sub(e.at).mul(k)), e.look.add(wants.look.sub(e.look).mul(k)))
-        Eye { at, look, fov: e.fov + (wants.fov - e.fov) * k, ..wants }
-    }
-    f.eye.at = shoved(f.eye.at, f.now.kaiju)
+    let quick = if f.now.seat == .Film { 1.6 } else { 5.0 } + 6.0 * std.f32.min(f.sat * 0.6, 1.0)
+    let part = if new || cuts { 1.0 } else { 1.0 - std.f32.exp(-quick * dt) }
+    let at = shoved(e.at.add(wants.at.sub(e.at).mul(part)), f.now.kaiju)
+    // Nor does it stand in the mech.
+    let off = v3(at.x - m.x, 0.0, at.z - m.z)
+    if f.now.foot.is_none() && off.length() < 15.0 { at = at.add(off.unit().mul(15.0 - off.length())) }
+    // It looks at the two from where it is, not from where it wants to be.
+    let ahead = std.f32.hypot(wants.look.x - wants.at.x, wants.look.z - wants.at.z)
+    let look = if f.now.seat == .Waits { wants.look } else { between(at, m, k, f.sees(wants.fov), ahead, wants.look.y) }
+    // A head turns faster than somebody walks, when something runs by.
+    let turns = if f.now.kaiju.temper == .Charging { std.f32.max(part, 1.0 - std.f32.exp(-24.0 * dt)) } else { part }
+    f.eye = Eye { at, look: turned_to(e, at, look, turns), fov: std.f32.lerp(e.fov, wants.fov, part), ..wants }
+}
+/// What the eye looks at after a `part` of its turn to `look`, when it has come to `at`. It turns like a head: it does not look at its feet on
+/// the way.
+priv fn turned_to(from: Eye, at: V3, look: V3, part: f32) -> V3 {
+    let (a, b) = (from.look.sub(from.at), look.sub(at))
+    let far = std.f32.lerp(std.f32.hypot(a.x, a.z), std.f32.hypot(b.x, b.z), part)
+    let (sin, cos) = std.f32.sin_cos(turned_part(std.f32.atan2(-a.x, -a.z), std.f32.atan2(-b.x, -b.z), part))
+    v3(at.x - sin * far, std.f32.lerp(from.look.y, look.y, part), at.z - cos * far)
 }
 /// The beast does not run through the eye. It shoves it aside, and thunders by.
 priv fn shoved(at: V3, k: shapes.BeastSeen) -> V3 {
@@ -73,40 +87,50 @@ priv fn Fight.wants_eye(f: Fight, far: f32) -> Eye {
             // From the side as much as it takes for the mech not to stand before the kaiju: the closer they are, the more.
             let aside = if tall { 0.42 } else { std.f32.lerp(1.08, 0.7, std.f32.smoothstep(12.0, 40.0, far)) }
             let beast = f.now.kaiju
-            // Around to where it lies when it has fallen.
-            if beast.temper == .Dead { aside += std.f32.min(0.24 * beast.since, 0.6) }
-            let (sin, cos) = std.f32.sin_cos(aside)
             let (high, low): (f32, f32) = if f.now.foot.is_some() { (6.0, 4.6) } else { (9.5, 7.6) }
             let away = f.back
+            // Around and up when it has fallen, until there is floor between the two.
+            if beast.temper == .Dead {
+                let gone = std.f32.smoothstep(0.0, 2.4, beast.since)
+                aside += 0.45 * gone; high += 4.0 * gone; low -= 2.4 * gone
+            }
+            let (sin, cos) = std.f32.sin_cos(aside)
             // When it rears up one looks up at it.
             if beast.temper == .Roaring || beast.stomped > -0.6 && beast.stomped < 0.0 { low += 3.4; away += 3.0 }
             if tall { away *= 1.28; high *= 2.1 }
-            let at = m.add(Turn.spin(f.yaw).of(v3(sin * away, high, cos * away)))
-            Eye { at: inside(at), look: between(at, m, k, 26.0, low), fov: if tall { 54.0 } else { 46.0 }, clear, dark, sun }
+            let (at, fov) = (m.add(Turn.spin(f.yaw).of(v3(sin * away, high, cos * away))), if tall { 54.0f32 } else { 46.0 })
+            Eye { at: inside(at), look: between(at, m, k, f.sees(fov), 26.0, low), fov, clear, dark, sun }
         }
         .Film => {
             // In a narrow picture whoever stands behind the kaiju sees nothing but the kaiju.
             let s = SHOTS[(f.sat / SHOT_LASTS).to_u64() % SHOTS.len()]
             let (beast, fov) = (s.beast && !tall, if tall { 54.0 } else { s.fov })
             let (sin, cos) = std.f32.sin_cos((s.round + 0.09 * std.f32.rem_euclid(f.sat, SHOT_LASTS)) * (if tall { 0.36 } else { 1.0 }))
-            // As close as both of them fit into the picture beside each other.
-            let sees = 2.0 * std.f32.atan2(std.f32.tan(fov * std.f32.PI / 360.0) * f.now.wide, 1.0)
+            // As close as both of them fit into the picture beside each other. The kaiju is the wider one.
+            let sees = f.sees(fov)
+            let (near, other): (f32, f32) = if beast { (13.0, 7.0) } else { (7.0, 11.0) }
             let back = s.back
             while back < 90.0 {
                 let to = back + far * cos
-                if std.f32.atan2(far * sin, to) + 8.0 / back + 9.0 / std.f32.max(to, 9.0) < sees { break }
+                if std.f32.atan2(far * sin, to) + near / back + other / std.f32.max(to, 9.0) < sees { break }
                 back += 2.0
             }
             let way = Turn.spin(f.yaw).of(v3(sin * back, if tall { s.high * 1.6 } else { s.high }, if beast { -cos * back } else { cos * back }))
             let at = (if beast { k } else { m }).add(way)
-            Eye { at: inside(at), look: between(at, m, k, back, 6.8), fov, clear, dark, sun }
+            Eye { at: inside(at), look: between(at, m, k, sees, back, 6.8), fov, clear, dark, sun }
         }
     }
 }
-/// In the middle between both as one sees them from `at`, so many studs away and so high.
-priv fn between(at: V3, m: V3, k: V3, away: f32, high: f32) -> V3 {
-    let (a, b) = (v3(m.x - at.x, 0.0, m.z - at.z).unit(), v3(k.x - at.x, 0.0, k.z - at.z).unit())
-    v3(at.x, high, at.z).add(a.add(b).unit().mul(away))
+/// How much of the hall is in the picture from its left to its right, as an angle.
+priv fn Fight.sees(f: Fight, fov: f32) -> f32 { 2.0 * std.f32.atan2(std.f32.tan(fov * std.f32.PI / 360.0) * f.now.wide, 1.0) }
+/// Where one looks from `at`, so many studs away and so high: at the middle between the two, or, when one `sees` too little for both, so
+/// that the kaiju is still in the picture.
+priv fn between(at: V3, m: V3, k: V3, sees: f32, away: f32, high: f32) -> V3 {
+    let (mech, kaiju) = (std.f32.atan2(at.x - m.x, at.z - m.z), std.f32.atan2(at.x - k.x, at.z - k.z))
+    let off = turned_part(0.0, mech - kaiju, 1.0)
+    let most = std.f32.min(sees * 0.34, std.f32.PI - std.f32.abs(off))
+    let (sin, cos) = std.f32.sin_cos(kaiju + std.f32.clamp(off * 0.5, -most, most))
+    v3(at.x - sin * away, high, at.z - cos * away)
 }
 /// Within the walls; on the right that is the one with the door. Before one it goes up instead, as far as the roof lets it, which is low at
 /// both sides.
