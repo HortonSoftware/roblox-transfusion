@@ -119,18 +119,16 @@ priv fn sees_the_server(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop 
     p.key("g")?
     p.until("${told("#gym .server")}.includes('show the server')")?
 }
-/// A fight to its end, with nothing but the button that punches, and another one after it.
+/// A fight to its end, one way or the other, with nothing but the button that punches; and another one after it.
 priv fn fights(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     let kaiju = "parseInt(${told("#gym .state strong:last-of-type")})"
     p.watch()?
-    p.down("w")?
     let left = 90u32
     while left > 0 && !p.eval<bool>(has("#gym", "over"))? {
         for _ in 0u32..4 { p.key("r")?; eyes.rest(220) }
         if left == 86 { p.picture("fight")? }
         left -= 1
     }
-    p.up("w")?
     costs(mut p, "a fight")?
     p.until(has("#gym", "over"), 1000)?
     eyes.say("the end: ${p.eval<str>(LINE)?} ${p.eval<f64>(kaiju)?}")

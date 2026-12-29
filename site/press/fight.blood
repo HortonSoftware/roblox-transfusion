@@ -110,7 +110,8 @@ pub fn Fight.new() -> Fight {
         bends: ([], []), pilot: sitting()
         hall: [dimmed(b) for b in around], over: [dimmed(b) for b in over if !b.glow], lamps: [b for b in over if b.glow]
         pools: Vec.with_capacity(POOLS.len()), said: [], now: FightSeen {}, up: [false; 6], bits: Vec.with_capacity(MOST_BITS), fallen: []
-        quake: (V3 {}, 1000.0), struck: V3 {}, trails: [[], [], []], flash: (V3 {}, 0.0, 1000.0), shone: [-9.0; 3], eye: Eye { at: V3 {}, look: V3 {} }, push: V3 {}
+        quake: (V3 {}, 1000.0), struck: V3 {}, trails: [[], [], []], flash: (V3 {}, 0.0, 1000.0), shone: [-9.0; 3]
+        eye: Eye { at: V3 {}, look: V3 {} }, push: V3 {}
     }
 }
 
@@ -190,6 +191,8 @@ priv fn Fight.shown(mut f: Fight, time: f32) -> FightSeen {
 /// back, and there it falls.
 priv fn Fight.apart(mut f: Fight, said: FightSeen, dt: f32, new: bool) -> FightSeen {
     let (m, k) = (v3_of(said.mech.at), v3_of(said.kaiju.at))
+    // The game has no walls at its sides, but the hall has.
+    k.x = std.f32.clamp(k.x, -136.0, 84.0)
     let way = v3(m.x - k.x, 0.0, m.z - k.z)
     let far = way.length()
     let off = turned_part(0.0, std.f32.atan2(way.x, way.z) - f.round, 1.0)

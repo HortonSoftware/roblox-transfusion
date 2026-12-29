@@ -55,6 +55,8 @@ pub fn gym_new(_init: str) -> GymState {
 /// The gym, with the visitor beside the mech.
 priv fn gym_open() -> arena.Arena {
     let a = arena.open(.Gym, 1, 11)
+    // The gym puts a mech back when nobody has been near its spot for a while. The fight goes through the whole hall.
+    let _ = a.type_in("Workspace.MechSpot", "Reach", .Num(400.0))
     for _ in 0u32..30 { a.step() }
     a.go(0, 4.0, -13.0)
     // It is a way from where the game lets them in.

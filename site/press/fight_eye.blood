@@ -36,7 +36,9 @@ fn Fight.follows(mut f: Fight, dt: f32, new: bool) {
     // A film cuts from one shot to the next. Into its first one, and behind the mech, the eye flies, but not for somebody who wants no motion.
     let cuts = f.now.seat == .Film && f.sat >= SHOT_LASTS && std.f32.rem_euclid(f.sat, SHOT_LASTS) < dt || f.now.calm && f.sat == 0.0
     let quick = if f.now.seat == .Film { 1.6 } else { 5.0 } + 6.0 * std.f32.min(f.sat * 0.6, 1.0)
-    let part = if new || cuts { 1.0 } else { 1.0 - std.f32.exp(-quick * dt) }
+    // Once it has come to the mech that waits, it is always right behind it.
+    let there = f.now.seat == .Waits && f.sat > 2.0
+    let part = if new || cuts || there { 1.0 } else { 1.0 - std.f32.exp(-quick * dt) }
     let at = shoved(e.at.add(wants.at.sub(e.at).mul(part)), f.now.kaiju)
     // Nor does it stand in the mech, unless it is over it, and none of this drives it through a wall.
     let off = v3(at.x - m.x, 0.0, at.z - m.z)
@@ -58,6 +60,13 @@ priv fn turned_to(from: Eye, at: V3, look: V3, part: f32) -> V3 {
     let far = std.f32.lerp(std.f32.hypot(a.x, a.z), std.f32.hypot(b.x, b.z), part)
     let (sin, cos) = std.f32.sin_cos(turned_part(std.f32.atan2(-a.x, -a.z), std.f32.atan2(-b.x, -b.z), part))
     v3(at.x - sin * far, std.f32.lerp(from.look.y, look.y, part), at.z - cos * far)
+}
+/// Turns the eye at `at`, which looks at `look`, as far as something has gone that was at `from` and is at `to`.
+priv fn turned_along(at: V3, look: V3, from: V3, to: V3) -> V3 {
+    let (a, b, l) = (from.sub(at), to.sub(at), look.sub(at))
+    let (near, now, far) = (std.f32.hypot(a.x, a.z), std.f32.hypot(b.x, b.z), std.f32.hypot(l.x, l.z))
+    let way = std.f32.atan2(l.x, -l.z) + std.f32.atan2(b.x, -b.z) - std.f32.atan2(a.x, -a.z)
+    at.add(v3(std.f32.sin(way) * far, l.y + (b.y / now - a.y / near) * far, -std.f32.cos(way) * far))
 }
 /// The beast does not run through the eye. It shoves it aside, and thunders by; to its other side where a wall is.
 priv fn shoved(at: V3, k: shapes.BeastSeen) -> V3 {
@@ -82,12 +91,17 @@ priv fn Fight.wants_eye(f: Fight, far: f32) -> Eye {
     let sun = Option.Some(HALL_SUN)
     match f.now.seat {
         .Waits => {
-            if tall { return Eye { at: m.add(v3(8.5, 23.0, 29.0)), look: m.add(v3(0.6, 6.4, -8.0)), fov: 46.0, clear, dark, sun } }
-            // It turns until the cap of the column is where the line comes down.
+            // The mech sways, and the eye with it, so that the cap of the column stands still in the picture: there the line comes down.
+            let cap = m.add(v3(0.0, 14.2, 3.3))
+            if tall {
+                let at = m.add(v3(8.5, 23.0, 29.0))
+                return Eye { at, look: turned_along(at, m.add(v3(0.6, 6.4, -8.0)), cap, f.cap()), fov: 46.0, clear, dark, sun }
+            }
             let (at, fov) = (m.add(v3(13.0, 11.0, 18.5)), 42.0f32)
             let half = std.f32.tan(fov * std.f32.PI / 360.0) * f.now.wide
-            let way = std.f32.atan2(m.x - at.x, at.z - (m.z + 3.3)) + std.f32.atan2((0.5 - f.now.inlet) * 2.0 * half, 1.0)
-            Eye { at, look: at.add(v3(std.f32.sin(way) * 33.0, -3.0, -std.f32.cos(way) * 33.0)), fov, clear, dark, sun }
+            let way = std.f32.atan2(cap.x - at.x, at.z - cap.z) + std.f32.atan2((0.5 - f.now.inlet) * 2.0 * half, 1.0)
+            let look = at.add(v3(std.f32.sin(way) * 33.0, -3.0, -std.f32.cos(way) * 33.0))
+            Eye { at, look: turned_along(at, look, cap, f.cap()), fov, clear, dark, sun }
         }
         .Drives => {
             // From the side as much as it takes for the mech not to stand before the kaiju: the closer they are, the more.
