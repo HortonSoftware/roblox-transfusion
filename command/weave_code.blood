@@ -1,0 +1,258 @@
+/// Writes `build.blood`: the lists of all asks and all things, a function around every function of the game that hands it what its head asks for,
+/// and the `impl Game` by which the framework calls them.
+namespace weave
+
+/// The things of a kind in the world: `w.mechs`, or `w.mission`, which is the only one.
+fn Kinds.field(k: Kinds, kind: str) -> str { if k.lone(kind) { snake(kind) } else { k.many(kind) } }
+/// The same as a parameter: `all_mechs`, `the_mission`.
+fn Kinds.handed(k: Kinds, kind: str) -> str { if k.lone(kind) { "the_${snake(kind)}" } else { "all_${k.many(kind)}" } }
+
+fn write_code(g: Game, c: Classes, mut wrong: Vec<str>) -> str {
+    let k = g.kinds
+    let out = write_asks_and_world(g)
+    for u in used_classes(g.pages, k, c) { out.push(write_class(u, c, mut wrong)) }
+    out.push("\nnamespace world\n")
+    for f in g.of(.Ask) { out.push(write_ask(f, k)) }
+    for f in g.of(.Scene) { out.push(write_scene(f)) }
+    for f in g.of(.Rule) { out.push(write_rule(f, k)) }
+    for f in g.of(.Law) { out.push(write_law(f, k)) }
+    for f in g.of(.Screen) { out.push(write_screen(f, k)) }
+    out.push(write_game(g))
+    out
+}
+
+fn write_asks_and_world(g: Game) -> str {
+    let k = g.kinds
+    let asks: Vec<str> = []
+    for f in g.of(.Ask) {
+        let list = if list_with(f, k) is .Some(names) { "($names)" } else { "" }
+        asks.push("    /// ${f.doc}\n    ${verb(f, g.of(.Ask))}$list")
+    }
+    for c in g.story.choices { asks.push("    /// ${c.said}\n    ${c.list}(${c.list})") }
+    if g.story.films { asks.push("    /// Enough of the film; it is over when all who look on say so.\n    Skip") }
+    let things: Vec<str> = []
+    for kind in k.all {
+        let field = k.field(kind)
+        things.push(if k.lone(kind) { "    $field: $kind\n    ${field}_at: Placed" } else { "    $field: Things<$kind>" })
+    }
+    """
+    // Written by the build from the heads of the functions. Do not edit.
+
+    /// Everything a player can ask for. A key, a prompt or a button in the place asks by this name.
+    @derive(Copy, Word)
+    pub enum Ask {
+    ${std.text.join(asks, "\n")}
+    }
+
+    /// Everything there is.
+    @derive(Place)
+    pub struct World {
+    ${std.text.join(things, "\n")}
+    }
+
+    """
+}
+
+/// What a function around `f` takes of the world.
+fn heads(f: Func, k: Kinds) -> Vec<str> {
+    [("${if n.changes { "mut " } else { "" }}${k.handed(n.kind)}: ${if k.lone(n.kind) { n.kind.clone() } else { "Things<${n.kind}>" }}") for n in needs_of(f, k)]
+}
+/// The call of `f` with all that its head asks for: `mech.boost(by, mut it, step)`.
+fn call(f: Func, k: Kinds) -> str { "${f.full()}(${std.text.join([given(f, i, k) for i in 0..f.params.len()], ", ")})" }
+fn given(f: Func, i: u64, k: Kinds) -> str {
+    let p = f.params[i].clone()
+    if p.ty == "Step" { return "step" }
+    let what = if f.about == .Some(i) { "it" }
+        else if table(p.ty) is .Some(kind) { if stills_of(f).contains(kind) { "still_${k.many(kind)}" } else { k.handed(kind) } }
+        else if k.lone(p.ty) { k.handed(p.ty) }
+        else if k.is(p.ty, "Word") { "with" }
+        else { p.name.clone() }
+    if p.changes { "mut $what" } else { what }
+}
+/// Pictures of all others, taken before the function begins.
+fn pictures(f: Func, k: Kinds) -> str { std.text.join(["    let still_${k.many(s)} = ${k.handed(s)}.again()\n" for s in stills_of(f)], "") }
+
+fn write_ask(f: Func, k: Kinds) -> str {
+    let takes = heads(f, k)
+    if list_with(f, k) is .Some(names) { takes.push("with: $names") }
+    let does = "${call(f, k)}${if f.fails.is_empty() { "" } else { "?" }}"
+    if f.one() is .Some(one) { does = "${k.handed(one)}.about(hand) { mut it => $does }?" }
+    let players = k.handed(k.player)
+    let body = if f.params[0].changes { "    $players.row(hand.who) { mut by => $does }?" } else {
+        "    let .Some(by) = $players.of(hand.who) else { fail because(\"Not now\") }\n    $does"
+    }
+    """
+
+    fn ask_${f.ns}_${f.name}(${std.text.join(takes, ", ")}, hand: Hand, step: Step) fails { No } {
+    ${pictures(f, k)}$body
+    }
+
+    """
+}
+fn write_scene(f: Func) -> str {
+    """
+
+    fn run_${f.ns}_${f.name}(mut w: World, step: Step) {
+        for row in w.scenes.named("${pascal(f.name)}") {
+            let it = w.scenes.lend(row)
+            play_scene(mut w, mut it, step.now) { mut s => try ${f.full()}(mut s${if f.params.len() > 1 { ", step" } else { "" }}) }
+            w.scenes.back(row, it)
+        }
+    }
+
+    """
+}
+fn write_rule(f: Func, k: Kinds) -> str {
+    let takes = heads(f, k)
+    takes.push("step: Step")
+    let body = if f.one() is .Some(one) { "    ${k.handed(one)}.run_each { mut it => ${call(f, k)} }" } else { "    ${call(f, k)}" }
+    if !f.having.is_empty() { body = std.text.join(["    ${k.handed(h)}.run_each { mut it => ${call_with_parts(f, h, k)} }" for h in f.having], "\n") }
+    """
+
+    fn run_${f.ns}_${f.name}(${std.text.join(takes, ", ")}) {
+    ${pictures(f, k)}$body
+    }
+
+    """
+}
+/// A rule for parts gets those of one thing: `fire.burn(mut it.body, mut it.heat, step)`.
+fn call_with_parts(f: Func, kind: str, k: Kinds) -> str {
+    let all: Vec<str> = []
+    for i in 0..f.params.len() {
+        let p = f.params[i].clone()
+        if !k.is_part(p.ty) { all.push(given(f, i, k)) } else {
+            all.push("${if p.changes { "mut " } else { "" }}it.${k.fields(kind, p.ty).get_cloned(0) ?? ""}")
+        }
+    }
+    "${f.full()}(${std.text.join(all, ", ")})"
+}
+fn write_law(f: Func, k: Kinds) -> str {
+    let takes = heads(f, k)
+    takes.push("${if f.takes_step() { "step" } else { "_" }}: Step")
+    let asks = "if ${call(f, k)} is .Broken(why) { out.push(\"${f.full()}: $$why\") }"
+    let body = if f.one() is .Some(one) { "for it in ${k.handed(one)}.all() { $asks }" } else { asks }
+    """
+
+    fn law_${f.ns}_${f.name}(${std.text.join(takes, ", ")}, mut out: Vec<str>) {
+        $body
+    }
+
+    """
+}
+fn write_screen(f: Func, k: Kinds) -> str {
+    let all: Vec<str> = ["mut it"]
+    for p in f.params.view_of()[1..f.params.len()] {
+        all.push(if p.ty == k.player { "row" } else if p.ty == "Step" { "step" } else { "w.${k.field(p.kind())}" })
+    }
+    """
+
+    fn show_${f.ns}(w: World, me: Who, step: Step) -> Rec {
+        let it = new_screen<${f.params[0].ty}>()
+        if w.${k.field(k.player)}.of(me) is .Some(row) { ${f.full()}(${std.text.join(all, ", ")}) }
+        said_by(it)
+    }
+
+    """
+}
+
+/// `if ask == "Boost" { .. }`. An ask with a list, `Buy(Item)`, is one ask for each name in it: `BuyPower`, `BuyCoolant`.
+fn when_asked(name: str, list: Option<str>, does: str) -> str {
+    if list is .Some(names) { "        for with in all_of<$names>() { if ask == name_of(Ask.$name(with)) { $does } }" } else { "        if ask == \"$name\" { $does }" }
+}
+/// Calls the function around `f` on the world. The only one of a kind is a value of its own there: `f` changes a copy, and it is kept where this
+/// side simulates it.
+fn on_world(f: Func, k: Kinds, what: str, more: str) -> str {
+    let (before, args, after) = ("", "", "")
+    for n in needs_of(f, k) {
+        let (field, local) = (k.field(n.kind), k.handed(n.kind))
+        let copied = n.changes && k.lone(n.kind)
+        if copied {
+            before.push("let $local = w.$field.clone(); ")
+            after.push("; if w.${field}_at.is_mine() { w.$field = $local }")
+        }
+        args.push("${if n.changes { "mut " } else { "" }}${if copied { local } else { "w.$field" }}, ")
+    }
+    "$before${what}_${f.ns}_${f.name}($args$more)$after"
+}
+/// The words of the refusal, "" when it would be done: the ask happens to copies.
+fn on_copies(f: Func, k: Kinds, more: str) -> str {
+    let (copies, args) = ("", "")
+    for n in needs_of(f, k) {
+        let (field, local) = (k.field(n.kind), k.handed(n.kind))
+        if n.changes { copies.push("let $local = w.$field.${if k.lone(n.kind) { "clone" } else { "again" }}(); ") }
+        args.push(if n.changes { "mut $local, " } else { "w.$field, " })
+    }
+    "${copies}return refusal(try ask_${f.ns}_${f.name}($args$more))"
+}
+
+fn write_game(g: Game) -> str {
+    let k = g.kinds
+    let (runs, asks, whys, abouts): (Vec<str>, Vec<str>, Vec<str>, Vec<str>) = ([], [], [], [])
+    for i in 0..g.order.now.len() {
+        let .Some(f) = func_called(g.fns, g.order.now[i]) else { continue }
+        let does = if f.role is .Some(.Scene) { "run_${f.ns}_${f.name}(mut w, step)" } else { on_world(f, k, "run", "step") }
+        runs.push("            $i => ${if does.contains("; ") { "{ $does }" } else { does }}\n")
+    }
+    for f in g.of(.Ask) {
+        let (name, list) = (verb(f, g.of(.Ask)), list_with(f, k))
+        let more = if list.is_some() { "with, hand, step" } else { "hand, step" }
+        asks.push(when_asked(name, list, on_world(f, k, "let _ = try ask", more)))
+        whys.push(when_asked(name, list, on_copies(f, k, more)))
+        if f.one() is .Some(one) { abouts.push(when_asked(name, list, "return \"${if k.find(one) is .Some(t) { t.tag.clone() } else { one.clone() }}\"")) }
+    }
+    // what a film and a question of a scene let a player ask
+    for c in g.story.choices {
+        asks.push(when_asked(c.list, .Some(c.list.clone()), "let _ = try w.scenes.answer(hand.who, with)"))
+        whys.push(when_asked(c.list, .Some(c.list.clone()), "let scenes = w.scenes.again(); return refusal(try scenes.answer(hand.who, with))"))
+    }
+    if g.story.films {
+        asks.push(when_asked("Skip", .None, "let _ = try w.scenes.skip(hand.who)"))
+        whys.push(when_asked("Skip", .None, "let scenes = w.scenes.again(); return refusal(try scenes.skip(hand.who))"))
+    }
+    let screens = g.of(.Screen)
+    let shows = ["            $i => out.push(show_${screens[i].ns}(w, me, step))\n" for i in 0..screens.len()]
+    let laws = ["        ${on_world(f, k, "law", "step, mut out")}\n" for f in g.of(.Law)]
+    let upgrades = ["${f.ns}.upgrade(from, mut old)" for f in g.of(.Upgrade)]
+    let grows: Vec<str> = []
+    for f in g.of(.Grow) {
+        let kind = f.params[0].ty.clone()
+        let tag = if k.find(kind) is .Some(t) { t.tag.clone() } else { kind.clone() }
+        grows.push("if model.tag == \"$tag\" { grown(${f.ns}.grow(thing_of<$kind>(model)), mut out) }")
+    }
+    """
+
+    impl Game for World {
+        fn rules() -> Vec<str> { [${std.text.join(["\"$n\", " for n in g.order.now], "")}"the exhibits"] }
+        fn run(mut w: Self, rule: u32, step: Step) {
+            match rule {
+    ${std.text.join(runs, "")}            _ => for spot in w.exhibits.left_alone(step) { Place.home_in(mut w, spot) }
+            }
+        }
+        fn ask(mut w: Self, hand: Hand, ask: str, step: Step) {
+    ${std.text.join(asks, "\n")}
+        }
+        fn broken(w: Self, step: Step) -> Vec<str> {
+            let out: Vec<str> = []
+    ${std.text.join(laws, "")}        out
+        }
+        fn why(w: Self, hand: Hand, ask: str, step: Step) -> str {
+    ${std.text.join(whys, "\n")}
+            ""
+        }
+        fn screen(w: Self, which: u32, me: Who, step: Step, mut out: Vec<Rec>) {
+            match which {
+    ${std.text.join(shows, "")}            _ => {}
+            }
+        }
+        fn screen_kinds() -> Vec<Kind> { [${std.text.join(["screen_kind<${f.params[0].ty}>()" for f in screens], ", ")}] }
+        fn asks() -> Vec<str> { [name_of(a) for a in all_of<Ask>()] }
+        fn about(ask: str) -> str {
+    ${std.text.join(abouts, "\n")}
+            ""
+        }
+        fn upgrade(from: u32, mut old: Saved) { ${std.text.join(upgrades, "; ")} }
+        fn grow(model: Rec, mut out: Vec<Rec>) { ${std.text.join(grows, "; ")} }
+    }
+
+    """
+}

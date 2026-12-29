@@ -1,0 +1,50 @@
+/// The order in which the rules and scenes run in a step is a file in git, `order.txt`: new ones go to its end, nothing else moves.
+namespace weave
+
+/// What the file says, and what follows for the functions that there are now.
+struct Order { before: Vec<str>, now: Vec<str> }
+const ORDER_HEAD: str = "# The rules in the order in which they run in a step, after what the players ask. Move a line to change it."
+
+fn order_of(text: str, fns: Vec<Func>) -> Order {
+    let before: Vec<str> = [l.trim() for l in text.split("\n") if !l.trim().is_empty() && !l.trim().starts_with("#")]
+    let names = [f.full() for f in those(fns, .Rule)]
+    names.append_move([f.full() for f in those(fns, .Scene)])
+    let now: Vec<str> = []
+    for n in before { if names.contains(n) && !now.contains(n) { now.push(n.clone()) } }
+    for n in names { if !now.contains(n) { now.push(n.clone()) } }
+    Order { before, now }
+}
+/// For every rule that is new: which others touch the same things, so that it matters where its line stands.
+fn hints(order: Order, fns: Vec<Func>, k: Kinds) -> Vec<str> {
+    let out: Vec<str> = []
+    if order.before.is_empty() { return out }
+    for i in 0..order.now.len() {
+        let .Some(f) = rule_called(fns, order.now[i]) else { continue }
+        if order.before.contains(order.now[i]) { continue }
+        let ahead: Vec<str> = []
+        let behind: Vec<str> = []
+        for j in 0..order.now.len() {
+            let .Some(other) = rule_called(fns, order.now[j]) else { continue }
+            let both = shared(needs_of(f, k), needs_of(other, k), k)
+            if i == j || both.is_empty() { continue }
+            let said = "`${other.full()}` (${std.text.join(both, ", ")})"
+            if j < i { ahead.push(said) } else { behind.push(said) }
+        }
+        let runs: Vec<str> = []
+        if !ahead.is_empty() { runs.push("after ${std.text.join(ahead, ", ")}") }
+        if !behind.is_empty() { runs.push("before ${std.text.join(behind, ", ")}") }
+        if runs.is_empty() { continue }
+        out.push("new: `${f.full()}` runs ${std.text.join(runs, " and ")}; they touch the same things. Move its line in order.txt if that is wrong")
+    }
+    out
+}
+fn func_called(fns: Vec<Func>, full: str) -> Option<view Func> from { fns } {
+    for f in fns { if f.full() == full { return .Some(f) } }
+    .None
+}
+fn rule_called(fns: Vec<Func>, full: str) -> Option<view Func> from { fns } {
+    let .Some(f) = func_called(fns, full) else { return .None }
+    if f.role is .Some(.Rule) { .Some(f) } else { .None }
+}
+/// What both take and one of them changes.
+fn shared(a: Vec<Need>, b: Vec<Need>, k: Kinds) -> Vec<str> { [k.many(x.kind) for x in a if b.any({ y => x.kind == y.kind && (x.changes || y.changes) })] }

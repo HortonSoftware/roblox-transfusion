@@ -1,0 +1,176 @@
+/// The heads of a game's types and functions, read from its files.
+namespace weave
+
+/// A file of the game. `ns` is what stands behind `namespace`, "" when it has no such line; the line begins at `ns_at`.
+struct Page { name: str, text: str, ns: str, ns_at: u64 }
+/// `i` as a person looks it up: `mech.blood:12`.
+fn Page.place(p: Page, i: u64) -> str { "${p.name}:${line_at(p.text, i)}" }
+
+/// All Blood in the folder of a game.
+fn pages_of(game: str) -> Vec<Page> needs { std.sys.Fs } fails { sys.Stop } {
+    let out: Vec<Page> = []
+    for name in sys.names(game) { if name.ends_with(".blood") { out.push(page(name, sys.read("$game/$name")?)) } }
+    out
+}
+/// The game itself, and not its tests or what the build writes.
+fn Page.is_game(p: Page) -> bool { !p.name.ends_with("_tests.blood") && p.name != "package.blood" && p.name != "build.blood" }
+fn page(name: str, move text: str) -> Page {
+    for l in lines_of(text) {
+        if !l.text.starts_with("namespace ") { continue }
+        let ns = word_at(l.text, 10)
+        if !ns.is_empty() && l.text.len() == 10 + ns.len() { return Page { name: name.clone(), text, ns, ns_at: l.at } }
+    }
+    Page { name: name.clone(), text, ns: "", ns_at: 0 }
+}
+
+/// A struct, or an enum, which is a list of names.
+struct Type {
+    file: str
+    line: u64
+    name: str
+    marks: str           // the lines above it that begin with `///` or `@`, and what stands in front of its `pub`
+    derives: Vec<str>
+    tag: str             // what an instance in the place says that is one: the name, or `@Thing(tag: "Player")`
+    one: bool            // `@Thing(one: true)`: a place has only one
+    body: str            // with its brackets
+    fields: Vec<Field>
+}
+fn types_in(p: Page) -> Vec<Type> {
+    let out: Vec<Type> = []
+    let lines = lines_of(p.text)
+    for n in 0..lines.len() {
+        let .Some(head) = type_head(lines[n].text) else { continue }
+        let first = n
+        while first > 0 && is_mark(lines[first - 1].text) { first -= 1 }
+        let marks: str = p.text[lines[first].at..lines[n].at + head.at].clone()
+        let thing = std.text.join(attribute(marks, "Thing"), "\n")
+        let derives = attribute(marks, "derive")
+        let open = lines[n].at + head.open
+        let body: str = p.text[open..std.num.min(closes(p.text, open) + 1, p.text.len())].clone()
+        out.push(Type {
+            file: p.name.clone()
+            line: n + 1
+            name: head.name.clone()
+            derives: if derives.is_empty() { [] } else { split(derives[0]) }
+            tag: named(thing, "tag") ?? head.name.clone()
+            one: thing.contains("one: true")
+            fields: fields_in(body)
+            body
+            marks
+        })
+    }
+    out
+}
+/// `pub struct NAME {` or `pub enum NAME {` in a line: where that begins, the name, and where its bracket stands.
+struct TypeHead { at: u64, name: str, open: u64 }
+fn type_head(line: str) -> Option<TypeHead> {
+    let code: view str = line[0..line.find("/") ?? line.len()]     // behind a `/` begins a note
+    let begins: Vec<str> = ["pub struct ", "pub enum "]
+    for b in begins {
+        let at = code.rfind(b) ?? continue
+        let name = word_at(code, at + b.len())
+        let end = at + b.len() + name.len()
+        if !name.is_empty() && code.matches_at(end, " {") { return .Some(TypeHead { at, name, open: end + 1 }) }
+    }
+    .None
+}
+fn is_mark(line: str) -> bool { (line.starts_with("///") || line.starts_with("@")) && !line.contains("pub struct") && !line.contains("pub enum") }
+/// What stands in the brackets of every `@Thing(..)`, `@derive(..)`.
+fn attribute(marks: str, name: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let from: u64 = 0
+    loop {
+        let at = (marks.find_from("@$name(", from) ?? break) + name.len() + 2
+        let end = marks.find_from(")", at) ?? break
+        out.push(marks[at..end].clone())
+        from = end
+    }
+    out
+}
+/// The word that an attribute gives a name: `Player` for `tag` in `one: true, tag: "Player"`.
+fn named(inside: str, name: str) -> Option<str> {
+    let at = (inside.rfind("$name: \"") ?? return .None) + name.len() + 3
+    let word = word_at(inside, at)
+    if word.is_empty() || !inside.matches_at(at + word.len(), "\"") { .None } else { .Some(word) }
+}
+
+struct Param { name: str, ty: str, changes: bool }
+/// A function in its file, and what its head says. Methods are not among them. `role` and what stands below it `understand` fills in.
+struct Func {
+    file: str
+    line: u64
+    at: u64              // where its head begins in the file
+    from: u64            // where the bracket of its body opens
+    to: u64              // and where it closes
+    public: bool
+    ns: str
+    name: str
+    doc: str             // the first line of what stands above it
+    params: Vec<Param>
+    ret: str
+    fails: Vec<str>
+    role: Option<Role> = .None
+    about: Option<u64> = .None    // which parameter is the one thing that it is about
+    having: Vec<str> = []         // a rule for parts: every kind of thing that has them
+}
+/// `mech.boost`, as others call it.
+fn Func.full(f: Func) -> str { "${f.ns}.${f.name}" }
+fn Func.place(f: Func) -> str { "${f.file}:${f.line}" }
+fn Func.takes_step(f: Func) -> bool { f.params.any({ p => p.ty == "Step" }) }
+/// The kind that the function is about.
+fn Func.one(f: Func) -> Option<str> { if f.about is .Some(i) { .Some(f.params[i].ty.clone()) } else { .None } }
+
+fn fns_in(p: Page) -> Vec<Func> {
+    let out: Vec<Func> = []
+    let lines = lines_of(p.text)
+    for n in 0..lines.len() {
+        let public = lines[n].text.starts_with("pub fn ")
+        if !public && !lines[n].text.starts_with("fn ") { continue }
+        let named = lines[n].at + if public { 7 } else { 3 }
+        let name = word_at(p.text, named)
+        let open = named + name.len()
+        if name.is_empty() || !p.text.matches_at(open, "(") { continue }
+        let first = n
+        while first > 0 && lines[first - 1].text.starts_with("///") { first -= 1 }
+        let shut = closes(p.text, open)
+        let tail = tail_of(p.text, std.num.min(shut + 1, p.text.len()))
+        out.push(Func {
+            file: p.name.clone()
+            line: n + 1
+            at: lines[n].at
+            from: tail.body
+            to: closes(p.text, tail.body)
+            public
+            ns: p.ns.clone()
+            name
+            doc: first_words([l.text.clone() for l in lines.view_of()[first..n]])
+            params: [param(q) for q in split(without_notes(p.text[open + 1..std.num.max(shut, open + 1)].clone()))]
+            ret: tail.ret
+            fails: tail.fails
+        })
+    }
+    out
+}
+/// The first line of what stands above a function.
+fn first_words(above: Vec<str>) -> str {
+    let all = std.text.join([l[(if l.starts_with("/// ") { 4 } else { 3 })..l.len()].clone() for l in above], "\n").trim()
+    all.split("\n")[0].clone()
+}
+fn param(text: str) -> Param {
+    let changes = text.starts_with("mut ")
+    let rest: str = if changes { text[4..text.len()].clone() } else if text.starts_with("move ") { text[5..text.len()].clone() } else { text.clone() }
+    let at = rest.find(":") ?? return Param { name: rest.trim(), ty: "", changes }
+    Param { name: rest[0..at].trim(), ty: rest[at + 1..rest.len()].trim(), changes }
+}
+/// What stands behind the `)` of a head: `-> Law`, `fails { No }`, and where the body begins.
+struct Tail { ret: str, fails: Vec<str>, body: u64 }
+fn tail_of(t: str, at: u64) -> Tail {
+    let brace = t.find_from("{", at) ?? t.len()
+    let front = t[at..brace].trim()
+    let fails = front == "fails" || front.ends_with(" fails") || front.ends_with("\nfails")
+    let ret: str = if front.starts_with("->") { front[2..front.len()].trim() } else { front.clone() }
+    if !fails { return Tail { ret, fails: [], body: brace } }
+    let end = t.find_from("}", brace) ?? t.len()
+    let names = split(t[std.num.min(brace + 1, end)..end])
+    Tail { ret: ret[0..ret.len() - 5].trim(), fails: names, body: t.find_from("{", end) ?? t.len() }
+}

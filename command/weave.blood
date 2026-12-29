@@ -1,4 +1,6 @@
 /// Reads a game's files and writes what joins them, `build.blood`, from the heads of its functions. Nobody registers anything: what a function takes says what it is.
+/// It reads the files as text, and Blood checks what comes out. Beside this file stand `weave_heads` (what the files say), `weave_game` (what that means),
+/// `weave_scenes`, `weave_refuse` (what the build refuses), `weave_order`, `weave_classes`, `weave_code` (what it writes) and `weave_list`.
 namespace weave
 
 /// What it says at the end, or what the build refuses.
@@ -13,17 +15,60 @@ pub struct Woven { ok: bool, said: str }
 @derive(std.Json) pub struct Open { asks: Vec<Ask>, rules: Vec<Rule>, scenes: Vec<Scene>, asked: Vec<Ask> }
 
 /// Writes `build.blood` and `order.txt` into the folder of a game.
-pub fn write(root: str, game: str) -> Woven needs { sys.Here } fails { sys.Stop } { old(root, [game.clone()])? }
-/// What every function of a game is, and what it changes. It writes nothing.
-pub fn list(root: str, game: str) -> Woven needs { sys.Here } fails { sys.Stop } { old(root, [game.clone(), "list"])? }
-pub fn prove(root: str, game: str) -> Open needs { sys.Here } fails { sys.Stop } {
-    let r = old(root, [game.clone(), "prove"])?
-    if !r.ok { return sys.stop<Open>(r.said)? }
-    try { std.json.decode<Open>(r.said.replace("{\"fn\":", "{\"fn_name\":"))? } catch { _ => sys.stop<Open>("weave.ts prove: ${r.said}")? }
+pub fn write(root: str, game: str) -> Woven needs { sys.Here } fails { sys.Stop } {
+    let made = try { weave(root, game)? } catch { sys.Stop { why } => return Woven { ok: false, said: why } }
+    let count = [made.game.of(r).len() for r in [Role.Ask, Role.Rule, Role.Scene, Role.Screen, Role.Law]]
+    let said = "${made.game.fns.len()} functions: ${count[0]} asks, ${count[1]} rules, ${count[2]} scenes, ${count[3]} screens, ${count[4]} laws"
+    Woven { ok: true, said: "${made.hints}$said" }
 }
-priv fn old(root: str, args: Vec<str>) -> Woven needs { sys.Here } fails { sys.Stop } {
-    let words: Vec<str> = ["bun", "$root/framework/tools/weave.ts"]
-    for a in args { words.push(a.clone()) }
-    let r = sys.run(sys.Call { words, at: root.clone(), env: [] })?
-    Woven { ok: r.ok, said: r.out.trim().clone() }
+/// What every function of a game is, and what it changes. The code is written as well, so that it fits what the list says.
+pub fn list(root: str, game: str) -> Woven needs { sys.Here } fails { sys.Stop } {
+    let made = try { weave(root, game)? } catch { sys.Stop { why } => return Woven { ok: false, said: why } }
+    Woven { ok: true, said: "${made.hints}${write_list(made.game)?}".trim() }
+}
+pub fn prove(root: str, game: str) -> Open needs { sys.Here } fails { sys.Stop } { open_of(weave(root, game)?.game) }
+
+/// A game that the build takes; its code is written. `hints`: a line for every new rule whose place in the order may matter.
+struct Made { game: Game, hints: str }
+fn weave(root: str, folder: str) -> Made needs { std.sys.Fs } fails { sys.Stop } {
+    let every = pages_of(folder)?
+    let pages: Vec<Page> = [p.clone() for p in every if p.is_game()]
+    let types: Vec<Type> = []
+    for p in pages { for t in types_in(p) { add_type(mut types, t.clone()) } }
+    let k = kinds_of(move types)?
+    let heads: Vec<Func> = []
+    for p in pages { heads.append_move(fns_in(p)) }
+    let all = understand(move heads, k)
+    let fns: Vec<Func> = [f.clone() for f in all if f.public]
+    let wrong: Vec<str> = []
+    check_roles(fns, k, mut wrong)
+    check_attributes(k.types, mut wrong)
+    check_refusals(fns, pages, mut wrong)
+    check_methods(pages, mut wrong)
+    check_matches(pages, k.types, mut wrong)
+    let story = read_scenes(pages, all, k, mut wrong)?
+    check_places(story, scenes_placed(every), mut wrong)
+    check_calls(fns, pages, mut wrong)
+    check_parts(fns, k, mut wrong)
+    check_alone(fns, k, mut wrong)
+    check_helpers(pages, mut wrong)
+    check_laws(fns, mut wrong)
+    check_one_and_all(fns, mut wrong)
+    check_asks(those(fns, .Ask), k, mut wrong)
+    let order = order_of(if sys.is_there("$folder/order.txt") { sys.read("$folder/order.txt")? } else { "" }, fns)
+    let g = Game { pages, kinds: k, fns, story, order, prompts: prompts_in(every) }
+    let code = write_code(g, classes_in(sys.read("$root/framework/tools/api.txt")?), mut wrong)
+    check_scene_asks(g.of(.Ask), g.story, mut wrong)
+    if !wrong.is_empty() { sys.stop<()>(std.text.join(each_once(wrong), "\n"))? }
+    // only a sound game may change the order
+    if g.order.now != g.order.before { let _ = sys.write("$folder/order.txt", "$ORDER_HEAD\n${std.text.join(g.order.now, "\n")}\n")? }
+    let _ = sys.write("$folder/build.blood", code)?
+    Made { hints: std.text.join(["$h\n" for h in hints(g.order, g.fns, g.kinds)], ""), game: g }
+}
+/// Two types with one name Blood refuses, and says so better; until then the later one counts.
+fn add_type(mut types: Vec<Type>, move t: Type) { if types.find_index({ x => x.name == t.name }) is .Some(i) { types[i] = t } else { types.push(t) } }
+fn each_once(lines: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in lines { if !out.contains(l) { out.push(l.clone()) } }
+    out
 }

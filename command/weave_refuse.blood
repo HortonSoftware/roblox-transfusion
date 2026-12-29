@@ -1,0 +1,256 @@
+/// What the build refuses, and what to write instead. Each of these Blood would take without a word, and the game would not do what it says.
+namespace weave
+
+/// Whatever is `pub` below `namespace` is there for the build; a function that it cannot place would never run, and nobody would hear of it.
+fn check_roles(fns: Vec<Func>, k: Kinds, mut wrong: Vec<str>) {
+    for f in fns {
+        if f.role.is_some() { continue }
+        wrong.push("${f.place()}: `${f.full()}` is `pub`, but nothing says when it runs. An ask starts with `by: ${k.player}` and `fails { No }`; a rule takes `step: Step` and gives nothing back; a scene starts with `mut s: Story<World>` and `fails { Later }`; a screen is called `show`; a law gives back a `Law`. A helper is a plain `fn`")
+    }
+    for f in fns {
+        let rule = f.role is .Some(.Rule)
+        if !rule && !(f.role is .Some(.Law)) { continue }
+        let (what, parts) = if rule { ("rule", ", parts") } else { ("law", "") }
+        for p in f.params {
+            if p.ty == "Step" || k.is_kind(p.ty) || table(p.ty).is_some() || (rule && k.is_part(p.ty)) { continue }
+            wrong.push("${f.place()}: `${f.full()}` is a $what, and a $what takes things, `Things<..>`$parts and `step: Step`; there is no `${p.ty}` to give it (`${p.name}`)")
+        }
+    }
+}
+/// Blood takes an attribute of another deriver without a word, and nothing would come of it.
+fn check_attributes(types: Vec<Type>, mut wrong: Vec<str>) {
+    for t in types {
+        for i in 0..t.body.len() {
+            if t.body.byte(i) != '@' { continue }
+            let name = word_at(t.body, i + 1)
+            if name.is_empty() || !t.body.matches_at(i + 1 + name.len(), "(") || t.derives.contains(name) { continue }
+            let instead = if t.derives.is_empty() { "nothing; write `@derive($name)` in front of it" } else {
+                "${std.text.join(t.derives, ", ")}; write `@${t.derives[t.derives.len() - 1]}(..)`"
+            }
+            wrong.push("${t.file}:${t.line + t.body[0..i].count("\n")}: `@$name(..)` says nothing in `${t.name}`, which derives $instead")
+        }
+    }
+}
+/// An ask happens whole or not at all: a refusal inside it that is thrown away would leave half of it done.
+fn check_refusals(fns: Vec<Func>, pages: Vec<Page>, mut wrong: Vec<str>) {
+    for f in fns {
+        let .Some(p) = page_of(pages, f.file) else { continue }
+        if !(f.role is .Some(.Ask)) { continue }
+        let text: str = p.text[f.at..p.text.find_from("\n}", f.at) ?? p.text.len()].clone()
+        if find_word(text, "let _ = try") is .Some(i) {
+            wrong.push("${p.place(f.at + i)}: what this refuses is thrown away, and the rest of `${f.full()}` would happen all the same; write `..?`")
+        }
+    }
+}
+/// `pub fn Kaiju.stun(..)` is a helper for every file, and the build would not look at it below `namespace`.
+fn check_methods(pages: Vec<Page>, mut wrong: Vec<str>) {
+    for p in pages {
+        if p.ns == "" { continue }
+        for l in lines_of(p.text) {
+            if l.at < p.ns_at || !l.text.starts_with("pub fn ") { continue }
+            let of = word_at(l.text, 7)
+            let name = word_at(l.text, std.num.min(8 + of.len(), l.text.len()))
+            if of.is_empty() || name.is_empty() || !std.text.is_ascii_upper(of.byte(0)) || !l.text.starts_with("pub fn $of.$name(") { continue }
+            wrong.push("${p.place(l.at)}: `$of.$name` is a method, and those stand above the line `namespace ${p.ns}`")
+        }
+    }
+}
+
+/// `_ =>` in a match over a list of names: a new name would slip through, and nobody would hear of it.
+fn check_matches(pages: Vec<Page>, types: Vec<Type>, mut wrong: Vec<str>) {
+    for p in pages {
+        for open in matches_in(p.text) {
+            let arms = arms_in(p.text[open + 1..closes(p.text, open)])
+            let names: Vec<str> = []
+            for a in arms { for n in names_in_arm(a.trim()) { if !names.contains(n) { names.push(n.clone()) } } }
+            let .Some(rest) = arms.find({ a => a.trim().starts_with("_ =>") }) else { continue }
+            if names.is_empty() { continue }
+            for t in types {
+                let all = t.words()
+                if !t.derives.contains("Word") || !names.all({ n => all.contains(n) }) { continue }
+                let hidden: Vec<str> = [n.clone() for n in all if !names.contains(n)]
+                let what = if hidden.is_empty() { "what the arms above leave over" } else { std.text.join(["`.$n`" for n in hidden], ", ") }
+                let instead = std.text.join([".$n" for n in if hidden.is_empty() { all } else { hidden }], " | ")
+                wrong.push("${p.place(p.text.find_from(rest, open) ?? open)}: `_ =>` stands here for $what, and for whatever `${t.name}` will get; name them, so that a new one is asked about: `$instead =>`")
+                break
+            }
+        }
+    }
+}
+/// Where the bracket of every `match .. {` opens that has its arms on lines of their own.
+fn matches_in(t: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at: u64 = 0
+    loop {
+        at = t.find_from("match ", at) ?? break
+        let end = t.find_from("\n", at) ?? break
+        let open = t.find_from("{", at) ?? break
+        if begins(t, at, "match ") && open + 1 == end {
+            out.push(open)
+            at = end
+        }
+        at += 1
+    }
+    out
+}
+/// The lines of a match that stand as far in as its first one.
+fn arms_in(body: str) -> Vec<str> {
+    let from: u64 = if body.starts_with("\n") { 1 } else { 0 }
+    let all: str = body[from..body.len()].clone()
+    let inner: view str = all[0..after_space(all, 0)]
+    [l.clone() for l in all.split("\n") if l.starts_with(inner) && after_space(l, inner.len()) == inner.len()]
+}
+/// `Closed` and `Open` in `.Closed | .Open if age > 1.0 => ..`; nothing when an arm looks at more than the name.
+fn names_in_arm(arm: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while arm.matches_at(at, ".") {
+        let name = word_at(arm, at + 1)
+        if name.is_empty() { return [] }
+        at += 1 + name.len()
+        if arm.matches_at(at, " | ") { at += 3 }
+        out.push(name)
+    }
+    if arm.matches_at(at, " =>") || (arm.matches_at(at, " if") && word_at(arm, at + 1) == "if") { out } else { [] }
+}
+/// The names in a list of names, without what they carry.
+fn Type.words(t: Type) -> Vec<str> {
+    let left = without_notes(t.body[1..std.num.max(t.body.len(), 2) - 1].clone())
+    let out: Vec<str> = []
+    let at: u64 = 0
+    while at < left.len() {
+        let name = word_at(left, at)
+        at += std.num.max(name.len(), 1)
+        if !name.is_empty() { out.push(name) } else if left.matches_at(at - 1, "(") { at = (left.find_from(")", at) ?? at - 1) + 1 }
+    }
+    out
+}
+
+/// A rule is run by the build and by nobody else.
+fn check_calls(fns: Vec<Func>, pages: Vec<Page>, mut wrong: Vec<str>) {
+    for f in fns {
+        if !(f.role is .Some(.Rule)) { continue }
+        for p in pages {
+            for l in lines_of(p.text) {
+                let here = p.name == f.file && calls(l.text, f.name) && !l.text.contains("fn ${f.name}(")
+                if !here && !calls(l.text, f.full()) { continue }
+                wrong.push("${p.place(l.at)}: `${f.full()}` takes a `Step` and only things, so it is a rule and runs by itself in every step; do not call it, or let it take what it needs of the step, `step.now`")
+            }
+        }
+    }
+}
+/// `name(` stands in the line, and not as the end of another name or as a method.
+fn calls(line: str, name: str) -> bool {
+    let at: u64 = 0
+    loop {
+        at = line.find_from("$name(", at) ?? return false
+        if at == 0 || !(is_word(line.byte(at - 1)) || line.byte(at - 1) == '.') { return true }
+        at += 1
+    }
+}
+/// A rule for parts runs for every thing that has all of them.
+fn check_parts(fns: Vec<Func>, k: Kinds, mut wrong: Vec<str>) {
+    for f in fns {
+        let parts = parts_of(f, k)
+        if !(f.role is .Some(.Rule)) || parts.is_empty() { continue }
+        let names = std.text.join(["`${p.ty}`" for p in parts], " and ")
+        if f.having.is_empty() { wrong.push("${f.place()}: `${f.full()}` runs for every thing that has $names, and nothing has") }
+        for kind in f.having {
+            for p in parts {
+                let two = k.fields(kind, p.ty)
+                if two.len() < 2 { continue }
+                wrong.push("${f.place()}: `$kind` has ${two.len()} fields of the type `${p.ty}` (${std.text.join(two, ", ")}), so nothing says which one `${f.full()}` means")
+            }
+        }
+        for p in f.params {
+            let all = table(p.ty).is_some()
+            if !f.having.contains(p.kind()) || (all && !p.changes) || (!all && k.lone(p.ty)) { continue }
+            wrong.push("${f.place()}: `${f.full()}` runs for every `${p.kind()}` that has $names, so it cannot change `${p.name}: ${p.ty}` as well; without `mut` it sees them as they were before it began")
+        }
+    }
+}
+/// A kind given alone: the only one there is when its struct says so, else the one that the function is about.
+fn check_alone(fns: Vec<Func>, k: Kinds, mut wrong: Vec<str>) {
+    for f in fns {
+        if f.role.is_none() { continue }
+        for i in 0..f.params.len() {
+            let p = f.params[i].clone()
+            if table(p.ty) is .Some(kind) {
+                if !k.lone(kind) { continue }
+                let file = if k.find(kind) is .Some(t) { t.file.clone() } else { "" }
+                wrong.push("${f.place()}: there is one `$kind` in a place ($file says so); take it as `${p.name}: $kind`")
+                continue
+            }
+            if f.about == .Some(i) || !is_alone(f, i, k) { continue }
+            let first = if f.about is .Some(one) { ": it is already about the `${f.params[one].name}`" } else { "" }
+            wrong.push("${f.place()}: `${f.full()}` takes one `${p.ty}`, and nothing says which$first. Take `${p.name}: Things<${p.ty}>` and pick from it, or write `@Thing(one: true)` at the struct when a place has only one")
+        }
+    }
+}
+/// A helper that nobody calls is mostly a rule or an ask that lacks its `pub`.
+fn check_helpers(pages: Vec<Page>, mut wrong: Vec<str>) {
+    let everything = std.text.join([without_notes(p.text) for p in pages], "\n")
+    for p in pages {
+        for l in lines_of(p.text) {
+            let head: view str = if l.text.starts_with("priv ") { l.text[5..l.text.len()] } else { l.text[0..l.text.len()] }
+            if !head.starts_with("fn ") { continue }
+            let name = word_at(head, 3)
+            let end = 3 + name.len()
+            if !name.is_empty() && std.text.is_ascii_upper(name.byte(0)) && head.matches_at(end, ".") {
+                name = word_at(head, end + 1)
+                end += 1 + name.len()
+            }
+            if name.is_empty() || !(head.matches_at(end, "(") || head.matches_at(end, "<")) || is_used(everything, name) { continue }
+            wrong.push("${p.place(l.at)}: nothing calls `$name`. If the build should run it, as an ask, a rule, a scene or a law, write `pub fn`")
+        }
+    }
+}
+/// The word stands there twice at least: where it is made, and where it is used.
+fn is_used(everything: str, name: str) -> bool {
+    let .Some(made) = find_word(everything, name) else { return false }
+    find_word(everything[made + name.len()..everything.len()], name).is_some()
+}
+fn check_laws(fns: Vec<Func>, mut wrong: Vec<str>) {
+    for f in fns {
+        for p in f.params {
+            if !(f.role is .Some(.Law)) || !p.changes { continue }
+            wrong.push("${f.place()}: `${f.full()}` is a law, and a law only looks: take `${p.name}: ${p.ty}` without `mut`")
+        }
+    }
+}
+/// The one and all the others: the others are seen as they were before the function began.
+fn check_one_and_all(fns: Vec<Func>, mut wrong: Vec<str>) {
+    for f in fns {
+        let .Some(one) = f.one() else { continue }
+        for p in f.params {
+            if !p.changes || table(p.ty) != .Some(one.clone()) { continue }
+            wrong.push("${f.place()}: `${f.full()}` is about one `$one` and wants to change all of them too; take only `mut ${p.name}: ${p.ty}`, or leave out this `mut` and see them as they were before")
+        }
+    }
+}
+/// What a player's device sends is a name and nothing else, so there is nothing in it to check.
+fn check_asks(asks: Vec<Func>, k: Kinds, mut wrong: Vec<str>) {
+    for f in asks {
+        for p in f.params.view_of()[1..f.params.len()] {
+            if p.ty == "Step" || k.is_kind(p.ty) || table(p.ty).is_some() || k.is(p.ty, "Word") { continue }
+            wrong.push("${f.place()}: `${p.name}: ${p.ty}` would come from a player's device; an ask may carry only a list of names (`@derive(Word)`), so there is nothing in it to check")
+        }
+    }
+    for f in asks {
+        let lists: Vec<str> = ["`${p.name}: ${p.ty}`" for p in f.params if k.is(p.ty, "Word")]
+        if lists.len() < 2 { continue }
+        wrong.push("${f.place()}: `${f.full()}` carries ${std.text.join(lists, " and ")}; the name of an ask says one of them, so make it two asks, or one list of what can be asked for")
+    }
+}
+/// What a scene lets players ask has a name too, and so has an ask of the game.
+fn check_scene_asks(asks: Vec<Func>, told: Told, mut wrong: Vec<str>) {
+    for c in told.choices { clash(asks, c.list, " (${c.at})", mut wrong) }
+    if told.films { clash(asks, "Skip", ", to skip a film", mut wrong) }
+}
+fn clash(asks: Vec<Func>, name: str, why: str, mut wrong: Vec<str>) {
+    for f in asks {
+        if verb(f, asks) != name { continue }
+        wrong.push("${f.place()}: `$name` is what a scene lets players ask$why; call this ask something else")
+        return
+    }
+}

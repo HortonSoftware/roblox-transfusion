@@ -1,0 +1,40 @@
+/// Everything of a game that a test should have seen once, for the runner of the tests: it says what of this no test has seen.
+namespace weave
+
+fn open_of(g: Game) -> Open {
+    let k = g.kinds.clone()
+    let asks = g.of(.Ask)
+    let asked = [Ask { fn_name: "the answer to \"${c.said}\"", at: c.at.clone(), name: c.list.clone(), many: true, says: [] } for c in g.story.choices]
+    if g.story.films { asked.push(Ask { fn_name: "Skip", at: g.story.scenes[0].at.clone(), name: "Skip", many: false, says: [] }) }
+    Open {
+        asks: [Ask { fn_name: f.full(), at: f.place(), name: verb(f, asks), many: list_with(f, k).is_some(), says: says_in(f, g) } for f in asks]
+        rules: [Rule { fn_name: f.full(), at: f.place() } for f in g.of(.Rule)]
+        scenes: [s.clone() for s in g.story.scenes]
+        asked
+    }
+}
+/// The words with which a function refuses: `because("Taken")`.
+fn says_in(f: Func, g: Game) -> Vec<Said> {
+    let out: Vec<Said> = []
+    let .Some(p) = page_of(g.pages, f.file) else { return out }
+    let line = p.text.find_from("\n", f.at) ?? p.text.len()
+    let end = if p.text[f.at..line].trim().ends_with("}") { line } else { p.text.find_from("\n}", f.at) ?? p.text.len() }
+    let at = f.at
+    loop {
+        at = p.text.find_from("because(\"", at) ?? break
+        let from = at + 9
+        let to = words_end(p.text, from)
+        if to >= end { break }
+        if p.text.matches_at(to, "\")") { out.push(Said { text: p.text[from..to].clone(), at: p.place(at) }) }
+        at = from
+    }
+    out
+}
+/// The `"` that ends a text; those inside of a `${..}` do not.
+fn words_end(t: str, from: u64) -> u64 {
+    let at = from
+    while at < t.len() && t.byte(at) != '"' {
+        at = if t.byte(at) == '\\' { at + 2 } else if t.matches_at(at, "$${") { (t.find_from("}", at) ?? at) + 1 } else { at + 1 }
+    }
+    std.num.min(at, t.len())
+}
