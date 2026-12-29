@@ -6,18 +6,19 @@ fn all() -> Vec<str> {
     [
         "mech", "kaiju", "hall", "fight", "above", "door", "shop", "briefing", "part", "blood", "plate", "card"
         "scout", "scout-front", "scout-side", "scout-back", "beast", "beast-front", "beast-side", "beast-back"
-        "phone-mech", "phone-above", "phone-fight", "all"
+        "blow", "phone-mech", "phone-above", "phone-fight", "all"
     ]
 }
 
 struct Models {
     gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju, scout: press.Body, beast: press.Body
-    crawler: Vec<press.Block>, peg: Vec<press.Block>, plate: Vec<press.Block>, flare: Vec<press.Block>
+    crawler: Vec<press.Block>, peg: Vec<press.Block>, plate: Vec<press.Block>, flare: Vec<press.Block>, splinters: Vec<press.Block>
 }
 fn Models.new() -> Models {
     Models {
         gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), scout: press.Body.new(shapes.scout()), beast: press.Body.new(shapes.beast())
         crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare()
+        splinters: [press.Block { size: press.v3(0.3 + (i % 3).to_f32() * 0.15, 0.2, 0.25 + (i % 4).to_f32() * 0.12), at: press.v3(0.0, 0.0, 0.0), shade: if i % 2 == 0 { 0.9 } else { 0.2 } } for i in 0u32..40]
     }
 }
 
@@ -56,6 +57,15 @@ fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {
             m.gym.put(mut p)
             m.mech.put(mut p, press.Pose { at: press.v3(0.0, 0.0, -32.0) }, press.MechMove { step: 0.1, stride: 1.0, right: 1.0 })
             m.kaiju.put(mut p, press.Pose.facing(press.v3(0.0, 0.0, -56.0), press.v3(0.0, 0.0, -30.0)), press.KaijuMove { rear: 0.8 })
+        }
+        // A blow lands: its light on both, sparks, dust, splinters, and the way of the fist. The strong light stands still in the hall.
+        "blow" => {
+            p.begin(press.Eye { at: press.v3(28.0 + sway, 5.0, -33.0), look: press.v3(0.0, 7.6, -45.5), fov: 44.0, sun: .Some(press.v3(0.5, 0.75, 0.45)) })
+            p.hall_floor()
+            m.gym.put(mut p)
+            m.mech.put(mut p, press.Pose { at: press.v3(0.0, 0.0, -34.0) }, press.MechMove { step: 0.1, stride: 1.0, right: 1.0 })
+            m.kaiju.put(mut p, press.Pose.facing(press.v3(0.0, 0.0, -58.0), press.v3(0.0, 0.0, -30.0)), press.KaijuMove { rear: 1.0 })
+            blow(mut p, m.splinters, press.v3(3.4, 7.4, -46.5), 0.12 + 0.05 * std.f32.sin(t))
         }
         // From above, as one plays: with a ghost, reaches, a line and players.
         "above" => {
@@ -147,6 +157,36 @@ fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {
             }
         }
     }
+}
+
+/// What flies when a fist lands at `hit`, `age` seconds later.
+priv fn blow(mut p: press.Print, splinters: [press.Block], hit: press.V3, age: f32) {
+    for i in 0u64..splinters.len() {
+        let way = scattered(i.to_u32(), 0.4)
+        p.put(splinters[i..i + 1], press.Pose { at: hit.add(way.mul(age * 34.0)).sub(press.v3(0.0, age * age * 30.0, 0.0)), turn: press.Turn.spin(i.to_f32() + age * 9.0).with(press.Turn.nod(i.to_f32() * 2.0 + age * 14.0)) })
+    }
+    p.flash(hit.add(press.v3(1.5, 0.5, 1.0)), 30.0, 2.2 * (1.0 - age * 2.0))
+    for i in 0u32..12 {
+        let way = scattered(i * 5 + 3, 0.1)
+        p.puff(hit.add(way.mul(1.0 + age * 14.0)), 0.8 + age * 9.0, 0.5, 0.9)
+    }
+    for i in 0u32..46 {
+        let way = scattered(i, 0.0).mul(26.0 + (i % 7).to_f32() * 9.0)
+        let (now, before) = (age, age - 0.05)
+        p.spark(hit.add(way.mul(before)).sub(press.v3(0.0, before * before * 40.0, 0.0)), hit.add(way.mul(now)).sub(press.v3(0.0, now * now * 40.0, 0.0)), 1.2)
+    }
+    let path: [press.V3; 9] = [press.v3(0.0, 0.0, 0.0); 9]
+    for i in 0u64..9 {
+        let a = i.to_f32() / 8.0
+        path[i] = hit.add(press.v3(3.5 * std.f32.sin(a * 3.0), 4.5 * (1.0 - a) * a, 15.0 * (1.0 - a)))
+    }
+    p.ribbon(path, 1.8, 0.8)
+}
+/// The `i`th of many ways that go evenly to all sides, one stud long, and `up` more.
+priv fn scattered(i: u32, up: f32) -> press.V3 {
+    let (y, a) = (1.0 - ((i * 13) % 47).to_f32() / 23.0, i.to_f32() * 2.4)
+    let flat = std.f32.sqrt(std.f32.max(0.0, 1.0 - y * y))
+    press.v3(std.f32.cos(a) * flat, y + up, std.f32.sin(a) * flat).unit()
 }
 
 /// A body by itself, at rest: from the front and a little aside, or from the side that its name ends with. Its red is red here.

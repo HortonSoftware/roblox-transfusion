@@ -102,6 +102,7 @@ priv fn four(p: Print, i: u64, y: u64, climb: f32, clean: bool) -> simd<u32, 4> 
         tone = std.simd.f32x4.select(red, tone * f4(1.25) + fade * f4(0.1), tone)
     }
     if p.hazy || std.simd.boolx4.any(red | (ruby > f4(0.0))) {
+        if p.smoky { tone = tone * std.simd.f32x4.load_slice(p.left, i) }
         let rosy = std.simd.f32x4.select(red, tone, tone * ruby / std.simd.f32x4.max(light, f4(0.000_1)))
         if p.hazy {
             // Light on its way lies over everything.

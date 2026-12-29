@@ -4,22 +4,22 @@ namespace press
 /// What does not change along a row of looks, `d0 + x * dx`, with x counted from the middle of the picture; and where the strong light sees
 /// what lies so many studs along such a look: `at + far * (m0 + x * m1)`.
 @derive(Copy)
-struct Looks { d0: V3, dx: V3, dy: V3, long: f32, small: f32, at: V3, m0: V3, m1: V3, sun: V3, fill: V3, back: V3, shaded: bool }
+struct Looks { d0: V3, dx: V3, dy: V3, long: f32, small: f32, at: V3, m0: V3, m1: V3, sun: V3, fill: V3, back: V3, shaded: bool, level: f32, flash: V3, flash_by: f32, flash_light: f32 }
 fn Print.looks(p: Print, y: u64) -> Looks {
     let small = 1.0 / (p.cells.sharp * p.cells.sharp)
     let d0 = p.cells.ahead.add(p.cells.down_way.mul((y.to_f32() + 0.5 - p.cells.my) * small))
     let dx = p.cells.right_way.mul(small)
     Looks {
         d0, dx, dy: p.cells.down_way.mul(small), long: d0.dot(d0), small, at: seen_from(p.sunny, p.eye.sub(p.sunny.eye)).add(v3(p.sunny.mx, p.sunny.my, 0.0)), m0: seen_from(p.sunny, d0), m1: seen_from(p.sunny, dx)
-        sun: p.sun, fill: p.fill, back: p.back, shaded: p.sunny.seen[0] < p.sunny.seen[1]
+        sun: p.sun, fill: p.fill, back: p.back, shaded: p.sunny.seen[0] < p.sunny.seen[1], level: if p.filled { p.level - p.eye.y } else { -1000.0 }, flash: p.flash_at, flash_by: 1.0 / (p.flash_reach * p.flash_reach), flash_light: p.flash_light
     }
 }
 
 /// The light on a face, from how straight it looks into the strong light. More than straight makes the difference between two faces large
 /// enough to see in dots.
 priv const KEY: f32 = 1.8
-priv const DUSK: f32 = 0.07
-priv const FILL_LIGHT: f32 = 0.2
+priv const DUSK: f32 = 0.09
+priv const FILL_LIGHT: f32 = 0.34
 priv const RIM: f32 = 1.1
 /// How much of the light in the air one sees, and how much of it falls on what is as near as that which glows.
 priv const AIR: f32 = 0.9
@@ -62,6 +62,8 @@ priv fn light_row(k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: 
                 paint = std.simd.f32x4.select(mine, f4(f.paint), paint)
                 left = left & ~std.simd.boolx4.bitmask(mine)
             }
+            // Blood that stands in something is red. Lower than its level is: climb / near < level - eye.
+            is_red = is_red | ((words & u4(FILL) != none) & (f4(k.d0.y) < f4(k.level) * here))
             // Bright light grows ever slower.
             tone = std.simd.f32x4.min(f4(2.0), tone)
             tone = (tone - tone * tone * f4(0.25)) * std.simd.f32x4.max(zero, std.simd.f32x4.min(one, (here - f4(dark)) * f4(clear)))
@@ -96,10 +98,12 @@ priv fn lit(k: Looks, sunny: Layer, f: Face, word: u32, words: simd<u32, 4>, nea
     let (zero, one) = (f4(0.0), f4(1.0))
     let far = one / std.simd.f32x4.max(near, f4(0.000_01))
     if word & BARE != 0 {
-        let own = number_of(words & u4(255)) * f4(1.0 / 255.0) * around.open(far, f4(k.d0.y) + x * f4(k.dx.y), f4(k.dx.y), f4(k.dy.y))
-        return if k.shaded { own * (f4(0.13) + f4(0.87) * k.free(sunny, far, x, f4(0.1))) } else { own }
+        let straight = f4(k.d0.y) + x * f4(k.dx.y)
+        let own = number_of(words & u4(255)) * f4(1.0 / 255.0) * around.open(far, straight, f4(k.dx.y), f4(k.dy.y))
+        if k.shaded { own = own * (f4(0.13) + f4(0.87) * k.free(sunny, far, x, f4(0.1))) }
+        return if k.flash_light > 0.0 { own + f4(0.5) * k.flashed(far, x, f4(k.flash.y) - far * straight) } else { own }
     }
-    let (toward, sun, key, rest, back, open) = (zero, f4(f.n.dot(k.sun)), f4(f.key), f4(f.rest), f4(f.back), one)
+    let (toward, sun, key, rest, back, open, high) = (zero, f4(f.n.dot(k.sun)), f4(f.key), f4(f.rest), f4(f.back), one, zero)
     // 1 / how long the look is, near enough without a root.
     let t = f4(k.long - 1.0) + x * x * f4(k.small)
     let seen = one - t * (f4(0.4937) - t * (f4(0.2925) - t * f4(0.0917)))
@@ -111,6 +115,7 @@ priv fn lit(k: Looks, sunny: Layer, f: Face, word: u32, words: simd<u32, 4>, nea
         sun = (nx * f4(k.sun.x) + ny * f4(k.sun.y) + nz * f4(k.sun.z)) * by
         let (straight, nu) = (nx * f4(k.d0.x) + ny * f4(k.d0.y) + nz * f4(k.d0.z), nx * f4(k.dx.x) + ny * f4(k.dx.y) + nz * f4(k.dx.z))
         toward = -(straight + x * nu) * by * seen
+        if k.flash_light > 0.0 { high = (nx * f4(k.flash.x) + ny * f4(k.flash.y) + nz * f4(k.flash.z) - far * (straight + x * nu)) * by }
         open = around.open(far, (straight + x * nu) * by, nu * by, (nx * f4(k.dy.x) + ny * f4(k.dy.y) + nz * f4(k.dy.z)) * by)
         back = std.simd.f32x4.max(zero, nx * f4(k.back.x) + ny * f4(k.back.y) + nz * f4(k.back.z)) * by
         let s = std.simd.f32x4.max(zero, sun)
@@ -119,10 +124,12 @@ priv fn lit(k: Looks, sunny: Layer, f: Face, word: u32, words: simd<u32, 4>, nea
     } else {
         let straight = f4(f.n.dot(k.d0)) + x * f4(f.n.dot(k.dx))
         toward = -straight * seen
+        high = f4(f.n.dot(k.flash)) - far * straight
         open = around.open(far, straight, f4(f.n.dot(k.dx)), f4(f.n.dot(k.dy)))
     }
     let low = std.simd.f32x4.max(zero, one - toward)
     let tone = (rest + back * low * low * f4(RIM)) * open
+    if k.flash_light > 0.0 { tone = tone + f4(f.paint) * k.flashed(far, x, high) * open }
     if std.simd.boolx4.any(sun > zero) {
         let free = if k.shaded { k.free(sunny, far, x, f4(0.12) + f4(0.25) * (one - sun)) } else { one }
         // Where the face throws the strong light at the eye it shines. Never less than a tenth: numbers next to nothing cost a processor a
@@ -133,6 +140,15 @@ priv fn lit(k: Looks, sunny: Layer, f: Face, word: u32, words: simd<u32, 4>, nea
         tone = tone + on * (key + f4(f.gloss * SHINE) * t2 * t2 * t2) * (f4(0.4) + f4(0.6) * open)
     }
     tone
+}
+
+/// The light of a blow on four places so far along their looks, over whose faces it is so `high`.
+@inline(always) @overflow(wrap)
+fn Looks.flashed(k: Looks, far: simd<f32, 4>, x: simd<f32, 4>, high: simd<f32, 4>) -> simd<f32, 4> {
+    let across = f4(k.flash.dot(k.d0)) + x * f4(k.flash.dot(k.dx))
+    let apart = f4(k.flash.dot(k.flash)) + far * (far * (f4(k.long) + x * x * f4(k.small)) - across - across)
+    let rest = std.simd.f32x4.max(f4(0.0), f4(1.0) - apart * f4(k.flash_by))
+    rest * rest * f4(k.flash_light) * std.simd.f32x4.max(f4(0.0), high) / std.simd.f32x4.sqrt(std.simd.f32x4.max(f4(0.5), apart))
 }
 
 /// Cells around a cell that are asked what stands close by: how far off in the buffer, on the picture, and 1 / how far that is.
