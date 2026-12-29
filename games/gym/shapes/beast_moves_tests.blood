@@ -18,7 +18,7 @@ priv fn beast_fight(dt: f32) -> Vec<BeastSeen> {
             clock += dt
             now.faces += turning * dt
             now.at = now.at.add(Turned.of_bend(Bend { spin: now.faces }).of(at(0.0, 0.0, -speed * dt)))
-            now.stomped = if strikes { now.since } else { 1000.0 }
+            now.stomped = if strikes { now.since - BEAST_REARS } else { 1000.0 }
             now.hurt = std.f32.rem_euclid(clock, 1.7)
             now.health = std.f32.max(0.0, 1.0 - clock / 13.0)
             out.push(now)

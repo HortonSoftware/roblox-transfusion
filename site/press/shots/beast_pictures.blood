@@ -84,7 +84,7 @@ priv fn beast_scene(name: str, t: f32) -> shapes.BeastSeen {
             if t >= 0.0 { now.temper = .Roaring }
             if t >= 1.5 { now.temper = .Charging; now.since = t - 1.5; now.at.z = -70.0 * now.since }
         }
-        "beast-stomp" => if t >= 0.0 { now.stomped = t }
+        "beast-stomp" => now.stomped = t - shapes.BEAST_REARS
         "beast-stunned" => {
             now.at.z = -70.0 * std.f32.min(t, 0.0)
             now.temper = if t < 0.0 { .Charging } else { .Stunned }

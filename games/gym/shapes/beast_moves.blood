@@ -19,12 +19,12 @@ pub struct BeastSeen {
     pub hurt: f32 = 1000.0
     /// 0 to 1: at each fifth that is lost a plate breaks off.
     pub health: f32 = 1.0
-    /// Seconds since it began the blow with both fists. They meet the floor after `BEAST_STRIKES`.
+    /// Seconds since it struck the floor with both fists. Below 0 the blow is still to come: it rears up when `BEAST_REARS` are left.
     pub stomped: f32 = 1000.0
     /// What it hunts: its head follows that.
     pub prey: Option<At> = .None
 }
-pub const BEAST_STRIKES: f32 = 0.6
+pub const BEAST_REARS: f32 = 0.6
 
 /// What this picture remembers of the last one.
 pub struct BeastMoves {
@@ -191,8 +191,7 @@ priv fn beast_hold(now: BeastSeen, clock: f32) -> BeastHold {
     let breath = std.f32.sin(clock * 1.6)
     match now.temper {
         .Walking => {
-            if now.stomped < BEAST_STRIKES - 0.1 { return RAISED }
-            if now.stomped < 1.1 { return STRUCK }
+            if now.stomped > -BEAST_REARS && now.stomped < 0.5 { return if now.stomped < -0.1 { RAISED } else { STRUCK } }
             // It breathes and looks about.
             let looks = At { x: -0.05 + 0.03 * std.f32.sin(clock * 0.9), y: 0.09 * std.f32.sin(clock * 0.53) }
             BeastHold { hips: At { y: 0.06 * breath }, chest: At { x: 0.02 * breath }, head: looks, jaw: 0.05 + 0.03 * breath }
