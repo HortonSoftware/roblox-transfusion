@@ -29,7 +29,7 @@ local function step(dt: number)
 		if host then host:add(row.inst, hand) end
 		table.insert(all, hand)
 	end
-	local now = { now = side.now, dt = dt, hands = { all = all, keys = keys, prompts = side.prompts } }
+	local now = { now = side.now, dt = dt, started = side.started, hands = { all = all, keys = keys, prompts = side.prompts } }
 	side.step = now
 	if host then host:before(now) end
 	side:run(now)
@@ -56,6 +56,8 @@ local function take_new(folder: any)
 	if fine then next_code = made else warn(`Blood: the new code does not load, and the old goes on: {made}`) end
 end
 local function between()
+	-- What the world's clock said when the game's was at 0. A step may not ask for it.
+	side.started = (if side.server then DateTime.now().UnixTimestampMillis / 1000 else workspace:GetServerTimeNow()) - side.now
 	if next_code then
 		side:swap(next_code)
 		next_code = nil

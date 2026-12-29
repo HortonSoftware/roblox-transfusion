@@ -23,7 +23,7 @@ Side.__index = Side
 function Side.new(made: any, me: Player?): any
 	local side: any = setmetatable({
 		me = me, server = me == nil, turn = 0, rows = {}, order = {}, id_of = {}, late = {}, queue = {}, stopped = {}, told = {}, counted = {}, prompts = {},
-		now = 0, dt = 1 / 60, steps = 0, writes = 0, step = nil, on_body = nil, cost = { n = 0, sum = 0, worst = 0 }, ahead = {}, near = {}, guesses = false,
+		now = 0, dt = 1 / 60, started = 0, steps = 0, writes = 0, step = nil, on_body = nil, cost = { n = 0, sum = 0, worst = 0 }, ahead = {}, near = {}, guesses = false,
 	}, Side)
 	side:learn(made)
 	return side

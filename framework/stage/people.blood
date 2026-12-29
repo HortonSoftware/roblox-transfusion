@@ -73,7 +73,7 @@ pub fn Stage.use<G: Place + Game>(mut s: Stage<G>, p: u64, thing: str) -> str ne
 fn Stage.refuses<G: Place + Game>(s: Stage<G>, p: u64, used: u64, ask: str) -> str {
     let d = s.devices[p]
     let hand = Hand { who: d.who, used, at: d.at() }
-    Game.why(d.place, hand, ask, Step { now: s.device_now(), hands: s.hands_of([hand.same()]) })
+    Game.why(d.place, hand, ask, Step { now: s.device_now(), hands: s.hands_of([hand.same()]), started: s.started })
 }
 priv fn is_at(n: Node, path: str) -> bool { ends_on(n.path, path) }
 
@@ -91,7 +91,7 @@ pub fn Stage.forge<G>(mut s: Stage<G>, p: u64, name: str, prompt: str) {
 }
 /// Everything the player's open screens show now, from top to bottom.
 pub fn Stage.screens<G: Game>(s: Stage<G>, p: u64) -> Vec<Seen> needs { std.test.Asserts } {
-    let (step, stopped) = (Step { now: s.device_now(), hands: s.hands_of([]) }, Vec.new<Stop>())
+    let (step, stopped) = (Step { now: s.device_now(), hands: s.hands_of([]), started: s.started }, Vec.new<Stop>())
     let all = seen_on(s.nodes, Game.screen_kinds<G>(), screens_of(s.devices[p].place, s.devices[p].who, step, mut stopped))
     if !s.may_stop { for one in stopped { std.test.fail_msg("${one.what} stopped for ${s.devices[p].name}: ${one.why}") } }
     all

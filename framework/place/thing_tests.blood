@@ -50,6 +50,15 @@ test "counts are one text in the order of the list; there is never less than non
     assert keys[0].misfit(.Text("Wings 2")) == "there is no `Wings`; it knows Armor, Power, Legs"
 }
 
+/// A step so many hours after a midnight. The server has been there since noon.
+fn at_hour(h: f64) -> Step { Step { now: (h - 12.0) * 3600.0, started: 86400.0 * 9.5, hands: Hands {} } }
+test "once a day is once until midnight in UTC, also when that was only an hour ago" {
+    let gift = Moment {}
+    assert refusal(try gift.today(at_hour(23.0))) == "" && refusal(try gift.today(at_hour(23.1))) == "Ready in 1 h"
+    assert refusal(try gift.today(at_hour(24.0))) == "" && refusal(try gift.today(at_hour(26.0))) == "Ready in 22 h"
+    assert refusal(try gift.today(at_hour(73.0))) == ""
+}
+
 @derive(Thing) pub struct Tank { body: Body, seat: Seat, gunner: Seat, fuel: Purse, spare: Purse }
 
 test "a thing with two seats: the first one drives, and who jumps out leaves the other one in" {

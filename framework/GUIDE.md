@@ -26,7 +26,7 @@ The field `stay` is the attribute `Stay`. The type of a field says what it is:
 | `Phase<Leaf>` | one name, and since when | `.go(.Open, step)`, `.is(.Open)`, `.age(step)`, `.now` in a `match` |
 | `Set<Item>` | several names | `.has(x)`, `.add(x)`, `.remove(x)`; in Properties `Owns = "Power, Coolant"` |
 | `Counts<Ore>` | how many of each name | `.of(.Iron)`, `.add(.Iron, 3)`, `.take(.Iron, 5)?` refuses with "2 more Iron" and takes none; in Properties `Ore = "Iron 12, Gold 3"` |
-| `Moment` | when it last happened | `m.boosted.again(step, 3.0)?` happens now, or refuses with "Ready in 2"; `.mark(step)`; `.ago(step)` seconds; `.left(step, 3.0)` whole seconds until it may happen again, 0 when it may; `.just(step)`: it happened in the step before |
+| `Moment` | when it last happened | `m.boosted.again(step, 3.0)?` happens now, or refuses with "Ready in 2"; `p.kept.gift.today(step)?` once a day, from midnight in UTC, or "Ready in 5 h"; `.mark(step)`; `.ago(step)` seconds; `.left(step, 3.0)` whole seconds until it may happen again, 0 when it may; `.just(step)`: it happened in the step before |
 | `Who` | a player | `.is_some()`, `.is_none()`, `Who.none()`. `Vec<Who>` holds several, and keeps those who left: who fought tonight. Not on a pilot or a mech |
 | `Body` | where it is and how it moves | `.at`, `.run(dir, speed)`, `.stop()`, `.stopped()`, `.near(point, studs)`, `.here` (false: put away), `.part_of(kaiju.body)` (stands inside its model, like a plate of its armour) |
 | `Seat` | a seat with the field's name | `.who` sits in it. A thing may have several; who sits in the first one drives |
