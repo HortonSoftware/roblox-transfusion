@@ -59,9 +59,22 @@ fn Soft.shine(mut air: Soft, x: u64, y: u64, near: f32, light: f32, red: bool) {
     air.used = true
 }
 
+/// The light in the air over four cells from `x` on: white, red, and how near what gives it is, as much as both together. `line` is one row.
+@inline(always) @overflow(wrap)
+priv fn lit_air(line: [f32], x: u64) -> (simd<f32, 4>, simd<f32, 4>, simd<f32, 4>) {
+    // One place for every four cells.
+    let a = load(line, x / 4 * 4)
+    let more = load(line, x / 4 * 4 + 4) - a
+    let t = f4((x & 3).to_f32() * 0.25) + std.simd.f32x4.from_array([0.125, 0.375, 0.625, 0.875])
+    (f4(lane(a, 0)) + t * f4(lane(more, 0)), f4(lane(a, 1)) + t * f4(lane(more, 1)), f4(lane(a, 2)) + t * f4(lane(more, 2)))
+}
+
 /// What glows shines into the air, and so do red lines on the floor.
 @overflow(wrap)
 fn Print.gather(mut p: Print) {
+    p.air.used = p.sparks.used
+    let air = p.air.at.view_of_mut()
+    air.copy_from(p.sparks.at)
     let (none, dark, clear) = (u4(0), p.cells.dark, p.clear)
     for y in 0..p.h {
         let row = p.cells.row(y)
@@ -87,7 +100,7 @@ fn Print.spread(mut p: Print) {
     if !p.air.used { return }
     let (far, h) = (std.num.clamp(p.h / 40, 2, 12), p.air.h)
     p.air.blur(far / 4, far / 4, 0, h)
-    let close = p.close.view_of_mut()
+    let close = p.sparks.spare.view_of_mut()
     close.copy_from(p.air.at)
     p.air.blur(far, far, 0, h)
     p.air.blur(far * 2 / 3, far * 2 / 3, 0, h)

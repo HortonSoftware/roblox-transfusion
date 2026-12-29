@@ -64,9 +64,9 @@ pub struct Print {
     priv red: Vec<f32>
     /// What is left of ghosts: the colour that goes over everything.
     priv over: Vec<u32>
-    /// The light in the air around what glows, a part of it, what the floor mirrors, and one row of either.
+    /// What shines for a moment, the light in the air around that and all that glows, what the floor mirrors, and one row of either.
+    priv sparks: Soft
     priv air: Soft
-    priv close: Vec<f32>
     priv pool: Soft
     priv line_of: Vec<f32>
     /// Light on its way to somewhere else, white and red, noise for the dust in it, and one row of that.
@@ -127,11 +127,10 @@ pub fn Print.new(w: u32, h: u32) -> Print {
     let side = std.num.clamp(w * 5 / 32 * 8, 256, 1024)
     let cells = Layer.new(w, h, false, false)
     let taps = rings(cells)
-    let air = Soft.new(w, h, 4)
-    let close = zeros(air.at.len())
     Print {
         w, h, cells, taps, veil: Layer.new(w, h, true, false), sunny: Layer.new(side, side, true, true), white: zeros(n), red: zeros(n)
-        over: Vec.filled<u32>(n, 0), air, close, pool: Soft.new(w, h, 2), line_of: zeros((w / 2 + 4) * 4), haze: zeros(n), haze_red: zeros(n)
+        over: Vec.filled<u32>(n, 0), sparks: Soft.new(w, h, 4), air: Soft.new(w, h, 4), pool: Soft.new(w, h, 2), line_of: zeros((w / 2 + 4) * 4)
+        haze: zeros(n), haze_red: zeros(n)
         left: Vec.filled<f32>(n, 1.0), smoky: false, flash_at: V3 {}, flash_reach: 1.0, flash_light: 0.0, grain: grains(), dust: zeros(w + 32)
         hazy: false, rgba: Vec.filled<u8>(w * h * 4, 255), lit: zeros(w), eye: V3 {}, sun: V3 {}, fill: V3 {}, back: V3 {}, clear: 0.0,
         painted: false, marks: 0, lift: 1.0, level: 0.0, filled: false, ghostly: false, haunted: false,
@@ -172,7 +171,7 @@ pub fn Print.begin(mut p: Print, eye: Eye) {
         let haze = p.haze_red.view_of_mut()
         haze.fill(0.0)
     }
-    p.air.wipe()
+    p.sparks.wipe()
     p.smoky = false
     p.flash_light = 0.0
     let near = p.cells.near.view_of_mut()

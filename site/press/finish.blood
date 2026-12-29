@@ -2,7 +2,7 @@
 namespace press
 
 /// The picture: four bytes a cell, row by row from the top left. How much ink (0 to 255), whether it is red (0 or 255),
-/// whether it is an edge (0 or 255), and always 255: one texel of the dot screen. Once for each `begin`.
+/// whether it is an edge (0 or 255), and always 255: one texel of the dot screen.
 @overflow(wrap)
 pub fn Print.finish(mut p: Print) -> [u8] {
     let (w, h) = (p.w, p.h)
@@ -11,24 +11,26 @@ pub fn Print.finish(mut p: Print) -> [u8] {
     for f in mut p.cells.faces { f.light(k, ahead) }
     p.gather()
     p.spread()
-    p.hazy = p.hazy || p.air.used
     for y in 0..h {
         // Groups of four; the border has room for the rest of the last one.
         let (looks, at) = (p.looks(y), p.cells.row(y))
         let to = at + (w + 3) / 4 * 4
         let air = p.line_of.view_of_mut()
         if p.air.used { p.air.line(y, mut air) } else { air = air[..0] }
-        let (white, red, haze, haze_red) = (p.white.slice_mut(at, to), p.red.slice_mut(at, to), p.haze.slice_mut(at, to), p.haze_red.slice_mut(at, to))
-        light_row(looks, p.sunny, p.cells, p.taps, y, p.clear, air, mut white, mut red, mut haze, mut haze_red)
+        let (white, red) = (p.white.slice_mut(at, to), p.red.slice_mut(at, to))
+        light_row(looks, p.sunny, p.cells, p.taps, y, p.clear, air, mut white, mut red)
     }
     p.mirror()
     let small = 1.0 / (p.cells.sharp * p.cells.sharp)
-    let clean = !p.hazy && !p.haunted
     for y in 0..h {
+        if p.air.used {
+            let air = p.line_of.view_of_mut()
+            p.air.line(y, mut air)
+        }
         let climb = p.cells.ahead.y + (y.to_f32() + 0.5 - p.cells.my) * p.cells.down_way.y * small
         let x: u64 = 0
         while x < w {
-            std.simd.u32x4.store(four(p, p.cells.row(y) + x, y, climb, clean), mut p.rgba, (y * w + x) * 4)
+            std.simd.u32x4.store(four(p, x, y, climb), mut p.rgba, (y * w + x) * 4)
             x += 4
             if x < w && x + 4 > w { x = w - 4 }
         }
@@ -55,19 +57,28 @@ fn Layer.border(mut l: Layer) {
     }
 }
 
-/// The tones of four cells beside each other in row `y`. `climb` is how fast looks through their row climb: with how far they go that gives
-/// the height of what they meet. `clean` says that nothing lies over the picture. What few cells need stands in branches.
+/// The tones of four cells beside each other in row `y`, from `x` on. `climb` is how fast looks through their row climb: with how far they go
+/// that gives the height of what they meet. What few cells need stands in branches.
 @inline(always) @overflow(wrap)
-priv fn four(p: Print, i: u64, y: u64, climb: f32, clean: bool) -> simd<u32, 4> {
-    let (wide, none) = (p.cells.wide, u4(0))
+priv fn four(p: Print, x: u64, y: u64, climb: f32) -> simd<u32, 4> {
+    let (i, wide, none) = (p.cells.row(y) + x, p.cells.wide, u4(0))
+    // Light on its way lies over everything.
+    let (pale, rose, airy) = (f4(0.0), f4(0.0), p.hazy || p.air.used)
+    if p.air.used {
+        let (white, red, _) = lit_air(p.line_of, x)
+        pale = white * f4(AIR)
+        rose = red * f4(AIR)
+    }
+    if p.hazy {
+        pale = pale + load(p.haze, i)
+        rose = rose + load(p.haze_red, i)
+    }
     let what = load_u(p.cells.what, i)
     let (up, down) = (load_u(p.cells.what, i - wide), load_u(p.cells.what, i + wide))
     let (west, east) = (load_u(p.cells.what, i - 1), load_u(p.cells.what, i + 1))
     let apart = (up ^ what) | (down ^ what) | (west ^ what) | (east ^ what)
     // Nothing is here, nothing beside, and nothing lies over it.
-    if !any((apart | what) != none) {
-        if clean || !any((load(p.haze, i) + load(p.haze_red, i) > f4(0.0)) | (load_u(p.over, i) != none)) { return u4(OPAQUE) }
-    }
+    if !any((apart | what) != none) && !(airy && any(pale + rose > f4(0.002))) && !(p.haunted && any(load_u(p.over, i) != none)) { return u4(OPAQUE) }
     let near = load(p.cells.near, i)
     let fade = share((near - f4(p.cells.dark)) * f4(p.clear))
     let ruby = load(p.red, i)
@@ -92,15 +103,11 @@ priv fn four(p: Print, i: u64, y: u64, climb: f32, clean: bool) -> simd<u32, 4> 
         }
         tone = pick(red, tone * f4(1.25) + fade * f4(0.1), tone)
     }
-    if p.hazy || any(red | (ruby > f4(0.0))) {
+    if airy || any(red | (ruby > f4(0.0))) {
         if p.smoky { tone = tone * load(p.left, i) }
-        let rosy = pick(red, tone, tone * ruby / larger(light, f4(0.000_1)))
-        if p.hazy {
-            // Light on its way lies over everything.
-            let (rose, room) = (load(p.haze_red, i), f4(1.0) - smaller(f4(1.0), tone) * f4(0.6))
-            tone = tone + (load(p.haze, i) + rose) * room
-            rosy = rosy + rose * room
-        }
+        let room = f4(1.0) - smaller(f4(1.0), tone) * f4(0.6)
+        let rosy = pick(red, tone, tone * ruby / larger(light, f4(0.000_1))) + rose * room
+        tone = tone + (pale + rose) * room
         // A dot has one ink. Where both fall on a place some dots are red and some are not, evenly spread.
         kind = kind | std.simd.u32x4.select(rosy > tone * load(SHARES, (y & 3) * 4), u4(IS_RED), none)
     }

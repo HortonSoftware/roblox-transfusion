@@ -79,7 +79,7 @@ pub fn Print.spark(mut p: Print, tail: V3, head: V3, light: f32 = 1.0, ink: Ink 
             let over = strong * 1.4
             if ink == .Red { p.haze_red[cell] = std.f32.max(p.haze_red[cell], over) } else { p.haze[cell] = std.f32.max(p.haze[cell], over) }
         }
-        p.air.shine(cx, cy, near, strong * 0.12, ink == .Red)
+        p.sparks.shine(cx, cy, near, strong * 0.12, ink == .Red)
     }
 }
 
@@ -129,7 +129,7 @@ priv fn Print.ribbon_piece(mut p: Print, old: (V3, V3), new: (V3, V3), t0: f32, 
             let (new, fade) = (std.f32.clamp(age, 0.0, 1.0), std.f32.clamp((near - p.cells.dark) * p.clear, 0.0, 1.0))
             let strong = light * new * new * std.f32.max(0.0, 1.0 - side * side) * fade
             if red { p.haze_red[row + x] += strong } else { p.haze[row + x] += strong }
-            if (x ^ r) & 3 == 0 { p.air.shine(x, r, near, strong * 0.1, red) }
+            if (x ^ r) & 3 == 0 { p.sparks.shine(x, r, near, strong * 0.1, red) }
         }
     }
 }
@@ -150,5 +150,5 @@ pub fn Print.flash(mut p: Print, at: V3, reach: f32, light: f32) {
     p.flash_at = at.sub(p.eye)
     p.flash_reach = reach
     p.flash_light = light
-    if p.cell(at) is .Some(c) && c.free { p.air.shine(c.x.to_u64(), c.y.to_u64(), 1.0 / c.far, light * 4.0, false) }
+    if p.cell(at) is .Some(c) && c.free { p.sparks.shine(c.x.to_u64(), c.y.to_u64(), 1.0 / c.far, light * 4.0, false) }
 }
