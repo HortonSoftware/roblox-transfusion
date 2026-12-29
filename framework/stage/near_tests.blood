@@ -88,3 +88,16 @@ test "of two prompts on one thing the one that was used counts" {
     s.run(1.0)
     assert s.num("Front", "Rung") == 1.0 && s.get("Front", "Open") == .Flag(false)
 }
+
+test "the box of a leaf turns with it, and a leaf that is put away stops nobody" {
+    // It hangs at its left side: shut it reaches to the right, and open to the back.
+    let leaf = Wall { at: Vector3 { x: 2.5 }, half: Vector3.new(2.5, 4.0, 0.2), of: 7 }
+    let (shut, open) = (leaf.on(Body {}), leaf.on(Body { facing: Vector3 { x: 1.0 } }))
+    assert shut.has(Vector3 { x: 4.0 }) && !shut.has(Vector3 { z: 4.0 })
+    assert open.has(Vector3 { z: 4.0 }) && !open.has(Vector3 { x: 4.0 })
+    let (s, ada, _) = lane()
+    assert !s.walk(ada, Vector3 { y: 3.0, z: -26.0 })
+    s.set("Front", "Here", .Flag(false))
+    s.run(1.0)
+    assert s.walk(ada, Vector3 { y: 3.0, z: -26.0 })
+}
