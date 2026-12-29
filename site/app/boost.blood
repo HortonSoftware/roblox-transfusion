@@ -120,7 +120,8 @@ pub fn boost_new(_init: str) -> BoostState {
     // One column of the hall, with its lamp.
     let column = [b for b in press.hall() if b.at.x > 46.0 && b.at.x < 56.0 && b.at.z > -12.0 && b.at.z < -5.0 && b.size.z < 20.0]
     let s = BoostState {
-        sheet: Sheet.new(".x-boost .track"), rider: press.sitting(.Red), column, at: 0, slow: false, rig: a.clone(), a: move a, luck: 1, base: 0.0, owed: 0.0, hers: BoostSide { mech: CastMech.new() }, theirs: BoostSide { mech: CastMech.new() }
+        sheet: Sheet.new(".x-boost .track"), rider: press.sitting(.Red), column, at: 0, slow: false, rig: a.clone(), a: move a, luck: 1
+        base: 0.0, owed: 0.0, hers: BoostSide { mech: CastMech.new() }, theirs: BoostSide { mech: CastMech.new() }
         since: NONE, starts: NONE, follows: NONE, right: NONE, far: 0.0, far_at: (0.0, 0.0), lies: 99.0, why: "", no: "", camera: Spring {}, zoom: Spring {}, lamp: Spring { x: 0.3 }, dust: [], crumbs: 0.0, dice: 77
     }
     boost_stand(mut s)
@@ -373,7 +374,9 @@ priv fn boost_print(mut s: BoostState, mut cmds: web.Cmds<BoostMsg>) {
     let least = 23.2 * s.sheet.ink.w.to_f32() / s.sheet.ink.h.to_f32()
     let wide = std.f32.max(least, std.f32.max(s.zoom.x * 1.15 + least * 0.5 + 10.0, apart + 21.0))
     let c = std.f32.min(std.f32.max(s.camera.x + 3.8, hers + 10.5 - wide * 0.5), theirs - 8.5 + wide * 0.5)
-    let eye = s.sheet.fit(press.Eye { at: press.v3(c + 5.0, 8.4, 26.0), look: press.v3(c, 6.2, 0.0), fov: 31.0, clear: 40.0, dark: 130.0, sun: .Some(press.v3(0.7, 0.6, 0.48)) }, wide)
+    let sun = press.v3(0.7, 0.6, 0.48)
+    let eye = press.Eye { at: press.v3(c + 5.0, 8.4, 26.0), look: press.v3(c, 6.2, 0.0), fov: 31.0, clear: 40.0, dark: 130.0, sun: .Some(sun) }
+    let eye = s.sheet.fit(eye, wide)
     s.sheet.ink.begin(eye)
     let first = std.f32.floor(c / BAY)
     let (pools, seams): (Vec<press.Pool>, Vec<f32>) = ([], [])

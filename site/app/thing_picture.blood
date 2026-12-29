@@ -19,7 +19,8 @@ fn thing_zoom(name: str) -> f32 { match name { "flared" => 1.42, "seat" => 1.16,
 priv struct ThingPart { field: u64, name: str, limb: str, way: shapes.At }
 fn thing_parts() -> Vec<ThingPart> {
     [
-        ThingPart { field: 1, name: "seat", limb: "Seat", way: shapes.at(0.0, 4.6, -0.6) }, ThingPart { field: 2, name: "lamp", limb: "Lamp", way: shapes.at(0.0, 0.0, -1.5) }
+        ThingPart { field: 1, name: "seat", limb: "Seat", way: shapes.at(0.0, 4.6, -0.6) }
+        ThingPart { field: 2, name: "lamp", limb: "Lamp", way: shapes.at(0.0, 0.0, -1.5) }
         ThingPart { field: 3, name: "motor", limb: "Motor", way: shapes.at(0.0, 0.0, 2.6) }
     ]
 }
@@ -32,7 +33,10 @@ priv fn thing_mech_seen(s: ThingState, name: str, ago: f32) -> shapes.ScoutSeen 
     let seen = shapes.ScoutSeen { manned: name != "seat" && s.level.x > 0.004, health: s.level.x, prey: .Some(shapes.at(-2.6, 9.0, -60.0)) }
     match name {
         "boosted" => shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -5.2 * bump(ago, 0.3, 1.9)), boosted: ago, ..seen }
-        "hurt" => shapes.ScoutSeen { at: shapes.at(0.0, 0.0, 1.6 * bump(ago, 0.12, 1.5)), hurt: ago, health: if ago < 2.2 { 0.8 } else { 1.0 }, ..seen }
+        "hurt" => {
+            let thrown = shapes.at(0.0, 0.0, 1.6 * bump(ago, 0.12, 1.5))
+            shapes.ScoutSeen { at: thrown, hurt: ago, health: if ago < 2.2 { 0.8 } else { 1.0 }, ..seen }
+        }
         "swung" => shapes.ScoutSeen { swung: ago, swing: 1, ..seen }
         "flared" => shapes.ScoutSeen { flared: ago, ..seen }
         _ => seen
@@ -75,7 +79,12 @@ fn thing_settle(mut s: ThingState) {
     s.kaiju.moves = shapes.BeastMoves.new()
     let ago: f32 = -1.5
     while ago < thing_calm(s) {
-        if s.at == 1 { s.kaiju.see(thing_kaiju_seen(s, name, std.f32.max(0.0, ago)), dt) } else { let now = thing_mech_seen(s, name, if ago < 0.0 { 1000.0 } else { ago }); thing_pose(mut s, now, dt) }
+        if s.at == 1 {
+            s.kaiju.see(thing_kaiju_seen(s, name, std.f32.max(0.0, ago)), dt)
+        } else {
+            let now = thing_mech_seen(s, name, if ago < 0.0 { 1000.0 } else { ago })
+            thing_pose(mut s, now, dt)
+        }
         ago += dt
     }
 }
@@ -112,7 +121,8 @@ priv fn thing_eye(s: ThingState, view: ThingView, narrow: bool) -> press.Eye {
     // Black stone needs more of it from where one stands.
     let near: f32 = if s.at == 1 { 0.45 } else { 0.24 }
     let sun = left.mul(0.8).add(press.v3(near * sin, 0.7, -near * cos))
-    let eye = press.Eye { at: look.add(press.v3(sin * level, up, -cos * level).mul(far)), look, fov, clear: far * 1.5, dark: far * 4.0, sun: .Some(sun) }
+    let at = look.add(press.v3(sin * level, up, -cos * level).mul(far))
+    let eye = press.Eye { at, look, fov, clear: far * 1.5, dark: far * 4.0, sun: .Some(sun) }
     if narrow { s.sheet.fit(eye, view.wide) } else { eye }
 }
 
@@ -169,7 +179,8 @@ priv fn thing_fire(mut s: ThingState, at: press.V3, wide: f32, tall: f32, ago: f
         let r = wide * (0.8 + 0.25 * two) * (1.0 - 0.42 * up * up)
         let size = wide * 0.24 * (1.0 - up) * (0.55 + 0.45 * one) * (0.4 + 0.6 * k)
         if size < 0.02 * wide { continue }
-        cubes.push(press.Block { size: press.v3(size, size, size), at: press.v3(r * std.f32.cos(a), 0.5 * size + up * high, r * std.f32.sin(a)), turn: press.Turn.spin(n + ago * 2.0), ink: .Red, shade: 0.7, glow: true })
+        let here = press.v3(r * std.f32.cos(a), 0.5 * size + up * high, r * std.f32.sin(a))
+        cubes.push(press.Block { size: press.v3(size, size, size), at: here, turn: press.Turn.spin(n + ago * 2.0), ink: .Red, shade: 0.7, glow: true })
     }
     s.sheet.ink.put(cubes, press.Pose { at }, false)
 }
@@ -210,7 +221,7 @@ priv fn thing_crawler(mut s: ThingState, name: str, ago: f32, dt: f32) -> press.
         "body" => { s.sheet.ink.put(s.crawler, pose); s.sheet.ink.ghost(); s.sheet.ink.put(s.crawler, pose); s.sheet.ink.solid(.Red) }
         "squashed" => {
             // The foot of the mech comes down on it, stands there for a moment, and goes up again; a new crawler comes later.
-            let up = if ago < 0.6 { 0.0 } else if ago < 2.0 { smooth((ago - 0.6) / 0.9) } else { 1.0 - std.f32.min(1.0, std.f32.max(0.0, (ago - 2.75) / 0.25)) }
+            let up = if ago < 0.6 { 0.0 } else if ago < 2.0 { smooth((ago - 0.6) / 0.9) } else { 1.0 - std.f32.clamp((ago - 2.75) / 0.25, 0.0, 1.0) }
             if ago > 2.1 { s.sheet.ink.put(s.crawler, pose) } else { thing_gone(mut s, pose) }
             thing_pose(mut s, shapes.ScoutSeen { manned: true }, dt)
             let bends = s.mech.moves.bends()
@@ -240,7 +251,8 @@ priv fn thing_ends(s: ThingState) -> Vec<(u64, f32, f32)> {
         _ => []
     }
     let out: Vec<(u64, f32, f32)> = []
-    for a in at { if a.0 != s.picks[s.at.to_u64()].to_u64() && a.0 < s.ends.len() { if s.sheet.place(a.1) is .Some(p) { out.push((a.0, p.0, p.1)) } } }
+    let picked = s.picks[s.at.to_u64()].to_u64()
+    for a in at { if a.0 != picked && a.0 < s.ends.len() { if s.sheet.place(a.1) is .Some(p) { out.push((a.0, p.0, p.1)) } } }
     out
 }
 priv fn thing_ghosts(s: ThingState, to: [(u64, f32, f32)], mut cmds: web.Cmds<ThingMsg>) {

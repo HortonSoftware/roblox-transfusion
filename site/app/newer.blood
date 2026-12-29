@@ -74,7 +74,8 @@ priv fn newer_goes_on(moment: str) -> arena.Arena {
 
 pub fn newer_new(_init: str) -> NewerState {
     let s = NewerState {
-        sheet: Sheet.new(".$NEWER_ME-it .track"), mech: CastMech.new(), rider: press.sitting(.Paper), a: [], see: NewerView {}, owed: 0.0, typed: false, other: false, asked: false
+        sheet: Sheet.new(".$NEWER_ME-it .track"), mech: CastMech.new(), rider: press.sitting(.Paper)
+        a: [], see: NewerView {}, owed: 0.0, typed: false, other: false, asked: false
         came: 99.0, landed: press.v3(0.0, 0.0, 0.0), focus: false, fast: 0, moment: [], lines: 0, letters: 0, seat: "", credits: "", mission: "", until: 0.0
     }
     if NEWER_FIRST {
@@ -127,7 +128,8 @@ priv fn newer_step(mut s: NewerState) {
 /// She looks where she drives.
 priv fn newer_seen(at: press.V3, way: press.V3) -> shapes.ScoutSeen {
     let ahead = at.add(way.unit().mul(60.0))
-    shapes.ScoutSeen { at: shapes.at(at.x, at.y, at.z), faces: std.f32.atan2(-way.x, -way.z), manned: true, prey: .Some(shapes.at(ahead.x, 7.0, ahead.z)) }
+    let prey = shapes.at(ahead.x, 7.0, ahead.z)
+    shapes.ScoutSeen { at: shapes.at(at.x, at.y, at.z), faces: std.f32.atan2(-way.x, -way.z), manned: true, prey: .Some(prey) }
 }
 /// The text of the game does not say how the legs of her mech were. It walks the last marks once more, unseen, and goes on from there.
 priv fn newer_walks_in(mut s: NewerState) {
@@ -136,7 +138,8 @@ priv fn newer_walks_in(mut s: NewerState) {
     way.push(newer_mech(s).0)
     for i in 1..way.len() {
         let steps = if i + 1 == way.len() { s.see.since } else { 15 }
-        for k in 1u32..steps + 1 { s.mech.see(newer_seen(way[i - 1].add(way[i].sub(way[i - 1]).mul(k.to_f32() / steps.to_f32())), way[i].sub(way[i - 1])), 1.0 / 60.0) }
+        let on = way[i].sub(way[i - 1])
+        for k in 1u32..steps + 1 { s.mech.see(newer_seen(way[i - 1].add(on.mul(k.to_f32() / steps.to_f32())), on), 1.0 / 60.0) }
     }
 }
 

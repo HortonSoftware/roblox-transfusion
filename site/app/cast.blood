@@ -80,7 +80,8 @@ pub struct Cast {
 
 pub fn Cast.new() -> Cast {
     Cast {
-        gym: press.Gym.new(), mechs: [], kaiju: [], gaits: [], me: press.player(.Red), other: press.player(.Paper), my_seat: press.sitting(.Red), a_seat: press.sitting(.Paper)
+        gym: press.Gym.new(), mechs: [], kaiju: [], gaits: []
+        me: press.player(.Red), other: press.player(.Paper), my_seat: press.sitting(.Red), a_seat: press.sitting(.Paper)
         crawler: press.crawler(.Paper), plate: press.plate(.Paper), flare: press.flare()
     }
 }
@@ -112,7 +113,8 @@ priv fn mech_seen(x: arena.Shape, l: arena.Look, last: shapes.ScoutSeen) -> shap
     shapes.ScoutSeen {
         swing: if x.b.to_f32() < last.swung { last.swing + 1 } else { last.swing }
         at: foot_of(x.at), faces: faces_of(x.facing), manned: x.with > 0, health: x.full.to_f32()
-        boosted: x.a.to_f32(), swung: x.b.to_f32(), flared: x.c.to_f32(), hurt: x.d.to_f32(), prey: nearest_to(x, l) { y => y.sort is .Kaiju && y.state != 4 }
+        boosted: x.a.to_f32(), swung: x.b.to_f32(), flared: x.c.to_f32(), hurt: x.d.to_f32()
+        prey: nearest_to(x, l) { y => y.sort is .Kaiju && y.state != 4 }
     }
 }
 /// The game does not say when it was hurt, but its health does.
@@ -120,7 +122,8 @@ priv fn kaiju_seen(x: arena.Shape, l: arena.Look, last: shapes.BeastSeen, dt: f3
     let temper: shapes.Temper = match x.state { 0 => .Walking, 1 => .Roaring, 2 => .Charging, 3 => .Stunned, _ => .Dead }
     let health = x.full.to_f32()
     shapes.BeastSeen {
-        at: foot_of(x.at), faces: faces_of(x.facing), temper, since: x.age.to_f32(), health, hurt: if health < last.health { 0.0 } else { last.hurt + dt }
+        at: foot_of(x.at), faces: faces_of(x.facing), temper, since: x.age.to_f32(), health
+        hurt: if health < last.health { 0.0 } else { last.hurt + dt }
         prey: nearest_to(x, l) { y => y.sort is .Mech && y.with > 0 }
     }
 }
@@ -144,7 +147,11 @@ priv fn Cast.goes(mut c: Cast, x: arena.Shape, dt: f32) {
     c.gaits[k].face = follow(c.gaits[k].face, face, 10.0, dt)
 }
 priv fn Cast.gait(c: Cast, x: arena.Shape) -> press.Pose {
-    for g in c.gaits { if g.id == x.id { let at = g.at.add(press.v3(0.0, 0.34 * std.f32.abs(std.f32.sin(g.step * std.f32.PI)), 0.0)); return press.Pose.facing(at, at.add(g.face)) } }
+    for g in c.gaits {
+        if g.id != x.id { continue }
+        let at = g.at.add(press.v3(0.0, 0.34 * std.f32.abs(std.f32.sin(g.step * std.f32.PI)), 0.0))
+        return press.Pose.facing(at, at.add(g.face))
+    }
     let at = on_floor(x.at)
     press.Pose.facing(at, at.add(press.v3(x.facing.x, 0.0, x.facing.z)))
 }
