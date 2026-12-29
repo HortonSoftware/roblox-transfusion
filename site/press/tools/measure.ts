@@ -6,7 +6,7 @@ const file = process.argv[2]!
 const { e } = await open(file)
 const bytes = new Uint8Array(await Bun.file(file).arrayBuffer())
 console.log(`${file}: ${bytes.length} bytes, ${gzipSync(bytes, { level: 9 }).length} gzip`)
-for (const [name, which, w, h] of [["hall, mech, kaiju, 12 crawlers", 99, 600, 330], ["the same on a phone", 99, 195, 170], ["mech alone", 0, 600, 330], ["mech against kaiju", 3, 600, 330], ["mech half full of blood", 9, 600, 330]] as const) {
+for (const [name, which, w, h] of [["hall, mech, kaiju, 12 crawlers", 99, 600, 330], ["the same on a phone", 99, 195, 170], ["mech alone", 0, 600, 330], ["mech against kaiju", 3, 600, 330], ["mech half full of blood", 9, 600, 330], ["mech on a plate, lamp on", 10, 600, 330], ["picture of links", 11, 800, 420]] as const) {
 	const time = (n: number) => { const t = performance.now(); e.shot_time(which, w, h, n); return performance.now() - t }
 	time(20)
 	let best = Infinity

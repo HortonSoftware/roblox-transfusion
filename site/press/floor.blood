@@ -104,6 +104,99 @@ priv fn seam(mut lit: [f32], at: f32, from: f32, step: f32, deep: f32) {
     for i in first(a, most)..first(b, most) { lit[i] *= keep }
 }
 
+/// How high a stud is, and how far it reaches from its middle.
+priv const STUD: f32 = 0.2
+priv const ROUND: f32 = 0.3
+
+/// In place of a floor: a plate with a stud on every stud of length, around `at`, on the floor. It reaches `half_x` and `half_z` studs
+/// from there and sinks into the dark on its way. Shadows fall on it.
+pub fn Print.plate_floor(mut p: Print, at: V3, half_x: f32, half_z: f32) {
+    if p.eye.y <= STUD * 2.0 { return }
+    p.face += 1
+    let mark = FLAT | BARE | ((p.face & 0xFFFF) << 16)
+    let small = 1.0 / (p.sharp * p.sharp)
+    let (dx, dz) = (p.right_way.x * small, p.right_way.z * small)
+    let (up_x, up_y, up_z) = (p.down_way.x * small, p.down_way.y * small, p.down_way.z * small)
+    let most = p.w.to_f32()
+    for r in 0..p.h {
+        let y = r.to_f32() + 0.5 - p.my
+        let fall = -(p.ahead.y + y * up_y)
+        if fall <= 0.0 { continue }
+        let near = fall / p.eye.y
+        if near < p.dark { continue }
+        let far = 1.0 / near
+        let (sx, sz) = (far * dx, far * dz)
+        let (x0, z0) = (p.eye.x - at.x + far * (p.ahead.x + y * up_x) + (0.5 - p.mx) * sx, p.eye.z - at.z + far * (p.ahead.z + y * up_z) + (0.5 - p.mx) * sz)
+        // Between which cells the row lies on the plate.
+        let (ax, az, gx, gz) = (x0 / half_x, z0 / half_z, sx / half_x, sz / half_z)
+        let (g2, g1, g0) = (gx * gx + gz * gz, ax * gx + az * gz, ax * ax + az * az - 1.0)
+        let root = g1 * g1 - g2 * g0
+        if root <= 0.0 { continue }
+        let wide = std.f32.sqrt(root)
+        let (from, to) = (first((-g1 - wide) / g2 + 0.5, most), first((-g1 + wide) / g2 + 0.5, most))
+        if from >= to { continue }
+        let groups = (to - from + 3) / 4 * 4
+        // How many studs the next row is farther. Where that is a good part of one, only an even grey is left.
+        let deep = far * far * std.f32.abs(up_y) / p.eye.y
+        let step = std.f32.sqrt(sx * sx + sz * sz)
+        // The shallower one looks, the more studs lie on the way from their tops down to the plate.
+        let steps = std.f32.clamp(std.f32.ceil(STUD * far / p.eye.y * 4.0), 2.0, 9.0)
+        let k = Studs {
+            x: x0 + from.to_f32() * sx, z: z0 + from.to_f32() * sz, sx, sz, by_x: 1.0 / half_x, by_z: 1.0 / half_z, eye_x: p.eye.x - at.x, eye_z: p.eye.z - at.z, lean: STUD / p.eye.y,
+            steps: steps.to_u32(), soft: 1.0 / (2.0 * ROUND * std.f32.max(step, 0.01)), fine: std.f32.clamp(1.25 - deep * 1.5, 0.0, 1.0), sun_x: p.sun.x / ROUND, sun_z: p.sun.z / ROUND,
+        }
+        let i = row(p, r) + from
+        let depth = p.near.slice_mut(i, i + groups)
+        let what = p.what.slice_mut(i, i + groups)
+        studs(mut depth, mut what, near, mark, k)
+    }
+}
+
+/// What does not change along a row of the plate. It begins at `x`, `z`, seen from the middle of the plate.
+@derive(Copy)
+priv struct Studs { x: f32, z: f32, sx: f32, sz: f32, by_x: f32, by_z: f32, eye_x: f32, eye_z: f32, lean: f32, steps: u32, soft: f32, fine: f32, sun_x: f32, sun_z: f32 }
+
+@overflow(wrap)
+priv fn studs(mut near: [f32], mut what: [u32], here: f32, mark: u32, k: Studs) {
+    let n = near.len()
+    let (zero, one, half) = (f4(0.0), f4(1.0), f4(0.5))
+    let four = std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    let (x, z) = (f4(k.x) + f4(k.sx) * four, f4(k.z) + f4(k.sz) * four)
+    let i: u64 = 0
+    while i + 4 <= n {
+        let (gx, gz) = (x * f4(k.by_x), z * f4(k.by_z))
+        let g = gx * gx + gz * gz
+        // Along the look from the height of the tops down to the plate: what comes first is seen.
+        let (tone, left) = (zero, one)
+        let s: u32 = 0
+        while s <= k.steps {
+            let lean = f4(k.lean * (1.0 - s.to_f32() / k.steps.to_f32()))
+            let (cx, cz) = (within(x + (f4(k.eye_x) - x) * lean), within(z + (f4(k.eye_z) - z) * lean))
+            let cover = std.simd.f32x4.min(one, std.simd.f32x4.max(zero, (f4(ROUND * ROUND) - cx * cx - cz * cz) * f4(k.soft) + half))
+            let light = if s == 0 { f4(0.62) } else { f4(0.07) + f4(0.2) * std.simd.f32x4.max(zero, cx * f4(k.sun_x) + cz * f4(k.sun_z)) }
+            tone = tone + left * cover * light
+            left = left * (one - cover)
+            s += 1
+        }
+        tone = tone + left * f4(0.05)
+        tone = (f4(0.2) + (tone - f4(0.2)) * f4(k.fine)) * std.simd.f32x4.max(zero, one - g * (f4(0.7) + f4(0.3) * g))
+        let old = std.simd.f32x4.load_slice(near, i)
+        let nearer = (f4(here) > old) & (g < one)
+        let word = std.simd.u32x4.splat(mark) | std.simd.f32x4.to_u32(tone * f4(255.0))
+        std.simd.f32x4.store_slice(std.simd.f32x4.select(nearer, f4(here), old), mut near, i)
+        std.simd.u32x4.store_slice(std.simd.u32x4.select(nearer, word, std.simd.u32x4.load_slice(what, i)), mut what, i)
+        x = x + f4(4.0 * k.sx)
+        z = z + f4(4.0 * k.sz)
+        i += 4
+    }
+}
+/// Where in its square of one stud something lies, from the middle.
+@inline(always)
+priv fn within(x: simd<f32, 4>) -> simd<f32, 4> {
+    let up = x + f4(4096.0)
+    up - std.simd.u32x4.to_f32(std.simd.f32x4.to_u32(up)) - f4(0.5)
+}
+
 /// A flat line over the floor (aim, a way, a painted mark), or higher if its ends are higher.
 pub fn Print.line(mut p: Print, from: V3, to: V3, wide: f32, ink: Ink) {
     let way = to.sub(from)

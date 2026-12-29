@@ -115,6 +115,23 @@ fn Models.print(m: Models, mut p: press.Print, which: u32, t: f32) {
             m.mech.put(mut p, press.MECH_HOME, press.MechMove {})
             p.fill_off()
         }
+        // On a plate, with the lamp on and chosen.
+        10 => {
+            p.begin(press.Eye { at: press.v3(-17.0 + sway, 13.0, -42.0), look: press.v3(-1.5, 6.6, -21.0), fov: 40.0 })
+            p.plate_floor(press.v3(0.0, 0.0, -21.0), 11.0, 9.5)
+            m.mech.put(mut p, press.MECH_HOME, press.MechMove {})
+            p.tint(.Red)
+            m.mech.put_part(mut p, .Lamp, press.MECH_HOME)
+            p.tint(.Paper)
+            m.mech.beam(mut p, press.MECH_HOME, t)
+        }
+        // The picture of links.
+        11 => {
+            p.begin(press.CARD_EYE)
+            p.plate_floor(press.v3(0.0, 0.0, -21.0), 13.0, 12.0)
+            m.mech.put(mut p, press.MECH_HOME, press.MechMove {})
+            m.mech.beam(mut p, press.MECH_HOME, t)
+        }
         // Everything at once, to measure.
         _ => {
             p.begin(press.Eye { at: press.v3(-30.0 + sway, 20.0, 30.0), look: press.v3(4.0, 3.0, -45.0), fov: 60.0, clear: 70.0, dark: 240.0 })

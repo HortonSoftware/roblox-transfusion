@@ -1,0 +1,156 @@
+//! Light on its way: the beam of a lamp, seen by the dust in it.
+namespace press
+
+/// How far a beam goes past `to` before nothing is left of it, and how wide it is where it begins.
+priv const LAST: f32 = 1.15
+priv const START: f32 = 0.55
+/// Cells between two values of the noise in a row, and rows.
+priv const GRID: u64 = 20
+priv const GRID_DOWN: f32 = 11.3
+
+/// The light of a lamp on its way from `from` to `to`, where it reaches `wide` studs to each side; soon after that it is gone. It is
+/// added to what is there, and only in front of it, so it comes last; what it meets is lit too. `time`, in seconds, lets the dust in
+/// it sink slowly.
+@overflow(wrap)
+pub fn Print.beam(mut p: Print, from: V3, to: V3, wide: f32, time: f32 = 0.0) {
+    let u = to.sub(from)
+    let w = p.eye.sub(from)
+    let cone = Cone.of(p, from, from.add(u.mul(LAST)), wide * LAST)
+    p.hazy = true
+    let small = 1.0 / (p.sharp * p.sharp)
+    let side = p.right_way.mul(small)
+    let sunk = 64.0 - (time * 0.35) % 64.0
+    for r in 0..p.h {
+        let (x0, x1) = cone.row(r.to_f32() + 0.5, p.w)
+        if x1 <= x0 { continue }
+        let begin = x0 / GRID * GRID
+        // Groups of four; the border has room for the rest of the last one.
+        let end = begin + (x1 - begin + 3) / 4 * 4
+        let way = p.ahead.add(p.down_way.mul((r.to_f32() + 0.5 - p.my) * small))
+        let ray = Ray {
+            x: begin.to_f32() + 0.5 - p.mx, a0: way.dot(way), a2: small, b0: way.dot(u), b1: side.dot(u), e0: way.dot(w), e1: side.dot(w),
+            f: u.dot(w), c: u.dot(u), g: w.dot(w), widen: wide - START,
+        }
+        let at = row(p, r)
+        let dust = p.dust.view_of_mut()
+        motes(mut dust, p.grain, begin, end, r.to_f32() / GRID_DOWN + sunk)
+        let haze = p.haze.slice_mut(at + begin, at + end)
+        beam_row(mut haze, p.near[at + begin..at + end], p.dust[begin..end], ray)
+    }
+}
+
+/// A beam as the picture has it: two circles, and everything between them.
+@derive(Copy)
+priv struct Cone { ax: f32, ay: f32, ar: f32, bx: f32, by: f32, br: f32, open: bool = false }
+priv fn Cone.of(p: Print, from: V3, to: V3, wide: f32) -> Cone {
+    let (a, b) = (seen_from(p, from.sub(p.eye)), seen_from(p, to.sub(p.eye)))
+    // It comes past the eye: it can be anywhere.
+    if a.z < NEAR + START || b.z < NEAR + wide { return Cone { ax: 0.0, ay: 0.0, ar: 0.0, bx: 0.0, by: 0.0, br: 0.0, open: true } }
+    Cone { ax: a.x / a.z + p.mx, ay: a.y / a.z + p.my, ar: START * p.sharp / (a.z - START) * 1.3, bx: b.x / b.z + p.mx, by: b.y / b.z + p.my, br: wide * p.sharp / (b.z - wide) * 1.2 }
+}
+/// The cells of a row that it can reach.
+priv fn Cone.row(c: Cone, y: f32, w: u64) -> (u64, u64) {
+    if c.open { return (0, w) }
+    // Between the circles both the middle and the radius grow evenly: from which share of the way to which do they touch this row?
+    let (u0, u1) = above_0(above_0((0.0, 1.0), c.ay - y + c.ar, c.by - c.ay + c.br - c.ar), y - c.ay + c.ar, c.ay - c.by + c.br - c.ar)
+    if u0 > u1 { return (0, 0) }
+    let (x0, x1, r0, r1) = (c.ax + (c.bx - c.ax) * u0, c.ax + (c.bx - c.ax) * u1, c.ar + (c.br - c.ar) * u0, c.ar + (c.br - c.ar) * u1)
+    (first(std.f32.min(x0 - r0, x1 - r1), w.to_f32()), first(std.f32.max(x0 + r0, x1 + r1), w.to_f32()))
+}
+
+/// The part of `from.0` .. `from.1` where h + u * by is not below 0. The first is larger than the second where there is none.
+priv fn above_0(from: (f32, f32), h: f32, by: f32) -> (f32, f32) {
+    if by > 0.000_1 { return (std.f32.max(from.0, -h / by), from.1) }
+    if by < -0.000_1 { return (from.0, std.f32.min(from.1, -h / by)) }
+    if h < 0.0 { (1.0, 0.0) } else { from }
+}
+
+/// One row of looks, d = way + x * side, against the middle line of the beam, from + s * u: the products of the two that change along
+/// the row (a = d.d, b = d.u, e = d.w) and those that do not (f = u.w, c = u.u, g = w.w), with w from the lamp to the eye.
+@derive(Copy)
+priv struct Ray { x: f32, a0: f32, a2: f32, b0: f32, b1: f32, e0: f32, e1: f32, f: f32, c: f32, g: f32, widen: f32 }
+
+@overflow(wrap)
+priv fn beam_row(mut haze: [f32], near: [f32], dust: [f32], k: Ray) {
+    let n = haze.len()
+    let i: u64 = 0
+    let x = f4(k.x) + std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    let (zero, one, last) = (f4(0.0), f4(1.0), f4(LAST))
+    let (f, c, g) = (f4(k.f), f4(k.c), f4(k.g))
+    while i + 4 <= n {
+        let a = f4(k.a0) + x * x * f4(k.a2)
+        let b = f4(k.b0) + x * f4(k.b1)
+        let e = f4(k.e0) + x * f4(k.e1)
+        // Where the look passes the middle line: `s` along the beam, `t` along the look, and how far they are apart there.
+        let apart = std.simd.f32x4.max(a * c - b * b, f4(0.000_1))
+        let s = std.simd.f32x4.min(last, std.simd.f32x4.max(zero, (a * f - b * e) / apart))
+        let m = s * b - e
+        let t = m / a
+        let off = g - s * (f + f - s * c) - m * t
+        let r = f4(START) + f4(k.widen) * s
+        let rest = r * r - off
+        let far = one / std.simd.f32x4.max(std.simd.f32x4.load_slice(near, i), f4(0.000_1))
+        // And where it meets something: is that in the light too?
+        let on = (f + far * b) / c
+        let r_on = f4(START) + f4(k.widen) * on
+        let rest_on = r_on * r_on - (g + far * (e + e + far * a) - on * on * c)
+        let meets = (rest_on > zero) & (on > zero) & (on < last)
+        if std.simd.boolx4.any((rest > zero) | meets) {
+            // Half of the way through the light, and how much of it lies before what stands there.
+            let half = std.simd.f32x4.max(f4(0.05), std.simd.f32x4.sqrt(std.simd.f32x4.max(zero, rest) * c / apart))
+            let seen = std.simd.f32x4.min(one, std.simd.f32x4.max(zero, (far - t + half) / (half + half)))
+            let v = std.simd.f32x4.max(zero, rest) / (r * r)
+            let glow = f4(0.66) * thin(s) * v * (f4(1.5) - f4(0.5) * v) * std.simd.f32x4.load_slice(dust, i) * std.simd.f32x4.select(t > zero, seen, zero)
+            let v_on = std.simd.f32x4.select(meets, rest_on / (r_on * r_on), zero)
+            let sum = glow + f4(0.5) * thin(std.simd.f32x4.min(last, std.simd.f32x4.max(zero, on))) * v_on
+            std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(haze, i) + sum, mut haze, i)
+        }
+        x = x + f4(4.0)
+        i += 4
+    }
+}
+/// What is left of the light at `s`: (1 - s / 1.15) ^ 1.25.
+@inline(always)
+priv fn thin(s: simd<f32, 4>) -> simd<f32, 4> {
+    let k = f4(1.0) - s * f4(1.0 / LAST)
+    k * std.simd.f32x4.sqrt(std.simd.f32x4.sqrt(std.simd.f32x4.max(f4(0.0), k)))
+}
+
+/// Slow noise for a row, smooth between the values of a coarse grid: around 1, from 0.6 to 1.4.
+@overflow(wrap)
+priv fn motes(mut dust: [f32], grain: [f32], from: u64, to: u64, y: f32) {
+    let line = y.to_u64()
+    let part = y - line.to_f32()
+    let down = part * part * (3.0 - 2.0 * part)
+    let (above, below) = ((line & 63) * 64, ((line + 1) & 63) * 64)
+    let x = from
+    while x < to {
+        let c = x / GRID
+        let (c0, c1) = (c & 63, (c + 1) & 63)
+        let a = grain[above + c0] + (grain[below + c0] - grain[above + c0]) * down
+        let b = grain[above + c1] + (grain[below + c1] - grain[above + c1]) * down
+        let t = std.simd.f32x4.from_array([0.025, 0.075, 0.125, 0.175])
+        let i: u64 = 0
+        while i < GRID {
+            let w = t * t * (f4(3.0) - t - t)
+            std.simd.f32x4.store_slice(f4(0.6 + 0.8 * a) + f4(0.8 * (b - a)) * w, mut dust, x + i)
+            t = t + f4(0.2)
+            i += 4
+        }
+        x += GRID
+    }
+}
+/// The values of the grid: 64 by 64, always the same, from 0 to 1.
+@overflow(wrap)
+priv fn grains() -> Vec<f32> {
+    let all: Vec<f32> = Vec.with_capacity(4096)
+    for i in 0u32..4096 {
+        let n = (i & 63) * 374_761_393 + (i >> 6) * 668_265_263 + 9
+        n = (n ^ (n >> 13)) * 1_274_126_177
+        all.push(((n ^ (n >> 16)) & 0xFFFF).to_f32() / 65535.0)
+    }
+    all
+}
+
+@inline(always)
+priv fn f4(x: f32) -> simd<f32, 4> { std.simd.f32x4.splat(x) }

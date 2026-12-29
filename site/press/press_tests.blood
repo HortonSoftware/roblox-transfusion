@@ -99,6 +99,17 @@ priv fn whole_picture(mut p: Print, gym: Gym, mech: Mech, kaiju: Kaiju) {
     mech.put(mut p, KAIJU_HOME, MechMove {})
     p.solid(.Red)
     assert p.finish().len() == p.w * p.h * 4
+    p.begin(CARD_EYE)
+    p.plate_floor(MECH_HOME.at, 12.0, 12.0)
+    p.fill_to(6.0)
+    mech.put(mut p, MECH_HOME, MechMove {})
+    p.fill_off()
+    p.tint(.Red)
+    mech.put_part(mut p, .Lamp, MECH_HOME)
+    p.tint(.Paper)
+    mech.beam(mut p, MECH_HOME, 2.5)
+    assert p.floor_under(100.0, 90.0).is_some() && p.cell(mech.point(p, .Motor, MECH_HOME)).is_some()
+    assert p.finish().len() == p.w * p.h * 4
 }
 test "a whole picture allocates nothing" {
     let p = Print.new(203, 101)
@@ -148,4 +159,36 @@ test "a wire ends on the side of a part that one sees" {
     p.begin(Eye { at: v3(0.0, 13.65, 60.0), look: v3(0.0, 13.65, -20.0) })
     let back = mech.point(p, .Lamp, MECH_HOME)
     assert std.f32.abs(front.z + 19.6) < 0.05 && std.f32.abs(back.z + 18.4) < 0.05 && std.f32.abs(front.y - 13.65) < 0.05
+}
+
+test "a beam lies only in front of what it reaches, and lights it" {
+    let p = small()
+    // Across the picture from left to right, five studs before the eye.
+    p.beam(v3(-4.0, 5.0, 5.0), v3(4.0, 5.0, 5.0), 1.0)
+    let open = p.finish()[(40 * 120 + 50) * 4]
+    assert open > 60 && p.finish()[(40 * 120 + 50) * 4 + 1] == 0 && p.finish()[(10 * 120 + 50) * 4] == 0
+    // Behind it nothing changes, before it nothing is left of it.
+    p.begin(Eye { at: v3(0.0, 5.0, 10.0), look: v3(0.0, 5.0, 0.0), fov: 90.0 })
+    p.beam(v3(-4.0, 5.0, 5.0), v3(4.0, 5.0, 5.0), 1.0)
+    p.put(lamp(v3(0.0, 5.0, -6.0), 4.0, .Paper), Pose {})
+    assert p.finish()[(40 * 120 + 50) * 4] == open
+    p.begin(Eye { at: v3(0.0, 5.0, 10.0), look: v3(0.0, 5.0, 0.0), fov: 90.0 })
+    let wall: [Block; 1] = [Block { size: v3(20.0, 20.0, 0.5), at: v3(0.0, 5.0, 8.0), shade: 0.0 }]
+    p.put(wall, Pose {})
+    let dark = p.finish()[(40 * 120 + 50) * 4]
+    p.beam(v3(-4.0, 5.0, 5.0), v3(4.0, 5.0, 5.0), 1.0)
+    assert p.finish()[(40 * 120 + 50) * 4] == dark
+}
+
+test "a plate has a stud on every stud, ends in the dark, and takes a shadow" {
+    let p = Print.new(120, 120)
+    // Straight from above, twelve cells a stud.
+    p.begin(Eye { at: v3(0.0, 10.0, 0.0), look: v3(0.0, 0.0, 0.0), fov: 53.13 })
+    p.plate_floor(V3 {}, 4.0, 4.0)
+    let stud = p.finish()[(54 * 120 + 54) * 4]
+    assert stud > 110 && p.finish()[(54 * 120 + 60) * 4] < 40 && p.finish()[(66 * 120 + 66) * 4] > 110 && p.finish()[(6 * 120 + 6) * 4] == 0
+    // Light comes over the left shoulder: from two studs up the shadow falls on the stud beside the middle.
+    let above: [Block; 1] = [Block { size: v3(1.2, 0.1, 1.2), at: v3(0.5, 0.0, 0.5).add(p.sun.mul(2.0 / p.sun.y)) }]
+    p.put(above, Pose {})
+    assert p.finish()[(66 * 120 + 66) * 4] < stud / 4 && p.finish()[(54 * 120 + 54) * 4] == stud
 }

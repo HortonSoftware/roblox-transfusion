@@ -1,20 +1,32 @@
-//! The press: draws blocks in three inks, black, paper and red, in cells, as a cheap print would show them. No page, no
-//! browser, no graphics card: it ends in bytes for any canvas, and draws the same picture in a native program.
+//! The press: draws blocks in cells, one printed dot each, as a cheap print would show them. No page, no browser, no graphics card: it
+//! ends in four bytes a cell (how much ink, whether it is red, whether it is an edge, 255), which the page's dot screen makes into
+//! dots of that size. A native program draws the same picture.
 //!
-//!     let p = Print.new(600, 330)                     // once; two css pixels a cell on a desktop
+//!     let p = Print.new(587, 324)                     // once; a cell is 1.5 css px, so this is 880 x 484
 //!     let (gym, mech) = (Gym.new(), Mech.new())       // the models, once
 //!     ..
 //!     p.begin(Eye { at: v3(13.0, 9.0, -44.0), look: v3(0.0, 7.0, -20.0) })
-//!     p.hall_floor()                                  // first of all: shadows can only fall on a floor that is there
+//!     p.hall_floor()                                  // or spot_floor, or plate_floor with its studs. First of all: shadows need it
 //!     gym.put(mut p)
 //!     mech.put(mut p, pose, MechMove { left: 0.4 })   // a model that can move, or with p.put any blocks
 //!     p.line(from, to, 0.3, .Red); p.ring(at, 14.0, 0.3, .Red)
 //!     p.ghost(); mech.put(mut p, there, MechMove {}); p.solid(.Red)   // only its outline: where the server says it is
-//!     if p.cell(v3(0.0, 14.0, -20.0)) is .Some(c) { .. }              // where a label for that point goes
-//!     canvas.put_rgba(0, 0, 600, 330, p.finish())
+//!     mech.beam(mut p, pose, seconds)                 // its head lamp shines; last of all, for it lies over what is there
+//!     canvas(p.finish())
 //!
-//! `space` has places and turns, `blocks` what a model is made of, `floor` the floor and what lies on it, `made` the
-//! models that move and the gym as a whole, `models` its blocks. After `new` nothing is allocated.
+//! Red means something, so the models have none of their own unless `p.paint(true)` says so. What is put
+//!
+//!     p.tint(.Red); mech.put_part(mut p, .Lamp, pose); p.tint(.Paper)     // in between is red: a part that was chosen
+//!     p.fill_to(height); mech.put(mut p, pose, MechMove {}); p.fill_off() // in between is full of blood up to this height
+//!
+//! And from the picture to the world and back:
+//!
+//!     p.cell(v3(0.0, 14.0, -20.0))        // Option<Cell>: where a label for that point goes, and whether something hides it
+//!     mech.point(p, .Lamp, pose)          // V3: the middle of that part on the side one sees; `cell` says where a wire to it ends
+//!     p.floor_under(x, y)                 // Option<V3>: which place on the floor somebody clicked
+//!
+//! `space` has places and turns, `blocks` what a model is made of, `floor` the floors and what lies on them, `beam` light on its way,
+//! `made` the models that move and the gym as a whole, `models` its blocks. After `new` nothing is allocated.
 namespace press
 
 /// Where one looks from and to. `fov` is how many degrees one sees from top to bottom. What is nearer than `clear` studs
@@ -44,6 +56,11 @@ pub struct Print {
     /// The same for a ghost while it is printed, and what is left of ghosts: the colour that goes over everything.
     priv veil: Vec<f32>
     priv over: Vec<u32>
+    /// Light on its way to somewhere else, noise for the dust in it, and one row of that.
+    priv haze: Vec<f32>
+    priv grain: Vec<f32>
+    priv dust: Vec<f32>
+    priv hazy: bool
     priv rgba: Vec<u8>
     /// Where a face begins and ends in each row, while it is filled; how much light falls on a row of the floor.
     priv left: Vec<f32>
@@ -97,7 +114,8 @@ pub fn Print.new(w: u32, h: u32) -> Print {
     let h: u64 = std.num.max(h.to_u64(), 8)
     let n = (w + 8) * (h + 2)
     Print {
-        w, h, wide: w + 8, near: Vec.filled<f32>(n, 0.0), what: Vec.filled<u32>(n, 0), veil: Vec.filled<f32>(n, 0.0), over: Vec.filled<u32>(n, 0), rgba: Vec.filled<u8>(w * h * 4, 255),
+        w, h, wide: w + 8, near: Vec.filled<f32>(n, 0.0), what: Vec.filled<u32>(n, 0), veil: Vec.filled<f32>(n, 0.0), over: Vec.filled<u32>(n, 0), haze: Vec.filled<f32>(n, 0.0), grain: grains(), dust: Vec.filled<f32>(w + 32, 0.0), hazy: false,
+        rgba: Vec.filled<u8>(w * h * 4, 255),
         left: Vec.filled<f32>(h, 0.0), right: Vec.filled<f32>(h, 0.0), lit: Vec.filled<f32>(w, 0.0),
         eye: V3 {}, right_way: V3 {}, down_way: V3 {}, ahead: V3 {}, sharp: 1.0, mx: w.to_f32() / 2.0, my: h.to_f32() / 2.0, sun: V3 {}, fill: V3 {}, clear: 0.0, dark: 0.0,
         face: 1, painted: false, marks: 0, lift: 1.0, level: 0.0, filled: false, ghostly: false, haunted: false, seen: [w, 0, h, 0],
@@ -108,8 +126,8 @@ pub fn Print.new(w: u32, h: u32) -> Print {
 @inline
 priv fn row(p: Print, y: u64) -> u64 { (y + 1) * p.wide + 4 }
 
-/// A new picture, black, seen from `eye`. It begins without tint, blood and ghosts. The light always comes over the left shoulder of whoever looks, so that the top,
-/// the left and the right of a block are never equally light.
+/// A new picture, black, seen from `eye`, without tint, blood, light and ghosts. The sun always comes over the left shoulder of whoever
+/// looks, so that the top, the left and the right of a block are never equally light.
 pub fn Print.begin(mut p: Print, eye: Eye) {
     let ahead = eye.look.sub(eye.at).unit()
     let right = ahead.cross(v3(0.0, 1.0, 0.0)).unit()
@@ -121,22 +139,29 @@ pub fn Print.begin(mut p: Print, eye: Eye) {
     p.right_way = right.mul(p.sharp)
     p.down_way = ahead.cross(right).mul(p.sharp)
     let level = v3(0.0, 1.0, 0.0).cross(right)
-    p.sun = right.mul(-0.55).add(v3(0.0, 0.8, 0.0)).sub(level.mul(0.32)).unit()
+    p.sun = right.mul(-0.58).add(v3(0.0, 0.74, 0.0)).sub(level.mul(0.42)).unit()
     p.fill = right.mul(0.9).add(v3(0.0, 0.1, 0.0)).sub(level.mul(0.4)).unit()
     p.dark = 1.0 / eye.dark
     p.clear = 1.0 / (1.0 / eye.clear - 1.0 / eye.dark)
     p.face = 1
     p.ghostly = false
-    p.haunted = false
     p.marks = 0
     p.lift = 1.0
     p.filled = false
+    if p.hazy {
+        p.hazy = false
+        let haze = p.haze.view_of_mut()
+        haze.fill(0.0)
+    }
     let near = p.near.view_of_mut()
     near.fill(0.0)
     let what = p.what.view_of_mut()
     what.fill(0)
-    let over = p.over.view_of_mut()
-    over.fill(0)
+    if p.haunted {
+        p.haunted = false
+        let over = p.over.view_of_mut()
+        over.fill(0)
+    }
 }
 
 /// Whether the models' own red paint is red from now on. It is not after `new`.
@@ -145,7 +170,7 @@ pub fn Print.paint(mut p: Print, on: bool) { p.painted = on }
 /// Whatever is put from now on is printed in this ink, with its own light: `.Red` for what was chosen or struck, `.Paper` ends it.
 /// A part that is put once more in red lies over itself.
 pub fn Print.tint(mut p: Print, ink: Ink) {
-    p.marks = if ink == .Red { p.marks | RED } else { p.marks & (FILL) }
+    p.marks = if ink == .Red { p.marks | RED } else { p.marks & FILL }
     p.lift = if ink == .Red { 1.004 } else { 1.0 }
 }
 
