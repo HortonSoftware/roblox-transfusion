@@ -1,0 +1,33 @@
+{
+  "name": "hello",
+  "servePlaceIds": [
+    0
+  ],
+  "gate": {
+    "world": "world",
+    "land": {
+      "build": "bun ../../blood.ts build hello"
+    }
+  },
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "AuthorityMode": "Server"
+      }
+    },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Blood": {
+        "$path": ".out/Blood"
+      }
+    },
+    "StarterGui": {
+      "$className": "StarterGui",
+      "Hud": {
+        "$path": ".out/Hud.model.json"
+      }
+    }
+  }
+}
