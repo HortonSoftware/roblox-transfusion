@@ -184,6 +184,21 @@ A test plays like a person, by the names in the place.
 
 **Before you hand in:** `bun blood.ts test gym` without words plays everything and ends with what no test has seen: an ask nobody got, a refusal nobody heard, a rule that never changed anything, a beat no scene came to. `bun blood.ts diff gym OLD` plays every test on the old and the new version and says where they first go another way, and why. "exactly as before" is what a clean-up must say.
 
+## Into Roblox
+
+gate delivers a game like any other of your places. Once for a new game, here `harbour`:
+
+1. **A place.** In Studio: Baseplate, then File, Save to Roblox. On Workspace set `AuthorityMode` to `Server` by hand, no tool may. The number of the place goes into `games/harbour/default.project.json`, at `servePlaceIds`.
+2. **gate.** `bun blood.ts build harbour`, then `gate serve add games/harbour/default.project.json`.
+3. **A copy to try it in.** In `games/harbour`: `gate copy new --id harbour`, then `gate studio up harbour --wait`. It is a hidden Studio with the game in it, for you and your agents.
+4. **The things.** Build them in the copy and give them their tags and attributes. Or run `.out/plain.luau` there: it builds everything `places_tests.blood` names out of grey boxes, so that the game runs before anything looks good. `gate world add Workspace.Lamp` keeps a thing in git.
+
+After every change: `bun blood.ts build harbour`, then `gate push --copy harbour` in its folder. Into the place itself: commit, then `gate land`, the first time `gate land --init`. The place has to be open in Studio for that.
+
+What a screen, a key or a sound looks like stands in `games/harbour/models/`: `Hud.model.json`, `Inputs.model.json`, `Cues.model.json`. While a file is missing, the build makes a plain one from the text of the place.
+
+In Studio saves stay in the memory of the server, so a test never touches a player's data.
+
 ## Blood, where it surprises
 
 - `let` can be changed. A parameter only with `mut`, and the call says so too.
