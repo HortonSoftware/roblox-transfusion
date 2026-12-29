@@ -33,7 +33,7 @@ priv const RIM: f32 = 1.5
 priv const BRIM: f32 = 0.16
 /// How much of the light in the air one sees, and how much of it falls on what is as near as that which glows.
 priv const AIR: f32 = 0.9
-priv const NEARBY: f32 = 0.9
+priv const NEARBY: f32 = 1.5
 priv const SHINE: f32 = 0.9
 
 /// What is the same for all cells of a flat face.
@@ -120,7 +120,7 @@ priv fn light_row(
             if any(close > zero) {
                 // What is as far away as that which glows is close to it. Its light falls on what looks there.
                 let apart = here * (pale + rose) / (close + f4(0.000_001)) - one
-                let falls = paint * f4(NEARBY) * share(f4(0.35) + facing * f4(l.sharp * 0.65)) / (one + apart * apart * f4(16.0))
+                let falls = paint * f4(NEARBY) * share(f4(0.5) + facing * f4(l.sharp * 0.5)) / (one + apart * apart * f4(16.0))
                 tone = tone + pale * falls
                 ruby = rose * falls
             }
