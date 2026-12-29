@@ -64,6 +64,14 @@ test "a heavy blow into the roar stuns for two seconds, and one after it does no
     }
 }
 
+test "who gets out at the roar has it walk on: with nobody to charge at, nothing stuns it" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let p = facing(mut s, 30.0)
+    begins(mut s, "Kaiju", "Roaring"); s.run(0.5)
+    s.press(p, "jump"); s.run(0.8)
+    assert s.text("Kaiju", "Mood") == "Walking"
+}
+
 test "it stomps after six blows, or when somebody is close at the end of its walk, and else it roars" {
     for (studs, blows, soon, later) in [(50.0f64, 6.0f64, 1u32, 1u32), (30.0f64, 5.0f64, 0u32, 1u32), (50.0f64, 5.0f64, 0u32, 0u32)] {
         let s = Stage.open<World>(gym(), Net.good(), 1)
