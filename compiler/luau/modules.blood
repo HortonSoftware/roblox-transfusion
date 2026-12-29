@@ -821,7 +821,7 @@ fn Shop.directory(s: Shop, p: tree.Program, made: [Made], same: [u32], place: [s
     out.push(Line { depth: 0, text: "return {", from: 0 })
     for n in names { out.push(Line { depth: 1, text: "[${quoted(n)}] = { ${std.text.join(rows.lookup(n) ?? [], ", ")} },", from: 0 }) }
     out.push(Line { depth: 0, text: "} :: { [string]: { { any } } }", from: 0 })
-    write_out("names", out)
+    write_out(p, "names", out)
 }
 
 /// The table that holds the functions of a file with more of them than Luau allows locals.
@@ -861,7 +861,7 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
         if d.item is .Struct { .. } | .Enum { .. } { if s.home_of(i.to_u32()) == name { types.push(i.to_u32()) } }
     }
     for t in types {
-        for l in move s.declare(p, t, mut r) { body.push(Line { depth: 0, text: l, from: p.defs[t.to_u64()].line }) }
+        for l in move s.declare(p, t, mut r) { body.push(Line { depth: 0, text: l, from: p.defs[t.to_u64()].line, def: t }) }
         body.push(blank())
     }
 
@@ -881,7 +881,7 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
         } else { false }
         if !calls { consts.push(n) }
     }
-    for n in consts { for l in made[n.to_u64()].lines { body.push(Line { depth: 0, text: s.settled(p, l.text, names[n.to_u64()], [], same, place, names, mut r), from: l.from }) } }
+    for n in consts { for l in made[n.to_u64()].lines { body.push(Line { depth: 0, text: s.settled(p, l.text, names[n.to_u64()], [], same, place, names, mut r), from: l.from, def: s.jobs[n.to_u64()].def }) } }
     if consts.len() > 0 { body.push(blank()) }
 
     // The state of layers, made when the layer is provided.
@@ -890,7 +890,7 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
         let job = s.jobs[n.to_u64()].clone()
         let d = p.defs[job.def.to_u64()]
         if job.op == NOWHERE && d.item is .Layer { .. } {
-            for slot in state_slots(d) { let t = s.type_text(p, d.locals[slot.to_u64()].ty, mut r); body.push(Line { depth: 0, text: "local ${state_name(d, slot, job.place)}: $t", from: d.line }); held = true }
+            for slot in state_slots(d) { let t = s.type_text(p, d.locals[slot.to_u64()].ty, mut r); body.push(Line { depth: 0, text: "local ${state_name(d, slot, job.place)}: $t", from: d.line, def: job.def }); held = true }
         }
     }
     for n in later { if !names[n.to_u64()].starts_with(OWN) { body.push(Line { depth: 0, text: "local ${names[n.to_u64()]}", from: 0 }); held = true } }
@@ -902,17 +902,17 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
         let m = made[n.to_u64()].clone()
         if m.func is .None {
             if consts.contains(n) { continue }
-            for l in m.lines { body.push(Line { depth: 0, text: s.settled(p, l.text, names[n.to_u64()], [], same, place, names, mut r), from: l.from }) }
+            for l in m.lines { body.push(Line { depth: 0, text: s.settled(p, l.text, names[n.to_u64()], [], same, place, names, mut r), from: l.from, def: s.jobs[n.to_u64()].def }) }
             body.push(blank())
             continue
         }
         let job = s.jobs[n.to_u64()].clone()
         let d = p.defs[job.def.to_u64()]
-        if d.item is .Fn { .. } { for l in d.docs.lines() { body.push(Line { depth: 0, text: if l.len() > 0 { "--- $l" } else { "---" }, from: d.line }) } }
+        if d.item is .Fn { .. } { for l in d.docs.lines() { body.push(Line { depth: 0, text: if l.len() > 0 { "--- $l" } else { "---" }, from: d.line, def: job.def }) } }
         let alone = !(d.item is .Trait { .. }) && for k in 0..s.jobs.len() { if s.jobs[k].def == job.def && s.jobs[k].op == job.op && same[k] != n { break false } } else { true }
         let agreed = s.agreed(n, same)
         let head = s.header(p, n.to_u64(), m, names[n.to_u64()], alone, agreed, later.contains(n), mut r)
-        body.push(Line { depth: 0, text: head, from: d.line })
+        body.push(Line { depth: 0, text: head, from: d.line, def: job.def })
         let generics = if m.func is .Some(f) { generics_of(p, job.def, f) } else { [] }
         r.generics = if alone && m.func is .Some(f) { s.letters_of(generics, f) } else { [] }
         let types: Vec<u32> = if alone { [] } else { move agreed }
@@ -921,10 +921,10 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
         for l in m.lines {
             // A comment goes before the first line that comes after it.
             while k < d.notes.len() && d.notes[k].line < l.from {
-                if job.op == 0 && d.item is .Fn { .. } || d.notes[k].line >= from { body.push(Line { depth: l.depth, text: "-- ${d.notes[k].text}", from: d.notes[k].line }) }
+                if job.op == 0 && d.item is .Fn { .. } || d.notes[k].line >= from { body.push(Line { depth: l.depth, text: "-- ${d.notes[k].text}", from: d.notes[k].line, def: job.def }) }
                 k += 1
             }
-            body.push(Line { depth: l.depth, text: s.settled(p, l.text, names[n.to_u64()], types, same, place, names, mut r), from: l.from })
+            body.push(Line { depth: l.depth, text: s.settled(p, l.text, names[n.to_u64()], types, same, place, names, mut r), from: l.from, def: job.def })
         }
         r.generics = []
         body.push(Line { depth: 0, text: "end", from: 0 })
@@ -949,7 +949,7 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
     for u in r.uses { if !modules.contains(u) { modules.push(u.clone()) }; head.push(Line { depth: 0, text: "local ${module_local(u)} = require(\"./$u\")", from: 0 }) }
     if r.runtime || r.uses.len() > 0 { head.push(blank()) }
     for l in move body { head.push(move l) }
-    let file = write_out(name, head)
+    let file = write_out(p, name, head)
     file.uses = r.uses.clone()
     file
 }
@@ -975,15 +975,18 @@ fn Shop.settled(mut s: Shop, p: tree.Program, text: str, me: str, types: [u32], 
 }
 
 /// The text of a file, and beside it one row for each line that came from Blood: the Luau line,
-/// then the Blood line.
-fn write_out(name: str, rows: [Line]) -> File {
+/// then the Blood line. `# game/door.blood` stands before the rows of that file; `# std` is Blood's own library.
+fn write_out(p: tree.Program, name: str, rows: [Line]) -> File {
     let text = ""
     let map = ""
+    let file = ""
     let at = 1u64
     for l in rows {
         let whole = if l.text.len() == 0 { "" } else { "${tabs(l.depth)}${l.text}" }
         text.push(whole)
         text.push("\n")
+        let path = if l.def == NOWHERE || p.defs[l.def.to_u64()].path.len() == 0 { "std" } else { p.defs[l.def.to_u64()].path.clone() }
+        if l.from > 0 && path != file { map.push("# $path\n"); file = path }
         for piece in whole.split("\n") { let _ = piece; if l.from > 0 { map.push("$at ${l.from}\n") }; at += 1 }
     }
     File { path: name.clone(), text, map }

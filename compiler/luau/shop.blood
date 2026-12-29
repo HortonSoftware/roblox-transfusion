@@ -13,8 +13,8 @@ pub struct Job { def: u32, op: u32 = NOWHERE, types: Vec<u32> = [], proofs: Vec<
 @derive(Eq, Hash)
 pub enum Held { Impl { def: u32, types: Vec<u32>, inner: Vec<u32> }, Shape }
 
-/// One line of Luau, and the Blood line it came from.
-pub struct Line { depth: u32, text: str, from: u32 }
+/// One line of Luau, the Blood line it came from, and the definition that line is in.
+pub struct Line { depth: u32, text: str, from: u32, def: u32 = NOWHERE }
 
 pub struct Shop {
     types: tree.Types
