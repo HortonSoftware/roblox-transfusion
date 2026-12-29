@@ -129,7 +129,8 @@ pub fn Wall.draw(mut s: Wall, all: [Brick], gaze: Gaze) {
         for b in all {
             if (b.out > 0.01) != lifted { continue }
             if lifted { s.shade(b) }
-            if lies(b) { s.put_still(b, s.last.contains(b)); s.put_behind(b, Free.of(b, all)) } else { s.put_moving(b) }
+            let free = Free.of(b, all)
+            if lies(b) { s.put_still(b, s.last.contains(b)); s.put_behind(b, free) } else { s.put_moving(b, free.shade) }
         }
     }
     s.mirror()
@@ -253,7 +254,7 @@ priv fn Wall.shade(mut s: Wall, b: Brick) {
 }
 
 /// A brick that hops, comes near or leans: every cell that it can touch is worked out anew.
-priv fn Wall.put_moving(mut s: Wall, b: Brick) {
+priv fn Wall.put_moving(mut s: Wall, b: Brick, shade: bool) {
     let field = s.field(b)
     let g = s.gaze
     let (x, y) = (b.col, b.row * HIGH + b.up)
@@ -268,6 +269,7 @@ priv fn Wall.put_moving(mut s: Wall, b: Brick) {
     let (r0, r1) = (cell(s.foot - high / s.dot - 1.0, s.h), cell(s.foot - y0 / s.dot + 1.0, s.h))
     let (sin, cos) = std.f32.sin_cos(b.roll)
     let (tilt, lamp, dim, glow) = (lie(b), lamp_on(b), 1.0 - 0.55 * b.hot, 0.75 / 255.0 * b.hot)
+    let (free, rim) = (Free { shade }, GAP + 0.5 * s.dot)
     for r in r0..r1 {
         let wy = s.up(r)
         let ky = (wy - g.y) / EYE_FAR
@@ -279,8 +281,8 @@ priv fn Wall.put_moving(mut s: Wall, b: Brick) {
             let (u, v) = (fx * cos + fy * sin + 0.5, fy * cos - fx * sin + HIGH * 0.5)
             let hit = Hit { ink: 0.0 }
             if u > GAP && u < 1.0 - GAP && v > GAP && v < HIGH - GAP {
-                // The cell of this place while the brick lies still knows the rest; at the edge not quite that, or it would be the next brick's.
-                let (su, sv) = (0.008 + 0.984 * u, 0.012 + 0.984 * v)
+                // The cell of this place while the brick lies still knows the rest; at the rim one further in, or it would be the next brick's.
+                let (su, sv) = (std.f32.clamp(u, rim, 1.0 - rim), std.f32.clamp(v, rim, HIGH - rim))
                 let row = (s.foot - (b.row * HIGH + sv) / s.dot + 0.5).to_u32().to_u64()
                 let i = row * s.w + ((b.col + su) / s.dot - (row % 2).to_f32() * 0.5 + 0.5).to_u32().to_u64()
                 let far = s.far[i]
@@ -290,7 +292,7 @@ priv fn Wall.put_moving(mut s: Wall, b: Brick) {
                     let at = band(kx + tilt.0, ky + tilt.1, g)
                     if far < -0.028 && hit.white == 0.0 && at > BAND.0 && at < BAND.1 { hit = mirrored(hit.ink, at, v) }
                 }
-            } else if behind(lamp, Free {}, u, v, kx, ky, s.dot) is .Some(h) { hit = h } else { continue }
+            } else if behind(lamp, free, u, v, kx, ky, s.dot) is .Some(h) { hit = h } else { continue }
             let (o, near) = ((r * s.w + c) * 4, nearness(hit.deep - b.out))
             if near < s.out[o + 2] { continue }
             print(mut s.out, o, r, c, hit)
