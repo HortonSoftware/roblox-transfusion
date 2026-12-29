@@ -19,12 +19,12 @@ pub struct BeastSeen {
     pub hurt: f32 = 1000.0
     /// 0 to 1: at each fifth that is lost a plate breaks off.
     pub health: f32 = 1.0
-    /// Seconds since it began the blow with both fists. They meet the floor after `BEAST_STRIKES`.
+    /// Seconds since it struck the floor with both fists. Below 0 the blow is still to come: it rears up when `BEAST_REARS` are left.
     pub stomped: f32 = 1000.0
     /// What it hunts: its head follows that.
     pub prey: Option<At> = .None
 }
-pub const BEAST_STRIKES: f32 = 0.6
+pub const BEAST_REARS: f32 = 0.6
 
 /// What this picture remembers of the last one.
 pub struct BeastMoves {
@@ -119,12 +119,14 @@ pub fn BeastMoves.new() -> BeastMoves {
         }
     }
     BeastMoves {
-        rest: [l.hinge for l in limbs], trunk, bends: [Bend {} for _ in limbs], seen: .None, clock: 0.0, roared: 1000.0, way: At {}, heading: 0.0, round: 0.0
+        rest: [l.hinge for l in limbs], trunk, bends: [Bend {} for _ in limbs]
+        seen: .None, clock: 0.0, roared: 1000.0, way: At {}, heading: 0.0, round: 0.0
         legs: [
             BeastLeg { upper: 5, on: CHEST, walks: 0.1, runs: 0.0 }, BeastLeg { upper: 6, on: CHEST, walks: 0.6, runs: 0.1 }
             BeastLeg { upper: 11, on: HIPS, walks: 0.5, runs: 0.5 }, BeastLeg { upper: 12, on: HIPS, walks: 0.0, runs: 0.58 }
         ]
-        hips: Sprung {}, turn: Sprung {}, chest: Sprung {}, head: Sprung {}, look: Sprung {}, jaw: Sprung {}, tail: [Sprung {}; 6], flinch: 1.0, lost: [-1.0; 5]
+        hips: Sprung {}, turn: Sprung {}, chest: Sprung {}, head: Sprung {}, look: Sprung {}, jaw: Sprung {}
+        tail: [Sprung {}; 6], flinch: 1.0, lost: [-1.0; 5]
     }
 }
 /// One for each limb of `beast()`, in its order.
@@ -138,9 +140,10 @@ priv const HEAD: u64 = 3
 priv const JAW: u64 = 4
 priv const TAIL: u64 = 17
 priv const PLATE: u64 = 23
+priv const LIGHT: u64 = 28
 /// The middle of the weight at the end of its tail, and how thick the tail is where each of its stones ends.
 priv const WEIGHT: At = At { x: 0.0, y: 2.0, z: 21.4 }
-priv const THICK: [f32; 6] = [2.0, 1.7, 1.45, 1.2, 1.0, 2.0]
+priv const THICK: [f32; 6] = [2.25, 2.0, 1.6, 1.4, 1.1, 2.0]
 
 pub fn BeastMoves.see(mut m: BeastMoves, now: BeastSeen, dt: f32) {
     let dt = std.f32.clamp(dt, 0.0, 0.1)
@@ -158,6 +161,7 @@ pub fn BeastMoves.see(mut m: BeastMoves, now: BeastSeen, dt: f32) {
     m.steps(now, hold, if dt > 0.0 { std.f32.abs(turned) / dt } else { 0.0 }, dt)
     m.body(now, hold, dt)
     m.plates(now, dt)
+    for i in LIGHT..m.bends.len() { m.bends[i] = if lit(now) { Bend {} } else { GONE } }
 }
 
 /// Everything at rest where it stands now, and what is broken is gone.
@@ -187,27 +191,32 @@ priv fn beast_hold(now: BeastSeen, clock: f32) -> BeastHold {
     let breath = std.f32.sin(clock * 1.6)
     match now.temper {
         .Walking => {
-            if now.stomped < BEAST_STRIKES - 0.1 { return RAISED }
-            if now.stomped < 1.1 { return STRUCK }
-            BeastHold { hips: At { y: 0.06 * breath }, chest: At { x: 0.02 * breath }, head: At { x: -0.05 + 0.03 * std.f32.sin(clock * 0.9), y: 0.09 * std.f32.sin(clock * 0.53) }, jaw: 0.05 + 0.03 * breath }
+            if now.stomped > -BEAST_REARS && now.stomped < 0.5 { return if now.stomped < -0.1 { RAISED } else { STRUCK } }
+            // It breathes and looks about.
+            let looks = At { x: -0.05 + 0.03 * std.f32.sin(clock * 0.9), y: 0.09 * std.f32.sin(clock * 0.53) }
+            BeastHold { hips: At { y: 0.06 * breath }, chest: At { x: 0.02 * breath }, head: looks, jaw: 0.05 + 0.03 * breath }
         }
         // It gathers itself, then it stands up and roars.
         .Roaring => {
-            if t < 0.22 { return BeastHold { hips: at(0.0, -1.0, 0.5), turn: At { x: -0.05 }, chest: At { x: -0.24 }, head: At { x: -0.4 }, jaw: 0.0, quick: 3.4 } }
+            if t < 0.22 {
+                return BeastHold { hips: at(0.0, -1.0, 0.5), chest: At { x: -0.28 }, head: At { x: -0.4 }, jaw: 0.0, quick: 3.4 }
+            }
             BeastHold {
-                hips: at(0.0, 0.7, 0.7), turn: At { x: 0.5 }, chest: At { x: 0.42 }, head: At { x: 0.6 }, jaw: 0.85, quick: 2.1
-                held: [.Some(at(10.6, 9.8, -3.4)), .Some(at(-11.0, 11.2, -2.6)), .None, .None]
+                hips: at(0.0, 0.7, 0.7), turn: At { x: 0.5 }, chest: At { x: 0.42 }, head: At { x: 0.36 }, jaw: 1.0, quick: 2.1
+                held: [.Some(at(10.8, 9.4, -0.6)), .Some(at(-10.6, 8.4, 2.4)), .None, .None]
             }
         }
         // Low, with its horns in front.
         .Charging => BeastHold { hips: at(0.0, -0.5, 0.0), chest: At { x: -0.05 }, head: At { x: -0.3 }, jaw: 0.24, quick: 3.0 }
+        // It sits, and its head rolls. At the end it shakes itself awake.
         .Stunned => {
-            // At the end it shakes itself awake.
             let wakes = std.f32.smoothstep(2.4, 2.6, t)
+            let dazed = 1.0 - wakes
             let (s, c) = std.f32.sin_cos(clock * 4.6)
             BeastHold {
-                hips: at(0.0, -2.7 * (1.0 - wakes), 1.3), turn: at(0.4 * (1.0 - wakes), 0.0, 0.05 * s), chest: at(-0.1, 0.04 * c, 0.05 * s)
-                head: at((-0.3 + 0.2 * c) * (1.0 - wakes), 0.26 * s * (1.0 - wakes) + 0.4 * wakes * std.f32.sin(t * 26.0), 0.34 * s * (1.0 - wakes)), jaw: 0.34 * (1.0 - wakes), quick: if t < 0.25 { 4.0 } else { 2.0 }
+                hips: at(0.0, -2.7 * dazed, 1.3), turn: at(0.4 * dazed, 0.0, 0.05 * s), chest: at(-0.1, 0.04 * c, 0.05 * s)
+                head: at((-0.3 + 0.2 * c) * dazed, 0.26 * s * dazed + 0.4 * wakes * std.f32.sin(t * 26.0), 0.34 * s * dazed)
+                jaw: 0.34 * dazed, quick: if t < 0.25 { 4.0 } else { 2.0 }
             }
         }
         .Dead => beast_falls(t)
@@ -219,7 +228,8 @@ priv const RAISED: BeastHold = BeastHold {
     held: [.Some(At { x: 5.0, y: 22.0, z: -3.0 }), .Some(At { x: -5.2, y: 22.8, z: -2.2 }), .None, .None], strikes: At { x: 2.9, z: -5.2 }
 }
 priv const STRUCK: BeastHold = BeastHold {
-    hips: At { y: -0.9, z: -0.8 }, turn: At { x: -0.06 }, chest: At { x: -0.26 }, head: At { x: 0.16 }, jaw: 0.24, quick: 4.6, strikes: At { x: 2.9, z: -5.2 }, still: true
+    hips: At { y: -0.9, z: -0.8 }, turn: At { x: -0.06 }, chest: At { x: -0.26 }, head: At { x: 0.16 }, jaw: 0.24, quick: 4.6
+    strikes: At { x: 2.9, z: -5.2 }, still: true
 }
 /// It sways to its left, its knees give, and it falls on its belly and to its right, slowly and then all at once, with its limbs from under it. The
 /// floor throws it back once, and it lies still: a heap of stone.
@@ -230,8 +240,9 @@ priv fn beast_falls(t: f32) -> BeastHold {
     let back = std.f32.exp(-6.0 * after) * std.f32.abs(std.f32.sin(after * 10.0))
     let sways = std.f32.sin(std.f32.PI * std.f32.min(1.0, t / 0.8))
     BeastHold {
-        hips: at(2.0 * falls, -0.9 * std.f32.smoothstep(0.0, 0.5, t) - 4.4 * falls + 0.8 * back, 0.0), turn: at(0.02 - 0.04 * x, 0.12 * falls, 0.12 * sways - 0.44 * falls)
-        chest: at(0.06 - 0.16 * x, -0.12 * falls, 0.06 * sways - 0.1 * falls), head: at(0.4 * sways - 0.12 * falls, 0.34 * falls, -0.5 * falls)
+        hips: at(2.0 * falls, -0.9 * std.f32.smoothstep(0.0, 0.5, t) - 4.4 * falls + 0.8 * back, 0.0)
+        turn: at(0.02 - 0.04 * x, 0.12 * falls, 0.12 * sways - 0.44 * falls), chest: at(0.06 - 0.16 * x, -0.12 * falls, 0.06 * sways - 0.1 * falls)
+        head: at(0.4 * sways - 0.12 * falls, 0.34 * falls, -0.5 * falls)
         jaw: 0.7 * sways + 0.26 * falls, quick: 6.0, still: true, limp: true
         held: [
             .Some(at(6.4 + 4.8 * falls, 2.6, -4.4 - 2.4 * falls)), .Some(at(-6.4 - 2.0 * falls, 2.6, -4.4 - 4.6 * falls))
@@ -272,9 +283,10 @@ priv fn BeastMoves.steps(mut m: BeastMoves, now: BeastSeen, hold: BeastHold, tur
             m.legs[i] = l
             continue
         }
-        l.held = std.f32.max(0.0, l.held - 8.0 * dt)
         if l.air > 0.0 {
             l.air += std.f32.max(on / swing, l.pace * dt)
+            // A fist is a flat hand again before it lands.
+            l.held = std.f32.clamp(1.0 - l.air, 0.0, l.held)
             let to = homes[i].add(ahead.mul(round * ((1.0 - swing) * 0.5 + swing * std.f32.max(0.0, 1.0 - l.air))))
             if l.air < 1.0 {
                 let falls = l.from.y > to.y + 3.0
@@ -326,7 +338,8 @@ priv fn BeastMoves.body(mut m: BeastMoves, now: BeastSeen, hold: BeastHold, dt: 
     m.jaw.pull(At { x: hold.jaw }, 3.0, 0.5, dt)
     // Steps go through it: the hips one way, the shoulders the other. In a gallop its front rises and falls.
     let hips = Bend {
-        nod: m.turn.at.x + gallops * 0.15 * std.f32.sin(round - 2.2), spin: m.turn.at.y - walks * 0.06 * std.f32.sin(round), lean: m.turn.at.z + walks * 0.05 * std.f32.sin(round + 0.4)
+        nod: m.turn.at.x + gallops * 0.15 * std.f32.sin(round - 2.2), spin: m.turn.at.y - walks * 0.06 * std.f32.sin(round)
+        lean: m.turn.at.z + walks * 0.05 * std.f32.sin(round + 0.4)
         shift: m.hips.at.add(At { y: walks * 0.16 * std.f32.cos(round * 2.0 + 0.9) + gallops * 0.45 * std.f32.cos(round * 2.0 - 8.2) })
     }
     let chest = Bend {
@@ -372,7 +385,8 @@ priv fn BeastMoves.looks(mut m: BeastMoves, now: BeastSeen, hold: BeastHold, abo
     let to = At {}
     if now.prey is .Some(prey) {
         let d = Turned.of_bend(Bend { spin: -now.faces }).of(prey.sub(now.at)).sub(above.of(m.rest[NECK]))
-        to = At { x: std.f32.clamp(std.f32.atan2(d.y + 9.0, std.f32.hypot(d.x, d.z)), -0.35, 0.35), y: std.f32.clamp(std.f32.atan2(-d.x, -d.z), -1.0, 1.0) }
+        to.x = std.f32.clamp(std.f32.atan2(d.y + 9.0, std.f32.hypot(d.x, d.z)), -0.35, 0.35)
+        to.y = std.f32.clamp(std.f32.atan2(-d.x, -d.z), -1.0, 1.0)
     }
     m.look.pull(to, 1.8, 0.7, dt)
     let own = Bend { nod: m.head.at.x, spin: m.head.at.y, lean: m.head.at.z }
@@ -396,7 +410,7 @@ priv fn BeastMoves.reaches(mut m: BeastMoves, i: u64, now: BeastSeen, limp: bool
     if l.air == 0.0 && !limp && to.sub(root).length() > longest(rest) { m.legs[i].from = l.at; m.legs[i].air = 0.001 }
     let (first, second) = beast_reach(rest, root, on.turn, to, if i < 2 { 2.4 } else { 1.9 })
     // The hand lies flat on the floor. On its way it hangs, and held in the air it is a fist at the end of the arm.
-    let flat = second.back().with(Turned.of_bend(Bend { nod: -0.3 * std.f32.sin(std.f32.PI * l.air), spin: l.faces - m.heading })).bend()
+    let flat = second.back().with(Turned.of_bend(Bend { nod: -0.2 * std.f32.sin(std.f32.PI * l.air), spin: l.faces - m.heading })).bend()
     m.bends[l.upper] = on.turn.back().with(first).bend()
     m.bends[l.upper + 2] = first.back().with(second).bend()
     m.bends[l.upper + 4] = Bend { nod: std.f32.lerp(flat.nod, 0.3, l.held), spin: flat.spin * (1.0 - l.held), lean: flat.lean * (1.0 - l.held) }
@@ -420,9 +434,9 @@ priv fn beast_reach(rest: [At; 3], root: At, on: Turned, to: At, low: f32) -> (T
 }
 /// `side`, that is square to `way`, turned around it until it climbs by `least`, or as steeply as it can.
 priv fn climbing(side: At, way: At, least: f32) -> At {
-    if side.y >= least { return side }
     let up = at(0.0, 1.0, 0.0).sub(way.mul(way.y))
-    let share = std.f32.min(1.0, least / std.f32.max(up.length(), 0.01))
+    if side.y >= least || up.length() < 0.1 { return side }
+    let share = std.f32.min(1.0, least / up.length())
     let flat = one(side.sub(one(up).mul(side.dot(one(up)))))
     one(up).mul(share).add(flat.mul(std.f32.sqrt(1.0 - share * share)))
 }
@@ -470,15 +484,23 @@ priv fn trembles(roared: f32, late: f32) -> f32 {
     std.f32.smoothstep(0.35, 0.55, t) * (1.0 - std.f32.smoothstep(1.4, 1.8, t)) * std.f32.sin(t * 84.0)
 }
 
+/// When it has fallen its light goes out, comes back twice, and is gone. Slowly: more than three flashes a second on a page hurt some people.
+priv fn lit(now: BeastSeen) -> bool {
+    let t = now.since
+    now.temper != .Dead || t < 1.6 || (t > 1.8 && t < 2.15) || (t > 2.5 && t < 2.65)
+}
+/// Far under the floor.
+priv const GONE: Bend = Bend { shift: At { y: -60.0 } }
+
 /// Whether a plate is off at this health.
 priv fn broken(health: f32, plate: u64) -> bool { health < 1.0 - 0.2 * (plate.to_f32() + 1.0) + 0.001 }
-/// A plate that breaks off flies up and out, turning, and then it is far under the floor.
+/// A plate that breaks off flies up and out, turning, and then it is gone.
 priv fn BeastMoves.plates(mut m: BeastMoves, now: BeastSeen, dt: f32) {
     for i in 0u64..5 {
         if !broken(now.health, i) { m.lost[i] = -1.0 } else { m.lost[i] = std.f32.max(0.0, m.lost[i]) + dt }
         let t = m.lost[i]
         let out = if m.rest[PLATE + i].x < 0.0 { -1.0f32 } else { 1.0f32 }
-        m.bends[PLATE + i] = if t < 0.0 { Bend {} } else if t > 1.0 { Bend { shift: At { y: -60.0 } } } else {
+        m.bends[PLATE + i] = if t < 0.0 { Bend {} } else if t > 1.0 { GONE } else {
             Bend { nod: 4.0 * t, spin: 2.5 * out * t, lean: -5.0 * out * t, shift: at(9.0 * out * t, 15.0 * t - 24.0 * t * t, 5.0 * t) }
         }
     }
