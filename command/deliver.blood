@@ -35,7 +35,11 @@ priv fn made_of(w: parts.Where, name: str, with_checks: bool) -> Delivery needs 
     copy_of(w, name, "$dir/copy")?
     print(w, name, dir)?
     let told = ask(w, name, dir)?
-    if !told.misfits.is_empty() { return refuse("the place does not fit the code:", told.misfits)? }
+    if !told.misfits.is_empty() {
+        let how = "\nWhat stands in place.txt you change in your copy; then `gate world pull` and `gate world tree --out place.txt`, in games/$name."
+        if sys.is_there("${w.game(name)}/place.txt") { told.misfits.push(how) }
+        return refuse("the place does not fit the code:", told.misfits)?
+    }
 
     let files: Map<str, str> = []
     take("$dir/printed", "border", mut files)?

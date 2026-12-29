@@ -62,7 +62,9 @@ pub fn Stage.open<G: Place + Game>(text: str, net: Net, seed: u64) -> Stage<G> {
     for i in 0..nodes.len() {
         let n = nodes[i]
         if n.get(":StreamingTargetRadius") is .Num(r) { reach = r }
-        if n.get(":Size") is .Spot(size) { walls.push(wall_in(nodes, kinds, i, size)) }
+        // A procedural model only says how much room it has.
+        let stops = n.class != "ProceduralModel" && n.get(":CanCollide") != .Flag(false)
+        if n.get(":Size") is .Spot(size) && stops { walls.push(wall_in(nodes, kinds, i, size)) }
         if n.path.starts_with("ReplicatedStorage.Cues.") { cues.push(n.path[23..n.path.len()].clone()) }
     }
     // Which prompt asks for what: `Asks` on the ProximityPrompt inside a thing. It is that of the innermost thing, as a bolt on a door.

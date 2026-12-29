@@ -43,7 +43,7 @@ fn Stage.enter<G: Place + Game>(mut s: Stage<G>, n: u64) {
     // What nobody says is as the struct says it, in Roblox too.
     let starter: Vec<Val> = [.Unset for _ in keys]
     for one in s.nodes {
-        if one.class == "SpawnLocation" { spawn = one.at }
+        if one.class == "SpawnLocation" && one.get(":Enabled") != .Flag(false) { spawn = on_pad(one) }
         if one.class == "StarterPlayer" { for i in 0..keys.len() { if keys[i].saved > 0 { starter[i] = one.get(keys[i].name) } } }
     }
     for i in 0..keys.len() {
@@ -59,6 +59,11 @@ fn Stage.enter<G: Place + Game>(mut s: Stage<G>, n: u64) {
     let came: Vec<Rec> = []
     Place.rows(s.server, .Player(user), mut came)
     for r in came { s.past.put(r) }
+}
+/// Where somebody is who comes in: a place written by gate says where the pad lies, and they stand on it. Typed by hand, without a size, it says
+/// where they are.
+priv fn on_pad(pad: Node) -> Vector3 {
+    if pad.get(":Size") is .Spot(size) { pad.at.add(Vector3 { y: size.y * 0.5 + 3.0 }) } else { pad.at }
 }
 /// The UserId of somebody; the same person keeps it on every server.
 fn Stage.user_named<G>(mut s: Stage<G>, name: str) -> u64 {

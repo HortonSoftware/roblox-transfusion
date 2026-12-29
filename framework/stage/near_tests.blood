@@ -90,12 +90,23 @@ test "of two prompts on one thing the one that was used counts" {
 }
 
 test "a wall that stands across in the place stands across here" {
-    let across = "$LANE  Fence Part @0,3,20 :Size=2,8,30 :Orientation=0,90,0\n  Beam Part @0,3,40 :Size=8,2,30 :Orientation=0,90,90\n"
+    let across = "$LANE\n  Fence Part @0,3,20 :Size=2,8,30 :Orientation=0,90,0\n  Beam Part @0,3,40 :Size=8,2,30 :Orientation=0,90,90"
     let s = Stage.open<Lane>(across, Net { delay: 5 }, 1)
     let (fence, beam) = (s.walls[1], s.walls[2])
     assert fence.has(Vector3 { x: 14.0, y: 3.0, z: 20.5 }) && !fence.has(Vector3 { y: 3.0, z: 24.0 })
     // on its edge it is eight studs high and two deep
     assert beam.has(Vector3 { x: 14.0, y: 6.5, z: 40.5 }) && !beam.has(Vector3 { y: 3.0, z: 42.0 })
+}
+test "what nobody can bump into is no wall, and who comes in stands on the pad" {
+    let lane = LANE.replace("@0,3,0", "@0,0.5,8 :Size=12,1,12")
+    let place = "$lane\n  Mist Part @0,3,8 :CanCollide=false :Size=9,9,9\n  Nest ProceduralModel @0,3,8 :Size=9,9,9\n  Old SpawnLocation @0,3,90 :Enabled=false"
+    let s = Stage.open<Lane>(place, Net { delay: 5 }, 1)
+    // the leaf of the hatch, and the pad
+    assert s.walls.len() == 2
+    let ada = s.join("Ada")
+    s.run(1.0)
+    assert s.spot("Ada") == Vector3 { y: 4.0, z: 8.0 }
+    assert s.walk(ada, Vector3 { y: 4.0, z: -6.0 })
 }
 test "the leaf of a thing that stands across lies as the thing does" {
     // the hatch looks to the side, and its leaf, which is as wide, is turned like it
