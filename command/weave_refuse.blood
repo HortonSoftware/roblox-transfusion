@@ -46,6 +46,13 @@ fn check_tools(g: Game, mut wrong: Wrong) {
             "`@derive(Cell) @Cell(class: \"${c.class}\") pub struct ${c.class} { .. }`"
         ])
     }
+    for f in g.of(.Upgrade) {
+        if tool_of(f.file).is_none() { continue }
+        wrong.add(f.place(), [
+            "`${f.params[0].name}` counts the saves of a game, which a tool does not know;"
+            "old saves are mended in the game's own `upgrade`"
+        ])
+    }
 }
 /// The tag says what an instance is, every kind has a name in the world, and a screen goes by the name of its struct. The game's own stand in
 /// front of those of its tools, and give way.
@@ -457,7 +464,7 @@ fn check_classes(g: Game, mut wrong: Wrong) {
 }
 /// What a scene lets players ask has a name too, and so has an ask of the game.
 fn check_scene_asks(g: Game, mut wrong: Wrong) {
-    for c in g.story.choices { clash(g, short(c.list), " (${c.at})", mut wrong) }
+    for c in g.story.choices { clash(g, c.verb, " (${c.at})", mut wrong) }
     if g.story.films { clash(g, "Skip", ", to skip a film", mut wrong) }
 }
 fn clash(g: Game, name: str, why: str, mut wrong: Wrong) {

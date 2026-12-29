@@ -1,8 +1,10 @@
 /// The scenes of a game: what their beats say, what can be chosen in them, and the few mistakes in them that Blood cannot see.
 namespace weave
 
-/// A question that a scene asks: the list of names that it offers, `Stand` or `doors.Way`, its words, and where it stands.
-struct Choice { list: str, said: str, at: str }
+/// A question that a scene asks: the list of names that it offers, `Stand` or `doors.Way`, the ask that its buttons are for, `Stand` or `DoorsWay`,
+/// its words, and where it stands.
+struct Choice { list: str, verb: str, said: str, at: str }
+fn Choice.verb_with(c: Choice) -> str { "${c.verb}(${c.list})" }
 /// What all scenes of a game say.
 struct Told { scenes: Vec<Scene>, choices: Vec<Choice>, films: bool, wrong: Wrong }
 
@@ -153,8 +155,13 @@ fn choice(list: str, said: str, s: str, at: str, k: Kinds, mut told: Told) {
     if !k.is(list, "Word") {
         told.wrong.add(at, ["say what can be chosen, a list of names: `let stand: Stand = $s.choose(..)?`"])
     } else if !told.choices.any({ c => c.list == list }) {
-        told.choices.push(Choice { list: list.clone(), said: said.clone(), at: at.clone() })
+        told.choices.push(Choice { list: list.clone(), verb: verb_for(list, k), said: said.clone(), at: at.clone() })
     }
+}
+/// With a list of a tool the ask begins with the tool's name, as all its asks do.
+fn verb_for(list: str, k: Kinds) -> str {
+    let of_tool = k.find(list) is .Some(t) && tool_of(t.file).is_some()
+    if of_tool { std.text.join([pascal(word) for word in list.split(".")], "") } else { short(list) }
 }
 
 /// The names that a beat writes into although they stand outside of it. What is worked out in a beat is gone in the next step, unless the world

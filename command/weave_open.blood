@@ -4,7 +4,7 @@ namespace weave
 fn open_of(g: Game) -> Open {
     let asked: Vec<Ask> = []
     for c in g.story.choices {
-        asked.push(Ask { fn_name: "the answer to \"${c.said}\"", at: c.at.clone(), name: short(c.list), many: true, says: [] })
+        asked.push(Ask { fn_name: "the answer to \"${c.said}\"", at: c.at.clone(), name: c.verb.clone(), many: true, says: [] })
     }
     if g.story.films { asked.push(Ask { fn_name: "Skip", at: g.story.scenes[0].at.clone(), name: "Skip", many: false, says: [] }) }
     Open {

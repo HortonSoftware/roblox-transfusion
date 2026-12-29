@@ -117,7 +117,7 @@ A tool is a folder in `lib` with a package of its own, and one plural word is th
 
 - In the place its things have their tag, `Gate Model #Door`, and its asks begin with its name: `Asks="DoorsOpen"`. As with your own, each of them wants a prompt, a key or a button there.
 - In your code its types have its name in front: `fn guard(mut doors: Things<doors.Door>, step: Step)`. A `Door` of your own can stand beside them, with another tag: `@Thing(tag: "Plank", many: "planks")`.
-- **A tool does not know what a player is in your game.** What it needs of one is a part, and you give your player a field for it: `keys: doors.Keys`, in `Kept` when it shall be saved. Its attributes stand under the name of the field, `KeysRing`. When a part is missing, the build says which line to write.
+- **A tool does not know what a player is in your game.** What it needs of one is a part, and you give your player a field for it: `keys: doors.Keys`, in `Kept` when it shall be saved (and old saves are mended in your `upgrade`, also for the tool). Its attributes stand under the name of the field, `KeysRing`. When a part is missing, the build says which line to write.
 
 To write one, put everything below `namespace doors`:
 
@@ -131,7 +131,7 @@ To write one, put everything below `namespace doors`:
     }
 
 - `by` is a part of whoever asks, and more of them may stand beside it: `open(by: Body, mut keys: Keys, ..)`. In `fn show(mut panel: Panel, me: Choices)` it is a part of whoever looks.
-- A scene is written for any world: `pub fn knock<W: Place>(mut s: Story<W>, step: Step) fails { Later }`. It plays where a place has `Knock Configuration #Scene`, and a scene of a game can call it: `doors.knock(mut s, step)?`.
+- A scene is written for any world: `pub fn knock<W: Place>(mut s: Story<W>, step: Step) fails { Later }`. It plays where a place has `Knock Configuration #Scene`, and a scene of a game can call it: `doors.knock(mut s, step)?`. The buttons of its questions begin with the tool's name as well, `DoorsWayIn`.
 - Of a class of Roblox it writes down what it touches: `@derive(Cell) @Cell(class: "SpotLight") pub struct SpotLight { brightness: f64 }`. For a game the build does that.
 - Its tests stand in a game that takes it, where there is a place to play in. Those in the folder of the tool are not played with a game.
 - Tools do not name each other. What two of them share, like `Noise`, stands in a third one without a `namespace`, with `@Cell(under: true)`, and the package.blood of both names it: `doors` makes noises, `ears` hears them, and the game's own drum is heard too.

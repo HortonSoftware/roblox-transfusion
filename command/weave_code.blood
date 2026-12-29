@@ -38,7 +38,7 @@ fn Func.verb_with(f: Func) -> str { if f.list is .Some(names) { "${f.verb}($name
 fn write_asks_and_world(g: Game) -> str {
     let k = g.kinds
     let asks: Vec<str> = ["    /// ${f.doc}\n    ${f.verb_with()}" for f in g.of(.Ask)]
-    for c in g.story.choices { asks.push("    /// ${c.said}\n    ${short(c.list)}(${c.list})") }
+    for c in g.story.choices { asks.push("    /// ${c.said}\n    ${c.verb_with()}") }
     if g.story.films { asks.push("    /// Enough of the film; it is over when all who look on say so.\n    Skip") }
     let things: Vec<str> = []
     for kind in k.all {
@@ -285,7 +285,7 @@ fn write_abouts(g: Game) -> Vec<str> {
 }
 /// What a question of a scene and a film let a player ask.
 fn asked_by_scenes(g: Game, before: str, after: str) -> Vec<str> {
-    let out = [when_asked(short(c.list), .Some(c.list.clone()), "${before}answer(hand.who, with)$after") for c in g.story.choices]
+    let out = [when_asked(c.verb, .Some(c.list.clone()), "${before}answer(hand.who, with)$after") for c in g.story.choices]
     if g.story.films { out.push(when_asked("Skip", .None, "${before}skip(hand.who)$after")) }
     out
 }
