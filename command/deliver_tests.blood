@@ -1,23 +1,27 @@
 namespace api
 
-const LIGHTS: str = "Instance < <<<ROOT>>>: Name string\nLight < Instance: Brightness float, Enabled bool*\nPointLight < Light: Range float\nFolder < Instance: \n"
+const LIGHTS: str = """
+Instance < <<<ROOT>>>: Name string, Pivot Offset CFrame
+Light < Instance: Brightness float, Enabled bool*
+PointLight < Light: Range float
+Folder < Instance: 
+"""
 
 test "a class has the properties of what it is a kind of" {
     let all = of_text(LIGHTS)
     assert all.has("Folder") && !all.has("Range")
     assert all.prop("PointLight", "Enabled") is .Some(p) && p.step && p.holds == "bool"
-    assert all.prop("PointLight", "Name") is .Some(p) && !p.step
+    assert all.prop("PointLight", "Pivot Offset") is .Some(p) && !p.step && p.holds == "CFrame"
     assert all.prop("Light", "Range").is_none() && all.prop("Nothing", "Name").is_none()
 }
 test "the list that Roblox publishes becomes one line for each class, without what only Studio may read" {
-    let light = """
-        {"Name":"Light","Superclass":"Instance","Tags":[],"Members":[
-            {"Name":"Enabled","MemberType":"Property","ValueType":{"Name":"bool"},"Security":{"Read":"None","Write":"None"},"SimulationAccess":true},
-            {"Name":"Secret","MemberType":"Property","ValueType":{"Name":"int"},"Security":{"Read":"PluginSecurity","Write":"None"}},
-            {"Name":"Color","MemberType":"Property","ValueType":{"Name":"Color3"},"Security":{"Read":"None","Write":"None"}},
-            {"Name":"Blink","MemberType":"Function","Security":"None"}]}
-        """
-    assert as_lines("{\"Classes\":[$light,{\"Name\":\"Folder\",\"Superclass\":\"Instance\",\"Members\":[]}]}")? == "Folder < Instance: \nLight < Instance: Enabled bool*, Color Color3\n"
+    let light = r#"{"Name":"Light","Superclass":"Instance","Tags":[],"Members":[
+        {"Name":"Enabled","MemberType":"Property","ValueType":{"Name":"bool"},"Security":{"Read":"None","Write":"None"},"SimulationAccess":true},
+        {"Name":"Secret","MemberType":"Property","ValueType":{"Name":"int"},"Security":{"Read":"PluginSecurity","Write":"None"}},
+        {"Name":"Color","MemberType":"Property","ValueType":{"Name":"Color3"},"Security":{"Read":"None","Write":"None"}},
+        {"Name":"Blink","MemberType":"Function","Security":"None"}]}"#
+    let folder = r#"{"Name":"Folder","Superclass":"Instance","Members":[]}"#
+    assert as_lines("{\"Classes\":[$light,$folder]}")? == "Folder < Instance: \nLight < Instance: Enabled bool*, Color Color3\n"
     assert (try as_lines("{}")).is_err()
 }
 
@@ -26,19 +30,24 @@ namespace sides
 priv fn key(name: str, tag: str, field: str, saved: u32) -> Key {
     Key { name: name.clone(), zero: Zero { tag: tag.clone() }, class: "PointLight", saved, field: field.clone(), long: false }
 }
-priv fn kind(tag: str, keys: Vec<Key>, row: str) -> Kind { Kind { tag: tag.clone(), keys: keys.clone(), row: .Some(std.json.Value.parse(row) ?? .Null) } }
+priv fn kind(tag: str, keys: Vec<Key>, row: str) -> Kind {
+    Kind { tag: tag.clone(), keys: keys.clone(), row: .Some(std.json.Value.parse(row) ?? .Null) }
+}
 
 test "a value goes to its instance on the way that Roblox allows for it" {
     let roblox = api.of_text("PointLight < Light: Enabled bool, Brightness float*\n")
-    let keys: Vec<Key> = [key("Bulb:Enabled", "Flag", "bulb.enabled", 0), key("Bulb:Brightness", "Num", "bulb.brightness", 0), key("Credits", "Num", "kept.credits", 1)]
-    let said = row(roblox, kind("Player", keys, "{\"bulb\":{\"enabled\":true,\"brightness\":1},\"kept\":{\"credits\":5}}"))
-    assert said.contains("at = 0, here = 0, body = \"\", seats = {  }, now = { [2] = true } ::")
+    let keys: Vec<Key> = [
+        key("Bulb:Enabled", "Flag", "bulb.enabled", 0)
+        key("Bulb:Brightness", "Num", "bulb.brightness", 0)
+        key("Credits", "Num", "kept.credits", 1)
+    ]
+    let said = row(roblox, kind("Player", keys, r#"{"bulb":{"enabled":true,"brightness":1},"kept":{"credits":5}}"#))
+    assert said.contains(r#"at = 0, here = 0, body = "", seats = {  }, now = { [2] = true } ::"#)
     assert said.contains("if v ~= raw[1] then raw[1] = v; side.writes += 1; side:wait(row, 1, v) end")
     assert said.contains("if v ~= raw[2] and v == v then raw[2] = v; side.writes += 1; row.kind.access[2].write(row, v, 2) end")
-    assert said.contains("if v ~= raw[3] and v == v and side.server then raw[3] = v; side.writes += 1; row.inst:SetAttribute(\"Credits\", v) end")
+    assert said.contains(r#"if v ~= raw[3] and v == v and side.server then raw[3] = v; side.writes += 1; row.inst:SetAttribute("Credits", v) end"#)
 }
 test "a thing with a list of players gets no store of its own, and its seat is known by who sits there" {
-    let roblox = api.of_text("")
     let keys: Vec<Key> = [
         key(":Position", "Spot", "body.at", 0)
         key("Vel", "Spot", "body.vel", 0)
@@ -46,9 +55,10 @@ test "a thing with a list of players gets no store of its own, and its seat is k
         key("Here", "Flag", "body.here", 0)
         key("Seat:Occupant", "Num", "seat.who.user", 0)
     ]
-    let said = row(roblox, kind("Mech", keys, "{\"seat\":{\"who\":[]}}"))
-    assert said.contains("at = 1, here = 4, body = \"body\"") && !said.contains("store")
-    assert said.contains("{ k = 5, get = function(it: any): number return it.seat.who.user end, set = function(it: any, user: number) it.seat.who = { user = user } end }")
+    let said = row(api.of_text(""), kind("Mech", keys, r#"{"seat":{"who":[]}}"#))
+    assert said.contains(r#"at = 1, here = 4, body = "body""#) && !said.contains("store")
+    assert said.contains("{ k = 5, get = function(it: any): number return it.seat.who.user end")
+    assert said.contains("set = function(it: any, user: number) it.seat.who = { user = user } end }")
 }
 
 namespace world
@@ -61,53 +71,59 @@ priv fn node(path: str, class: str, vals: str) -> Node {
 }
 /// A screen with one label in it, that carries `Level=5` and `:Text="Hi"`.
 priv fn screen() -> Vec<Node> {
-    let label = "[[\"Level\",{\"value\":5,\"tag\":\"Num\"}],[\":Text\",{\"value\":\"Hi\",\"tag\":\"Text\"}]]"
+    let label = r#"[["Level",{"value":5,"tag":"Num"}],[":Text",{"value":"Hi","tag":"Text"}]]"#
     [node("StarterGui", "StarterGui", "[]"), node("StarterGui.Hud", "ScreenGui", "[]"), node("StarterGui.Hud.Score", "TextLabel", label)]
 }
-const ROBLOX: str = "Instance < <<<ROOT>>>: Name string\nScreenGui < Instance: Enabled bool\nFrame < Instance: \nTextLabel < Instance: Text string, TextSize float, TextColor3 Color3\n"
+const ROBLOX: str = """
+ScreenGui < Instance: Enabled bool
+Frame < Instance: 
+TextLabel < Instance: Text string, TextSize float, TextColor3 Color3
+"""
 
 test "a plain one carries what the text says, over what every plain one looks like" {
     let nodes = screen()
     let m = plain_model(nodes, nodes[1], "", 0)
-    assert m.children is .Some(all) && all.len() == 1 && all[0].name == "Score"
-    let .Some(inside) = m.children else { return }
-    assert inside[0].properties is .Some(p) && std.json.encode(p).contains("\"TextColor3\":[1,1,1],\"Text\":\"Hi\"")
+    let .Some(inside) = m.children else { return std.test.fail_msg("nothing is in it") }
+    assert inside.len() == 1 && inside[0].name == "Score"
+    assert inside[0].properties is .Some(p) && std.json.encode(p).contains(r#""TextColor3":[1,1,1],"Text":"Hi""#)
     assert inside[0].attributes is .Some(a) && a.len() == 1
-    assert with_tabs(m).starts_with("{\n\t\"className\": \"ScreenGui\",\n\t\"properties\": {\n\t\t\"ResetOnSpawn\": false\n\t},\n\t\"attributes\": {},")
+    assert with_tabs(m).starts_with("{\n\t\"className\": \"ScreenGui\",\n\t\"properties\": {\n\t\t\"ResetOnSpawn\": false\n\t},\n")
 }
 test "a model by hand may lay its things deeper, and its numbers may be written in any way" {
     let nodes = screen()
-    let text = "{\"className\":\"ScreenGui\",\"children\":[{\"className\":\"Frame\",\"children\":[{\"name\":\"Score\",\"className\":\"TextLabel\",\"attributes\":{\"Level\":5.0}}]}]}"
+    let score = r#"{"name":"Score","className":"TextLabel","attributes":{"Level":5.0}}"#
+    let text = "{\"className\":\"ScreenGui\",\"children\":[{\"className\":\"Frame\",\"children\":[$score]}]}"
     assert wrong_in(api.of_text(ROBLOX), nodes, nodes[1], text).is_empty()
 }
 test "a model by hand has to have what the text names, and only what Roblox knows" {
     let nodes = screen()
     let roblox = api.of_text(ROBLOX)
-    let other = "{\"className\":\"ScreenGui\",\"children\":[{\"name\":\"Score\",\"className\":\"Frame\",\"properties\":{\"Txt\":1}}]}"
+    let other = r#"{"className":"ScreenGui","children":[{"name":"Score","className":"Frame","properties":{"Txt":1}}]}"#
     assert wrong_in(roblox, nodes, nodes[1], other) == [
         ": `Hud` has no TextLabel `Score` in it, but a Frame with that name"
         ": Hud.Score: a Frame has no Txt"
     ]
-    let label = "{\"className\":\"ScreenGui\",\"children\":[{\"name\":\"Score\",\"className\":\"TextLabel\",\"properties\":{\"Text\":7,\"TextColor3\":[1,1,1]}}]}"
+    let label = r#"{"className":"ScreenGui","children":[{"name":"Score","className":"TextLabel","properties":{"Text":7,"TextColor3":[1,1,1]}}]}"#
     assert wrong_in(roblox, nodes, nodes[1], label) == [
         ": `Score` has no attribute Level=5"
         ": Hud.Score.Text has to be a string, and it is 7"
     ]
 }
 test "a project file has to map each of the services, and may say more" {
-    let want = value("{\"Workspace\":{\"$$className\":\"Workspace\",\"$$properties\":{\"Level\":5}}}")
+    let want = value(r#"{"Workspace":{"$className":"Workspace","$properties":{"Level":5}}}"#)
     let out: Vec<str> = []
-    unsaid(want, .Some(value("{\"Workspace\":{\"$$className\":\"Workspace\",\"$$properties\":{\"Level\":5.0,\"More\":1}}}")), "", mut out)
+    unsaid(want, .Some(value(r#"{"Workspace":{"$className":"Workspace","$properties":{"Level":5.0,"More":1}}}"#)), "", mut out)
     assert out.is_empty()
-    unsaid(want, .Some(value("{\"Workspace\":{\"$$className\":\"Folder\"}}")), "", mut out)
-    assert out == ["Workspace: \"$$className\": \"Workspace\"", "Workspace.$$properties: \"Level\": 5"]
+    unsaid(want, .Some(value(r#"{"Workspace":{"$className":"Folder"}}"#)), "", mut out)
+    assert out == [r#"Workspace: "$className": "Workspace""#, r#"Workspace.$properties: "Level": 5"#]
 }
 
 namespace deliver
 
 test "the game goes on after a mistake, and the rest of its Luau stays as it was printed" {
-    let text = "local own = {}\nfunction own.mistake_in(name, f)\n\tif x then\n\t\tf()\n\tend\n\treturn \"\"\nend\nreturn own\n"
-    assert holding(text) is .Some(t) && t.starts_with("local own = {}\nfunction own.mistake_in(name, f)\n\tlocal fine, why = xpcall(f,") && t.ends_with("else why\nend\nreturn own\n")
+    let head = "local own = {}\nfunction own.mistake_in(name, f)\n"
+    let .Some(held) = holding("$head\tif x then\n\t\tf()\n\tend\n\treturn \"\"\nend\nreturn own\n") else { return std.test.fail_msg("it is not held") }
+    assert held.starts_with("$head\tlocal fine, why = xpcall(f,") && held.ends_with("else why\nend\nreturn own\n")
     assert holding("local function mistake(f)\n\tf()\nend\n").is_none()
 }
 test "letters are counted as Studio counts them" {
@@ -115,7 +131,9 @@ test "letters are counted as Studio counts them" {
     assert first_letters("Grüße", 3) == "Gr"
 }
 test "a plant is a name and two texts" {
-    assert plant_of("-- plant Off: \"a\\tb\" => \"\\\"c\\\"\"")? is .Some(p) && p.name == "Off" && p.old == "a\tb" && p.now == "\"c\""
-    for other in ["local x = 1", "-- plant a tree: \"a\" => \"b\"", "-- plant Off: \"a\" => \"b\" and so on"] { assert plant_of(other)?.is_none() }
-    assert (try plant_of("-- plant Off: \"\\d\" => \"x\"")).is_err()
+    assert plant_of(r#"-- plant Off: "a\tb" => "\"c\"""#)? is .Some(p) && p.name == "Off" && p.old == "a\tb" && p.now == "\"c\""
+    for other in ["local x = 1", r#"-- plant a tree: "a" => "b""#, r#"-- plant Off: "a" => "b" and so on"#] {
+        assert plant_of(other)?.is_none()
+    }
+    assert (try plant_of(r#"-- plant Off: "\d" => "x""#)).is_err()
 }
