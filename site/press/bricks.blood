@@ -286,11 +286,16 @@ priv fn plastic(f: Field, far: f32, u: f32, v: f32, lamp: f32) -> Hit {
     let light = (0.68 + 0.2 * v / HIGH - 0.08 * u) * lamp
     Hit { ink: if v < 0.034 || u > 0.97 { light * 0.36 } else { light } }
 }
-/// Two long lamps are mirrored across the whole wall, one wide and one narrow: broken from brick to brick, because none lies quite as the
-/// next. This is how far a look is from the middle of the wide one, and between which two numbers there is anything of them.
+/// Long lamps are mirrored across the whole wall, always a wide one and a narrow one beside it: broken from brick to brick, because none lies
+/// quite as the next. This is how far a look is from the middle of the nearest wide one, and between which two numbers there is anything of
+/// a pair. The next pair is `NEXT` further.
 @inline(always)
-priv fn band(kx: f32, ky: f32, g: Gaze) -> f32 { kx * 0.86 + ky * 0.5 + 0.44 + g.shine }
+priv fn band(kx: f32, ky: f32, g: Gaze) -> f32 {
+    let at = kx * 0.86 + ky * 0.5 + 0.44 + g.shine
+    at - NEXT * std.f32.floor(at / NEXT + 0.5)
+}
 priv const BAND: (f32, f32) = (-0.034, 0.05)
+priv const NEXT: f32 = 0.33
 @inline(always)
 priv fn mirrored(ink: f32, at: f32, v: f32) -> Hit {
     let wide = 1.0 - ramp(std.f32.abs(at), 0.024, 0.032)

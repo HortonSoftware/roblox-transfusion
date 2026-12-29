@@ -29,7 +29,8 @@ priv const HERO_THROUGH: u32 = 13
 
 pub fn hero_new(_init: str) -> HeroState {
     let s = HeroState {
-        sheet: Sheet.new(".x-hero .print"), toy: Toy.new(), bag: Bag.new(), at: 0, said: "", read: 0.0, top: 0.0, level: Spring { x: 1.0 }, shown: false
+        sheet: Sheet.new(".x-hero .print"), toy: Toy.new(), bag: Bag.new()
+        at: 0, said: "", read: 0.0, top: 0.0, level: Spring { x: 1.0 }, shown: false
     }
     s.sheet.fade = (0.0, 0.0)
     // It asks for the next picture itself, as long as something moves.
@@ -81,7 +82,10 @@ priv fn hero_name(s: HeroState, mut v: web.View<HeroMsg>) {
 priv fn hero_stamp(mut v: web.View<HeroMsg>, word: str, to: str) { v.a(to) { v => v.class("stamp"); v.text(word) } }
 
 /// What goes into the clipboard: a line for an agent, or three for a terminal, each a command of its own, because not every shell knows `&&`.
-priv fn hero_command(at: u32) -> str { if at == 0 { "Set up $HERO_REPO and read its guide." } else { "git clone $HERO_REPO\ncd roblox-transfusion\nblood run -- new harbour" } }
+priv fn hero_command(at: u32) -> str {
+    if at == 0 { return "Set up $HERO_REPO and read its guide." }
+    "git clone $HERO_REPO\ncd roblox-transfusion\nblood run -- new harbour"
+}
 
 /// The address of the repository. A narrow box breaks it behind a slash.
 priv fn hero_address(mut v: web.View<HeroMsg>) {
@@ -116,10 +120,14 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
             v.p { v =>
                 v.class("lead")
                 v.text("give a Roblox game "); hero_stamp(mut v, "whole blood", "#lamp"); v.text("."); v.br()
-                v.text("a thing is a "); hero_stamp(mut v, "struct", "#thing"); v.text(". what it does is a "); hero_stamp(mut v, "function", "#shop"); v.text("."); v.br()
+                v.text("a thing is a "); hero_stamp(mut v, "struct", "#thing"); v.text(". ")
+                v.text("what it does is a "); hero_stamp(mut v, "function", "#shop"); v.text("."); v.br()
                 v.text("it goes in as "); hero_stamp(mut v, "luau", "#luau"); v.text(".")
             }
-            v.p { v => v.class("warn"); v.span { v => v.class("hot"); v.text("unofficial.") }; v.text(" made by neither Roblox nor Anomaly, the makers of Blood.") }
+            v.p { v =>
+                v.class("warn"); v.span { v => v.class("hot"); v.text("unofficial.") }
+                v.text(" made by neither Roblox nor Anomaly, the makers of Blood.")
+            }
             v.p { v => v.class("warn"); v.text("early. played in Roblox Studio by one and by two players, never on a live server.") }
         }
         v.div { v =>
@@ -174,7 +182,7 @@ pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web
         .Far => { s.bag.near = false; s.bag.let_go() }
     }
     // The blood runs through all letters, and then the line hears of it and sends a pulse down.
-    if pressed { s.toy.pump(); cmds.timeout(HERO_THROUGH, 560); s.said = "a pulse runs down the line."; cmds.timeout(HERO_QUIET, 1600) }
+    if pressed { s.toy.pump(0.0); cmds.timeout(HERO_THROUGH, 560); s.said = "a pulse runs down the line."; cmds.timeout(HERO_QUIET, 1600) }
     s.sheet.wake(mut cmds)
     pressed
 }
@@ -201,7 +209,10 @@ pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut c
         return false
     }
     // `window`: left and top are how far it is scrolled, and the last number is how high the page is.
-    if ev is .Measure(id, r) && id == HERO_READ { s.read = (r.top / std.f64.max(1.0, r.dpr - r.height)).to_f32(); s.top = r.top; s.level.x = hero_level(s); return false }
+    if ev is .Measure(id, r) && id == HERO_READ {
+        s.read = (r.top / std.f64.max(1.0, r.dpr - r.height)).to_f32(); s.top = r.top; s.level.x = hero_level(s)
+        return false
+    }
     let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return s.sheet.turns() }
     // A letter a picture, while the still picture stands there.
     if s.toy.wall.learn() { s.sheet.wake(mut cmds); return false }

@@ -5,10 +5,9 @@ namespace site
 /// How fast a brick falls, and how fast one goes up that was pressed: bricks a second.
 priv const TOY_FALLS: f32 = 30.0
 priv const TOY_HOPS: f32 = 3.9
-/// How long the wave takes from one brick to the next, how long it holds there, and after how many seconds it has come to the last one.
+/// Blood takes so many seconds from one brick to the next, and stays there for so many.
 priv const TOY_NEXT: f32 = 0.05
-priv const TOY_HOLDS: f32 = 0.34
-priv const TOY_WAVE: f32 = 0.9
+priv const TOY_STAYS: f32 = 0.34
 
 @derive(Copy)
 priv struct ToyBrick {
@@ -16,6 +15,8 @@ priv struct ToyBrick {
     v: f32 = 0.0                 // how fast it rises
     waits: f32 = -1.0            // so many seconds until it hops; below 0: it does not
     far: f32 = 0.0               // how many bricks the blood has run before it comes here
+    comes: f32 = -1.0            // so many seconds until it comes; below 0: none is on its way
+    stays: f32 = 0.0             // so many seconds it still stays
     runs: f32 = 0.0              // how much of it runs here now, 0 to 1
     out: Spring = Spring {}
     roll: Spring = Spring {}
@@ -30,8 +31,6 @@ pub struct Toy {
     pub size: f32
     pub high: f32
     priv cells: (u64, u64)
-    /// Seconds since the wave began; a large number when there is none.
-    wave: f32
     /// Which brick the pointer is on, and where in the picture it is, 0 to 1.
     over: Option<u64>
     aim: (f32, f32)
@@ -42,7 +41,7 @@ pub struct Toy {
 pub fn Toy.new() -> Toy {
     Toy {
         wall: bricks.Wall.new(), bag: bricks.Bag.new(), all: [], narrow: false, size: 0.0, high: 0.0, cells: (0, 0)
-        wave: 99.0, over: .None, aim: (0.5, 0.5), look: (Spring { x: 0.5 }, Spring { x: 0.5 }), begun: false
+        over: .None, aim: (0.5, 0.5), look: (Spring { x: 0.5 }, Spring { x: 0.5 }), begun: false
     }
 }
 
@@ -64,14 +63,17 @@ pub fn Toy.lay(mut t: Toy, w: f32, h: f32, cols: u64, rows: u64) {
 /// How large a pixel of the bag is on the page.
 pub fn Toy.bag_pixel(t: Toy) -> f32 { bricks.bag_pixel(t.narrow) * t.size }
 
-/// All of them hop once, one after the other: so the name begins.
+/// All of them hop once, one after the other, an upper one higher than the one below it, and then blood runs through them: so the name begins.
 pub fn Toy.begin(mut t: Toy) {
     if t.begun { return }
     t.begun = true
-    for i in 0..t.all.len() { let b = t.all[i].b; t.all[i].waits = 0.05 + b.col * 0.035 + b.row * 0.12 }
-    t.wave = -0.45
+    for i in 0..t.all.len() { let b = t.all[i].b; t.all[i].waits = 0.05 + b.col * 0.04 }
+    t.pump(0.45)
 }
-pub fn Toy.pump(mut t: Toy) { t.wave = 0.0 }
+/// In so many seconds blood comes out of the bag, and runs from brick to brick. What is already on its way comes first.
+pub fn Toy.pump(mut t: Toy, wait: f32) {
+    for i in 0..t.all.len() { if t.all[i].comes < 0.0 { t.all[i].comes = wait + t.all[i].far * TOY_NEXT } }
+}
 
 /// The brick at a place of the picture, in pixels.
 pub fn Toy.at(t: Toy, x: f32, y: f32) -> Option<u64> {
@@ -91,7 +93,7 @@ pub fn Toy.step(mut t: Toy, dt: f32) -> bool {
     let struck: Vec<(f32, f32, f32)> = []
     for i in 0..t.all.len() {
         let q = t.all[i]
-        if q.waits >= 0.0 { moves = true; q.waits -= dt; if q.waits < 0.0 { q.v = TOY_HOPS; q.roll.v += if i % 2 == 0 { 0.7 } else { -0.7 } } }
+        if q.waits >= 0.0 { moves = true; q.waits -= dt; if q.waits < 0.0 { q.v = TOY_HOPS + 0.75 * q.b.row; q.roll.v += if i % 2 == 0 { 0.9 } else { -0.9 } } }
         if q.b.up > 0.0 || q.v > 0.0 {
             moves = true
             q.v -= TOY_FALLS * dt
@@ -109,6 +111,12 @@ pub fn Toy.step(mut t: Toy, dt: f32) -> bool {
         if q.roll.step(0.0, 0.3, dt) { moves = true }
         q.b.out = q.out.x
         q.b.roll = q.roll.x
+        // Blood comes at once and goes slowly, so that no hurry at the bag makes the letters flash.
+        if q.comes >= 0.0 { moves = true; q.comes -= dt; if q.comes < 0.0 { q.stays = TOY_STAYS } }
+        if q.stays > 0.0 { q.stays -= dt; q.runs = std.f32.min(1.0, q.runs + dt / 0.13) } else { q.runs = std.f32.max(0.0, q.runs - dt * 1.7) }
+        if q.runs > 0.0 { moves = true }
+        q.b.hot = smooth(q.runs)
+        q.b.level = bricks.REST + (1.0 - bricks.REST) * q.b.hot
         t.all[i] = q
     }
     for (col, row, hard) in struck {
@@ -118,17 +126,6 @@ pub fn Toy.step(mut t: Toy, dt: f32) -> bool {
             let above = q.b.row == row + 1.0 && q.b.col == col
             if (beside || above) && q.b.up == 0.0 && q.v == 0.0 && q.waits < 0.0 { t.all[i].v = hard * 0.22 }
         }
-    }
-    if t.wave < TOY_WAVE { t.wave += dt; moves = true }
-    for i in 0..t.all.len() {
-        let q = t.all[i]
-        let since = t.wave - q.far * TOY_NEXT
-        // It comes at once and goes slowly. A second press while it is here keeps it here, so that no hurry makes the letters flash.
-        q.runs = std.f32.max(q.runs - dt * 1.7, if since < TOY_HOLDS { smooth(since / 0.13) } else { 0.0 })
-        if q.runs > 0.0 { moves = true }
-        q.b.hot = smooth(q.runs)
-        q.b.level = bricks.REST + (1.0 - bricks.REST) * q.b.hot
-        t.all[i] = q
     }
     if t.look.0.step(t.aim.0, 0.5, dt) { moves = true }
     if t.look.1.step(t.aim.1, 0.5, dt) { moves = true }
@@ -141,7 +138,6 @@ pub fn Toy.rest(mut t: Toy) {
         t.all[i] = ToyBrick { b: bricks.Brick { letter: q.b.letter, col: q.b.col, row: q.b.row, level: bricks.REST }, far: q.far }
     }
     t.look = (Spring { x: 0.5 }, Spring { x: 0.5 })
-    t.wave = 99.0
 }
 
 /// Draws the bricks, and the bag over them as it hangs.
