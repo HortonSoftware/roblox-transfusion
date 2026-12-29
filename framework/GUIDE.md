@@ -28,6 +28,7 @@ The field `stay` is the attribute `Stay`. The type of a field says what it is:
 | `Moment` | when it last happened | `m.boosted.again(step, 3.0)?` happens now, or refuses with "Ready in 2"; `.mark(step)`; `.ago(step)` seconds; `.left(step, 3.0)` whole seconds until it may happen again, 0 when it may; `.just(step)`: it happened in the step before |
 | `Who` | a player | `.is_some()`, `.is_none()`, `Who.none()`. `Vec<Who>` holds several, and keeps those who left: who fought tonight. Not on a pilot or a mech |
 | `Body` | where it is and how it moves | `.at`, `.run(dir, speed)`, `.stop()`, `.stopped()`, `.near(point, studs)`, `.here` (false: put away), `.part_of(kaiju.body)` (stands inside its model, like a plate of its armour) |
+| `Home` | where the builder put it, and which way it faced there | `.at`, `.facing`. Write it behind the `Body`; the place fills it in and your rules read it: a door turns in its frame, a lift comes back to its floor |
 | `Seat` | a seat with the field's name | `.who` sits in it. A thing may have several; who sits in the first one drives |
 | `Hinge` | a hinge with the field's name | `.target_angle` |
 | any class of Roblox: `SpotLight`, `AudioPlayer` .. | the child with the field's name | its properties: `m.lamp.brightness = 8.0`, `m.motor.playback_speed = 1.5` |

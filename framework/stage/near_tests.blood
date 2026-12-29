@@ -2,7 +2,7 @@
 
 @derive(Thing) @Thing(tag: "Player") pub struct Walker { @Thing(at: ":UserId") who: Who, body: Body }
 /// While it is open it lies under the floor.
-@derive(Thing) @Thing(near: 12) pub struct Hatch { body: Body, prompt: Prompt, open: bool, locked: bool, rung: u32 }
+@derive(Thing) @Thing(near: 12) pub struct Hatch { body: Body, shut: Home, prompt: Prompt, open: bool, locked: bool, rung: u32 }
 @derive(Place) pub struct Lane { walkers: Things<Walker>, hatches: Things<Hatch> }
 
 const LANE: str = """
@@ -19,7 +19,7 @@ fn turn(mut h: Hatch) fails { No } { if h.locked { fail because("Locked") }; h.o
 impl Game for Lane {
     fn rules() -> Vec<str> { ["hatch.sink"] }
     fn run(mut w: Self, _rule: u32, _step: Step) {
-        w.hatches.run_each { mut h => h.body.at = Vector3 { x: h.body.at.x, y: if h.open { -6.0 } else { 3.0 }, z: h.body.at.z } }
+        w.hatches.run_each { mut h => h.body.at = h.shut.at.add(Vector3 { y: if h.open { -9.0 } else { 0.0 } }) }
     }
     fn ask(mut w: Self, hand: Hand, ask: str, _step: Step) {
         let _ = try w.hatches.about(hand) { mut h => if ask == "Open" { turn(mut h)? } else { h.rung += 1 } }
@@ -69,6 +69,17 @@ test "what a device guessed wrong of a thing near it is put right" {
     s.run(1.0)
     assert s.get_on(ada, "Front", "Open") == .Flag(false) && s.get("Front", "Open") == .Flag(false)
     assert !s.walk(ada, Vector3 { y: 3.0, z: -26.0 }) && s.use(ada, "Front", "Open") == "Locked"
+}
+
+test "who comes when a thing has long moved knows where the builder put it" {
+    let (s, ada, _) = lane()
+    assert s.use(ada, "Front", "Open") == ""
+    s.run(1.0)
+    let cat = s.join("Cat")
+    s.run(1.0)
+    assert s.get_on(cat, "Front", ":Position") == .Spot(Vector3 { y: -6.0, z: -20.0 })
+    assert s.get_on(cat, "Front", "Shut") == .Spot(Vector3 { y: 3.0, z: -20.0 })
+    assert s.get_on(cat, "Front", "ShutFacing") == .Spot(Vector3 { z: -1.0 })
 }
 
 test "of two prompts on one thing the one that was used counts" {

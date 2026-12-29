@@ -37,7 +37,7 @@ impl Cell for Body {
         out.push(.Flag(v.here))
     }
     fn take(mut from: Reader, or: Self) -> Self {
-        Body {
+        let b = Body {
             id: if from.id != 0 { from.id } else { or.id }
             of: if from.of != 0 { from.of } else { or.of }
             at: Cell.take<Vector3>(mut from, or.at)
@@ -45,6 +45,30 @@ impl Cell for Body {
             facing: Cell.take<Vector3>(mut from, or.facing)
             here: Cell.take<bool>(mut from, or.here)
         }
+        from.home = Home { at: b.at, facing: b.facing }
+        b
+    }
+}
+
+/// Where the builder put the thing and which way it faced there: the frame of a door, the floor a lift comes back to.
+/// The place fills it in, and every device knows it, also when the thing has long moved on.
+@derive(Copy, Eq, Show) pub struct Home { at: Vector3 = Vector3 {}, facing: Vector3 = Vector3 {} }
+/// Who faces nowhere was not filled in yet.
+priv fn Home.known(h: Home) -> bool { h.facing != Vector3 {} }
+impl Cell for Home {
+    fn keys(name: str, mut out: Vec<Key>) {
+        out.push(Key { name: name.clone(), zero: .Spot(Vector3 {}), field: "at" })
+        out.push(Key { name: "${name}Facing", zero: .Spot(Vector3 {}), field: "facing" })
+    }
+    fn blank() -> Self { Home {} }
+    /// As long as it is not known, nothing may be written on the instance as if it were.
+    fn put(v: Self, mut out: Vec<Val>) {
+        out.push(if v.known() { .Spot(v.at) } else { .Unset })
+        out.push(if v.known() { .Spot(v.facing) } else { .Unset })
+    }
+    fn take(mut from: Reader, or: Self) -> Self {
+        let home = if or.known() { or } else { from.home }
+        Home { at: Cell.take<Vector3>(mut from, home.at), facing: Cell.take<Vector3>(mut from, home.facing) }
     }
 }
 

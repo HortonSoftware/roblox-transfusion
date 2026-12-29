@@ -118,6 +118,7 @@ priv fn plan_thing(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
             here = quote { $x.$field.here }
             moved.push(quote { $x.$field = $to })
         }
+        if path == "Home" && moved.len() == 0 { fail no(field, "is where the builder put the `Body` of the thing, so it stands behind it") }
         if path == "Seat" {
             if seats.len() == 0 { seat = quote { $x.$field.who } }
             seats.push(quote { Seat.sits($x.$field, mut $to) })

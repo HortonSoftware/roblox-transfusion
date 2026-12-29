@@ -65,7 +65,7 @@ fn kinds_of(move types: Vec<Type>) -> Kinds fails { sys.Stop } {
     if players.len() > 1 { sys.stop<()>("$all_players both have the tag Player; there is one kind of player")? }
     let ours: Vec<str> = ["Scene", "Exhibit"]
     for o in ours { if !all.contains(o) { all.push(o.clone()) } }
-    let parts: Vec<str> = ["Body", "Seat", "Hinge", "Sign", "Prompt"]
+    let parts: Vec<str> = ["Body", "Home", "Seat", "Hinge", "Sign", "Prompt"]
     for t in types { if t.derives.contains("Cell") { parts.push(t.name.clone()) } }
     Kinds { types, all, parts, player: players[0].clone() }
 }

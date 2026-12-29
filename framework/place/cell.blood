@@ -23,8 +23,8 @@ pub fn Key.misfit(k: Key, v: Val) -> str {
 }
 
 /// The values of one instance, read in the order of its keys. `mine`: this side simulates it. `id` and `of`: which
-/// thing it is, and which one's model it stands in.
-pub struct Reader { vals: Vec<Val>, at: u64 = 0, mine: bool = false, id: u64 = 0, of: u64 = 0 }
+/// thing it is, and which one's model it stands in. `home`: where its body stands, for a `Home` that nobody has said yet.
+pub struct Reader { vals: Vec<Val>, at: u64 = 0, mine: bool = false, id: u64 = 0, of: u64 = 0, home: Home = Home {} }
 pub fn Reader.next(mut r: Reader) -> Val {
     let i = r.at
     r.at += 1
