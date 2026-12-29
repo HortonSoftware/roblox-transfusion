@@ -10,3 +10,20 @@ test "what the words of the call ask for" {
     assert (try plan_of(["yett"], "C:/repo/site")) is .Err(Stop { why }) && why.starts_with("there is no look `yett`; there are: drip, hero")
     assert (try plan_of([], "C:/repo/site")) is .Err(Stop { why }) && why.starts_with("blood run -- drip ")
 }
+
+test "there is a look for every exhibit of the page, in the same order" {
+    provide { std.sys.Host } {
+        let page = file("command/page_bands.blood")?
+        assert page.contains("BASE: str = \"$BASE\"")
+        assert names_in(page, page.find("pub fn all()")?) == all_looks()
+    }
+}
+/// What stands behind every `name:` from `at` on.
+priv fn names_in(page: str, at: u64) -> Vec<str> {
+    let names: Vec<str> = []
+    for part in page[at..].clone().split("name: \"") {
+        let end = part.find("\"") ?? 0
+        if end > 0 { names.push(part[..end].clone()) }
+    }
+    names
+}

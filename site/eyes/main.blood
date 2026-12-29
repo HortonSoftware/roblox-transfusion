@@ -8,7 +8,7 @@ blood run -- drip --desktop    only there; also --phone, --calm
 blood run -- drip,yet          both looks, on a page that was built with both
 blood run -- all               every look, on the finished site in docs/
 blood run -- drip --in FOLDER  this look on a finished site that lies elsewhere
-blood run -- drip --keep       plays nothing: leaves the page up and says its address, for a browser of your own
+blood run -- drip --keep       plays it, and leaves the page up for a browser of your own: it says the address
 """
 
 /// Every look, in the order of the page.
@@ -33,7 +33,8 @@ priv fn play(mut p: Page) needs { Here } fails { Stop } {
         "refused" => look.refused.play(mut p)?
         "luau" => look.luau.play(mut p)?
         "yet" => look.yet.play(mut p)?
-        _ => look.gym.play(mut p)?
+        "gym" => look.gym.play(mut p)?
+        _ => stop("`play` in main.blood has no line for ${p.name}")?
     }
 }
 
@@ -95,8 +96,12 @@ priv fn go(words: Vec<str>) -> u8 needs { All } fails { Stop } {
     if !(std.sys.Fs.exists("${plan.dist}/index.html") ?? false) {
         stop<()>("${plan.dist} holds no site: first, at the top of the repo, blood run start.page.main -- --only ${built_as(plan.looks)}")?
     }
-    if plan.keep { keep(plan.dist)? }
-    let bad = with_page<u64, Stop>(plan.dist, "$site/.cache", { mut p, url => play_all(plan, mut p, url)? })?
+    let bad = with_page<u64, Stop>(plan.dist, "$site/.cache", { mut p, url =>
+        let bad = play_all(plan, mut p, url)?
+        if plan.keep { say(url) }
+        while plan.keep { rest(60_000) }
+        bad
+    })?
     if bad > 0 { 1 } else { 0 }
 }
 /// Plays every look for every kind of visitor, and answers how much was wrong.

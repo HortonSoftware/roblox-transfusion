@@ -71,10 +71,3 @@ fn serve(door: std.os.Fd, dist: str) needs { std.sys.Fs, std.sys.Net, std.sys.Po
     let shelf = shelf_of(dist)?
     try { http.serve_handler(door, mut shelf, http.Config {}, 64)? } catch { _ => stop<()>("the server stopped")? }
 }
-/// Serves it for a browser of your own, until somebody ends this program.
-fn keep(dist: str) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { Stop } {
-    let door = try { http.listen(0)? } catch { _ => stop("cannot listen on 127.0.0.1")? }
-    defer std.sys.Net.close_quiet(move door)
-    std.sys.Stdio.write_out("http://127.0.0.1:${std.sys.Net.local_port(door) ?? 0}/$BASE/\n") ?? ()
-    serve(door, dist)?
-}

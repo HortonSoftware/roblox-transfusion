@@ -11,7 +11,7 @@ no motion.
 | `blood run -- drip,yet` | both, on a page that was built with both |
 | `blood run -- drip --in ../../docs` | on a finished page that lies elsewhere |
 | `blood run -- all` | every look, on `docs/` |
-| `blood run -- drip --keep` | plays nothing: leaves the page up and says its address, for a browser of your own |
+| `blood run -- drip --keep` | plays it, and leaves the page up for a browser of your own: it says the address |
 
 It needs Chrome (or Edge; the variable `CHROME` names another one) and what `blood run -- test` needs. The page is served on 127.0.0.1 as GitHub
 Pages does it. Chrome has no window, no sound and a profile of its own, and only this one is ended.
