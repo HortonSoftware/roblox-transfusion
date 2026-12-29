@@ -93,7 +93,7 @@ priv fn played(b: checks.Bench, what: str, job: printer.Job, program: str, want:
     let p = printer.to_luau(b.root, job)?
     if p.code != 0 { return [Heard { what: what.clone(), ok: false, code: p.code, said: p.said, wrote: "" }] }
     let _ = sys.write("${job.out}/run.luau", program)?
-    let said = sys.run(sys.Call { words: [tools.luau(), "run.luau"], at: job.out.clone(), env: [] })?.out
+    let said = checks.luau_says([job.out.clone()], 1)?[0].out.clone()
     [Heard { what: what.clone(), ok: said.trim() == want.trim(), code: 0, said, wrote: "" }]
 }
 

@@ -29,8 +29,7 @@ pub fn rows(b: checks.Bench, folder: str) -> Vec<Row> needs { sys.Here } fails {
     }
     if engine != "" { let _ = sys.write("$out/$unit.luau", "$engine${sys.read("$out/$unit.luau")?}")? }
     let _ = sys.write("$out/run.luau", every_check_of(unit))?
-    let heard = sys.run(sys.Call { words: [tools.luau(), "-O2", "run.luau"], at: out, env: [] })?.out
-    held(unit, blood, heard)
+    held(unit, blood, checks.luau_says([out], 1)?[0].out)
 }
 
 /// `engine.Pose=Pose ..` out of the first line of a native.luau, `--native engine.Pose=Pose ..`.
