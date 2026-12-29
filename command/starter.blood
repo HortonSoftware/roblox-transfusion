@@ -57,6 +57,11 @@ priv fn with_word(text: str, word: str, other: str) -> str {
     }
     out
 }
+/// Letters, digits and `_`, one at least.
+pub fn is_word(t: str) -> bool {
+    for b in std.bytes.of_str(t) { if !is_letter(b) { return false } }
+    !t.is_empty()
+}
 priv fn is_letter(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
 priv fn ends_in_word(t: str) -> bool { !t.is_empty() && is_letter(t.byte(t.len() - 1)) }
 priv fn begins_with_word(t: str) -> bool { !t.is_empty() && is_letter(t.byte(0)) }
