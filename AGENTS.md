@@ -4,19 +4,20 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
 
 1. **Before you write a line of a game, read `framework/GUIDE.md` to its end.** It is short, and "Blood, where it surprises" at its
    end is what new writers get wrong. `games/hello` is the smallest whole game, `games/gym` has one of everything.
-2. For the language itself: `~/.cache/roblox-blood/tools/blood-0.0.25/share/blood/skill/SKILL.md`, there since the first `bun blood.ts`
+2. For the language itself: `~/.cache/roblox-blood/tools/blood-0.0.25/share/blood/skill/SKILL.md`, there since the first `blood run`
    on this computer, and what the library has: `std.sig` beside it (search it, it is long).
 
 | While you work | |
 |---|---|
-| after an edit | `bun blood.ts check GAME`, then `bun blood.ts quick GAME "words"`: the tests with these words in their name |
-| before you hand in | `bun blood.ts test GAME` once, all tests as the Luau that Roblox gets. It also names what no test has seen |
-| in Roblox | `bun blood.ts build GAME`, then gate brings it into a copy of a place (`framework/GUIDE.md`, "Into Roblox"; gate has a skill of its own, `roblox-gate`) |
+| after an edit | `blood run -- check GAME`, then `blood run -- quick GAME "words"`: the tests with these words in their name |
+| before you hand in | `blood run -- test GAME` once, all tests as the Luau that Roblox gets. It also names what no test has seen |
+| in Roblox | `blood run -- build GAME`, then gate brings it into a copy of a place (`framework/GUIDE.md`, "Into Roblox"; gate has a skill of its own, `roblox-gate`) |
 
 - A test shows what the game decides. How it looks, sounds and feels you know only when you have seen it in the copy.
 - A new feature gets a stand in the gym, where a visitor can try it, and a test that plays like a visitor.
 - When the compiler refuses a line, write what it says instead. If a line comes out as Luau that does something else than the Blood,
   that is the worst fault there is here: make the smallest function that shows it, and put it among `compiler/checks`.
 - Written by the build, never by hand: `games/*/build.blood`, `games/*/.out`, `.cache`. Never land a build made with `checks`.
-- Whoever changes `framework/` or `compiler/` plays the gym's tests; `bun compiler/checks/run.ts` checks the compiler.
-- `bun`, never node or npm.
+- Whoever changes `framework/` or `compiler/` plays the gym's tests; `blood run checks.main` checks the compiler, and
+  `blood run checks.main -- only hard/odd` plays one group of these checks, in seconds.
+- The commands are Blood too, in `command/`. Never node or npm, and `bun` only for `site/look.ts`.

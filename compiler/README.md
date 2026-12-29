@@ -2,9 +2,10 @@
 
 | Command, from the top of the repo | What it does |
 |---|---|
-| `bun compiler/blood2luau.ts PROJECT OUT ROOT..` | turns what the functions ROOT.. reach into Luau, in OUT |
-| `bun compiler/checks/run.ts` | checks the compiler against Blood's own answers |
-| `bun compiler/build.ts` | builds the compiler into `compiler/bin`. The other two do that by themselves when it is needed |
+| `blood run printer.main -- PROJECT OUT ROOT..` | turns what the functions ROOT.. reach into Luau, in OUT |
+| `blood run checks.main` | checks the compiler against Blood's own answers |
+| `blood run checks.main -- only hard/odd refused` | plays only these groups of the checks, in seconds; without a group it says which there are |
+| `blood run compiler.main` | builds the compiler into `compiler/bin`. The others do that by themselves when it is needed |
 
 A finished build is kept in `~/.cache/roblox-blood/compiler`, under a number made of everything that goes into it. The last three
 stay. Any other checkout of this repo on the same computer with the same sources takes it from there at once. The very first build
@@ -19,7 +20,7 @@ Blood checks the project first. OUT then gets one `.luau` for each Blood file, a
 that need each other in a ring become one. Files that an earlier run wrote and this one does not are taken away; anything else in OUT stays.
 
 A `.map` leads from a line of Luau back to Blood: `# game/door.blood`, then rows of Luau line and Blood line in that file, then the
-next file. `blood_line(MAP, LINE)` in `tools.ts` reads it.
+next file. `tools.blood_line(MAP, LINE)` in `command/tools.blood` reads it.
 
 | Exit code | What it means |
 |---|---|
@@ -59,14 +60,15 @@ An operation of a layer, a trait or an impl is `NAME.op`. Do not ship what `--na
 
 A second name for something is a copy of it as soon as it is changed: after `let e = w.list[0]` and `e.hp -= 1` the list is as it was,
 and Blood does not say so. `compiler/bin/print.exe TREE --lost`, with the tree that `--tree` keeps, names every such place and prints
-no Luau. `bun blood.ts test` asks for it.
+no Luau. `blood run -- test` asks for it.
 
 ## New checks
 
-A set is a folder with one Blood file of functions `pub fn a1_words() -> str`. `bun compiler/checks/answers.ts FOLDER` lets Blood
-itself answer each of them and writes the answers into the file. `bun compiler/checks/judge.ts FOLDER..` prints the functions, runs
-the Luau and compares: right, refused in words, or wrong without a word. After a change of the printer, sets that it has never seen
-say the most, best written by somebody who does not know what the printer gets wrong.
+A set is a folder with one Blood file of functions `pub fn a1_words() -> str`. `blood run checks.main -- answers FOLDER` lets Blood
+itself answer each of them and writes the answers into the file. `blood run checks.main -- judge FOLDER..` prints the functions, runs
+the Luau and compares: right, refused in words, or wrong without a word. A set that stays gets its line in `command/checks.blood`.
+After a change of the printer, sets that it has never seen say the most, best written by somebody who does not know what the printer
+gets wrong.
 
 ## What is in here
 
@@ -81,16 +83,17 @@ say the most, best written by somebody who does not know what the printer gets w
 
 ## What it needs, and where that comes from
 
-On the computer: bun, and for a build also zig 0.17 and Microsoft's C++ build tools. The rest comes by itself, and nothing is installed:
+On the computer: Blood, clang or zig 0.17, and Microsoft's C++ build tools. The rest comes by itself, and nothing is installed:
 
 | Where | What | From |
 |---|---|---|
 | `~/.cache/roblox-blood/tools` | Blood 0.0.25 and Luau 0.751, as released | GitHub |
-| `~/.cache/roblox-blood/compiler` | the last three finished builds | `build.ts` |
+| `~/.cache/roblox-blood/compiler` | the last three finished builds | `blood run compiler.main` |
 | `.cache/ws` in this repo | Blood's own compiler, library and packages, for the join. They must be of the same version as `blood.exe`: the commit of tag v0.0.25 (427981f) | GitHub |
 | the rest of `.cache` | what is made on the way. All of it can be thrown away | |
 
-Blood refuses a cache inside a git checkout, unless it is where this user keeps their app data. `blood_env()` in `tools.ts` therefore
-gives it `.cache/home` as that place. Any other tool in this repo that starts `blood.exe` can use the same function.
+Blood refuses a cache inside a git checkout, unless it is where this user keeps their app data. `parts.env_for` in `command/parts.blood`
+therefore gives it `.cache/home` as that place. Whatever else in this repo starts `blood.exe` can use the same function.
 
-A new version of Blood means: the two releases and the commit in `tools.ts`, a build, and `checks/run.ts`.
+A new version of Blood means: the two releases and the commit in `command/tools.blood`, `toolchain` in `package.blood`, a build,
+and `blood run checks.main`.

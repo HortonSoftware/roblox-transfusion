@@ -32,11 +32,11 @@ The field `stay` is the attribute `Stay`. The type of a field says what it is:
 | `Hinge` | a hinge with the field's name | `.target_angle` |
 | any class of Roblox: `SpotLight`, `AudioPlayer` .. | the child with the field's name | its properties: `m.lamp.brightness = 8.0`, `m.motor.playback_speed = 1.5` |
 
-`bun blood.ts fields gym` prints every thing with its attributes, what they may hold and who has them when.
+`blood run -- fields gym` prints every thing with its attributes, what they may hold and who has them when.
 
 ## What a function takes says what it is
 
-The build looks at every `pub fn` behind the line `namespace ..`. `bun blood.ts list gym` says what it understood.
+The build looks at every `pub fn` behind the line `namespace ..`. `blood run -- list gym` says what it understood.
 
 | Its head | What it is |
 |---|---|
@@ -180,20 +180,20 @@ A test plays like a person, by the names in the place.
 
 **Wild players.** `s.wild(30.0)` lets everybody do whatever the place and their screens offer. A new prompt, key or button takes part by itself. Nobody says what should come of it; the laws say what must not. `wild_tests.blood` has three of them on a bad line, and three with a cheat among them.
 
-**While you work:** `bun blood.ts quick gym "words"` plays the tests with these words in their name, two to seven seconds after an edit. It plays them as Blood itself. `test` plays the Luau that Roblox gets: it takes ten to twenty seconds for one, and it explains a failed line as above.
+**While you work:** `blood run -- quick gym "words"` plays the tests with these words in their name, two to seven seconds after an edit. It plays them as Blood itself. `test` plays the Luau that Roblox gets: it takes ten to twenty seconds for one, and it explains a failed line as above.
 
-**Before you hand in:** `bun blood.ts test gym` without words plays everything and ends with what no test has seen: an ask nobody got, a refusal nobody heard, a rule that never changed anything, a beat no scene came to. `bun blood.ts diff gym ../old` plays every test on the old version, a folder that `git worktree add --detach ../old` makes of the last commit, and on the new one, and says where they first go another way, and why. "exactly as before" is what a clean-up must say.
+**Before you hand in:** `blood run -- test gym` without words plays everything and ends with what no test has seen: an ask nobody got, a refusal nobody heard, a rule that never changed anything, a beat no scene came to. `blood run -- diff gym ../old` plays every test on the old version, a folder that `git worktree add --detach ../old` makes of the last commit, and on the new one, and says where they first go another way, and why. "exactly as before" is what a clean-up must say.
 
 ## Into Roblox
 
 [gate](https://github.com/StephenSHorton/gate) delivers a game like any other of your places; its README says how to get it. Once for a new game, here `harbour`:
 
 1. **A place.** In Studio: Baseplate, then File, Save to Roblox. On Workspace set `AuthorityMode` to `Server` by hand, no tool may. The number of the place goes into `games/harbour/default.project.json`, at `servePlaceIds`.
-2. **gate.** `bun blood.ts build harbour`, then `gate serve add games/harbour/default.project.json`.
+2. **gate.** `blood run -- build harbour`, then `gate serve add games/harbour/default.project.json`.
 3. **A copy to try it in.** In `games/harbour`: `gate copy new --id harbour`, then `gate studio up harbour --wait`. It is a hidden Studio with the game in it, for you and your agents.
 4. **The things.** Build them in the copy and give them their tags and attributes. Or run `.out/plain.luau` there: it builds everything `places_tests.blood` names out of grey boxes, so that the game runs before anything looks good. `gate world add Workspace.Lamp` keeps a thing in git.
 
-After every change: `bun blood.ts build harbour`, then `gate push --copy harbour` in its folder. Into the place itself: commit, then `gate land`, the first time `gate land --init`. The place has to be open in Studio for that.
+After every change: `blood run -- build harbour`, then `gate push --copy harbour` in its folder. Into the place itself: commit, then `gate land`, the first time `gate land --init`. The place has to be open in Studio for that.
 
 What a screen, a key or a sound looks like stands in `games/harbour/models/`: `Hud.model.json`, `Inputs.model.json`, `Cues.model.json`. While a file is missing, the build makes a plain one from the text of the place.
 

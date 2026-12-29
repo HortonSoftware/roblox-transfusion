@@ -4,22 +4,22 @@ A game is a Roblox place and a few Blood files. How to write one: `GUIDE.md`. Fr
 
 | Command | What it does |
 |---|---|
-| `bun blood.ts new harbour` | a new game in `games/harbour`: a small one that works, to be changed |
-| `bun blood.ts check gym` | writes the joining code (`games/gym/build.blood`), then Blood checks everything |
-| `bun blood.ts quick gym "door"` | plays the tests with these words in their name as Blood itself, a few seconds after an edit |
-| `bun blood.ts test gym "door"` | plays them as the Luau that Roblox gets, and explains a line that fails; without words all of them |
-| `bun blood.ts list gym` | what every function is, and what it changes |
-| `bun blood.ts fields gym` | what every kind of thing has, and what it costs to send |
-| `bun blood.ts release gym` | writes down what saves look like from now on |
-| `bun blood.ts diff gym ../old` | plays all tests on two versions and says where they first go another way. The old one is a folder: `git worktree add --detach ../old` makes it of the last commit |
-| `bun blood.ts build gym` | writes `games/gym/.out`, a project that gate delivers into Studio |
+| `blood run -- new harbour` | a new game in `games/harbour`: a small one that works, to be changed |
+| `blood run -- check gym` | writes the joining code (`games/gym/build.blood`), then Blood checks everything |
+| `blood run -- quick gym "door"` | plays the tests with these words in their name as Blood itself, a few seconds after an edit |
+| `blood run -- test gym "door"` | plays them as the Luau that Roblox gets, and explains a line that fails; without words all of them |
+| `blood run -- list gym` | what every function is, and what it changes |
+| `blood run -- fields gym` | what every kind of thing has, and what it costs to send |
+| `blood run -- release gym` | writes down what saves look like from now on |
+| `blood run -- diff gym ../old` | plays all tests on two versions and says where they first go another way. The old one is a folder: `git worktree add --detach ../old` makes it of the last commit |
+| `blood run -- build gym` | writes `games/gym/.out`, a project that gate delivers into Studio |
 
 | Folder | What it is |
 |---|---|
 | `place/` | the words a game is written with, in Blood |
 | `stage/` | a pretend Roblox, for tests |
 | `engine/` | the side to the real Roblox, in Luau |
-| `tools/` | the commands |
+| `tools/` | what the commands read: Roblox's classes, and pieces of Luau. The commands are in `command/`, at the top |
 
 A second game is a folder beside `games/gym` with a `package.blood` of its own. The names of a Blood workspace are one
 list, so two games with a `Door` each cannot be checked in one. The command therefore gives every game a workspace of its
@@ -34,11 +34,11 @@ not load in Roblox or does not fit the place.
 
 - **A place to try it in.** `.out/plain.luau`, run whole in Studio's Edit mode, builds grey boxes from the text in
   `places_tests.blood`.
-- **Named checks.** `bun blood.ts build gym checks` puts `games/gym/checks.luau` in as well. It begins by itself when a copy
+- **Named checks.** `blood run -- build gym checks` puts `games/gym/checks.luau` in as well. It begins by itself when a copy
   plays, presses what a player would press, and says one line for each check, in the output and in
   `ReplicatedStorage.Blood.Checks.Lines` on the device. Never land such a build: build again without the word.
 - **Switches.** An attribute on `ReplicatedStorage.Blood` goes before the number in `engine/Settings.luau`, while it runs.
 - **New code in a running game.** A folder like `Blood.game`, put beside it, with an attribute `Files` that says how many
   files are in it. Both sides take it between two steps.
 - **A look inside, only in Studio.** `Blood.Try:Invoke("cost")` on the server, `Blood.TryHere` on a device; also `"stopped"`.
-- **A newer Roblox.** `bun framework/tools/api.ts` fetches Roblox's own list of its classes and writes `tools/api.txt` anew.
+- **A newer Roblox.** `blood run api.main` fetches Roblox's own list of its classes and writes `tools/api.txt` anew.

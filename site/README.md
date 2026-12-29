@@ -6,16 +6,17 @@ this folder builds, and GitHub serves it as it is.
 
 | From the top of the repo | |
 |---|---|
-| `bun site/build.ts` | builds the page into `docs/` |
-| `bun site/build.ts --only shop,why --dev` | only these exhibits, fast, into `site/.cache/dev` |
+| `blood run page.main` | builds the page into `docs/` |
+| `blood run page.main -- --only shop,why --dev` | only these exhibits, fast, into `site/.cache/dev` |
 | `bun site/look.ts shop` | plays the exhibit like a visitor, on a desktop, on a phone and for somebody who wants no motion, and takes pictures. It needs Chrome |
 | `bun site/look.ts shop --keep` | the same, and leaves the page up for a browser of your own: it prints the address |
 
-It fetches blood-web at one commit, and needs what `bun blood.ts test` needs (`README.md` at the top).
+It fetches blood-web at one commit, and needs what `blood run -- test` needs (`README.md` at the top). The visitor,
+`look.ts`, is still TypeScript, and needs [bun](https://bun.sh).
 
 | Where | What |
 |---|---|
-| `bands.ts` | the exhibits in their order, and the games they run |
+| `command/page_bands.blood` at the top, and the same in `bands.ts` for `look.ts` | the exhibits in their order, and the games they run |
 | `app/NAME.blood`, `styles/NAME.css`, `samples/NAME.json`, `looks/NAME.ts` | one exhibit: the island, its styles, the code it shows (cut out of the repo's files, so it cannot get old), and the visitor who tries it |
 | `app/kit.blood` | what every exhibit is made of: words, tabs, code, and `Sheet`, a canvas with the page's one dot screen. `shop` is the pattern for a new one |
 | `app/cast.blood`, `app/motion.blood` | the running gym as a picture; springs and cameras |

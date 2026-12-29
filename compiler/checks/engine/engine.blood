@@ -60,7 +60,7 @@ pub fn c2_swapped_whole() -> str { let a = Body { id: 1 }; let b = Body { at: v3
 
 pub fn c3_with_the_rest_kept() -> str { let v = v3(1.0, 2.0, 3.0); let w = Vector3 { y: 9.0, ..v }; w.x = w.y + w.z; "$v $w ${v == w} ${v == v3(1.0, 2.0, 3.0)}" }
 
-/// These have to be refused: nothing holds the part that the function would give back. run.ts knows the lines.
+/// These have to be refused: nothing holds the part that the function would give back. command/checks_calls.blood knows the lines.
 fn half(mut n: f32) { n /= 2.0 }
 pub fn part_lent() -> str {
     let v = v3(1.0, 2.0, 3.0)

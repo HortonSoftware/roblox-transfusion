@@ -1,5 +1,5 @@
 --!nocheck
--- The named checks of the gym, for a copy of the place while it plays: `bun blood.ts build gym checks`, gate push, Play. They
+-- The named checks of the gym, for a copy of the place while it plays: `blood run -- build gym checks`, gate push, Play. They
 -- begin by themselves on both sides. The device presses what a player would press, through the actions' own bindings, never a
 -- key or the mouse; the server only tells it what is true there. One line for each stands in the output and in `Lines`. With two
 -- players the first one does all that, and the second one looks on.

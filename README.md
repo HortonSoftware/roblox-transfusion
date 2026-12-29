@@ -30,17 +30,18 @@ and the count is there again on the next server.
 
 ## What you need
 
-Windows 10 or 11 on a processor with AVX2, [git](https://git-scm.com) and [bun](https://bun.sh). The first command fetches Blood and
-Luau, 127 MB, into `~/.cache/roblox-blood`. Nothing is installed. That is enough for `new`, `check`, `list` and `quick`; only long
-tests, like some of the gym, are too much for `quick` without the two tools below.
-
-`test` and `build` turn Blood into Luau. The compiler for that is built on your computer when you first ask for it: once, in about a
-quarter of an hour, with 6 GB of memory and 2 GB of disk. It needs zig 0.17 and Microsoft's C++ build tools, and then a new terminal:
+Windows 10 or 11 on a processor with AVX2, [git](https://git-scm.com) and [Blood](https://github.com/anomalyco/blood). The commands here
+are a program in Blood, which Blood builds before it runs it. For that it needs clang, with `clang.exe` on the PATH or named in
+`BLOOD_CC`, and Microsoft's C++ build tools, and then a new terminal:
 
 ```
-winget install zig.zig --version 0.17.0
+winget install LLVM.LLVM
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 ```
+
+The first command fetches Blood 0.0.25 and Luau, 127 MB, into `~/.cache/roblox-blood`. That is enough for `new`, `check`, `list` and
+`quick`. `test` and `build` turn Blood into Luau. The compiler for that is built on your computer when you first ask for it: once, in
+about a quarter of an hour, with 6 GB of memory and 2 GB of disk. It takes clang, or zig 0.17, and the same build tools.
 
 To play a game in Roblox you also need Studio and [gate](https://github.com/StephenSHorton/gate).
 
@@ -48,10 +49,10 @@ To play a game in Roblox you also need Studio and [gate](https://github.com/Step
 
 | | |
 |---|---|
-| Play the tests of a small game | `bun blood.ts quick hello` |
-| Change something | `games/gym/mech.blood`, then `bun blood.ts quick gym "mech"` plays the tests with that word, seconds later |
-| Begin a game of your own | `bun blood.ts new harbour` |
-| Play the gym in Roblox | `bun blood.ts build gym`, then gate, into a place of your own: its number goes into `games/gym/default.project.json`, at `servePlaceIds` (`framework/GUIDE.md`, "Into Roblox") |
+| Play the tests of a small game | `blood run -- quick hello` |
+| Change something | `games/gym/mech.blood`, then `blood run -- quick gym "mech"` plays the tests with that word, seconds later |
+| Begin a game of your own | `blood run -- new harbour` |
+| Play the gym in Roblox | `blood run -- build gym`, then gate, into a place of your own: its number goes into `games/gym/default.project.json`, at `servePlaceIds` (`framework/GUIDE.md`, "Into Roblox") |
 
 `framework/GUIDE.md` is how a game is written. `framework/README.md` has every command. The gym is the exhibit: a mech, a training
 kaiju, a hangar door, a shop, a briefing.
@@ -63,6 +64,7 @@ kaiju, a hangar door, a shop, a briefing.
 | `games/` | `gym`, the exhibit; `hello`, the pattern for a new game |
 | `framework/` | the words a game is written with, the pretend Roblox for its tests, and the side to the real one |
 | `compiler/` | Blood to Luau. What it cannot translate it refuses, with the line and what to write instead |
+| `command/` | the commands, written in Blood as well |
 | `ground/` | what real Roblox did with all this by hand, before there was a framework: measurements |
 | `site/` | the page, itself written in Blood; `docs/` is what it builds, served as it is |
 
