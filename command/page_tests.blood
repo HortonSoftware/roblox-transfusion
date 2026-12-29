@@ -1,0 +1,93 @@
+namespace page
+
+/// The lines of a list in TypeScript that follow the one that begins with `head`, without their comments.
+priv fn listed(ts: str, head: str) -> Vec<str> {
+    let all: Vec<str> = []
+    let inside = false
+    for l in ts.split("\n") {
+        if l.starts_with(head) {
+            inside = true
+        } else if inside && !l.starts_with("  ") {
+            return all
+        } else if inside { all.push(l[2..(l.find(" // ") ?? l.len())].clone()) }
+    }
+    all
+}
+priv fn island_in_ts(name: str, module: str, on: str) -> str {
+    let more = if module == "app" { "" } else { ", module: \"$module\"" }
+    if on == "Visible" { "name: \"$name\"$more" } else { "name: \"$name\"$more, on: \"$on\"" }
+}
+priv fn band_in_ts(b: bands.Band) -> str {
+    let shape = match b.shape { .Framed => "", .Still => ", as: \"still\"", .Bare => ", as: \"bare\"", .Sheet => ", as: \"sheet\"" }
+    let own = island_in_ts(b.name, b.module, b.on)
+    let named = "name: \"${b.name}\""
+    let also = std.text.join(["{ ${island_in_ts(i.name, i.module, i.on)} }" for i in b.also], ", ")
+    "{ $named$shape${own[named.len()..]}${if b.also.is_empty() { "" } else { ", also: [$also]" }} },"
+}
+priv fn module_in_ts(m: bands.Module) -> str {
+    let edits = std.text.join(["{ file: \"${e.file}\", from: \"${e.from}\", to: \"${e.to}\" }" for e in m.edits], ", ")
+    let more = "${if m.arena { ", arena: true" } else { "" }}${if m.edits.is_empty() { "" } else { ", edit: [$edits]" }}"
+    "${m.name}: { game: \"${m.game}\"$more },"
+}
+
+test "the table says the same as site/bands.ts, which site/look.ts reads" {
+    provide { std.sys.Host } {
+        let ts = sys.read("${parts.where_we_are()?.root}/site/bands.ts")?
+        assert listed(ts, "export const BANDS") == [band_in_ts(b) for b in bands.all()]
+        assert listed(ts, "export const MODULES") == [module_in_ts(m) for m in bands.modules()]
+        assert listed(ts, "export const SITE") == ["base: \"${bands.BASE}\",", "origin: \"${bands.ORIGIN}\",", "repo: \"${bands.REPO}\","]
+    }
+}
+
+test "what the words of the call ask for" {
+    provide { std.sys.Host } {
+        let root = parts.where_we_are()?.root
+        let few = page_of(root, ["--only", "fresh,yet", "--dev"], [])?
+        assert few.at == "$root/site/.cache/dev/fresh,yet" && few.dist == "${few.at}/dist" && few.dev && !few.check
+        assert [b.name.clone() for b in few.bands] == ["fresh", "yet"] && [i.name.clone() for i in few.islands] == ["fresh", "newer"]
+        assert [m.name.clone() for m in bands.modules() if few.bands.any({ b => b.uses(m.name) })] == ["app", "fresh"]
+        let whole = page_of(root, ["--check", "--only"], [])?
+        assert whole.at == "$root/site/.cache/all" && whole.dist == "$root/docs" && whole.bands.len() == bands.all().len() && whole.check
+        assert page_of(root, ["--out", "C:/x/../y"], [])?.dist == "C:/y"
+        assert (try page_of(root, ["--only", "shop,shoop"], [])) is .Err(sys.Stop { why }) && why.starts_with("there is no band \"shoop\" in ")
+    }
+}
+
+test "a folder is made to hold the files that are wanted, and no others" {
+    provide { std.sys.MemFs } {
+        let files: Map<str, str> = Map.new()
+        files.insert("new.blood", "2")
+        let _ = sys.write("ws/old.blood", "1")?
+        fill("ws", files)?
+        assert sys.names("ws") == ["new.blood"] && sys.read("ws/new.blood")? == "2"
+        let _ = sys.write("ws/new_tests.blood", "3")?
+        let _ = sys.write("ws/new.css", "4")?
+        assert files_of("ws")?.len() == 1
+    }
+}
+
+test "samples are cut from the first line that begins so to the first after it that does" {
+    provide { std.sys.MemFs } {
+        let _ = sys.write("games/a.blood", "namespace a\n\n    /// Buys it\n    fn buy() {\n\n        1\n    }\n}\n")?
+        let _ = sys.write("site/samples/shop.json", """
+            { "buy": { "file": "games/a.blood", "from": "    /// Buys", "to": "    }" }, "both": [
+              { "file": "games/a.blood", "from": "namespace", "to": "namespace" }, { "file": "games/a.blood", "from": "    fn", "to": "    fn" }] }
+            """)?
+        let _ = sys.write("site/samples/other.json", "somebody is still writing this")?
+        let all = samples.of_bands(".", ["shop", "boost"])?
+        assert ["${c.name} ${c.file}:${c.line} ${c.text}" for c in all] == [
+            "shop_buy games/a.blood:3 /// Buys it\nfn buy() {\n\n    1\n}", "shop_both games/a.blood:1 namespace a\n\nfn buy() {"
+        ]
+        assert (try samples.of_bands(".", ["other"])) is .Err(sys.Stop { why }) && why.starts_with("site/samples/other.json: ")
+        let at = "site/samples/shop.json, buy: games/a.blood has no line that begins with"
+        for (from, to, wrong) in [("/// Buys", "}", "$at \"/// Buys\""), ("}", "}\t\"", "$at \"}\\t\\\"\" after it")] {
+            let cut = std.json.encode(samples.Cut { file: "games/a.blood", from: from.clone(), to: to.clone() })
+            let _ = sys.write("site/samples/shop.json", "{ \"buy\": $cut }")?
+            assert (try samples.of_bands(".", ["shop"])) is .Err(sys.Stop { why }) && why == wrong
+        }
+    }
+}
+
+test "a text of Blood says what it was made from" {
+    assert written.literal("a \"b\"\\\n\t$$c") == "\"a \\\"b\\\"\\\\\\n\\t$$$$c\""
+}
