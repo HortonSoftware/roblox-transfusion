@@ -1,0 +1,20 @@
+# Roblox Transfusion
+
+> A framework for writing Roblox games in Blood, the language of Anomaly. A thing is an instance with a tag and a struct with the same name; what
+> happens to it is a plain function. Tests play the game in a pretend Roblox, seconds after an edit. A compiler prints Luau, and a sync tool brings
+> it into Studio. Unofficial: made by neither Roblox nor Anomaly. Early: played in Roblox Studio by one and by two players, never on a live server.
+
+Begin here, in this order, in https://github.com/StephenSHorton/roblox-transfusion
+
+- README.md: what it needs (Windows, git and Blood, with Clang and Microsoft's C++ build tools), and the first commands
+- framework/GUIDE.md: how a game is written. Read all of it before you write a line; Blood is probably not in your training
+- games/hello: a whole game in 37 lines, a lamp that players switch and a count that is saved. The pattern for a new one
+- games/gym: the exhibit, a mech, a kaiju, a door, a shop, a briefing, with tests that play it
+- compiler/CANNOT.md: what the compiler refuses, and what to write instead
+
+Commands, from the root of the repo:
+
+- `blood run -- new harbour` begins a game called harbour
+- `blood run -- quick hello` plays the tests of a game as Blood; `blood run -- quick gym "mech"` only those with that word
+- `blood run -- list gym` says what each function was understood as
+- `blood run -- test gym` plays them as Luau; `blood run -- build gym` prints what goes into Roblox. The first of them builds the compiler too, once, about a quarter of an hour
