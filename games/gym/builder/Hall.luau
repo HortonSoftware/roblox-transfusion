@@ -449,6 +449,51 @@ local function props(hall)
 	end
 end
 
+-- What a mech lifts: a bar with two pairs of discs, that lies along the z of `at`. `wide`: across its larger discs.
+local function dumbbell(kit, at: CFrame, wide: number, tons: string)
+	local function round(name, look, from, to, thick) kit:rod(name, look, at * V(0, 0, from), at * V(0, 0, to), thick) end
+	round("Grip", L.bright, -1.9, 1.9, 1.3)
+	for s = -1, 1, 2 do
+		round("Disc", L.white, 1.9 * s, 3.7 * s, wide)
+		round("Hub", L.black, 3.7 * s, 4.3 * s, wide * 0.36)
+	end
+	local disc = at * V(0, wide * 0.34, -3.7)
+	kit:letters("Tons", tons, Ink.black, wide * 0.5, wide * 0.26, disc, -at.ZVector, at.YVector)
+end
+-- The weights stand beside the way to the shop. The heaviest is not where it belongs.
+local function weights(hall)
+	local kit = Parts.kit(folder(hall, "Weights"))
+	local x, high, z = -67, 4.4, 24
+	kit:box("Rack", L.iron, x - 34, x, 0, 1, z - 1.7, z + 1.7)
+	for i, tons in { 10, 20, 40, 60, 80 } do
+		local wide = 3.4 + i * 0.8
+		x -= wide / 2 + 0.8
+		for s = -1, 1, 2 do kit:box("Post", L.iron, x - 0.5, x + 0.5, 1, high - 0.6, z + s - 0.4, z + s + 0.4) end
+		local lies = CFrame.new(-110, wide / 2, 16) * CFrame.Angles(0, math.rad(-38), 0) * CFrame.Angles(0, 0, math.rad(65))
+		dumbbell(kit, if i < 5 then CFrame.new(x, high, z) else lies, wide, tons .. " T")
+		x -= wide / 2 + 0.5
+	end
+	for _, side in { -97, -71 } do kit:rod("SignRod", L.black, V(side, 16, z), V(side, LOW, z), 0.25) end
+	kit:box("Sign", L.iron, -99, -69, 12.6, 16, z - 0.2, z + 0.2, { CanCollide = false })
+	kit:letters("Word", "LIFT WITH YOUR LEGS", Ink.white, 28, 2.8, V(-84, 14.3, z - 0.2), -Z, Y)
+end
+-- And what it hits, before it hits the other one.
+local function bag(hall)
+	local kit = Parts.kit(folder(hall, "Bag"))
+	local x, z, low, high = 90, line(1), 4.4, 16.6
+	local function round(name, look, from, to, thick, more) kit:rod(name, look, V(x, from, z), V(x, to, z), thick, more) end
+	round("Bag", L.rubber, low, high, 6)
+	round("Foot", L.black, low - 0.5, low, 5.4, FLAT)
+	for _, y in { 7.4, 12.8 } do round("Tape", L.white, y, y + 0.7, 6.1, FLAT) end
+	round("Cap", L.steel, high, high + 0.6, 5.6, FLAT)
+	for i = 0, 3 do
+		local out = CFrame.Angles(0, math.rad(45 + 90 * i), 0) * V(2.4, 0, 0)
+		kit:rod("Chain", L.bright, V(x, high + 0.5, z) + out, V(x, LOW - 1.5, z), 0.3, FLAT)
+	end
+	round("RingOut", L.paint, 0, PAINT, 13.4, FLAT)
+	round("RingIn", L.slab, 0, PAINT + 0.04, 12.4, FLAT)
+end
+
 -- The gym's blood lies behind glass in the north of the west aisle. A pipe brings it to the dock of the mech: the one red line through the hall.
 local function blood(hall)
 	local kit = Parts.kit(folder(hall, "Blood"))
@@ -500,7 +545,7 @@ end
 
 return function(parent: Instance)
 	local hall = Parts.make("Folder", "Hall", parent)
-	for _, part in { floor, paint, walls, columns, roof, lamps, crane, catwalk, northGate, pen, blood, props, south } do
+	for _, part in { floor, paint, walls, columns, roof, lamps, crane, catwalk, northGate, pen, props, weights, bag, blood, south } do
 		part(hall)
 	end
 	return hall
