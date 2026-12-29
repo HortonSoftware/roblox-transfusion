@@ -35,9 +35,9 @@ priv fn table_turn(i: u64) -> Turn {
 priv fn whole(x: i16, y: i16, z: i16, by: f32) -> V3 { v3(x.to_f32() * by, y.to_f32() * by, z.to_f32() * by) }
 
 /// Prints a model where `pose` says. Models may come in any order: what is nearer hides what is farther. With `shadow` it stands in the way
-/// of the strong light, and its shadow falls on whatever is behind it.
+/// of the strong light, and its shadow falls on whatever is behind it. Without, it belongs to the scene, and its rim of light is faint.
 pub fn Print.put(mut p: Print, blocks: [Block], pose: Pose, shadow: bool = true) {
-    let how = How { marks: p.marks, lift: p.lift, painted: p.painted }
+    let how = How { marks: if shadow { p.marks } else { p.marks | SCENE }, lift: p.lift, painted: p.painted }
     if p.ghostly {
         for b in blocks { put_block(mut p.veil, b, pose, how) }
         return

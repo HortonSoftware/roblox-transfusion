@@ -62,7 +62,8 @@ priv fn light_row(k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: 
         if any(words != none) {
             // The ring of cells around these that is asked what stands close by. It ends at the edge of the picture.
             let beside = std.num.min(i, if i + 4 < l.w { l.w - 4 - i } else { 0 })
-            let ring = std.num.min(std.f32.min(lane(here, 0) * l.sharp * CLOSE, 100.0).to_u64(), std.num.min(room, beside))
+            let nearest = std.simd.f32x4.reduce_max(here) * l.sharp
+            let ring = std.num.min(std.f32.min(nearest * CLOSE, 100.0).to_u64(), std.num.min(room, beside))
             let first = (((y ^ i / 4) & 1) * RINGS + ring) * 8
             let around = Around { sharp: f4(l.sharp), near: all, at: at + i, taps: if ring < 2 { taps[..0] } else { taps[first..first + 8] } }
             // In the middle of a face there is only that face.
@@ -82,12 +83,13 @@ priv fn light_row(k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: 
             }
             // Behind everything stands a light, high and to the right: where a thing ends four studs before what is behind it, it has a rim.
             if around.taps.len() > 0 {
-                let thick = std.num.clamp((lane(here, 0) * l.sharp * BRIM).to_u64(), 1, ring)
+                let thick = std.num.clamp((nearest * BRIM).to_u64(), 1, ring)
                 let beside = at + i + thick - thick * l.wide
                 let there = load(all, beside)
                 let rim = share((here - there) / (here * there * f4(4.0) + f4(0.000_001)))
                 let ends = ((load_u(what, beside) ^ words) > u4(0xFFFF)) & ((words & u4(GLOW | FLAT)) == none)
-                tone = tone + pick(ends, rim * (f4(0.55) + paint * f4(0.35)), zero)
+                let strong = pick((words & u4(SCENE)) == none, f4(0.55) + paint * f4(0.35), f4(0.25))
+                tone = tone + pick(ends, rim * strong, zero)
             }
             // Blood that stands in something is red. Lower than its level is: climb / near < level - eye.
             is_red = is_red | ((words & u4(FILL) != none) & (f4(k.d0.y) < f4(k.level) * here))
