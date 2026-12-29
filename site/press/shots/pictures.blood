@@ -24,7 +24,7 @@ fn Models.new() -> Models {
 }
 
 /// Prints the picture `name` as it is after `t` seconds, while the eye goes around a little.
-fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {
+fn Models.print(mut m: Models, mut p: press.Print, name: str, t: f32) {
     let sway = std.f32.sin(t) * 3.0
     if name.starts_with("scout") { m.scout_picture(mut p, name, sway); return }
     if name.starts_with("beast") { portrait(mut p, m.beast, 6.0, name, sway); return }

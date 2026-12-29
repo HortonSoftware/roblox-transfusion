@@ -28,7 +28,8 @@ priv fn scout_eye(name: str, sway: f32) -> press.Eye {
     press.Eye { at: from, look: to, fov, clear: 70.0, dark: 200.0 }
 }
 
-fn Models.scout_picture(m: Models, mut p: press.Print, name: str, sway: f32) {
+fn Models.scout_picture(mut m: Models, mut p: press.Print, name: str, sway: f32) {
+    m.scout.bend(press.Pose {}, [])
     p.begin(scout_eye(name, sway))
     p.paint(true)
     p.spot_floor(press.v3(0.0, 0.0, 0.0), 24.0)
@@ -127,4 +128,19 @@ priv fn limb_pose(b: press.Body, name: str) -> press.Pose {
     let i = b.limb(name)
     let o = b.spot(i, shapes.At {})
     press.Pose { at: o, turn: press.Turn { x: b.spot(i, shapes.at(1.0, 0.0, 0.0)).sub(o), y: b.spot(i, shapes.at(0.0, 1.0, 0.0)).sub(o), z: b.spot(i, shapes.at(0.0, 0.0, 1.0)).sub(o) } }
+}
+
+/// The new mech as large as the old one in `bench_mech`, and what its moves cost on their own: a second at a run is sixty pictures.
+pub fn bench_scout(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "scout", 600, 330) }
+pub fn bench_scout_in_the_game(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "scout-game", 600, 330) }
+pub fn bench_scout_moves_for_a_second(mut b: std.perf.Bencher) -> u64 {
+    let n: u64 = 0
+    while b.step() {
+        let moves = shapes.ScoutMoves.new()
+        for i in 0u32..60 {
+            moves.see(scout_scene("scout-walk", i.to_f32() / 60.0) ?? shapes.ScoutSeen {}, 1.0 / 60.0)
+            n += moves.bends().len()
+        }
+    }
+    n
 }
