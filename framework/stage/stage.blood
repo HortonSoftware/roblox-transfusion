@@ -296,10 +296,22 @@ priv fn carry<G: Place>(mut place: G, before: Vec<Rec>, inside: Vec<(u64, u64)>)
 }
 /// Where the position stands among the values: a body's comes first, whatever field it is.
 priv fn first_spot(r: Rec) -> Option<u64> { for i in 0..r.vals.len() { if r.vals[i] is .Spot(_) { return .Some(i) } }; .None }
+/// What the `Humanoid` of each player says about their speed, in a game that has a say in it.
+priv fn speeds_in<G: Place>(place: G, hands: Hands) -> Vec<(u64, f64)> {
+    let out: Vec<(u64, f64)> = []
+    let keys = player_keys<G>()
+    let i = keys.find_index({ k => k.class == "Humanoid" && k.name.ends_with(":WalkSpeed") }) ?? return out
+    for h in hands.all {
+        let rows: Vec<Rec> = []
+        Place.rows(place, .Player(h.who.user_id()), mut rows)
+        for r in rows { if r.vals[i] is .Num(speed) { out.push((r.id, speed)) } }
+    }
+    out
+}
 priv fn moved_by_engine<G: Place>(mut place: G, walls: Vec<Wall>, hands: Hands, dt: f64, me: Who) {
     let bodies: Vec<Moving> = []
     Place.bodies(place, mut bodies)
-    physics(mut bodies, walls, hands, dt, me)
+    physics(mut bodies, walls, hands, dt, me, speeds_in(place, hands))
     let from = 0u64
     Place.moved(mut place, bodies, mut from)
 }

@@ -38,18 +38,19 @@ local function player_of(user: number): any
 	return Players:GetPlayerByUserId(if user >= TEST_PLAYERS then TEST_PLAYERS - user else user)
 end
 
---- The child with this name and class, wherever it stands inside the thing, but not inside another thing that is in it.
+--- The child with this name and class, wherever it stands inside the thing, but not inside another thing that is in it. What
+--- belongs to a player is in their figure, and for a while after a death they have none.
 local function child_of(row: any, i: number, name: string, class: string): any
-	local had = row.child[i]
-	if had and had.Parent then return had end
+	local had, whole = row.child[i], if row.tag == "Player" then row.inst.Character else row.inst
+	if had and had.Parent and (whole == row.inst or whole and had:IsDescendantOf(whole)) then return had end
 	row.child[i] = nil
 	if name == "" then return row.inst end
-	if Key.inside or (row.missed[i] or 0) > os.clock() then return nil end
-	for _, d in row.inst:GetDescendants() do
+	if Key.inside or not whole or (row.missed[i] or 0) > os.clock() then return nil end
+	for _, d in whole:GetDescendants() do
 		if d.Name ~= name or not (class == "" or d:IsA(class)) then continue end
 		local at = d.Parent
-		while at ~= row.inst and not (row.things and row.things[at]) do at = at.Parent end
-		if at == row.inst then row.child[i] = d; return d end
+		while at ~= whole and not (row.things and row.things[at]) do at = at.Parent end
+		if at == whole then row.child[i] = d; return d end
 	end
 	row.missed[i] = os.clock() + 1
 	return nil

@@ -109,6 +109,7 @@ A new file for a new feature is welcome: start it with `namespace` and a name of
 | something that must never happen | a law, on the page it is about |
 | something to buy | a name in `Item`, its title and its price. Card, rule and save follow. Ask with `by.kept.owns.has(.Power)` |
 | something else a player keeps | a field in `Kept` (`pilot.blood`) |
+| somebody who cannot walk, runs, or dies | a field `humanoid: Humanoid` in the pilot is the one in their figure: a rule sets `p.humanoid.walk_speed` to 0, 16 or 24 from all that slows them, and their own device feels it at once. `p.humanoid.health` is 0 from a death until they come back |
 | another name or another meaning for something saved | raise `saved:`, and mend old saves in `pilot.upgrade`. `games/gym/saves.lock` holds what players have in their saves; a test run refuses what would lose any of it, also what `upgrade` forgets |
 
 ## A scene

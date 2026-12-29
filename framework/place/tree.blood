@@ -272,8 +272,9 @@ priv fn thing_misfits(nodes: Vec<Node>, n: Node, k: Kind, mut out: Vec<str>) {
             }
         }
     }
+    // What belongs to a player is in the figure that Roblox makes for them, and no place has it.
     for key in k.keys {
-        if key.class == "" { continue }
+        if key.class == "" || k.tag == "Player" { continue }
         let (child, class) = (key.name[0..key.name.find(":") ?? 0].clone(), key.class.clone())
         match inside(nodes, n, child) {
             .Some(c) => if c.class != class { out.push("${c.path} is a ${c.class}; ${k.tag} wants a $class there") }

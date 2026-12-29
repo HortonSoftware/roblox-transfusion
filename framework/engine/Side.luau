@@ -93,6 +93,14 @@ local function listen_long(side: any, row: any)
 	end
 end
 
+--- Roblox itself changes what is in a figure: somebody falls, and their health goes down.
+local function listen_to(row: any, i: number)
+	local child, prop = row.child[i], string.match(row.kind.keys[i].name, ":(.+)$") :: string
+	table.insert(row.ears, child:GetPropertyChangedSignal(prop):Connect(function()
+		if child == row.child[i] and child[prop] ~= row.raw[i] then row.fresh = true end
+	end))
+end
+
 --- What a player keeps stands in a box under their `PlayerGui`, because Roblox sends that to them and to nobody else. The server
 --- makes it and puts it there when all is in it. It stays when their figure dies. A device has only that of its own player.
 Side.BOX = "BloodKept"
@@ -179,7 +187,8 @@ function Side.came(side: any, row: any)
 		side:settle(row)
 		if row.box then row.box.Parent = row.inst:FindFirstChildOfClass("PlayerGui") end
 		side.code.mine(side.world, 0)
-		for _, c in row.kind.children do
+		-- A player often has no figure yet when they come in.
+		for _, c in if row.tag == "Player" then {} else row.kind.children do
 			if not Key.child_of(row, c[1], c[2], c[3]) then side:say(`{row.path} has no {if c[3] == "" then "child" else c[3]} "{c[2]}" in it, so nothing comes of {row.kind.keys[c[1]].name}`) end
 		end
 		if row.kind.at > 0 and row.tag ~= "Player" and not row.part then side:say(`{row.path} has no PrimaryPart, so it stands nowhere`) end
@@ -205,7 +214,9 @@ function Side.tend(side: any)
 		if row.kind.long then listen_long(side, row) end
 		for _, c in row.kind.children do
 			local had = row.child[c[1]]
-			if (not had or not had.Parent) and Key.child_of(row, c[1], c[2], c[3]) then row.fresh = true end
+			if Key.child_of(row, c[1], c[2], c[3]) == had then continue end
+			row.fresh = true
+			if row.tag == "Player" and row.child[c[1]] and c[3] ~= "" then listen_to(row, c[1]) end
 		end
 	end
 end
