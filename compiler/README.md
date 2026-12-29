@@ -2,15 +2,22 @@
 
 | Command, from the top of the repo | What it does |
 |---|---|
-| `bun compiler/build.ts` | builds the compiler into `compiler/bin`. The first build takes minutes and a few GB, a later one well under a minute |
 | `bun compiler/blood2luau.ts PROJECT OUT ROOT..` | turns what the functions ROOT.. reach into Luau, in OUT |
-| `bun compiler/checks/run.ts` | checks the build in `compiler/bin` against Blood's own answers |
+| `bun compiler/checks/run.ts` | checks the compiler against Blood's own answers |
+| `bun compiler/build.ts` | builds the compiler into `compiler/bin`. The other two do that by themselves when it is needed |
+
+A finished build is kept in `~/.cache/roblox-blood/compiler`, under a number made of everything that goes into it. The last three
+stay. Any other checkout of this repo on the same computer with the same sources takes it from there at once. The very first build
+takes minutes and about 2 GB; after a change of the sources it is well under a minute.
 
 ## Blood to Luau
 
 PROJECT is the folder with `workspace.blood` (or a single `package.blood`), and a ROOT is a full name such as `market.pick_up`.
-Blood checks the project first. OUT then gets one `.luau` for each Blood file, a `.map` beside it (rows of Luau line and Blood
-line) and `rt.luau`, the runtime. Files that an earlier run wrote and this one does not are taken away; anything else in OUT stays.
+Blood checks the project first. OUT then gets one `.luau` for each Blood file, a `.map` beside it and `rt.luau`, the runtime. Files
+that need each other in a ring become one. Files that an earlier run wrote and this one does not are taken away; anything else in OUT stays.
+
+A `.map` leads from a line of Luau back to Blood: `# game/door.blood`, then rows of Luau line and Blood line in that file, then the
+next file. `blood_line(MAP, LINE)` in `tools.ts` reads it.
 
 | Exit code | What it means |
 |---|---|
@@ -59,15 +66,14 @@ An operation of a layer, a trait or an impl is `NAME.op`. Do not ship what `--na
 
 ## What it needs, and where that comes from
 
-On the computer: bun, zig 0.17, and Microsoft's C++ build tools. Everything else is put into `.cache` at the top of this repo by the
-build, once, and nothing is installed:
+On the computer: bun, and for a build also zig 0.17 and Microsoft's C++ build tools. The rest comes by itself, and nothing is installed:
 
-| In `.cache` | From |
-|---|---|
-| `tools/blood` | Blood 0.0.25, as released. Copied from `../roblox-blood-research/tools` if that is there, else fetched |
-| `tools/luau` | Luau 0.751, the same way |
-| `ws` | Blood's own compiler, library and packages, at the commit of tag v0.0.25 (427981f). The join must be of the same version as `blood.exe` |
-| `home`, `zig`, `front`, `checks`, `making` | what gets built and checked. All of it can be thrown away |
+| Where | What | From |
+|---|---|---|
+| `~/.cache/roblox-blood/tools` | Blood 0.0.25 and Luau 0.751, as released | `../roblox-blood-research/tools` if that is there, else GitHub |
+| `~/.cache/roblox-blood/compiler` | the last three finished builds | `build.ts` |
+| `.cache/ws` in this repo | Blood's own compiler, library and packages, for the join. They must be of the same version as `blood.exe`: the commit of tag v0.0.25 (427981f) | GitHub |
+| the rest of `.cache` | what is made on the way. All of it can be thrown away | |
 
 Blood refuses a cache inside a git checkout, unless it is where this user keeps their app data. `blood_env()` in `tools.ts` therefore
 gives it `.cache/home` as that place. Any other tool in this repo that starts `blood.exe` can use the same function.

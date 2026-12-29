@@ -1,6 +1,6 @@
 // bun compiler/blood2luau.ts PROJECT OUT ROOT..   turns the Blood that each ROOT reaches into Luau.
 //   PROJECT  the folder with workspace.blood (or one package.blood)
-//   OUT      gets one .luau for each Blood file, a .map beside it (Luau line, Blood line) and rt.luau. Files of an earlier run that are no longer part of it go.
+//   OUT      gets one .luau for each Blood file, a .map beside it (rows of Luau line and Blood line under `# FILE`) and rt.luau. Files of an earlier run that are no longer part of it go.
 //   ROOT     the full name of a function, such as market.pick_up. Only what the roots reach is checked for Luau and printed.
 // Flags, anywhere:
 //   --allow-gaps          print what can be printed: a function that cannot stops the program when it is called, and says why
@@ -10,11 +10,12 @@
 //   --names               also write names.luau: every printed function by its full Blood name, for tools (README.md)
 //   --tools DIR           another build than compiler/bin
 //   --tree FILE           keep the typed tree
+// The compiler itself comes from compiler/bin, from this computer's finished builds, or is built first when its sources have changed.
 // Exit code: 0, all of it is written. 1, the Blood code is refused, and nothing is written. 2, the compiler was called wrong or failed itself.
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { instead } from "./advice"
-import { bin, blood, blood_env, cache, luau_compile, run, sources_say, std_store, win } from "./tools"
+import { bin, blood, blood_env, blood_line, cache, luau_compile, need_compiler, need_tools, run, std_store, Stop, win } from "./tools"
 
 const stop = (code: number, ...said: string[]): never => { console.error(said.join("\n")); process.exit(code) }
 const args = process.argv.slice(2), plain: string[] = [], pass: string[] = []
@@ -33,8 +34,8 @@ const [given, to, ...roots] = plain
 if (!given || !to || !roots.length) stop(2, "bun compiler/blood2luau.ts PROJECT OUT ROOT..   (the first lines of the file say more)")
 const project = resolve(given).replace(/\\/g, "/"), out = resolve(to).replace(/\\/g, "/")
 if (!existsSync(`${project}/workspace.blood`) && !existsSync(`${project}/package.blood`)) stop(2, `${project} has no workspace.blood and no package.blood`)
-if (!existsSync(`${tools}/front.exe`) || !existsSync(`${tools}/print.exe`) || !existsSync(blood)) stop(2, "the compiler is not built: bun compiler/build.ts")
-if (tools === bin && existsSync(`${bin}/built.txt`) && readFileSync(`${bin}/built.txt`, "utf8") !== sources_say()) console.error("compiler/bin is not the build of the sources beside it: bun compiler/build.ts")
+try { await (tools === bin ? need_compiler() : need_tools()) } catch (e) { if (e instanceof Stop) stop(2, e.message); throw e }
+if (!existsSync(`${tools}/front.exe`) || !existsSync(`${tools}/print.exe`)) stop(2, `there is no compiler in ${tools}`)
 
 // Everything is made in a folder of its own, and moved to OUT when it is whole.
 mkdirSync(`${cache}/making`, { recursive: true })
@@ -74,15 +75,14 @@ if (loads.code !== 0) {
     const m = /^(?:\.[\\/])?(\w+)\.luau\((\d+),\d+\): (.*)$/.exec(l.trim())
     if (!m) return l
     const full = /Out of (local |upvalue )?registers/.test(m[3])
-    const map = existsSync(`${making}/${m[1]}.map`) ? readFileSync(`${making}/${m[1]}.map`, "utf8").trim().split("\n").map(r => r.split(" ").map(Number)) : [], from = map.filter(([at]) => at <= +m[2]).at(-1)?.[1]
     if (full) limits++
-    return `${m[1]}.luau:${m[2]}${from ? ` (from line ${from} of the Blood)` : ""}: ${m[3]}${full ? "\n    Instead: Luau allows a function 200 names at a time, so cut this one in two." : ""}`
+    return `${blood_line(`${making}/${m[1]}.map`, +m[2]) ?? `${m[1]}.luau:${m[2]}`}: Luau cannot load what this becomes, ${m[1]}.luau:${m[2]}: ${m[3]}${full ? "\n    Instead: Luau allows a function 200 names at a time, so cut this one in two." : ""}`
   })
   const aside = `${cache}/unloaded`
   rmSync(aside, { recursive: true, force: true })
   mkdirSync(aside, { recursive: true })
   for (const f of made) copyFileSync(`${making}/${f}`, `${aside}/${f}`)
-  stop(1, ...(lines.length ? lines : [loads.text.slice(0, 2000)]), `Luau cannot load this, so nothing is written to ${to}. ${limits && limits === lines.length ? "" : "That is a mistake in the compiler. "}What it made is in ${aside}.`)
+  stop(1, ...(lines.length ? lines : [loads.text.slice(0, 2000)]), `Nothing is written to ${to}. ${limits && limits === lines.length ? "" : "That is a mistake in the compiler. "}What it made is in ${aside}.`)
 }
 
 // Whole. Take away what an earlier run left here and this one no longer has, and put the rest in place.

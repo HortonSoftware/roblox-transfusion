@@ -8,11 +8,11 @@
 // Exit code 0 when nothing is wrong but what KNOWN names.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { bin, blood, blood_env, cache, here, luau, run, std_store, win } from "../tools"
+import { bin, blood, blood_env, cache, here, luau, need_compiler, run, std_store, win } from "../tools"
 import { judge, tell } from "./judge"
 const args = process.argv.slice(2), t = args.indexOf("--tools"), tools = t >= 0 ? resolve(args.splice(t, 2)[1]).replace(/\\/g, "/") : bin, all = args.includes("all"), from = performance.now()
 const checks = `${here}/checks`, out = `${cache}/checks/everyday`
-if (!existsSync(`${tools}/print.exe`)) { console.error("the compiler is not built: bun compiler/build.ts"); process.exit(2) }
+if (tools === bin) await need_compiler()
 rmSync(out, { recursive: true, force: true }); mkdirSync(`${cache}/front`, { recursive: true }); mkdirSync(out, { recursive: true })
 
 type Job = { unit: string; name: string; want: string; stops: boolean }
@@ -65,7 +65,7 @@ const command = async (...more: string[]) => { const r = await run(["bun", `${he
 const expect = (what: string, ok: boolean, r: { code: number; text: string; wrote: string }) => { if (!ok) faults.push(`    ${what}: exit code ${r.code}, in OUT ${r.wrote || "nothing"}\n        ${r.text.trim().split("\n").slice(0, 12).join("\n        ")}`) }
 const [no, long, nobody] = await Promise.all([command("refused.bits", "refused.holes", "refused.big", "refused.queue", "refused.fine"), command("refused.names"), command("refused.not_there")])
 expect("four things that cannot be printed", no.code === 1 && !no.wrote && [6, 10, 14, 19].every(n => no.text.includes(`refused.blood:${n}: `)) && no.text.split("\n    Instead: ").length === 5, no)
-expect("a function that Luau cannot load", long.code === 1 && !long.wrote && /refused\.luau:\d+ \(from line \d+ of the Blood\): /.test(long.text), long)
+expect("a function that Luau cannot load", long.code === 1 && !long.wrote && /^refused\.blood:\d+: Luau cannot load what this becomes/m.test(long.text) && long.text.includes("200 names"), long)
 expect("a root that is not there", nobody.code === 2 && !nobody.wrote, nobody)
 const some = await command("refused.bits", "refused.fine", "--allow-gaps")
 expect("--allow-gaps", some.code === 0 && some.wrote === "refused.luau refused.map rt.luau", some)

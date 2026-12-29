@@ -3,9 +3,10 @@
 // from 1 to 9, an underscore, words. An answer has at most about 150 letters and no "; ".
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { blood, blood_env, cache, run } from "../tools"
+import { blood, blood_env, cache, need_tools, run } from "../tools"
 if (!process.argv[2] || !existsSync(process.argv[2])) { console.error("bun compiler/checks/answers.ts FOLDER"); process.exit(2) }
 const dir = resolve(process.argv[2]).replace(/\\/g, "/"), name = dir.split("/").pop()!, file = `${dir}/${name}.blood`, tmp = `${cache}/checks/ask/${name}`, env = blood_env(2)
+await need_tools()
 mkdirSync(tmp, { recursive: true })
 if (!existsSync(`${dir}/package.blood`)) writeFileSync(`${dir}/package.blood`, `Package { name: "${name}" }\n`)
 const text = readFileSync(file, "utf8").replace(/\r/g, ""), cut = text.search(/^test "all"/m), body = cut < 0 ? text.trimEnd() + "\n\n" : text.slice(0, cut), names = [...body.matchAll(/^pub fn ([a-z]\d_\w+)\(\) -> str/gm)].map(m => m[1])

@@ -1,5 +1,7 @@
-// Where everything is, and how the tools from outside get here: into .cache of this repo, once. Nothing is installed.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs"
+// Where everything is, and how the tools from outside get here. Nothing is installed. What every checkout of this repo can use is
+// kept once on this computer: Blood and Luau as released, and the last finished builds of the compiler.
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
 import { resolve } from "node:path"
 
 const slash = (p: string) => p.replace(/\\/g, "/")
@@ -8,19 +10,23 @@ export const here = slash(import.meta.dir)
 export const repo = slash(resolve(here, ".."))
 export const cache = `${repo}/.cache`
 export const bin = `${here}/bin`
-export const tools = `${cache}/tools`
-export const blood = `${tools}/blood/bin/blood.exe`
-export const std_store = `${tools}/blood/share/blood/std-store`
-export const luau = `${tools}/luau/luau.exe`
-export const luau_compile = `${tools}/luau/luau-compile.exe`
-export const luau_analyze = `${tools}/luau/luau-analyze.exe`
+export const shared = slash(process.env.ROBLOX_BLOOD_SHARED ?? `${homedir()}/.cache/roblox-blood`)
+export const tools = `${shared}/tools`
+export const blood = `${tools}/blood-0.0.25/bin/blood.exe`
+export const std_store = `${tools}/blood-0.0.25/share/blood/std-store`
+export const luau = `${tools}/luau-0.751/luau.exe`
+export const luau_compile = `${tools}/luau-0.751/luau-compile.exe`
+export const luau_analyze = `${tools}/luau-0.751/luau-analyze.exe`
 
 // Blood 0.0.25 and Luau 0.751 as they were released, and Blood's own sources of the same version.
 const RELEASED = {
-  blood: { url: "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip", sha: "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914", has: "bin/blood.exe" },
-  luau: { url: "https://github.com/luau-lang/luau/releases/download/0.751/luau-windows.zip", sha: "07381c4c45006cbf4e26082729163ad89a7dea41430430c5dbb1322ab99e1752", has: "luau.exe" },
+  "blood-0.0.25": { beside: "blood", url: "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip", sha: "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914", has: "bin/blood.exe" },
+  "luau-0.751": { beside: "luau", url: "https://github.com/luau-lang/luau/releases/download/0.751/luau-windows.zip", sha: "07381c4c45006cbf4e26082729163ad89a7dea41430430c5dbb1322ab99e1752", has: "luau.exe" },
 }
 const BLOOD_SOURCES = "427981f4d5a53da52eaa1f70b75170bd23c2de46" // tag v0.0.25
+const PARTS = ["std", "compiler", "pkg/core", "pkg/binfmt", "pkg/diff", "pkg/verify"]
+/** The two programs of the compiler, and how Blood builds them. */
+export const PROGRAMS = [{ what: "luau.main", name: "print", flags: ["--dev"] }, { what: "front.main", name: "front", flags: ["--dev", "--opt", "2"] }]
 
 export class Stop extends Error {}
 
@@ -58,11 +64,11 @@ const unpack = async (url: string, sha: string | undefined, to: string, ...only:
   if (r.code !== 0) throw new Stop(`cannot unpack ${url}: ${r.text.slice(0, 500)}`)
 }
 
-/** Blood and Luau themselves: from the research folder next to this repo if they are there, else as released. */
+/** Blood and Luau themselves, once for this computer: from the research folder next to this repo if they are there, else as released. */
 export const need_tools = async () => {
   for (const [name, r] of Object.entries(RELEASED)) {
     if (existsSync(`${tools}/${name}/${r.has}`)) continue
-    const beside = `${repo}/../roblox-blood-research/tools/${name}`, making = `${tools}/${name}.new`
+    const beside = `${repo}/../roblox-blood-research/tools/${r.beside}`, making = `${tools}/${name}.${process.pid}.new`
     rmSync(making, { recursive: true, force: true })
     mkdirSync(tools, { recursive: true })
     if (existsSync(`${beside}/${r.has}`)) cpSync(beside, making, { recursive: true })
@@ -70,21 +76,22 @@ export const need_tools = async () => {
     // A release may hold everything in one folder of its own.
     const inside = existsSync(`${making}/${r.has}`) ? making : `${making}/${readdirSync(making)[0]}`
     if (!existsSync(`${inside}/${r.has}`)) throw new Stop(`${name} has no ${r.has}`)
-    renameSync(inside, `${tools}/${name}`)
+    // Another process may have been quicker.
+    try { renameSync(inside, `${tools}/${name}`) } catch (e) { if (!existsSync(`${tools}/${name}/${r.has}`)) throw e }
     rmSync(making, { recursive: true, force: true })
   }
 }
 
 /** The workspace the join is built in: Blood's own compiler and library, unchanged, with our `tree` and `front` beside them. */
 export const need_blood_sources = async () => {
-  const ws = `${cache}/ws`, parts = ["std", "compiler", "pkg/core", "pkg/binfmt", "pkg/diff", "pkg/verify"]
+  const ws = `${cache}/ws`
   if (!existsSync(`${ws}/${BLOOD_SOURCES}`)) {
     const making = `${cache}/ws.new`, root = `blood-${BLOOD_SOURCES}`
     for (const old of [making, ws]) rmSync(old, { recursive: true, force: true })
-    await unpack(`https://codeload.github.com/anomalyco/blood/tar.gz/${BLOOD_SOURCES}`, undefined, making, ...parts.map(p => `${root}/${p}`))
+    await unpack(`https://codeload.github.com/anomalyco/blood/tar.gz/${BLOOD_SOURCES}`, undefined, making, ...PARTS.map(p => `${root}/${p}`))
     renameSync(`${making}/${root}`, ws)
     rmSync(making, { recursive: true, force: true })
-    writeFileSync(`${ws}/workspace.blood`, `Workspace {\n    members: [${[...parts, "tree", "front"].map(p => `"${p}"`).join(", ")}]\n}\n`)
+    writeFileSync(`${ws}/workspace.blood`, `Workspace {\n    members: [${[...PARTS, "tree", "front"].map(p => `"${p}"`).join(", ")}]\n}\n`)
     writeFileSync(`${ws}/${BLOOD_SOURCES}`, "")
   }
   for (const own of ["tree", "front"]) {
@@ -116,6 +123,18 @@ export const need_linker = async () => {
   return { ...zig_env, BLOOD_CC: win(`${to}/clang.exe`), VCToolsInstallDir: vc, PATH: `${win(to)};${process.env.PATH}` }
 }
 
+/** The place in Blood that a line of printed Luau came from, `game/door.blood:12`, by the .map beside the Luau file. */
+export const blood_line = (map: string, line: number) => {
+  let file = "", at = ""
+  for (const row of existsSync(map) ? readFileSync(map, "utf8").split("\n") : []) {
+    if (row.startsWith("# ")) { file = row.slice(2).trim(); continue }
+    const [luau, blood] = row.split(" ").map(Number)
+    if (!(luau <= line)) break
+    at = `${file}:${blood}`
+  }
+  return at || undefined
+}
+
 /** Puts a new file where an old one may be in use: Windows does not write over a program that runs, but lets it be renamed. */
 export const put = (made: string, at: string) => {
   try { renameSync(made, at) } catch {
@@ -124,9 +143,48 @@ export const put = (made: string, at: string) => {
   }
 }
 
-/** The files the compiler is made of, as one number, to tell whether a build is that of the sources beside it. */
+/** Everything a build is made of, as one number: our sources, the version of Blood, and how it is built. Line ends do not count. */
 export const sources_say = () => {
-  const h = new Bun.CryptoHasher("sha256")
-  for (const d of ["front", "luau", "tree", "runtime"]) for (const f of readdirSync(`${here}/${d}`).sort()) h.update(`${d}/${f}\n`).update(readFileSync(`${here}/${d}/${f}`))
+  const h = new Bun.CryptoHasher("sha256").update(JSON.stringify([RELEASED["blood-0.0.25"].sha, BLOOD_SOURCES, PARTS, PROGRAMS]))
+  for (const d of ["front", "luau", "tree", "runtime", "shim"]) for (const f of readdirSync(`${here}/${d}`).sort()) h.update(`${d}/${f}\n`).update(readFileSync(`${here}/${d}/${f}`, "utf8").replace(/\r\n/g, "\n"))
   return h.digest("hex").slice(0, 16)
+}
+
+// built.txt comes last: where it stands, the others are whole.
+const BUILD = ["print.exe", "front.exe", "kept.txt", "rt.luau", "built.txt"]
+export const is_built = (dir: string, say = sources_say()) => BUILD.every(f => existsSync(`${dir}/${f}`)) && readFileSync(`${dir}/built.txt`, "utf8").trim() === say
+const builds = `${shared}/compiler`
+
+/** Keeps a finished build for every checkout of this computer, under the number of its sources. The last three stay. */
+export const keep_build = (from: string) => {
+  const say = readFileSync(`${from}/built.txt`, "utf8").trim(), at = `${builds}/${say}`, making = `${at}.${process.pid}.new`
+  if (!is_built(at, say)) {
+    mkdirSync(making, { recursive: true })
+    for (const f of BUILD) copyFileSync(`${from}/${f}`, `${making}/${f}`)
+    try { renameSync(making, at) } catch { rmSync(making, { recursive: true, force: true }) }
+  }
+  const all = readdirSync(builds).filter(d => /^[0-9a-f]{16}$/.test(d) && existsSync(`${builds}/${d}/built.txt`)).map(d => ({ d, used: d === say ? Infinity : statSync(`${builds}/${d}/built.txt`).mtimeMs })).sort((a, b) => b.used - a.used)
+  for (const { d } of all.slice(3)) try { rmSync(`${builds}/${d}`, { recursive: true, force: true }) } catch {}
+}
+
+/** Sees to it that compiler/bin is the build of the sources beside it: as it is, else from this computer's finished builds, else built now. */
+export const need_compiler = async () => {
+  await need_tools()
+  const say = sources_say(), kept = `${builds}/${say}`
+  if (is_built(bin, say)) return
+  if (is_built(kept, say)) {
+    mkdirSync(bin, { recursive: true })
+    for (const f of BUILD) {
+      const now = readFileSync(`${kept}/${f}`), made = `${bin}/${f}.${process.pid}.new`
+      if (existsSync(`${bin}/${f}`) && readFileSync(`${bin}/${f}`).equals(now)) continue
+      writeFileSync(made, now)
+      put(made, `${bin}/${f}`)
+    }
+    // Used today, so not the next one to go.
+    try { utimesSync(`${kept}/built.txt`, new Date(), new Date()) } catch {}
+    return
+  }
+  console.error("this computer has no build of these compiler sources, so it is built now; the first one takes minutes")
+  const made = Bun.spawn(["bun", `${here}/build.ts`], { stdout: 2, stderr: 2 })
+  if (await made.exited !== 0 || !is_built(bin, say)) throw new Stop("the compiler does not build")
 }
