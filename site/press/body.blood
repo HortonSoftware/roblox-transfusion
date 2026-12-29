@@ -7,7 +7,7 @@
 namespace press
 
 pub struct Body {
-    /// The blocks of each limb, the limb that it hangs on, its hinge, and where it is now.
+    /// The blocks of each limb, the largest first, the limb that it hangs on, its hinge, and where it is now.
     priv blocks: Vec<Vec<Block>>
     priv names: Vec<str>
     priv on: Vec<u64>
@@ -17,8 +17,10 @@ pub struct Body {
 
 pub fn Body.new(limbs: [shapes.Limb]) -> Body {
     let names: Vec<str> = [l.name.clone() for l in limbs]
+    let blocks = [[block_of(q) for q in l.pieces] for l in limbs]
+    for some in mut blocks { some.sort_by_key { q => -q.size.dot(q.size) } }
     Body {
-        blocks: [[block_of(q) for q in l.pieces] for l in limbs]
+        blocks
         on: [index_in(names, l.on) for l in limbs]
         hinges: [v3_of(l.hinge) for l in limbs]
         poses: [Pose {} for _ in limbs]
@@ -36,7 +38,17 @@ pub fn Body.bend(mut b: Body, pose: Pose, bends: [shapes.Bend]) {
     }
 }
 
-pub fn Body.put(b: Body, mut p: Print, shadow: bool = true) { for i in 0..b.blocks.len() { p.put(b.blocks[i], b.poses[i], shadow) } }
+/// So many dots a piece must measure from corner to corner. From far away a body is only its large shapes: one sees them better, and they take
+/// less time.
+priv const PIECE: f32 = 6.0
+pub fn Body.put(b: Body, mut p: Print, shadow: bool = true) {
+    let least = PIECE * b.poses[0].at.sub(p.eye).length() / p.cells.sharp
+    for i in 0..b.blocks.len() {
+        let n = 0u64
+        while n < b.blocks[i].len() && b.blocks[i][n].size.dot(b.blocks[i][n].size) > least * least { n += 1 }
+        p.put(b.blocks[i][..n], b.poses[i], shadow)
+    }
+}
 /// One limb once more, with all that hangs on it, for one that was chosen or struck. What is darker than `least` in it is as light as that, so
 /// that one sees its ink.
 pub fn Body.put_limb(b: Body, mut p: Print, limb: u64, least: f32 = 0.0) {
