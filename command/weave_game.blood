@@ -222,7 +222,7 @@ fn read_game(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs
     let kinds = kinds_of(move types)?
     let all = understand(move heads, kinds, placed)
     let order = if sys.is_there("$folder/order.txt") { sys.read("$folder/order.txt")? } else { "" }
-    let classes = classes_in(sys.read("$root/framework/tools/api.txt")?)
+    let classes = api.read(root)?
     Game {
         story: read_scenes(pages, all, kinds)?
         placed
