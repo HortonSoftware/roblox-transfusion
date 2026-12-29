@@ -1,6 +1,6 @@
 # Roblox Transfusion
 
-[![The name in two red bricks, and a mech that fills with red from its feet up.](site/public/card.png)](https://hortonsoftware.github.io/roblox-transfusion/)
+[![The name in red bricks. Behind them a mech with a column of blood on its back, and the light of its lamp over the upper row.](site/public/card.png)](https://hortonsoftware.github.io/roblox-transfusion/)
 
 Write a Roblox game in [Blood](https://github.com/anomalyco/blood). Its tests play it in a pretend Roblox, seconds after an edit. A
 compiler turns it into Luau, and [gate](https://github.com/StephenSHorton/gate) delivers it into Studio.
