@@ -36,7 +36,6 @@ const BEGIN: str = "test \""
 /// The first line of a test, `test "it rains" (seed: u64) {`, as that of a function, `fn test_3(seed: u64) needs { std.test.Asserts } {`. Every other
 /// line stays as it is, so that a line of the copy is the same line of the game.
 priv fn as_function(line: str, mut tests: Vec<Test>) -> str {
-
     if !line.starts_with(BEGIN) { return line.clone() }
     let end = line.find_from("\"", BEGIN.len()) ?? return line.clone()
     let rest = line[end + 1..line.len()].clone()
@@ -49,14 +48,14 @@ priv fn as_function(line: str, mut tests: Vec<Test>) -> str {
 
 /// What the player of tests calls: each test by its number, and what it asks a stage when a test is over.
 priv fn all_played(tests: Vec<Test>) -> str {
-    let arms = [" ${i + 1} => test_${i + 1}(seed)" for i in 0..tests.len()]
+    let arms = ["        ${i + 1} => test_${i + 1}(seed)" for i in 0..tests.len()]
     let names = [std.json.encode("${if t.seeds { "8 seeds: " } else { "" }}${t.name}") for t in tests]
     """
     namespace play
     pub fn run_test(which: u32, seed: u64) { provide { Loud } { played(which, seed) } }
     fn played(which: u32, seed: u64) needs { std.test.Asserts } {
         match which {
-    ${std.text.join(["       $a" for a in arms], "\n")}
+    ${std.text.join(arms, "\n")}
             _ => {}
         }
     }

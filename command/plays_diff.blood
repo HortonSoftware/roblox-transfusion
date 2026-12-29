@@ -10,8 +10,8 @@ pub fn diff(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop } {
 priv struct Fork { play: u64, step: u64, path: str, key: str, how: str }
 
 priv fn compared(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop, Over } {
-    let before = Side { name: "before", w: parts.Where { root: other.clone(), home: other.clone() }, game: "$other/${g.at}", dir: "${g.cache}/before" }
-    let sides = [before, as_it_stands(g)]
+    let w = parts.Where { root: other.clone(), home: other.clone() }
+    let sides = [Side { name: "before", w, game: "$other/${g.at}", dir: "${g.cache}/before" }, as_it_stands(g)]
     let joined = weave.write(g.w.root, sides[0].game)?
     if !joined.ok { fail Over { said: "the build stops here; nothing was written\n${joined.said}" } }
     for s in sides { let _ = in_luau(g, s)? }
@@ -19,22 +19,22 @@ priv fn compared(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop,
     for i in 0..2 { all_told(sides[i].name, both[i].plays)? }
     let (old, new) = (both[0].plays.clone(), both[1].plays.clone())
 
-    // a test without a stage has nothing to write down, and does not count
-    let bare = names([p.name.clone() for p in new if p.told == .Some((0, false))])
-    let written = new.count({ p => !bare.contains(p.name) })
     let at: Map<str, u64> = Map.new()
     for i in 0..old.len() { at.insert("${old[i].name} ${old[i].seed}", i) }
     let forks: Vec<Fork> = []
     let fresh: Vec<str> = []
-    let same = 0u64
+    let same = 0i64
     for i in 0..new.len() {
         let .Some(j) = at.lookup("${new[i].name} ${new[i].seed}") else { fresh.push(new[i].name.clone()); continue }
-        if fork_of(old[j], new[i], i) is .Some(f) { forks.push(f.clone()) } else if !bare.contains(new[i].name) { same += 1 }
+        if fork_of(old[j], new[i], i) is .Some(f) { forks.push(f.clone()) } else { same += 1 }
     }
     let gone = names([p.name.clone() for p in old if !(new.any { q => q.name == p.name })])
+    // a test without a stage has nothing to write down, and does not count
+    let bare = names([p.name.clone() for p in new if p.told == .Some((0, false))])
+    let without = new.count({ p => bare.contains(p.name) })
     let changes = new.fold(0u64) { n, p => n + p.lines.len() }
     let also = "${listed("new", names(fresh))}${listed("gone", gone)}"
-    sys.say("$same of $written plays go exactly as before ($changes changes compared)$also")
+    sys.say("${same - without.to_i64()} of ${new.len() - without} plays go exactly as before ($changes changes compared)$also")
 
     let groups: Map<str, Vec<Fork>> = Map.new()
     for f in forks { groups.push_entry("${last_word(f.path)}.${f.key}", f.clone()) }
