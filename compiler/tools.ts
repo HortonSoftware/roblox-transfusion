@@ -51,9 +51,10 @@ export const free_gb = () => { const s = statfsSync(repo); return (s.bavail * s.
 const TAR = "C:\\Windows\\System32\\tar.exe" // opens zip and tar.gz
 const unpack = async (url: string, sha: string | undefined, to: string, ...only: string[]) => {
   console.log(`fetching ${url}`)
-  const got = await fetch(url)
+  const gone = (e: Error) => { throw new Stop(`cannot fetch ${url}: ${e.message}\nIt is fetched once and then kept, so only a first run needs the internet.`) }
+  const got = await fetch(url).catch(gone)
   if (!got.ok) throw new Stop(`${url} answers ${got.status}`)
-  const bytes = new Uint8Array(await got.arrayBuffer())
+  const bytes = new Uint8Array(await got.arrayBuffer().catch(gone))
   const is = new Bun.CryptoHasher("sha256").update(bytes).digest("hex")
   if (sha && is !== sha) throw new Stop(`${url} is not the file it was: sha256 ${is}`)
   mkdirSync(to, { recursive: true })
@@ -66,6 +67,7 @@ const unpack = async (url: string, sha: string | undefined, to: string, ...only:
 
 /** Blood and Luau themselves, once for this computer: from the research folder next to this repo if they are there, else as released. */
 export const need_tools = async () => {
+  if (process.platform !== "win32") throw new Stop("this runs on Windows only so far: Blood and Luau are fetched for Windows, and the compiler is built for it")
   for (const [name, r] of Object.entries(RELEASED)) {
     if (existsSync(`${tools}/${name}/${r.has}`)) continue
     const beside = `${repo}/../roblox-blood-research/tools/${r.beside}`, making = `${tools}/${name}.${process.pid}.new`
@@ -80,6 +82,9 @@ export const need_tools = async () => {
     try { renameSync(inside, `${tools}/${name}`) } catch (e) { if (!existsSync(`${tools}/${name}/${r.has}`)) throw e }
     rmSync(making, { recursive: true, force: true })
   }
+  // Both ask for the runtime of Microsoft's C++, and without it they stop and say nothing.
+  const lacks = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll"].some(f => !existsSync(`C:\\Windows\\System32\\${f}`))
+  if (lacks && (await run([luau, "--help"], tools)).code !== 0) throw new Stop("Blood and Luau need the runtime of Microsoft's C++, and this Windows does not have it:\n    winget install Microsoft.VCRedist.2015+.x64\n    or https://aka.ms/vc14/vc_redist.x64.exe")
 }
 
 /** The workspace the join is built in: Blood's own compiler and library, unchanged, with our `tree` and `front` beside them. */
@@ -101,24 +106,28 @@ export const need_blood_sources = async () => {
   return ws
 }
 
+/** Microsoft's own part of a program for Windows: the folder of the C++ build tools, when there is one and a Windows SDK beside it. */
+const visual_c = async () => {
+  if (!process.env.WindowsSdkDir && !existsSync("C:\\Program Files (x86)\\Windows Kits\\10\\Lib")) return undefined
+  if (process.env.VCToolsInstallDir) return process.env.VCToolsInstallDir
+  const where = "C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe"
+  const vs = existsSync(where) ? (await run([where, "-products", "*", "-latest", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"], cache)).text.trim() : ""
+  const all = vs && existsSync(`${vs}/VC/Tools/MSVC`) ? readdirSync(`${vs}/VC/Tools/MSVC`).sort() : []
+  return all.length ? win(`${vs}/VC/Tools/MSVC/${all.at(-1)}`) + "\\" : undefined
+}
+
 /** A C compiler and a linker under the names Blood looks for. Both are zig's: shim/forward.c hands the call on. */
 export const need_linker = async () => {
-  const zig = Bun.which("zig"), to = `${cache}/shim`
-  if (!zig) throw new Stop("the build needs zig 0.17 on the PATH (winget install zig.zig)")
+  const zig = Bun.which("zig"), vc = await visual_c(), to = `${cache}/shim`, lacks: string[] = []
+  if (!zig) lacks.push("zig 0.17, on the PATH:\n    winget install zig.zig\n    or https://ziglang.org/download")
+  if (!vc) lacks.push(`Microsoft's C++ build tools with the Windows SDK:\n    winget install Microsoft.VisualStudio.2022.BuildTools --override "--passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"\n    or https://visualstudio.microsoft.com/visual-cpp-build-tools, workload "Desktop development with C++"`)
+  if (!zig || !vc) throw new Stop(`the compiler from Blood to Luau is built on your computer, once, and this is missing for it:\n${lacks.map(l => `  ${l}`).join("\n")}\nThen open a new terminal and run the same command again.`)
   const zig_env = { ZIG_GLOBAL_CACHE_DIR: win(`${cache}/zig`), ZIG_LOCAL_CACHE_DIR: win(`${cache}/zig`) }
   mkdirSync(to, { recursive: true })
   for (const tool of ["clang", "lld-link"]) {
     if (existsSync(`${to}/${tool}.exe`)) continue
     const r = await run([zig, "cc", "-O2", "-s", `-DTOOL=L"${tool}"`, `-DZIG_EXE=L"${win(zig).replace(/\\/g, "\\\\")}"`, `${here}/shim/forward.c`, "-o", `${to}/${tool}.exe`], cache, zig_env)
-    if (r.code !== 0) throw new Stop(`cannot build the shim for ${tool}: ${r.text.slice(0, 1500)}`)
-  }
-  let vc = process.env.VCToolsInstallDir
-  if (!vc) {
-    const where = "C:\\Program Files (x86)\\Microsoft Visual Studio\\Installer\\vswhere.exe"
-    const vs = existsSync(where) ? (await run([where, "-products", "*", "-latest", "-property", "installationPath"], cache)).text.trim() : ""
-    const all = vs && existsSync(`${vs}/VC/Tools/MSVC`) ? readdirSync(`${vs}/VC/Tools/MSVC`).sort() : []
-    if (!all.length) throw new Stop("the build needs Microsoft's C++ build tools (Visual Studio Build Tools, workload C++)")
-    vc = win(`${vs}/VC/Tools/MSVC/${all.at(-1)}`) + "\\"
+    if (r.code !== 0) throw new Stop(`cannot build the shim for ${tool} with ${zig} (zig 0.17 is what it is made for): ${r.text.slice(0, 1500)}`)
   }
   return { ...zig_env, BLOOD_CC: win(`${to}/clang.exe`), VCToolsInstallDir: vc, PATH: `${win(to)};${process.env.PATH}` }
 }
@@ -194,7 +203,7 @@ export const need_compiler = async () => {
     try { utimesSync(`${kept}/built.txt`, new Date(), new Date()) } catch {}
     return
   }
-  console.error("this computer has no build of these compiler sources, so it is built now; the first one takes minutes")
+  console.error("The compiler from Blood to Luau is built now, out of its sources. The first time on a computer that takes minutes, later ones well under a minute.")
   const made = Bun.spawn(["bun", `${here}/build.ts`], { stdout: 2, stderr: 2 })
   if (await made.exited !== 0 || !is_built(bin, say)) throw new Stop("the compiler does not build")
 }

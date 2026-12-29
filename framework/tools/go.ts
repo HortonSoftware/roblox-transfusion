@@ -12,14 +12,16 @@
 //   check framework, quick framework ["words"]   the framework by itself, with its own tests
 // What is made on the way stands in .cache/games/GAME.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { bin, blood_line } from "../../compiler/tools"
-import { blood, env_for, full, games, here, luau, root, run as start, slash, to_luau, win, workspace_of } from "./parts"
+import { bin, blood_line, need_compiler, need_tools, Stop } from "../../compiler/tools"
+import { blood, env_for, env_to_build, full, games, here, luau, root, run as start, slash, to_luau, win, workspace_of } from "./parts"
 const [what = "", name = "", words = ""] = Bun.argv.slice(2), JOBS = 4, KNOWN = ["check", "list", "fields", "quick", "test", "diff", "release", "build"]
-if (what === "new") { const why = (await import("./new")).make(name); if (why) console.error(why); process.exit(why ? 2 : 0) }
+// What a command needs from outside. The compiler is asked for here, and not only where it is used, because its first build takes minutes and says so.
+const have = async (need: () => Promise<void>) => { try { await need() } catch (e) { if (!(e instanceof Stop)) throw e; console.error(e.message); process.exit(1) } }
+if (what === "new") { await have(need_tools); const why = (await import("./new")).make(name); if (why) console.error(why); process.exit(why ? 2 : 0) }
 const itself = name === "framework" && ["check", "quick"].includes(what)
 if (!KNOWN.includes(what) || !(games().includes(name) || itself)) { console.error(`bun blood.ts new|${KNOWN.join("|")} GAME\nthe games are: ${games().join(", ")}`); process.exit(2) }
 const cache = `${root}/.cache/games/${name}`, at = itself ? "framework/place" : `games/${name}`, game = `${root}/${at}`
-const { env, clang } = env_for(cache), run = (cmd: string[], cwd = root) => start(cmd, cwd, env)
+const env = env_for(cache), run = (cmd: string[], cwd = root, with_env = env) => start(cmd, cwd, with_env)
 const from = performance.now(), done = (code: number): never => { console.log(`(${((performance.now() - from) / 1000).toFixed(1)} s)`); process.exit(code) }
 const need = async (cmd: string[], said = "") => { const r = await run(cmd); if (!r.ok) { console.log(said + r.out.trim()); done(1) } return r.out.trim() }
 const weave = (g: string, extra: string[] = []) => need(["bun", `${here}/weave.ts`, g, ...extra], "the build stops here; nothing was written\n")
@@ -87,12 +89,15 @@ function blamer(s: Side) { const lines = readFileSync(`${s.dir}/played.luau`, "u
 const indent = (t: string, by: string) => t.split("\n").join(`\n${by}`)
 
 if (what === "list") { console.log(await weave(game, ["list"])); done(0) }
+await have(["check", "quick"].includes(what) ? need_tools : need_compiler)
 if (what === "build") { const { build } = await import("./build"); console.log(await weave(game)); done(await build(name, cache, words === "checks") ? 0 : 1) }
 if (!itself) console.log(await weave(game))
 if (what === "check") { const r = await check(); console.log(r.out.trim()); done(r.ok ? 0 : 1) }
 if (what === "quick") {
-  const play = async (engine: string, only: string) => { const r = await run([blood, "test", "--engine", engine, ...(only ? ["-k", only] : []), at], workspace_of(name, cache)); return { ok: r.ok, out: r.out.trim().replace(/^query-v2.*\n/, "").replace(/ \(depth \d+, \w+\) \w+$/gm, "") } }
-  const r = await play(clang ? "native" : "vm", words); console.log(r.out)
+  const native = await env_to_build(env)
+  const play = async (engine: string, only: string) => { const r = await run([blood, "test", "--engine", engine, ...(only ? ["-k", only] : []), at], workspace_of(name, cache), native); return { ok: r.ok, out: r.out.trim().replace(/^query-v2.*\n/, "").replace(/ \(depth \d+, \w+\) \w+$/gm, "") } }
+  const r = await play(native ? "native" : "vm", words); console.log(r.out.replace(/the VM stopped without a verdict \(trap 7\)/g, "too long for Blood's own machine"))
+  if (!native) console.log("Blood's own machine played this, step by step. With zig and Microsoft's C++ build tools (README.md, \"What you need\") Blood builds the tests first, and they take seconds.")
   // A test that looks for the bad case by itself runs only in Blood's own machine.
   const left = [...r.out.matchAll(/^refused (.+): [^:]*require VM execution$/gm)].map(m => m[1]), rest = await Promise.all(left.map(t => play("vm", t)))
   for (const [k, one] of rest.entries()) console.log(`in Blood's own machine: ${one.ok ? "ok" : "FAILED"} ${left[k]}${one.ok ? "" : `\n${one.out}`}`)

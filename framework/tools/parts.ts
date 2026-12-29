@@ -1,24 +1,26 @@
 // What the commands share: where things are, how a program is run, the copy of a game that Blood sees, and the call to the compiler.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
+import { need_linker, Stop } from "../../compiler/tools"
 
+export { blood, luau } from "../../compiler/tools"
 export const slash = (p: string) => p.replace(/\\/g, "/"), win = (p: string) => p.replace(/\//g, "\\"), full = (p: string) => slash(resolve(p))
 export const here = slash(import.meta.dir), root = full(`${here}/../..`)
-export const tools = slash(process.env.BLOOD_TOOLS ?? "C:/Users/Stephen/projects/roblox-blood-research/tools")
-export const blood = `${tools}/blood/bin/blood.exe`, luau = `${tools}/luau/luau.exe`
 export const read = (f: string) => readFileSync(f, "utf8").replace(/\r/g, "")
 /// The games of this repo: folders in games/ with a package.blood.
 export const games = () => readdirSync(`${root}/games`).filter(g => existsSync(`${root}/games/${g}/package.blood`)).sort()
 
 /// What Blood and the compiler need to know, for one game.
-export function env_for(cache: string) {
+export function env_for(cache: string): Record<string, string | undefined> {
   for (const d of ["home", "tmp"]) mkdirSync(`${cache}/${d}`, { recursive: true })
   // Blood refuses a cache of its own inside a git checkout, but not one that is there because the app data are
-  const env: Record<string, string | undefined> = { ...process.env, BLOOD_CACHE_DIR: undefined, LOCALAPPDATA: win(`${cache}/home`), BLOOD_JOBS: process.env.BLOOD_JOBS ?? "4", BLOOD_TOOLCHAIN: "local", BLOOD_OFFLINE: "1", NO_COLOR: "1", TMP: win(`${cache}/tmp`), TEMP: win(`${cache}/tmp`) }
-  // Blood builds a program of its own for `quick`, and needs a clang for it: the one on the PATH, or zig's through the forwarders in tools/shim
-  const vs = "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/MSVC", shim = existsSync(`${tools}/shim/clang.exe`) && !process.env.BLOOD_CC && !Bun.which("clang")
-  if (shim) Object.assign(env, { BLOOD_CC: win(`${tools}/shim/clang.exe`), PATH: `${win(`${tools}/shim`)};${process.env.PATH}`, ZIG_GLOBAL_CACHE_DIR: win(`${cache}/zig`), ZIG_LOCAL_CACHE_DIR: win(`${cache}/zig`), ...(existsSync(vs) ? { VCToolsInstallDir: win(`${vs}/${readdirSync(vs).at(-1)}/`) } : {}) })
-  return { env, clang: shim || !!process.env.BLOOD_CC || !!Bun.which("clang") }
+  return { ...process.env, BLOOD_CACHE_DIR: undefined, LOCALAPPDATA: win(`${cache}/home`), BLOOD_JOBS: process.env.BLOOD_JOBS ?? "4", BLOOD_TOOLCHAIN: "local", BLOOD_OFFLINE: "1", NO_COLOR: "1", TMP: win(`${cache}/tmp`), TEMP: win(`${cache}/tmp`) }
+}
+/// The same for a program that Blood builds: it needs a C compiler and a linker, those on the PATH or zig's. Nothing when this
+/// computer has none; then Blood's own machine plays the tests, and nobody has to install anything.
+export async function env_to_build(env: Record<string, string | undefined>): Promise<Record<string, string | undefined> | undefined> {
+  if (env.BLOOD_CC || Bun.which("clang")) return env
+  try { return { ...env, ...await need_linker() } } catch (e) { if (e instanceof Stop) return undefined; throw e }
 }
 export async function run(cmd: string[], cwd: string, env: Record<string, string | undefined> = process.env) {
   const r = Bun.spawn(cmd, { cwd, env, stdout: "pipe", stderr: "pipe" }), [a, b] = await Promise.all([new Response(r.stdout).text(), new Response(r.stderr).text()])
