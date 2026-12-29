@@ -34,7 +34,7 @@ pub fn run(words: [str]) -> u8 needs { sys.Here } {
     code
 }
 
-priv fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
+fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
     let what = word(words, 0)
     let name = word(words, 1)
     let more = word(words, 2)

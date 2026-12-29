@@ -37,6 +37,17 @@ pub fn Classes.prop(c: Classes, class: str, name: str) -> Option<view Prop> {
     .None
 }
 
+/// All that a class has, and behind it what those have that it is a kind of.
+pub fn Classes.props(c: Classes, class: str) -> Vec<Prop> {
+    let out: Vec<Prop> = []
+    let at = c.all.get_view(class)
+    while at is .Some(one) {
+        out.append_cloned(one.props)
+        at = c.all.get_view(one.of)
+    }
+    out
+}
+
 /// The list that Roblox publishes with every version of Studio, as far as it is needed here.
 @derive(std.Json) @std.Json(rename_all: "PascalCase") priv struct Dump { classes: Vec<Listed> }
 @derive(std.Json) @std.Json(rename_all: "PascalCase") priv struct Listed { name: str, superclass: str, members: Vec<Member> }

@@ -216,7 +216,7 @@ pub fn Stage.set<G: Place>(mut s: Stage<G>, thing: str, key: str, move to: Val) 
     }
     std.test.fail_msg("nothing to set at `$thing` `$key`")
 }
-/// Why a value on the server is what it is: since when, who did it, and what it took.
+/// Why a value on the server is what it is: since when, who did it, and, where the test runs as Luau, what it took.
 pub fn Stage.why<G: Place + Game>(s: Stage<G>, thing: str, key: str) -> str {
     let now: Vec<Rec> = []
     Place.rows(s.server, .All, mut now)

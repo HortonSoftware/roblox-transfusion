@@ -18,7 +18,7 @@ pub fn make(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop
         return 2
     }
     copied("${w.root}/games/hello", w.game(name), name)?
-    if !checked(w, name)? {
+    if transfusion.go(["check", name.clone()])? != 0 {
         std.sys.Stdio.eprintln("games/$name is made, but Blood refuses it; most likely it does not like the name")
         return 2
     }
@@ -46,21 +46,6 @@ priv fn copied(from: str, to: str, name: str) needs { std.sys.Fs } fails { sys.S
         let text = sys.read("$from/${e.name}")?.replace("hello", name).replace("HELLO", std.text.ascii_upper_str(name))
         let _ = sys.write("$to/${e.name}", text)?
     }
-}
-
-/// What `check` does with every game.
-priv fn checked(w: parts.Where, name: str) -> bool needs { sys.Here } fails { sys.Stop } {
-    let woven = weave.write(w.root, w.game(name), lib.folders_of(w.home, w.game(name))?)?
-    if !woven.ok {
-        sys.say("the build stops here; nothing was written\n${woven.said}")
-        return false
-    }
-    sys.say(woven.said)
-    let cache = w.cache(name)
-    let words: Vec<str> = [tools.blood(), "check", "--all-errors"]
-    let r = sys.run(sys.Call { words, at: parts.workspace_of(w, name, cache)?, env: parts.env_for(cache)? })?
-    sys.say(r.out.trim())
-    r.ok
 }
 
 /// A git repo with one game, that needs nothing beside it: lib has the framework's words, and a small program that brings the commands. What the repo

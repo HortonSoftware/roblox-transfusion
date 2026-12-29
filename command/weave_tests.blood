@@ -264,7 +264,7 @@ test "weave: one name for two things is refused where the game can give another"
 }
 test "weave: brackets, commas and names" {
     assert closes("f(a, \")\", [b]) // )", 1) == 13 && closes("{ // }", 0) == 6
-    assert split("a: Set<X, Y>, b: (c, d), ") == ["a: Set<X, Y>", "b: (c, d)"]
+    assert split("a: Set<X, Y>, b: (c, d), ") == ["a: Set<X, Y>", "b: (c, d)"] && split("\"Stay, all\", 4.0") == ["\"Stay, all\"", "4.0"]
     assert snake("LandingSite2Go") == "landing_site2_go" && pascal("go_home") == "GoHome"
     assert names_in_arm(".Closed | .Open if age > 1.0 => {}") == ["Closed", "Open"] && names_in_arm(".Some(x) => x").is_empty()
 }
