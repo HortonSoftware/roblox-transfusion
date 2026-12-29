@@ -1,48 +1,35 @@
-//! Hands pictures out to JavaScript: `stills.ts` writes them to files, `measure.ts` takes the time.
+//! What the pictures show. Some are of an exhibit of the page, some of what a model can do.
 namespace shots
 
-/// Draws the picture `which` once and copies its bytes to `out`.
-@export("shot_draw")
-pub fn draw(which: u32, w: u32, h: u32, mut out: [u8]) -> u32 {
-    let p = press.Print.new(w, h)
-    let all = Models.new()
-    all.print(mut p, which, 0.0)
-    std.slice.copy_from(mut out, p.finish()).to_u32()
-}
-
-/// Draws it `frames` times while the eye goes around a little, and gives back how many cells had ink at the end.
-@export("shot_time")
-pub fn time(which: u32, w: u32, h: u32, frames: u32) -> u32 {
-    let p = press.Print.new(w, h)
-    let all = Models.new()
-    let ink: u32 = 0
-    for i in 0..frames {
-        all.print(mut p, which, i.to_f32() * 0.02)
-        ink = ink ^ p.finish()[(i.to_u64() * 4001) % (w.to_u64() * h.to_u64() * 4)].to_u32()
-    }
-    ink
+/// All of them, by the names in `Models.print`. `phone-` in front of a name makes the picture as large as on a phone.
+fn all() -> Vec<str> {
+    [
+        "mech", "kaiju", "hall", "fight", "above", "door", "shop", "briefing", "part", "blood", "plate", "card"
+        "phone-mech", "phone-above", "phone-fight", "all"
+    ]
 }
 
 struct Models { gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju, crawler: Vec<press.Block>, peg: Vec<press.Block>, plate: Vec<press.Block>, flare: Vec<press.Block> }
 fn Models.new() -> Models { Models { gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare() } }
 
-fn Models.print(m: Models, mut p: press.Print, which: u32, t: f32) {
+/// Prints the picture `name` as it is after `t` seconds, while the eye goes around a little.
+fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {
     let sway = std.f32.sin(t) * 3.0
-    match which {
+    match name {
         // The mech from the front.
-        0 => {
+        "mech" => {
             p.begin(press.Eye { at: press.v3(13.0 + sway, 9.0, -44.0), look: press.v3(0.0, 7.2, -20.0), fov: 40.0 })
             p.spot_floor(press.v3(0.0, 0.0, -20.0), 24.0)
             m.mech.put(mut p, press.MECH_HOME, press.MechMove {})
         }
         // The kaiju.
-        1 => {
+        "kaiju" => {
             p.begin(press.Eye { at: press.v3(15.0 + sway, 8.0, -44.0), look: press.v3(0.0, 7.0, -66.0), fov: 46.0 })
             p.spot_floor(press.v3(0.0, 0.0, -68.0), 28.0)
             m.kaiju.put(mut p, press.KAIJU_HOME, press.KaijuMove {})
         }
         // The hall from the film's camera.
-        2 => {
+        "hall" => {
             p.begin(press.Eye { at: press.v3(-38.0 + sway, 27.0, 44.0), look: press.v3(4.0, 4.0, -48.0), fov: 46.0, clear: 80.0, dark: 260.0 })
             p.hall_floor()
             m.gym.put(mut p)
@@ -50,7 +37,7 @@ fn Models.print(m: Models, mut p: press.Print, which: u32, t: f32) {
             m.kaiju.put(mut p, press.KAIJU_HOME, press.KaijuMove {})
         }
         // Mech against kaiju.
-        3 => {
+        "fight" => {
             p.begin(press.Eye { at: press.v3(26.0 + sway, 8.0, -29.0), look: press.v3(-3.0, 6.6, -47.5), fov: 44.0 })
             p.hall_floor()
             m.gym.put(mut p)
@@ -58,7 +45,7 @@ fn Models.print(m: Models, mut p: press.Print, which: u32, t: f32) {
             m.kaiju.put(mut p, press.Pose.facing(press.v3(0.0, 0.0, -56.0), press.v3(0.0, 0.0, -30.0)), press.KaijuMove { rear: 0.8 })
         }
         // From above, as one plays: with a ghost, reaches, a line and players.
-        4 => {
+        "above" => {
             p.begin(press.Eye { at: press.v3(0.0 + sway, 46.0, 6.0), look: press.v3(0.0, 0.0, -30.0), fov: 46.0, clear: 90.0, dark: 260.0 })
             p.hall_floor()
             m.gym.put(mut p, 0.0, false)
@@ -79,27 +66,27 @@ fn Models.print(m: Models, mut p: press.Print, which: u32, t: f32) {
             p.solid(.Red)
         }
         // The hangar door, half open.
-        5 => {
+        "door" => {
             p.begin(press.Eye { at: press.v3(82.0 + sway, 10.0, 2.0), look: press.v3(99.0, 7.0, -31.0), fov: 46.0 })
             p.hall_floor()
             m.gym.put(mut p, 0.55)
             p.put(m.peg, press.Pose { at: press.v3(94.0, 0.0, -20.0) })
         }
         // The shop.
-        6 => {
+        "shop" => {
             p.begin(press.Eye { at: press.v3(-88.0 + sway, 9.0, -7.0), look: press.v3(-102.0, 6.4, -31.0), fov: 46.0 })
             p.hall_floor()
             m.gym.put(mut p)
             p.put(m.peg, press.Pose { at: press.v3(-97.0, 0.0, -20.0) })
         }
         // The briefing.
-        7 => {
+        "briefing" => {
             p.begin(press.Eye { at: press.v3(24.0 + sway, 9.0, 0.0), look: press.v3(39.0, 5.0, -24.0), fov: 46.0 })
             p.hall_floor()
             m.gym.put(mut p)
         }
         // A chosen part.
-        8 => {
+        "part" => {
             p.begin(press.Eye { at: press.v3(-17.0 + sway, 13.0, -42.0), look: press.v3(0.0, 7.0, -21.0), fov: 40.0 })
             p.spot_floor(press.v3(0.0, 0.0, -20.0), 24.0)
             m.mech.put(mut p, press.MECH_HOME, press.MechMove {})
@@ -108,7 +95,7 @@ fn Models.print(m: Models, mut p: press.Print, which: u32, t: f32) {
             p.tint(.Paper)
         }
         // Half full of blood.
-        9 => {
+        "blood" => {
             p.begin(press.Eye { at: press.v3(13.0 + sway, 9.0, -44.0), look: press.v3(0.0, 7.2, -20.0), fov: 40.0 })
             p.spot_floor(press.v3(0.0, 0.0, -20.0), 24.0)
             p.fill_to(7.0 + std.f32.sin(t))
@@ -116,7 +103,7 @@ fn Models.print(m: Models, mut p: press.Print, which: u32, t: f32) {
             p.fill_off()
         }
         // On a plate, with the lamp on and chosen.
-        10 => {
+        "plate" => {
             p.begin(press.Eye { at: press.v3(-17.0 + sway, 13.0, -42.0), look: press.v3(-1.5, 6.6, -21.0), fov: 40.0 })
             p.plate_floor(press.v3(0.0, 0.0, -21.0), 11.0, 9.5)
             m.mech.put(mut p, press.MECH_HOME, press.MechMove {})
@@ -126,7 +113,7 @@ fn Models.print(m: Models, mut p: press.Print, which: u32, t: f32) {
             m.mech.beam(mut p, press.MECH_HOME, t)
         }
         // The picture of links.
-        11 => {
+        "card" => {
             p.begin(press.CARD_EYE)
             p.plate_floor(press.v3(0.0, 0.0, -21.0), 13.0, 12.0)
             p.fill_to(6.1)
