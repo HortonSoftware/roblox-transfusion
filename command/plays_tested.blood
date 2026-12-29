@@ -87,6 +87,31 @@ priv fn told_in(line: str) -> Option<(u64, bool)> {
     .Some((std.num.parse_u64(w[1]) ?? return .None, w[2] == "stage"))
 }
 
+/// A test as gate reads it. `file` is where it stands, and `message` what stands below its name when it failed.
+@derive(std.Json) priv struct Came { name: str, @std.Json(omit_empty) file: str, status: str, @std.Json(rename: "durationMs") ms: u64, @std.Json(omit_empty) message: str }
+@derive(std.Json) priv struct Report { tests: Vec<Came> }
+/// `gate test` names a file, and wants to know there what came of each test. As long as the list is empty, none has been played.
+pub fn none_played() needs { std.sys.Fs, std.sys.Env } fails { sys.Stop } { report([])? }
+priv fn report(tests: Vec<Came>) needs { std.sys.Fs, std.sys.Env } fails { sys.Stop } {
+    let to = std.sys.Env.var("GATE_TEST_REPORT") ?? return
+    let _ = sys.write(sys.slash(to), std.json.encode(Report { tests: [t.clone() for t in tests] }))?
+}
+
+/// The files with the tests of a game, as messages name them, and what they say.
+priv fn pages_with_tests(g: Game) -> Map<str, str> needs { std.sys.Fs } fails { sys.Stop } {
+    let all: Map<str, str> = Map.new()
+    for dir in [g.at.clone(), "${g.at}/place", "${g.at}/stage"] {
+        for f in sys.names("${g.w.home}/$dir") { if f.ends_with("_tests.blood") { all.insert("$dir/$f", sys.read("${g.w.home}/$dir/$f")?) } }
+    }
+    all
+}
+/// The first of these files that has a test of this name; nothing when none has.
+priv fn page_of(pages: Map<str, str>, name: str) -> str {
+    let line = "\ntest \"${name.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+    for (file, text) in pages.entries() { if "\n$text".contains(line) { return file.clone() } }
+    ""
+}
+
 priv fn tested(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop, Over } {
     let s = as_it_stands(g)
     let goes_nowhere = in_luau(g, s)?
@@ -96,7 +121,7 @@ priv fn tested(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop, O
     let all = play(g, s, words, false, [])?
     let by_name: Map<str, Vec<u64>> = Map.new()
     for i in 0..all.plays.len() { by_name.push_entry(all.plays[i].name.clone(), i) }
-    let bad = 0u32
+    let (bad, came, pages): (u32, Vec<Came>, Map<str, str>) = (0, [], pages_with_tests(g)?)
     for i in 0..by_name.len() {
         let (name, runs, ms, failed): (str, Vec<u64>, u64, Option<u64>) = (by_name.keys_view()[i].clone(), by_name.values_view()[i].clone(), 0, .None)
         for r in runs {
@@ -106,10 +131,14 @@ priv fn tested(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop, O
         let line = ""
         line.push_pad_start("$ms", 6, std.text.Char(' '))
         sys.say("$line ms  ${if failed.is_some() { "FAIL" } else { "pass" }}  $name${if runs.len() > 1 { " (${runs.len()} seeds)" } else { "" }}")
-        let .Some(f) = failed else { continue }
+        let .Some(f) = failed else {
+            came.push(Came { name, file: page_of(pages, name), status: "passed", ms, message: "" })
+            continue
+        }
         bad += 1
-        explain(g, s, all.plays[f], runs.len() > 1)?
+        came.push(Came { name, file: page_of(pages, name), status: "failed", ms, message: explain(g, s, all.plays[f], runs.len() > 1)? })
     }
+    report(came)?
     if words == "" && bad == 0 {
         let open = std.text.join(unproven(g, all.seen)?, "\n  ")
         let all_seen = "the tests have seen every ask, every refusal, every rule and every beat"
@@ -121,45 +150,46 @@ priv fn tested(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop, O
 
 /// What is said about a test stands below its name.
 const MARGIN: str = "           "
-priv fn below(text: str) needs { sys.Here } { sys.say("$MARGIN${indent(text, MARGIN)}") }
+priv fn below(text: str) -> str needs { sys.Here } {
+    sys.say("$MARGIN${indent(text, MARGIN)}")
+    text.clone()
+}
 
-/// Why a play failed: the sentence, the line of Blood, where the scenes stood, and why the values that the line speaks of are what they are.
-priv fn explain(g: Game, s: Side, p: Play, seeds: bool) needs { sys.Here } fails { sys.Stop, Over } {
-    // `played.luau:812: the sentence`, then the rest of the sentence, then who called: `played.luau:900 function run_test`
-    let (said, more, at): (str, Vec<str>, Vec<u64>) = ("", [], [])
-    for i in 0..p.err.len() {
-        let l = behind(p.err[i], "played.luau:")
-        if i == 0 {
-            let two = l.splitn(": ", 2)
-            said = if two.len() == 2 && is_number(two[0]) { at.push(std.num.parse_u64(two[0]) ?? 0); two[1].clone() } else { l }
-            continue
-        }
-        let number = l.split(" ")[0].clone()
-        if is_number(number) { at.push(std.num.parse_u64(number) ?? 0) } else if l != "" && !l.starts_with("[C]") { more.push(l) }
-    }
-    if said == "trap: assertion_failed" || said == "assertion failed!" { said = "this did not hold" }
+/// Why a play failed: the sentence, the line of Blood, where the scenes stood, and why the values that the line speaks of are what they are. It says
+/// that, and answers it too.
+priv fn explain(g: Game, s: Side, p: Play, seeds: bool) -> str needs { sys.Here } fails { sys.Stop, Over } {
+    let (said, at) = sentence_and_callers(p.err)
     // the line itself, and which lines of the game called it
     let places: Vec<str> = []
     for n in at {
         let place = blame(g, s, n)?
         if places.is_empty() || (place.starts_with("${g.at}/") && !places.contains(place)) { places.push(place) }
     }
-    let lines: Vec<str> = ["${if seeds { "seed ${p.seed}: " } else { "" }}$said"]
-    lines.append_move(move more)
-    lines.push(std.text.join(places, "\ncalled from "))
+    let lines: Vec<str> = ["${if seeds { "seed ${p.seed}: " } else { "" }}$said", std.text.join(places, "\ncalled from ")]
     lines.append_cloned(p.stand)
-    below(std.text.join(lines, "\n"))
+    let said: Vec<str> = [below(std.text.join(lines, "\n"))]
     // the same play once more, and it says why those values are what they are
     let asks = spoken_of(std.text.join(places, "\n"))?
-    if asks.is_empty() { return }
+    if asks.is_empty() { return std.text.join(said, "\n") }
     for again in play(g, s, p.name, false, asks)?.plays {
-        if again.seed == p.seed && again.name == p.name { for w in again.whys { below(w) } }
+        if again.seed == p.seed && again.name == p.name { for w in again.whys { said.push(below(w)) } }
     }
+    std.text.join(said, "\n")
 }
-/// What stands behind the first `mark` in a line, or all of it.
-priv fn behind(line: str, mark: str) -> str {
-    let at = line.find(mark) ?? return line.clone()
-    line[at + mark.len()..line.len()].clone()
+/// `played.luau:812: the sentence`, then the rest of the sentence, then who called: `played.luau:900 function run_test`. Answers the sentence and the
+/// numbers of the lines.
+priv fn sentence_and_callers(err: Vec<str>) -> (str, Vec<u64>) {
+    let (said, at): (Vec<str>, Vec<u64>) = ([], [])
+    for i in 0..err.len() {
+        let two = try err[i].split_once("played.luau:")
+        let behind = if two is .Ok(t) { t.after.clone() } else { "" }
+        let number = behind[0..std.text.skip_bytes(behind, 0, std.text.is_ascii_digit)].clone()
+        if number != "" { at.push(std.num.parse_u64(number) ?? 0) }
+        if i == 0 { said.push(behind.strip_prefix("$number: ") ?? err[0].clone()) }
+        else if number == "" && err[i] != "" && !err[i].starts_with("[C]") { said.push(err[i].clone()) }
+    }
+    if said.len() > 0 && (said[0] == "trap: assertion_failed" || said[0] == "assertion failed!") { said[0] = "this did not hold" }
+    (std.text.join(said, "\n"), at)
 }
 /// A line of played.luau as the line of Blood that it comes from, `games/gym/play_tests.blood:12: assert ..`; as it is when that is one of the
 /// framework.

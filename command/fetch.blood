@@ -118,7 +118,8 @@ pub fn run(words: [str]) -> u8 needs { sys.Here } {
         }
     }
 }
-/// Starts the command of a version in the folder `at`, and answers its exit code. The first time on this computer it is built.
+/// Starts the command of a version in the folder `at`, and answers its exit code. The first time on this computer it is built. It has no limit of
+/// time: what it starts itself has one.
 pub fn start(f: From, words: [str], at: str) -> u8 needs { sys.Here } fails { sys.Stop } {
     let root = have(f)?
     let program = "$root/command.exe"

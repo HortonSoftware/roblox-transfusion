@@ -8,7 +8,7 @@ priv struct Over { said: str }
 
 /// The tests as Blood itself plays them, those with `words` in their name or all. Seconds after an edit.
 pub fn quick(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } {
-    let r = clean(sys.run(in_blood(g, words, "native")?)?)
+    let r = clean(sys.run(in_blood(g, words, "native")?)?)?
     let said = r.out.replace("the VM stopped without a verdict (trap 7)", "too long for Blood's own machine")
     sys.say(said)
     // A test that looks for the bad case by itself runs only in Blood's own machine.
@@ -19,7 +19,7 @@ pub fn quick(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } {
     let all = sys.run_all(calls, JOBS)?
     for i in 0..all.len() {
         if !all[i].ok { fine = false }
-        sys.say("in Blood's own machine: ${if all[i].ok { "ok ${left[i]}" } else { "FAILED ${left[i]}\n${clean(all[i].clone()).out}" }}")
+        sys.say("in Blood's own machine: ${if all[i].ok { "ok ${left[i]}" } else { "FAILED ${left[i]}\n${clean(all[i].clone())?.out}" }}")
     }
     if fine { 0 } else { 1 }
 }
@@ -32,10 +32,20 @@ priv fn in_blood(g: Game, words: str, engine: str) -> sys.Call needs { sys.Here 
     sys.Call { words: call, at: parts.workspace_of(g.w, g.name, g.cache)?, env: parts.env_for(g.cache)? }
 }
 /// What Blood said, without what it says about itself.
-priv fn clean(r: sys.Ran) -> sys.Ran {
-    let lines = r.out.trim().split("\n")
+priv fn clean(r: sys.Ran) -> sys.Ran fails { sys.Stop } {
+    let lines = with_short_numbers(r.out)?.trim().split("\n")
     if lines.len() > 1 && lines[0].starts_with("query-v2") { let _ = lines.try_remove(0) }
     sys.Ran { ok: r.ok, code: r.code, out: std.text.join([without_depth(l) for l in lines], "\n") }
+}
+/// Blood writes 75 as `7.5000000000000000e+01`.
+priv fn with_short_numbers(text: str) -> str fails { sys.Stop } {
+    let (out, at): (str, u64) = ("", 0)
+    for n in pattern.of(r"-?\d\.\d+e[+-]\d+")?.all(text) {
+        let number = "${std.num.parse_f64(n.all[0]) ?? continue}"
+        out.push("${text[at..n.at]}${number.strip_suffix(".0") ?? number}")
+        at = n.to
+    }
+    "$out${text[at..text.len()]}"
 }
 /// `failed "it rains" (depth 3, fresh) native` ends before the bracket.
 priv fn without_depth(line: str) -> str {

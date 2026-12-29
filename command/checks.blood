@@ -26,6 +26,8 @@ priv fn groups() -> Vec<Group> {
         Group { what: "changes of something lent", folders: ["lent", "taken"] }
         // played with values that nobody can write to
         Group { what: "changes of an engine value", folders: ["engine"] }
+        // some are left out, stand in another order than declared, act, or come from another record
+        Group { what: "the parts of a record", folders: ["records"] }
         Group { what: "lists whose places can be empty", folders: ["slots", "places", "mixed"] }
         Group { what: "queues, maps and sets that are equal, and pairs in a map", folders: ["marks", "pairs"] }
         Group { what: "bit functions of small numbers, a division that can fail, and numbers read from text", folders: ["bits"] }

@@ -96,7 +96,7 @@ A player feels at once what happens to their own pilot and to the mech they sit 
 
    `E`, and `ButtonX` on a gamepad, belong to the prompts; the test of the place says when two things share a key.
    for fingers a button on the screen, `Horn TextButton Asks="Horn"` under `Hud`, which needs no code;
-   and its sound, under `Cues`, `Mech`: `Honked AudioPlayer`. A `Moment` plays the cue `<Tag>.<Field>` for everybody when it happens, a `Phase` plays `<Tag>.<State>` (`Kaiju.Roaring`); a pilot's tag is `Player`. A cue can be a sound, an `Animation`, particles or a `ModuleScript`.
+   and its sound, under `Cues`, `Mech`: `Honked AudioPlayer`. A `Moment` plays the cue `<Tag>.<Field>` for everybody when it happens, a `Phase` plays `<Tag>.<State>` (`Kaiju.Roaring`); a pilot's tag is `Player`. A cue can be a sound, particles, a `ModuleScript`, or a folder with several of them.
 3. The gym (`GYM` in the same file) is where people try things: a stand is `#Exhibit` with what one needs to try it inside it, and what is inside goes back as it was when nobody is near, or when somebody asks for it (`Put back`, in `stand.blood`). `MechSpot` has a mech and a kaiju, so a horn can be tried there already. A new kind of thing needs a stand of its own. Its `Sign` lists the keys by itself while it is empty, and keeps the words you give it. A stand stands where its prompt is: a prompt further than 14 studs from the middle of its thing does nothing, and the output says so. `StarterPlayer Credits=500` says what a visitor starts with. A test sends curious players through the gym and names what nobody could try.
 4. A test in `games/gym/play_tests.blood`, or in a file of your own that begins with `namespace play`.
 
@@ -220,7 +220,7 @@ A test plays like a person, by the names in the place.
 
 - **Do:** `s.walk(p, point)`, `s.push(p, direction)`, `s.press(p, "punch")`, `s.use(p, "Door")` and `s.click(p, "Skip")` (both answer why not, `""` when it was done; of several prompts on one thing name the ask, `s.use(p, "Door", "Ring")`; on a card also what the card shows, `s.click(p, "Buy", "Coolant")`), `s.leave(p)`, `s.run_until(10.0) { s => .. }`.
 - **Look:** `s.reads(p, "Radio")`, `s.sees(p)` (the shot of a film), `s.num("Ada", "Credits")`, `s.text("Door", "Leaf")`, `s.get("Crawler1", "Here") == .Flag(false)`, `s.spot("Kaiju")`.
-- **Walls:** a part with a size, `Leaf Part @0,3,-30 :Size=5,8,0.4`, stops people. Inside a thing it goes, turns and is put away with it, so `assert !s.walk(p, point)` says that a locked door keeps them out.
+- **Walls:** a part with a size, `Leaf Part @0,3,-30 :Size=5,8,0.4`, stops people, unless it says `:CanCollide=false`. Inside a thing it goes, turns and is put away with it, so `assert !s.walk(p, point)` says that a locked door keeps them out.
 - **Bend:** `s.set("Kaiju", "Health", .Num(10.0))` like a hand in Properties, `s.shelve("Ada", ..)` for an old save, `s.next_server(60.0)` for another server a minute later, `s.crash(60.0)` for one that dies, `s.store = .Fails` or `.Lies` for a bad data store, `s.forge(p, "BuyPower", "")` for a cheat, `s.swap()` for new code in the running game.
 - What somebody asks for reaches the server and the screen some tenths of a second later: `s.run(0.5)` before you look. A name that is not in the place fails the test and says which there are. With `(seed: u64)` behind its name a test plays eight times with other bad luck on the line.
 
@@ -256,8 +256,11 @@ A repo gives a tool by having it in its own `lib`: a folder with a `package.bloo
 2. **gate.** `blood run -- build harbour`, then `gate serve add games/harbour/default.project.json`.
 3. **A copy to try it in.** In `games/harbour`: `gate copy new --id harbour`, then `gate studio up harbour --wait`. It is a hidden Studio with the game in it, for you and your agents.
 4. **The things.** Build them in the copy and give them their tags and attributes. Or run `.out/plain.luau` there: it builds everything `places_tests.blood` names out of grey boxes, so that the game runs before anything looks good. `gate world add Workspace.Lamp` keeps a thing in git.
+5. **The real place in your tests** (gate 1.14 or newer). In the game's folder, `gate world tree --out place.txt` writes down what stands in git, one instance a line, and once more after every `gate world pull`. The tests and the build know that text as `PLACED`. Put it where your own lines stood, in `places_tests.blood`: `pub fn harbour() -> str { "$PLACED\n$SCREENS" }`. What belongs to ReplicatedStorage and StarterGui, here `SCREENS`, you go on writing yourself, because the build makes it from these lines. From now on a build stops when a thing in the real place lacks something that the code needs. Of the parts inside a thing gate names only those that hold something or have a tag or an attribute: give one to the leaf of a door, so that it stops people in your tests too.
 
 After every change: `blood run -- build harbour`, then `gate push --copy harbour` in its folder. Into the place itself: commit, then `gate land`, the first time `gate land --init`. The place has to be open in Studio for that.
+
+No test needs Studio. From gate 1.14 on, `gate test` in the game's folder plays them all, like `blood run -- test`, and with `--json` it says what came of each. And when somebody has edited a script in Studio, gate names the line of Blood that it was made from: write the edit there.
 
 What a screen, a key or a sound looks like stands in `games/harbour/models/`: `Hud.model.json`, `Inputs.model.json`, `Cues.model.json`. While a file is missing, the build makes a plain one from the text of the place.
 

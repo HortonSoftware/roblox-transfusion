@@ -24,6 +24,23 @@ pub fn Wall.has(w: Wall, p: Vector3) -> bool {
     let (side, front) = (way.dot(right_of(w.facing)).abs(), way.dot(w.facing).abs())
     side <= w.half.x.to_f64() && way.y.abs() <= w.half.y && front <= w.half.z.to_f64()
 }
+/// Half of a box each way, from its sides and how it is turned (`:Orientation`), as it lies in a frame that looks to `facing`. It is the same box
+/// for quarter turns, and the smallest one around it for others.
+fn half_along(size: Vector3, turn: Vector3, facing: Vector3) -> Vector3 {
+    let (rx, ry, rz) = (turn.x.to_f64() * std.f64.PI / 180.0, turn.y.to_f64() * std.f64.PI / 180.0, turn.z.to_f64() * std.f64.PI / 180.0)
+    let (sx, cx, sy, cy, sz, cz) = (std.f64.sin(rx), std.f64.cos(rx), std.f64.sin(ry), std.f64.cos(ry), std.f64.sin(rz), std.f64.cos(rz))
+    // its own right, top and back, as Roblox turns them: about y, then x, then z
+    let right = Vector3.new(cz * cy + sx * sz * sy, cx * sz, sx * sz * cy - cz * sy)
+    let top = Vector3.new(sx * cz * sy - sz * cy, cx * cz, sz * sy + sx * cz * cy)
+    let back = Vector3.new(cx * sy, 0.0 - sx, cx * cy)
+    let (x, y, z) = (size.x.to_f64() * 0.5, size.y.to_f64() * 0.5, size.z.to_f64() * 0.5)
+    let (side, front) = (right_of(facing), facing)
+    Vector3.new(
+        right.dot(side).abs() * x + top.dot(side).abs() * y + back.dot(side).abs() * z
+        right.y.to_f64().abs() * x + top.y.to_f64().abs() * y + back.y.to_f64().abs() * z
+        right.dot(front).abs() * x + top.dot(front).abs() * y + back.dot(front).abs() * z
+    )
+}
 /// The box of a thing where that stands now. Here a person is only a point, so a thin leaf is a stud thicker on both sides.
 fn Wall.on(w: Wall, b: Body) -> Wall {
     let at = b.at.add(right_of(b.facing).mul(w.at.x.to_f64())).add(b.facing.mul(w.at.z.to_f64()))
