@@ -1,0 +1,116 @@
+//! A body is a list of limbs, a limb is a list of pieces, and a piece is one of the four shapes that Roblox has. The builder of the place makes
+//! parts of them, the press of the website prints them, and both move them by the same bends.
+//!
+//! All of it in studs, as the body stands at rest: x to its right, y up, its front towards -Z, counted from the floor between its feet.
+namespace shapes
+
+/// A place, a size, or the degrees of a turn about x, y and z.
+@derive(Copy, Eq, Show) pub struct At { pub x: f32 = 0.0, pub y: f32 = 0.0, pub z: f32 = 0.0 }
+pub fn at(x: f32, y: f32, z: f32) -> At { At { x, y, z } }
+
+/// A wedge is high at its back (+Z) and falls to nothing at its front. A rod lies along its x. A ball may be longer one way.
+@derive(Copy, Eq, Show) pub enum Form { Block, Wedge, Rod, Ball }
+
+/// What a piece is made of. Each that draws a body has one table for these and nothing else to say about colour.
+@derive(Copy, Eq, Show)
+pub enum Coat {
+    /// Armour, bone white, and its second, warmer grey.
+    Shell, Trim
+    /// The black skeleton under it, bare bright metal, and rubber.
+    Frame, Steel, Rubber
+    /// Red enamel: a mark, a stripe, a brick.
+    Red
+    /// Blood behind glass, and the glass itself.
+    Blood, Glass
+    /// What gives light: a lamp, and hot metal.
+    Lamp, Ember
+    /// The beast: skin, its lighter plates, black stone, horn, and the cold light in its cracks.
+    Hide, Scale, Stone, Horn, Crack
+}
+
+/// One piece: its middle, its size, and how it is turned, as a part's Orientation says it.
+@derive(Copy, Show) pub struct Piece { pub form: Form, pub coat: Coat, pub size: At, pub at: At, pub turn: At = At {} }
+
+pub fn block(coat: Coat, size: At, at: At, turn: At = At {}) -> Piece { Piece { form: .Block, coat, size, at, turn } }
+pub fn wedge(coat: Coat, size: At, at: At, turn: At = At {}) -> Piece { Piece { form: .Wedge, coat, size, at, turn } }
+pub fn ball(coat: Coat, size: At, at: At, turn: At = At {}) -> Piece { Piece { form: .Ball, coat, size, at, turn } }
+/// A round rod from one point to another.
+pub fn rod(coat: Coat, from: At, to: At, wide: f32) -> Piece {
+    let d = At { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z }
+    let long = std.f32.sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
+    let turn = at(0.0, std.f32.atan2(-d.z, d.x) * DEGREE, std.f32.asin(std.f32.clamp(d.y / std.f32.max(long, 0.000_1), -1.0, 1.0)) * DEGREE)
+    Piece { form: .Rod, coat, size: At { x: long, y: wide, z: wide }, at: middle(from, to), turn }
+}
+/// A block between two corners.
+pub fn between(coat: Coat, a: At, b: At) -> Piece {
+    block(coat, At { x: std.f32.abs(b.x - a.x), y: std.f32.abs(b.y - a.y), z: std.f32.abs(b.z - a.z) }, middle(a, b))
+}
+priv const DEGREE: f32 = 57.295_78
+priv fn middle(a: At, b: At) -> At { At { x: (a.x + b.x) / 2.0, y: (a.y + b.y) / 2.0, z: (a.z + b.z) / 2.0 } }
+
+/// A part of the body that turns about its hinge, and takes along what hangs on it. `on` is the name of the limb that it hangs on; the first one
+/// hangs on nothing, and a limb comes after the one that it hangs on.
+pub struct Limb { pub name: str, pub on: str, pub hinge: At, pub pieces: Vec<Piece> }
+
+/// How far a limb is from its rest: turned about its hinge, in radians, and moved by `shift` in the directions of the limb that it hangs on. A
+/// positive `nod` lifts its front, a positive `spin` turns it to its left, a positive `lean` lifts its right. In Roblox this is a joint's
+/// `Transform`, `CFrame.new(shift) * CFrame.fromEulerAnglesYXZ(nod, spin, lean)`.
+@derive(Copy, Show) pub struct Bend { pub nod: f32 = 0.0, pub spin: f32 = 0.0, pub lean: f32 = 0.0, pub shift: At = At {} }
+
+/// The same limb on the other side: `LeftShin` becomes `RightShin`.
+pub fn mirrored(l: Limb) -> Limb {
+    Limb { name: other_side(l.name), on: other_side(l.on), hinge: At { x: -l.hinge.x, ..l.hinge }, pieces: [flipped(p) for p in l.pieces] }
+}
+priv fn flipped(p: Piece) -> Piece { Piece { at: At { x: -p.at.x, ..p.at }, turn: At { x: p.turn.x, y: -p.turn.y, z: -p.turn.z }, ..p } }
+priv fn other_side(name: str) -> str {
+    if name.starts_with("Left") { "Right${name[4..name.len()]}" } else if name.starts_with("Right") { "Left${name[5..name.len()]}" } else { name.clone() }
+}
+
+/// What would flicker or stand wrongly: two blocks whose faces lie in one plane and look the same way, a limb that comes before the one it hangs
+/// on, a name that is there twice. Only blocks that are not turned are looked at. A test asks for this to be empty.
+pub fn wrong(limbs: [Limb]) -> Vec<str> {
+    let out: Vec<str> = []
+    let all: Vec<(str, Piece)> = []
+    let known: Vec<str> = []
+    for l in limbs {
+        if known.contains(l.name) { out.push("${l.name} is there twice") }
+        if l.on != "" && !known.contains(l.on) { out.push("${l.name} hangs on ${l.on}, which does not come before it") }
+        known.push(l.name.clone())
+        for p in l.pieces { if p.form == .Block && p.turn == (At {}) { all.push((l.name.clone(), p)) } }
+    }
+    for i in 0..all.len() {
+        for j in i + 1..all.len() {
+            let side = shared_plane(all[i].1, all[j].1)
+            if side != "" { out.push("${all[i].0} at ${words(all[i].1.at)} and ${all[j].0} at ${words(all[j].1.at)} share the plane $side") }
+        }
+    }
+    out
+}
+priv fn words(a: At) -> str { "${a.x} ${a.y} ${a.z}" }
+/// The first side on which two blocks lie in one plane, one before the other.
+priv fn shared_plane(a: Piece, b: Piece) -> str {
+    let (al, ah, bl, bh) = (ends(a, -0.5), ends(a, 0.5), ends(b, -0.5), ends(b, 0.5))
+    for s in 0u64..3 {
+        let (u, v) = ((s + 1) % 3, (s + 2) % 3)
+        let over = std.f32.min(ah[u], bh[u]) - std.f32.max(al[u], bl[u]) > 0.05 && std.f32.min(ah[v], bh[v]) - std.f32.max(al[v], bl[v]) > 0.05
+        if !over { continue }
+        if std.f32.abs(al[s] - bl[s]) < 0.02 { return "${["x", "y", "z"][s]} = ${al[s]}" }
+        if std.f32.abs(ah[s] - bh[s]) < 0.02 { return "${["x", "y", "z"][s]} = ${ah[s]}" }
+    }
+    ""
+}
+priv fn ends(p: Piece, k: f32) -> [f32; 3] { [p.at.x + p.size.x * k, p.at.y + p.size.y * k, p.at.z + p.size.z * k] }
+
+test "a rod goes from one point to the other" {
+    let r = rod(.Steel, at(0.0, 0.0, 0.0), at(0.0, 4.0, 0.0), 1.0)
+    assert r.at == at(0.0, 2.0, 0.0) && r.size.x == 4.0 && std.f32.abs(r.turn.z - 90.0) < 0.01
+}
+test "the other side" {
+    let shin = Limb { name: "LeftShin", on: "LeftThigh", hinge: at(-2.0, 4.0, 0.0), pieces: [block(.Shell, at(1.0, 2.0, 1.0), at(-2.0, 3.0, 0.0), at(5.0, 10.0, 0.0))] }
+    let m = mirrored(shin)
+    assert m.name == "RightShin" && m.on == "RightThigh" && m.hinge.x == 2.0 && m.pieces[0].at.x == 2.0 && m.pieces[0].turn == at(5.0, -10.0, 0.0)
+}
+test "faces in one plane are told of" {
+    let one: Vec<Piece> = [between(.Shell, at(0.0, 0.0, 0.0), at(2.0, 2.0, 2.0)), between(.Red, at(0.5, 0.5, 0.5), at(1.5, 1.5, 2.0))]
+    assert std.text.join(wrong([Limb { name: "Hips", on: "", hinge: At {}, pieces: one }]), "; ") == "Hips at 1.0 1.0 1.0 and Hips at 1.0 1.0 1.25 share the plane z = 2.0"
+}

@@ -1,0 +1,130 @@
+/// `blood run -- NAME`: plays the look NAME on the finished page.
+namespace eyes
+
+const USAGE: str = """
+blood run -- drip              plays looks/drip.blood on the page that `blood run start.page.main -- --only drip` built, three times: in a
+                               desktop window, on a phone, and for somebody who wants no motion. Its pictures land in site/.cache/looks
+blood run -- drip --desktop    only there; also --phone, --calm
+blood run -- drip,yet          both looks, on a page that was built with both
+blood run -- all               every look, on the finished site in docs/
+blood run -- drip --in FOLDER  this look on a finished site that lies elsewhere
+blood run -- drip --keep       plays it, and leaves the page up for a browser of your own: it says the address
+"""
+
+/// Every look, in the order of the page.
+fn all_looks() -> Vec<str> {
+    ["drip", "hero", "inside", "thing", "lamp", "shop", "boost", "saves", "scenes", "fresh", "newer", "wild", "why", "refused", "luau", "yet", "gym"]
+}
+priv fn play(mut p: Page) needs { Here } fails { Stop } {
+    match p.name {
+        "drip" => look.drip.play(mut p)?
+        "hero" => look.hero.play(mut p)?
+        "inside" => look.inside.play(mut p)?
+        "thing" => look.thing.play(mut p)?
+        "lamp" => look.lamp.play(mut p)?
+        "shop" => look.shop.play(mut p)?
+        "boost" => look.boost.play(mut p)?
+        "saves" => look.saves.play(mut p)?
+        "scenes" => look.scenes.play(mut p)?
+        "fresh" => look.fresh.play(mut p)?
+        "newer" => look.newer.play(mut p)?
+        "wild" => look.wild.play(mut p)?
+        "why" => look.why.play(mut p)?
+        "refused" => look.refused.play(mut p)?
+        "luau" => look.luau.play(mut p)?
+        "yet" => look.yet.play(mut p)?
+        "gym" => look.gym.play(mut p)?
+        _ => stop("`play` in main.blood has no line for ${p.name}")?
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        try { go(std.os.args())? } catch {
+            Stop { why } => {
+                std.sys.Stdio.eprintln(why)
+                2
+            }
+        }
+    }
+}
+
+/// What the words of the call ask for.
+priv struct Plan { looks: Vec<str>, kinds: Vec<Kind>, dist: str, keep: bool }
+priv fn plan_of(words: Vec<str>, site: str) -> Plan fails { Stop } {
+    let plan = Plan { looks: [], kinds: [], dist: "", keep: false }
+    let i: u64 = 0
+    while i < words.len() {
+        match words[i] {
+            "--desktop" => plan.kinds.push(.Desktop)
+            "--phone" => plan.kinds.push(.Phone)
+            "--calm" => plan.kinds.push(.Calm)
+            "--keep" => plan.keep = true
+            "--in" if i + 1 < words.len() => {
+                i += 1
+                plan.dist = words[i].replace("\\", "/")
+            }
+            "all" => plan.looks = all_looks()
+            _ => for name in words[i].split(",") {
+                if !all_looks().contains(name) {
+                    stop<()>("there is no look `$name`; there are: ${std.text.join(all_looks(), ", ")}\n\n${USAGE.trim()}")?
+                }
+                plan.looks.push(name.clone())
+            }
+        }
+        i += 1
+    }
+    if plan.looks.is_empty() { stop<()>(USAGE.trim())? }
+    if plan.kinds.is_empty() { plan.kinds = [.Desktop, .Phone, .Calm] }
+    if plan.dist == "" { plan.dist = if words.contains("all") { "$site/../docs" } else { "$site/.cache/dev/${built_as(plan.looks)}/dist" } }
+    plan
+}
+/// The name of the page that was built for these looks: `newer` stands in the exhibit `fresh`.
+priv fn built_as(looks: [str]) -> str {
+    let bands: Vec<str> = []
+    for name in looks {
+        let band = if name == "newer" { "fresh" } else { name }
+        if !bands.contains(band) { bands.push(band.clone()) }
+    }
+    std.text.join(bands, ",")
+}
+
+/// Does what the words say, and answers the exit code: 0 all is well, 1 something is wrong with the page, 2 no look was played.
+priv fn go(words: Vec<str>) -> u8 needs { All } fails { Stop } {
+    let site = try { std.sys.Fs.resolve("..")?.replace("\\", "/") } catch { _ => stop("cannot tell in which folder this runs")? }
+    let plan = plan_of(words, site)?
+    if !(std.sys.Fs.exists("${plan.dist}/index.html") ?? false) { stop<()>("${plan.dist} holds no site${first(words, plan.looks)}")? }
+    let bad = with_page<u64, Stop>(plan.dist, "$site/.cache", { mut p, url =>
+        let bad = play_all(plan, mut p, url)?
+        if plan.keep { say(url) }
+        while plan.keep { rest(60_000) }
+        bad
+    })?
+    if bad > 0 { 1 } else { 0 }
+}
+/// What makes the page that is missing. A folder that the call named is the caller's own.
+priv fn first(words: Vec<str>, looks: Vec<str>) -> str {
+    if words.contains("--in") { return "" }
+    let only = if words.contains("all") { "" } else { " -- --only ${built_as(looks)}" }
+    ": first, at the top of the repo, blood run start.page.main$only"
+}
+/// Plays every look for every kind of visitor, and answers how much was wrong.
+priv fn play_all(plan: Plan, mut p: Page, url: str) -> u64 needs { Here } fails { Stop } {
+    let bad: u64 = 0
+    for name in plan.looks {
+        for kind in plan.kinds {
+            p.open(url, name, kind)?
+            try { play(mut p)? } catch { Stop { why } => p.wrong.push(why) }
+            p.judge()?
+            say_all(p)
+            bad += p.wrong.len()
+            p.shut()?
+        }
+    }
+    bad
+}
+priv fn say_all(p: Page) needs { std.sys.Stdio } {
+    let lines: Vec<str> = ["${if p.wrong.is_empty() { "  ok " } else { "WRONG" }}  ${p.name}, ${p.kind.word()}\n"]
+    for w in p.wrong { lines.push("       $w\n") }
+    std.sys.Stdio.write_out(std.text.join(lines, "")) ?? ()
+}

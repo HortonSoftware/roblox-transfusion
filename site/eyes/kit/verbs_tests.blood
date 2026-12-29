@@ -1,0 +1,132 @@
+namespace eyes
+
+/// Something to try every verb on.
+const TRIAL: str = """
+<!doctype html><html><head><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"></head>
+<body style="margin:0"><h1 id="trial">a page</h1>
+<button class="buy" onpointerdown="touched = event.pointerType" onclick="this.textContent = 'bought'">buy</button> <input class="name">
+<p class="bag" style="touch-action:none" onpointermove="if (event.buttons) dragged = event.pointerType">bag</p>
+<p class="far" style="margin-top:3000px;width:200px;height:100px" onpointerenter="this.textContent = 'seen'">far</p>
+<script>
+let touched = "", dragged = "", calm = matchMedia("(prefers-reduced-motion: reduce)").matches; const held = []
+onkeydown = e => held.push("+" + e.code)
+onkeyup = e => held.push("-" + e.code)
+setTimeout(() => { document.title = "late" }, 1000)
+</script></body></html>
+"""
+const FAULTS: str = """
+<!doctype html><html><head><link rel="icon" href="data:,"></head>
+<body style="margin:0"><div style="width:calc(100vw + 7px)">wide</div><img src="gone.png"><script>
+console.log("fine"); console.warn("a thing", 3, { a: 1 }, null)
+setTimeout(() => { throw new Error("on purpose") })
+</script></body></html>
+"""
+
+test "every verb does what it says, for every kind of visitor, and a page with faults is told of" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let dir = std.test.TempDir.with_prefix("eyes")?
+        defer std.test.TempDir.close_quiet(move dir)
+        for (name, text) in [("index.html", TRIAL), ("faults.html", FAULTS), ("404.html", "gone")] { std.sys.write_text(dir.join(name)?, text)? }
+        with_page<(), Stop>(dir.path(), dir.path(), { mut p, url =>
+            p.open(url, "trial", .Desktop)?
+            check_acts(mut p)?
+            check_notes(mut p)?
+            p.shut()?
+            p.open(url, "trial", .Phone)?
+            check_phone(mut p)?
+            p.shut()?
+            p.open(url, "trial", .Calm)?
+            assert p.eval<bool>("calm")? && p.wrong.is_empty()
+            p.shut()?
+            p.open("${url}faults.html", "faults", .Desktop)?
+            check_faults(mut p)?
+        })?
+        assert png_size(std.sys.Fs.read(dir.join("looks/trial-desktop-far.png")?)?) == (248, 148)
+        assert png_size(std.sys.Fs.read(dir.join("looks/trial-phone.png")?)?) == (780, 1688)
+    }
+}
+priv fn check_acts(mut p: Page) needs { Here } fails { Stop } {
+    assert !p.eval<bool>("calm")? && p.eval<Vec<f64>>("[innerWidth, innerHeight]")? == [1440.0, 900.0]
+    p.click(".buy")?
+    p.says(".buy", "bought")?
+    assert p.eval<str>("touched")? == "mouse" && p.text(".buy")? == "bought" && p.text(".none")? == "(no .none)"
+    p.click(".name")?
+    p.key("b")?
+    p.down(" ")?
+    p.key("ArrowLeft")?
+    p.up(" ")?
+    assert p.eval<str>("document.querySelector('.name').value")? == "b "
+    assert p.eval<Vec<str>>("held")? == ["+KeyB", "-KeyB", "+Space", "+ArrowLeft", "-ArrowLeft", "-Space"]
+    check_drag(mut p, "mouse")?
+    p.scroll(40.0)?
+    assert p.eval<f64>("scrollY")? == 40.0
+    p.point(".far")?
+    p.says(".far", "seen")?
+    assert p.height(".far")? == 100
+    p.until("document.title === 'late'")?
+    let at: f64 = p.eval("scrollY")?
+    p.picture("far", ".far")?
+    p.equal(p.eval<f64>("Math.round(scrollY)")?, at.round(), "where the page stands after a picture")
+    assert at > 2000.0
+    p.watch()?
+    rest(400)
+    let b = p.busy()?
+    assert b.fps > 1.0 && b.longest_ms > 0.0 && b.script >= 0.0 && b.script <= 1.0 && b.all >= b.script
+    p.judge()?
+    assert p.wrong == []
+}
+priv fn check_drag(mut p: Page, what: str) needs { Here } fails { Stop } {
+    let at = p.spot(".bag", 0.2, 0.5)?
+    p.press(at)?
+    let there = Spot { x: at.x + 60.0, y: at.y }
+    p.drag(there)?
+    p.let_go(there)?
+    assert p.eval<str>("dragged")? == what
+}
+priv fn check_notes(mut p: Page) needs { Here } fails { Stop } {
+    p.equal(1u64, 2, "how many there are")
+    p.equal("a", "a", "a letter")
+    p.until("false", 100)?
+    p.until("not.there", 100)?
+    assert p.wrong == ["how many there are is 1, not 2", "never came true in 0.1 s: false", "never came true in 0.1 s: not.there"]
+    assert (try p.click(".none")) is .Err(Stop { why }) && why == "there is no .none"
+    assert (try p.picture("", ".none")) is .Err(Stop { why }) && why == "there is no .none"
+    assert (try p.run("not.there")) is .Err(Stop { why }) && why.starts_with("not.there\nReferenceError: not is not defined")
+    assert (try p.eval<u64>("'a word'")) is .Err(Stop { why }) && why == "'a word'\nis \"a word\", which the look takes for something else"
+}
+priv fn check_phone(mut p: Page) needs { Here } fails { Stop } {
+    assert p.eval<Vec<f64>>("[innerWidth, innerHeight, devicePixelRatio]")? == [390.0, 844.0, 2.0] && p.wrong.is_empty()
+    p.picture()?
+    p.click(".buy")?
+    p.says(".buy", "bought")?
+    assert p.eval<str>("touched")? == "touch"
+    check_drag(mut p, "touch")?
+}
+priv fn check_faults(mut p: Page) needs { Here } fails { Stop } {
+    p.judge()?
+    let starts = [
+        "the page is 7 px wider than the window", "the page says warning: a thing 3 Object "
+        "the page says exception: Error: on purpose\n    at http://127.0.0.1:", "the page says error: Failed to load resource: "
+    ]
+    for start in starts { assert p.wrong.any({ w => w.starts_with(start) }) }
+    assert p.wrong.len() == 4 && p.wrong.any({ w => w.ends_with("/$BASE/gone.png") })
+}
+/// Width and height as the file says them.
+priv fn png_size(file: [u8]) -> (u64, u64) { (number_at(file, 16), number_at(file, 20)) }
+priv fn number_at(file: [u8], at: u64) -> u64 {
+    let n: u64 = 0
+    for b in file[at..at + 4] { n = n * 256 + b.to_u64() }
+    n
+}
+
+@derive(std.Json)
+priv struct Wild { changes: u64 }
+test "a look reads the files of the repo, and hears which one is not there" {
+    provide { std.sys.Host } {
+        let wild: Wild = data("site/data/wild.json")?
+        assert wild.changes > 0 && file("site/data/wild.json")?.contains("\"changes\": ${wild.changes}")
+        assert (try file("site/nothing.md")) is .Err(Stop { why }) && why == "cannot read site/nothing.md"
+        assert (try data<Vec<str>>("site/data/wild.json")) is .Err(Stop { why }) && why == "site/data/wild.json does not hold what the look wants"
+    }
+    assert num(8.0) == "8" && num(0.25) == "0.25" && num(100.0) == "100"
+}

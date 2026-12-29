@@ -1,0 +1,13 @@
+//! The kaiju. This is only its beginning: a chest, a head and a tail in a few pieces, with the limbs in their right order.
+namespace shapes
+
+pub fn beast() -> Vec<Limb> {
+    [
+        Limb { name: "Hips", on: "", hinge: at(0.0, 6.0, 3.0), pieces: [ball(.Hide, at(6.0, 6.0, 7.0), at(0.0, 6.0, 3.0))] }
+        Limb { name: "Chest", on: "Hips", hinge: at(0.0, 6.4, 1.0), pieces: [ball(.Hide, at(7.6, 7.4, 8.0), at(0.0, 7.6, -1.6))] }
+        Limb { name: "Head", on: "Chest", hinge: at(0.0, 9.0, -4.6), pieces: [ball(.Scale, at(4.2, 3.6, 5.0), at(0.0, 9.4, -6.8)), between(.Crack, at(-1.2, 9.8, -9.2), at(1.2, 10.1, -8.9))] }
+        Limb { name: "Tail1", on: "Hips", hinge: at(0.0, 5.6, 6.0), pieces: [ball(.Hide, at(3.4, 3.2, 6.0), at(0.0, 4.8, 8.4))] }
+    ]
+}
+
+test "the kaiju stands well" { assert std.text.join(wrong(beast()), "\n") == "" }

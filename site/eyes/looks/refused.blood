@@ -1,0 +1,44 @@
+/// Picks every mistake, waits until all of its refusal is typed, and puts each right.
+namespace look.refused
+
+@derive(std.Json)
+priv struct Told { refusals: Vec<Refusal> }
+@derive(std.Json)
+priv struct Refusal { says: str }
+/// Which of them stand on the page, tab by tab.
+const SHOWN: [u64; 7] = [0, 3, 8, 9, 1, 4, 5]
+
+/// What the compiler answers on the page.
+const SAYS: str = "(document.querySelector('.x-refused .now .back .one-of > :not(.away)')?.textContent ?? '')"
+const REDS: str = "document.querySelectorAll('.x-refused .now .one-of > :not(.away) .bad').length"
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let told: Told = eyes.data("site/data/refusals.json")?
+    p.until("document.querySelectorAll('.x-refused .bad').length > 0")?
+    p.picture("", "#refused")?
+    let high = p.height("#refused")?
+    for i in 0..SHOWN.len() {
+        if i > 0 { pick(mut p, i)? }
+        let all = told.refusals[SHOWN[i]].says.clone()
+        p.until("document.querySelectorAll('.x-refused .now .back .rest').length === 0 && $SAYS === ${eyes.js(all)}", 6000)?
+        p.equal(p.eval<bool>("$REDS > 0")?, true, "a red line in tab $i")
+        p.equal(p.height("#refused")?, high, "the height of tab $i")
+        p.picture("$i", "#refused")?
+        p.click(".x-refused .now .cure .stamp")?
+        p.until("$SAYS === 'no message. it is right now.'", 3000)?
+        p.equal(p.eval<u64>(REDS)?, 0, "red lines after the cure in tab $i")
+        p.equal(p.height("#refused")?, high, "the height of tab $i, put right")
+        if i == 1 { p.picture("right", "#refused")? }
+    }
+}
+/// On a phone the row of tabs is wider than the window: a finger pushes it aside first.
+priv fn pick(mut p: eyes.Page, i: u64) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("document.querySelector('#refused-tab-$i').scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'instant' })")?
+    let measured = i == 1 && p.kind != .Calm
+    if measured { p.watch()? }
+    p.click("#refused-tab-$i")?
+    if measured {
+        eyes.rest(900)
+        eyes.say("a refusal is typed: ${p.busy()?.told()}")
+    }
+}

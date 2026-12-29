@@ -1,0 +1,77 @@
+/// Boosts on a good line, on a bad one, and when the server says no; reads how far her device and the server are apart.
+namespace look.boost
+
+/// A tab: when the server follows, how far the two are apart at most, and what the key says meanwhile.
+priv struct Line { name: str, server: str, far: str, key: str }
+priv fn lines() -> Vec<Line> {
+    [
+        Line { name: "good", server: "1 step later, 0.05 s", far: "4.5 studs", key: "Ready in 3" }
+        Line { name: "bad", server: "4 steps later, 0.2 s", far: "18 studs", key: "Ready in 3" }
+        Line { name: "no", server: "no. Ready in 1", far: "27.9 studs, right again after 0.35 s", key: "Ready in 2" }
+    ]
+}
+/// Her device, the server, farthest apart.
+priv fn fact(i: u64) -> str { "document.querySelectorAll('.x-boost .facts strong')[$i].textContent" }
+const HEIGHT: str = "document.querySelector('#boost').offsetHeight"
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.until("document.querySelector('.x-boost .track canvas').width > 100")?
+    eyes.rest(500)
+    p.picture("", "#boost")?
+    let high: u64 = p.eval(HEIGHT)?
+    listens(mut p)?
+    let all = lines()
+    if p.kind != .Calm { slowly(mut p, all)? }
+    for i in 0..all.len() { boosts(mut p, i, all[i], high)? }
+    if p.kind != .Calm { by_keyboard(mut p)? }
+}
+/// Keeps every word that the key says in `__key`: some of them stand there for a third of a second.
+priv fn listens(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("""
+        (() => {
+            window.__key = []
+            const see = () => { const t = document.querySelector(".x-boost .go").textContent; if (__key.at(-1) !== t) __key.push(t) }
+            new MutationObserver(see).observe(document.querySelector(".x-boost"), { subtree: true, childList: true, characterData: true })
+            see()
+        })()
+        """)?
+}
+/// Slow, so that pictures can be taken in between.
+priv fn slowly(mut p: eyes.Page, all: [Line]) needs { eyes.Here } fails { eyes.Stop } {
+    p.click(".x-boost .act")?
+    for i in 0..all.len() {
+        if i > 0 { p.click("#boost-tab-$i")? }
+        eyes.rest(300)
+        p.click(".x-boost .go")?
+        for n in 1u64..6 { p.picture("${all[i].name}-$n", "#boost .track", 0.0)? }
+        eyes.rest(3500)
+    }
+    p.click(".x-boost .act")?
+    p.click("#boost-tab-0")?
+}
+priv fn boosts(mut p: eyes.Page, i: u64, line: Line, high: u64) needs { eyes.Here } fails { eyes.Stop } {
+    if i > 0 { p.click("#boost-tab-$i")? }
+    p.says(".x-boost .go", "BOOST")?
+    eyes.rest(100)
+    p.run("window.__key = []")?
+    // The first and the last by the key, the second by the picture itself.
+    if i == 1 { p.click(".x-boost .track .floor", 0.3, 0.5)? } else { p.click(".x-boost .go")? }
+    p.until("${fact(2)} === '${line.far}'")?
+    p.until("${fact(1)} === '${line.server}'")?
+    if p.kind != .Calm { p.until("__key.includes('${line.key}')")? }
+    p.equal<Vec<str>>([p.eval(fact(0))?, p.eval(fact(2))?], ["at once", line.far.clone()], "${line.name}: her device, and farthest apart")
+    p.equal(p.eval<u64>(HEIGHT)?, high, "${line.name}: the height")
+    p.picture(line.name, "#boost")?
+}
+priv fn by_keyboard(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.says(".x-boost .go", "BOOST")?
+    p.run("document.querySelector('#boost-tab-2').focus()")?
+    p.key("ArrowRight")?
+    p.equal(p.eval<str>("document.querySelector('#boost-tab-0').getAttribute('aria-selected')")?, "true", "the first tab after the arrow")
+    p.run("document.querySelector('.x-boost .go').focus()")?
+    p.key("Enter")?
+    p.says(".x-boost .go", "Ready in 3")?
+    p.watch()?
+    eyes.rest(2000)
+    eyes.say(p.busy()?.told())
+}

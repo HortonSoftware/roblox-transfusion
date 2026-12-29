@@ -1,0 +1,168 @@
+/// Plays the three stories through, then presses at random. On every frame it looks whether somebody has lost or won a credit, or whether
+/// something was written twice.
+namespace look.saves
+
+/// What the three cards say: what the visitor reads, what the game knows of them, and what the store holds.
+const READS: str = "document.querySelector('.x-saves .three > :nth-child(1) strong').textContent"
+const GAME: str = "document.querySelector('.x-saves .three > :nth-child(2) strong').textContent"
+const STORE: str = "document.querySelector('.x-saves .three > :nth-child(3) strong').textContent"
+const COUNT: str = "document.querySelector('.x-saves .count').textContent"
+/// The last word on the line between the game and the store.
+const SAID: str = "document.querySelector('.x-saves .when').dataset.t"
+const RICH: str = "'200 credits'"
+const BOUGHT: str = "'50 credits, Power fists'"
+
+const BUY: str = ".x-saves .three > :nth-child(1) .hands > :nth-child(1)"
+const DOOR: str = ".x-saves .three > :nth-child(1) .hands > :nth-child(2)"
+const DIES: str = ".x-saves .three > :nth-child(2) .act"
+/// What the store does when it is asked: 0 it answers, 1 it says nothing, 2 it writes and says that it failed.
+priv fn way(i: u64) -> str { ".x-saves .ways button:nth-child(${i + 1})" }
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.until("document.querySelector('.x-saves .line canvas').width > 100")?
+    p.run(GUARD)?
+    is_silent(mut p)?
+    lies(mut p)?
+    dies(mut p)?
+    if p.kind != .Calm {
+        p.watch()?
+        eyes.rest(4000)
+        eyes.say(p.busy()?.told())
+    }
+    at_random(mut p)?
+    until(mut p, "__bad.length === 0", 100)?
+    is_hit(mut p)?
+    if p.kind == .Desktop { in_between(mut p)? }
+    for line in p.eval<Vec<str>>("__bad")? { eyes.say(line) }
+}
+
+/// Notes in `__bad`, on every frame, what must never be: another sum than 200 credits, something written twice, a page that jumps.
+const GUARD: str = """
+(() => {
+    const it = () => document.querySelector(".x-saves"), all = sel => [...it().querySelectorAll(sel)], over = e => e.getBoundingClientRect().top
+    const bad = window.__bad = [], say = t => { if (!bad.includes(t)) bad.push(t) }
+    const worth = t => { const m = t.match(/^(\\d+) credits(, Power fists)?$/); return m ? +m[1] + (m[2] ? 150 : 0) : -1 }
+    const top = () => over(all(".code")[0]) - over(it()), high = top(), wide = innerWidth
+    const heights = () => all(".code, .three, .line").map(e => e.className + " " + Math.round(e.getBoundingClientRect().height)).join(", ")
+    const look = () => {
+        const [, here, holds] = all(".three strong").map(e => e.textContent), asked = all(".count")[0].textContent, by = top() - high
+        if (worth(holds) !== 200) say("in the store: " + holds)
+        if (here !== "nothing" && here !== "no server" && worth(here) !== 200) say("in the game: " + here)
+        if (/written (twice|\\d)/.test(asked)) say(asked)
+        if (innerWidth === wide && document.documentElement.clientWidth > 300 && Math.abs(by) > 1) {
+            say("the code moved by " + Math.round(by) + " from " + Math.round(high) + ": " + heights())
+        }
+        requestAnimationFrame(look)
+    }
+    look()
+})()
+"""
+
+/// Waits as `p.until` does, and when it was in vain tells what stands there instead.
+priv fn until(mut p: eyes.Page, code: str, ms: u64 = 8000) needs { eyes.Here } fails { eyes.Stop } {
+    let before = p.wrong.len()
+    p.until(code, ms)?
+    if p.wrong.len() == before { return }
+    let there: str = p.eval("""
+        [...document.querySelectorAll(".x-saves .three p, .x-saves .three button")]
+            .map(e => (e.disabled ? "off: " : "") + e.textContent + (e.dataset.t ? " / " + e.dataset.t : "")).join(" | ")
+        """)?
+    eyes.say("instead: $there")
+}
+/// Waits for a word that nobody who wants no motion gets to see, and a little longer, for a picture of it.
+priv fn sees(mut p: eyes.Page, code: str, rest: u64, what: str, ms: u64 = 8000) needs { eyes.Here } fails { eyes.Stop } {
+    if p.kind == .Calm { return }
+    until(mut p, code, ms)?
+    eyes.rest(rest)
+    p.picture(what, "#saves")?
+}
+priv fn buys(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    until(mut p, "!document.querySelector('$BUY').disabled")?
+    p.click(BUY)?
+}
+
+/// It does not answer: one waits outside and reads why. Then it does.
+priv fn is_silent(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    until(mut p, "$READS.includes('does not answer') && $GAME === 'nothing'")?
+    if p.kind != .Calm {
+        until(mut p, "$SAID === 'again: the save'")?
+        eyes.rest(420)
+    }
+    p.picture("", "#saves")?
+    p.click(way(0))?
+    sees(mut p, "$SAID === 'here it is'", 300, "comes")?
+    until(mut p, "$GAME === $RICH")?
+}
+
+/// It writes and says that it failed: asked again and again, written once.
+priv fn lies(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.click("#saves-tab-1")?
+    until(mut p, "$GAME === $RICH")?
+    buys(mut p)?
+    until(mut p, "$GAME === $BOUGHT && $STORE === $RICH")?
+    p.picture("bought", "#saves")?
+    p.click(DOOR)?
+    sees(mut p, "/write this$/.test($SAID)", 420, "leaves")?
+    until(mut p, "$STORE === $BOUGHT && /asked (twice|\\d+ times), written once/.test($COUNT)", 15000)?
+    if p.kind != .Calm { until(mut p, "$SAID === 'that failed'")? }
+    p.picture("lies", "#saves")?
+    p.click(way(0))?
+    if p.kind != .Calm { until(mut p, "$SAID === 'written'")? }
+    p.click(DOOR)?
+    until(mut p, "$GAME === $BOUGHT", 15000)?
+    // Away and back at once: the first visit is still being saved.
+    p.click(DOOR)?
+    p.click(DOOR)?
+    until(mut p, "$GAME === $BOUGHT", 20000)?
+}
+
+/// The server dies before it wrote: what was bought is undone, all of it. Then after it wrote.
+priv fn dies(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("document.querySelector('#saves-tab-1').focus()")?
+    p.key("ArrowRight")?
+    until(mut p, "document.querySelector('#saves-tab-2').getAttribute('aria-selected') === 'true' && $GAME === $RICH")?
+    // Right after a write, so that the next one does not come in between.
+    until(mut p, "/in 2\\d s/.test(document.querySelector('.x-saves .soon').dataset.t) && !document.querySelector('$BUY').disabled")?
+    p.click(BUY)?
+    until(mut p, "$GAME === $BOUGHT && $STORE === $RICH")?
+    p.click(DIES)?
+    sees(mut p, "$GAME === 'no server'", 500, "dead")?
+    sees(mut p, "$SAID === 'another visit has it'", 200, "held", 20000)?
+    until(mut p, "$GAME === $RICH", 40000)?
+    buys(mut p)?
+    if p.kind == .Calm { p.click(".x-saves .three > :nth-child(1) .hands > :nth-child(3)")? }
+    until(mut p, "$STORE === $BOUGHT", 20000)?
+    p.click(DIES)?
+    until(mut p, "$GAME === $BOUGHT", 40000)?
+}
+
+/// At random, with a seed, and then in order again.
+priv fn at_random(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let buttons: Vec<str> = [BUY, DOOR, DIES, way(0), way(1), way(2), BUY, DOOR]
+    let seed: u64 = 7
+    for _ in 0u64..60 {
+        seed = seed * 48271 % 2147483647
+        p.run("document.querySelector('${buttons[seed % 8]}').click()")?
+        seed = seed * 48271 % 2147483647
+        eyes.rest(40 + seed % 500)
+    }
+    p.click(way(0))?
+    let outside: bool = p.eval("document.querySelector('$DOOR').textContent === 'come back'")?
+    if outside { p.click(DOOR)? }
+    until(mut p, "/credits/.test($GAME) && $GAME === $STORE", 60000)?
+}
+
+/// The cabinet itself: hit three times it is what it was.
+priv fn is_hit(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("document.querySelector('.x-saves').scrollIntoView()")?
+    for i in [2u64, 1, 0] {
+        p.click(".x-saves .bang")?
+        until(mut p, "document.querySelector('${way(i)}').ariaPressed === 'true'")?
+    }
+}
+/// The exhibit in a window that is neither a desktop's nor a phone's.
+priv fn in_between(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let _ = p.send("Emulation.setDeviceMetricsOverride", "{\"width\":860,\"height\":1100,\"deviceScaleFactor\":1,\"mobile\":false}")?
+    eyes.rest(500)
+    p.picture("between", "#saves")?
+}

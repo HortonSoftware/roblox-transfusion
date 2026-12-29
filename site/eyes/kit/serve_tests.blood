@@ -1,0 +1,24 @@
+namespace eyes
+
+test "a path gives its file, a folder its index, and what is not there the page for that" {
+    provide { std.sys.MemFs } {
+        let _ = std.sys.Fs.make_dir_all("site/roblox")?
+        for (path, text) in [("index.html", "<h1>here</h1>"), ("404.html", "<h1>no</h1>"), ("roblox/mech.webp", "a picture")] {
+            std.sys.write_text("site/$path", text)?
+        }
+        let s = shelf_of("site")?
+        let top = s.answer("/$BASE/")
+        assert top.status == 200 && top.content_type == "text/html; charset=utf-8" && top.header("Content-Encoding") == .Some("gzip")
+        assert unzipped(top)? == "<h1>here</h1>" && unzipped(s.answer("/$BASE/index.html"))? == "<h1>here</h1>"
+        let picture = s.answer("/$BASE/roblox/mech.webp")
+        assert picture.status == 200 && picture.content_type == "image/webp" && picture.header("Content-Encoding") == .None
+        assert s.answer("/$BASE").status == 301 && s.answer("/$BASE").header("Location") == .Some("/$BASE/")
+        let gone = s.answer("/$BASE/roblox/")
+        assert gone.status == 404 && unzipped(gone)? == "<h1>no</h1>"
+        assert s.answer("/else").status == 404 && s.answer("/else").body is .Text("not this site")
+    }
+}
+priv fn unzipped(r: http.Response) -> str fails { std.compress.gzip.Error, std.Malformed } {
+    let .Bytes(body) = r.body else { return "" }
+    std.text.from_utf8(std.compress.gzip.decompress(body, 1_000_000)?)?
+}

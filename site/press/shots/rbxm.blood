@@ -1,0 +1,234 @@
+//! Reads the blocks out of a Roblox model file (.rbxm): where each stands, how large it is, what shape and colour it has.
+namespace rbxm
+
+/// A block as Roblox has it, in studs. `turn` is nine numbers, row by row.
+pub struct Part {
+    /// Its name behind the names of all that it stands in: `MechSpot.Mech.Toe`.
+    pub path: str
+    pub shape: press.Shape
+    pub size: [f64; 3]
+    pub at: [f64; 3]
+    pub turn: [f64; 9]
+    /// Red, green and blue, to 255.
+    pub color: [u8; 3]
+    pub neon: bool
+    /// How much lighter it is printed than its paint is. No file says that.
+    pub lit: f64 = 1.0
+}
+/// What it is called itself.
+pub fn Part.name(p: Part) -> str {
+    let names = p.path.split(".")
+    names[names.len() - 1].clone()
+}
+
+/// What a file says of one thing in it, as far as it matters here. What is no part has no size.
+priv struct Thing {
+    class: str
+    above: i32 = -1
+    name: str = ""
+    size: [f64; 3] = [0.0; 3]
+    at: [f64; 3] = [0.0; 3]
+    turn: [f64; 9] = [0.0; 9]
+    color: [u8; 3] = [160; 3]
+    shape: u32 = 1
+    material: u32 = 0
+    clear: f64 = 0.0
+}
+
+/// Roblox's number for the material Neon, which glows.
+const NEON: u32 = 288
+
+/// The parts in a file that one can see, in the order in which they stand there.
+pub fn read(file: [u8]) -> Vec<Part> {
+    let things: Vec<Thing> = []
+    let known: Map<i32, u64> = Map.new()             // by the number that a thing has in the file: where it is in `things`
+    let classes: Map<u32, (u64, u64)> = Map.new()    // by the number of a class: where its things begin, and how many they are
+    let at: u64 = 32
+    loop {
+        let what = std.text.from_utf8_lossy(file[at..at + 4])
+        let packed = std.bytes.load_u32_le(file, at + 4).to_u64()
+        let full = std.bytes.load_u32_le(file, at + 8).to_u64()
+        at += 16
+        if what.starts_with("END") { break }
+        let size = if packed == 0 { full } else { packed }
+        let r = Reader { bytes: opened(file[at..at + size], packed > 0, full) }
+        at += size
+        match what {
+            "INST" => {
+                let class = r.number()
+                let name = r.text()
+                r.at += 1
+                let n = r.number().to_u64()
+                classes.insert(class, (things.len(), n))
+                for x in r.things(n) {
+                    known.insert(x, things.len())
+                    things.push(Thing { class: name.clone() })
+                }
+            }
+            "PROP" => {
+                let (from, n) = classes.lookup(r.number()) ?? (0, 0)
+                tell(mut things, from, n, mut r)
+            }
+            "PRNT" => {
+                r.at += 1
+                let n = r.number().to_u64()
+                let (below, above) = (r.things(n), r.things(n))
+                for i in 0..n { if known.lookup(below[i]) is .Some(x) { things[x].above = above[i] } }
+            }
+            _ => {}
+        }
+    }
+    parts_of(things, known)
+}
+
+/// One property of all things of a class, one value after the other.
+priv fn tell(mut things: [Thing], from: u64, n: u64, mut r: Reader) {
+    let key = r.text()
+    match (key, r.byte()) {
+        ("Name", 1) => for i in 0..n { things[from + i].name = r.text() }
+        ("Transparency", 4) => {
+            let all = r.floats(n)
+            for i in 0..n { things[from + i].clear = all[i] }
+        }
+        ("size", 14) => {
+            let all = r.places(n)
+            for i in 0..n { things[from + i].size = all[i] }
+        }
+        ("CFrame", 16) => {
+            for i in 0..n { things[from + i].turn = r.turn() }
+            let all = r.places(n)
+            for i in 0..n { things[from + i].at = all[i] }
+        }
+        ("shape", 18) => {
+            let all = r.numbers(n)
+            for i in 0..n { things[from + i].shape = all[i] }
+        }
+        ("Material", 18) => {
+            let all = r.numbers(n)
+            for i in 0..n { things[from + i].material = all[i] }
+        }
+        ("Color3uint8", 26) => {
+            for k in 0u64..3 { for i in 0..n { things[from + i].color[k] = r.byte() } }
+        }
+        _ => {}
+    }
+}
+
+priv fn parts_of(things: [Thing], known: Map<i32, u64>) -> Vec<Part> {
+    // A part with a mesh of its own is an egg: Roblox has no other balls that are longer one way.
+    let eggs = [known.lookup(t.above) ?? 0 for t in things if t.class == "SpecialMesh"]
+    let all: Vec<Part> = []
+    for i in 0..things.len() {
+        let t = things[i]
+        if t.size[0] == 0.0 || t.clear >= 1.0 { continue }
+        let path = t.name.clone()
+        let above = t.above
+        while known.lookup(above) is .Some(x) {
+            path = "${things[x].name}.$path"
+            above = things[x].above
+        }
+        let shape: press.Shape =
+            if eggs.contains(i) || t.shape == 0 { .Ball } else if t.class == "WedgePart" { .Wedge } else if t.shape == 2 { .Rod } else { .Box }
+        all.push(Part { path, shape, size: t.size, at: t.at, turn: t.turn, color: t.color, neon: t.material == NEON })
+    }
+    all
+}
+
+/// What is in a chunk, read from its front.
+priv struct Reader { bytes: Vec<u8>, at: u64 = 0 }
+
+priv fn Reader.byte(mut r: Reader) -> u8 {
+    r.at += 1
+    r.bytes[r.at - 1]
+}
+priv fn Reader.number(mut r: Reader) -> u32 {
+    r.at += 4
+    std.bytes.load_u32_le(r.bytes, r.at - 4)
+}
+priv fn Reader.text(mut r: Reader) -> str {
+    let n = r.number().to_u64()
+    r.at += n
+    std.text.from_utf8_lossy(r.bytes[r.at - n..r.at])
+}
+/// So many numbers. They lie apart: the first byte of each, then the second of each, and so on.
+priv fn Reader.numbers(mut r: Reader, n: u64) -> Vec<u32> {
+    let all: Vec<u32> = []
+    for i in 0..n {
+        let x: u32 = 0
+        for k in 0u64..4 { x = (x << 8) | r.bytes[r.at + k * n + i].to_u32() }
+        all.push(x)
+    }
+    r.at += 4 * n
+    all
+}
+/// So many things: each number says how much it is more than the one before it.
+priv fn Reader.things(mut r: Reader, n: u64) -> Vec<i32> {
+    let all: Vec<i32> = []
+    let x: i32 = 0
+    for more in r.numbers(n) {
+        x += (more >> 1).to_i32() ^ (0 - (more & 1).to_i32())
+        all.push(x)
+    }
+    all
+}
+/// So many numbers with a point. Their sign is the last bit and not the first.
+priv fn Reader.floats(mut r: Reader, n: u64) -> Vec<f64> { [std.f32.from_bits((x >> 1) | (x << 31)).to_f64() for x in r.numbers(n)] }
+priv fn Reader.places(mut r: Reader, n: u64) -> Vec<[f64; 3]> {
+    let (x, y, z) = (r.floats(n), r.floats(n), r.floats(n))
+    [[x[i], y[i], z[i]] for i in 0..n]
+}
+/// How a part is turned: nine numbers, or one for the 24 ways in which it stands straight.
+priv fn Reader.turn(mut r: Reader) -> [f64; 9] {
+    let which = r.byte()
+    if which > 0 { return straight(which.to_u64() - 1) }
+    let all: [f64; 9] = [0.0; 9]
+    for i in 0u64..9 { all[i] = std.f32.from_bits(r.number()).to_f64() }
+    all
+}
+/// Where the part's right and its top look: 6 times the first of the six ways, and the second.
+priv fn straight(which: u64) -> [f64; 9] {
+    let (x, y) = (way(which / 6), way(which % 6))
+    let z = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]
+    [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]]
+}
+priv fn way(i: u64) -> [f64; 3] {
+    let v: [f64; 3] = [0.0; 3]
+    v[i % 3] = if i < 3 { 1.0 } else { -1.0 }
+    v
+}
+
+/// The bytes of a chunk as they were before Roblox packed them.
+priv fn opened(raw: [u8], packed: bool, size: u64) -> Vec<u8> {
+    if !packed { return std.slice.to_vec(raw) }
+    if std.bytes.load_u32_le(raw, 0).to_u64() == std.compress.zstd.FRAME_MAGIC { return std.compress.zstd.decompress(raw, size) ?? [] }
+    unpacked(raw, size)
+}
+/// LZ4: a few new bytes, then some that stood there before, and so on. How many of each says a byte in front of them.
+priv fn unpacked(raw: [u8], size: u64) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(size)
+    let i: u64 = 0
+    while i < raw.len() {
+        let both = raw[i]
+        i += 1
+        for _ in 0..how_many(raw, mut i, both >> 4) {
+            out.push(raw[i])
+            i += 1
+        }
+        if i >= raw.len() { break }
+        let back = std.bytes.load_u16_le(raw, i).to_u64()
+        i += 2
+        for _ in 0..how_many(raw, mut i, both & 15) + 4 { out.push(out[out.len() - back]) }
+    }
+    out
+}
+/// 15 means that the next byte counts too, and as long as that is 255 also the one after it.
+priv fn how_many(raw: [u8], mut i: u64, first: u8) -> u64 {
+    let n = first.to_u64()
+    let more = first == 15
+    while more {
+        n += raw[i].to_u64()
+        more = raw[i] == 255
+        i += 1
+    }
+    n
+}

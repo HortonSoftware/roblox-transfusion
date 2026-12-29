@@ -1,0 +1,234 @@
+/// What a visitor does, and what they see.
+namespace eyes
+
+/// Text as JavaScript writes it, with its quotes: `document.querySelector(${js("#shop .buy")})`.
+pub fn js(text: str) -> str { std.json.encode(text) }
+/// A number as one writes it: `8`, where Blood says `8.0`.
+pub fn num(x: f64) -> str {
+    let said = "$x"
+    if said.ends_with(".0") { said.replace(".0", "") } else { said }
+}
+
+/// Runs JavaScript in the page and gives back its value as what the look wants: `let n: u64 = p.eval("document.images.length")?`.
+/// A promise is waited for. For several values at once derive `std.Json` on a struct with the same names.
+pub fn Page.eval<T: std.Json>(mut p: Page, code: str) -> T needs { Here } fails { Stop } {
+    let value = p.value(code)?
+    try { std.json.decode<T>(value)? } catch { std.json.Bad { .. } => stop("${start_of(code)}\nis $value, which the look takes for something else")? }
+}
+/// The same, for what it does and not for what it says.
+pub fn Page.run(mut p: Page, code: str) needs { Here } fails { Stop } { let _ = p.value(code)? }
+
+priv fn Page.value(mut p: Page, code: str) -> str needs { Here } fails { Stop } {
+    let r = p.send("Runtime.evaluate", "{\"expression\":${js(code)},\"awaitPromise\":true,\"returnByValue\":true}")?
+    if r.get_view("exceptionDetails") is .Some(e) {
+        stop<()>("${start_of(code)}\n${dig(e, "exception.description").as_str() ?? words(e, "text")}")?
+    }
+    dig(r, "result.value").encode()
+}
+priv fn start_of(code: str) -> str { code[..code.floor_char_boundary(200)] }
+
+/// Waits until an expression is true, 8 seconds at most, and notes it when it does not become so.
+pub fn Page.until(mut p: Page, code: str, ms: u64 = 8000) needs { Here } fails { Stop } {
+    let end = std.sys.Clock.now() + ms * 1_000_000
+    while std.sys.Clock.now() < end {
+        if p.eval<bool>("!!($code)") ?? false { return }
+        rest(40)
+    }
+    p.wrong.push("never came true in ${num(ms.to_f64() / 1000.0)} s: $code")
+}
+pub fn rest(ms: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
+
+/// The text of the first element that `sel` names, as one sees it.
+pub fn Page.text(mut p: Page, sel: str) -> str needs { Here } fails { Stop } {
+    p.eval("document.querySelector(${js(sel)})?.innerText ?? ${js("(no $sel)")}")?
+}
+/// Waits until the text of `sel` holds `part`, and notes it when it does not.
+pub fn Page.says(mut p: Page, sel: str, part: str) needs { Here } fails { Stop } {
+    p.until("(document.querySelector(${js(sel)})?.innerText ?? \"\").includes(${js(part)})")?
+}
+/// How high something stands, in whole pixels: an exhibit neither grows nor shrinks while one plays with it.
+pub fn Page.height(mut p: Page, sel: str) -> u64 needs { Here } fails { Stop } {
+    p.eval("Math.round(document.querySelector(${js(sel)}).getBoundingClientRect().height)")?
+}
+/// Notes when something is not what it should be: `p.equal(n, 6, "how many pictures there are")`.
+pub fn Page.equal<T: std.Eq + std.Json>(mut p: Page, found: T, should: T, what: str) {
+    if found != should { p.wrong.push("$what is ${std.json.encode(found)}, not ${std.json.encode(should)}") }
+}
+/// A line below the name of the look, for what one wants to know and nobody judges.
+pub fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("       $line\n") ?? () }
+
+/// A place in the window.
+@derive(Copy)
+pub struct Spot { pub x: f64, pub y: f64 }
+/// Where something is, after it was scrolled into the window; `x` and `y` say where in it, from 0 to 1.
+pub fn Page.spot(mut p: Page, sel: str, x: f64 = 0.5, y: f64 = 0.5) -> Spot needs { Here } fails { Stop } {
+    let at: Vec<f64> = p.eval("""
+        (() => {
+            const e = document.querySelector(${js(sel)})
+            if (!e) return []
+            let r = e.getBoundingClientRect()
+            if (r.top < 0 || r.bottom > innerHeight) { e.scrollIntoView({ block: "center", behavior: "instant" }); r = e.getBoundingClientRect() }
+            return [r.left + r.width * $x, r.top + r.height * $y]
+        })()
+        """)?
+    if at.len() < 2 { stop<()>("there is no $sel")? }
+    Spot { x: at[0], y: at[1] }
+}
+/// The mouse goes there and does nothing.
+pub fn Page.point(mut p: Page, sel: str, x: f64 = 0.5, y: f64 = 0.5) needs { Here } fails { Stop } {
+    let at = p.spot(sel, x, y)?
+    p.mouse("mouseMoved", at)?
+}
+/// A click, or on a phone a tap.
+pub fn Page.click(mut p: Page, sel: str, x: f64 = 0.5, y: f64 = 0.5) needs { Here } fails { Stop } {
+    let at = p.spot(sel, x, y)?
+    if p.kind != .Phone { p.mouse("mouseMoved", at)? }
+    p.press(at)?
+    if p.kind == .Phone { rest(30) }
+    p.let_go(at)?
+}
+/// The mouse button goes down, or a finger; `let_go` ends it.
+pub fn Page.press(mut p: Page, at: Spot) needs { Here } fails { Stop } {
+    if p.kind == .Phone {
+        let _ = p.send("Input.dispatchTouchEvent", "{\"type\":\"touchStart\",\"touchPoints\":[{\"x\":${at.x},\"y\":${at.y}}]}")?
+    } else { p.mouse("mousePressed", at)? }
+}
+/// The mouse or the finger goes on to `at` while it is held down: `p.press(a)?`, `p.drag(b)?`, `p.let_go(b)?`.
+pub fn Page.drag(mut p: Page, at: Spot) needs { Here } fails { Stop } {
+    if p.kind == .Phone {
+        let _ = p.send("Input.dispatchTouchEvent", "{\"type\":\"touchMove\",\"touchPoints\":[{\"x\":${at.x},\"y\":${at.y}}]}")?
+    } else {
+        let _ = p.send("Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":${at.x},\"y\":${at.y},\"button\":\"left\",\"buttons\":1}")?
+    }
+}
+pub fn Page.let_go(mut p: Page, at: Spot) needs { Here } fails { Stop } {
+    if p.kind == .Phone {
+        let _ = p.send("Input.dispatchTouchEvent", "{\"type\":\"touchEnd\",\"touchPoints\":[]}")?
+    } else { p.mouse("mouseReleased", at)? }
+}
+priv fn Page.mouse(mut p: Page, what: str, at: Spot) needs { Here } fails { Stop } {
+    let button = if what == "mouseMoved" { "\"button\":\"none\",\"clickCount\":0" } else { "\"button\":\"left\",\"clickCount\":1" }
+    let _ = p.send("Input.dispatchMouseEvent", "{\"type\":\"$what\",\"x\":${at.x},\"y\":${at.y},$button}")?
+}
+
+/// Presses a key and lets it go: a letter, `" "`, or a name like `Enter`, `Tab`, `Escape`, `ArrowLeft`.
+pub fn Page.key(mut p: Page, key: str) needs { Here } fails { Stop } {
+    p.down(key)?
+    p.up(key)?
+}
+/// Holds a key down until `up`.
+pub fn Page.down(mut p: Page, key: str) needs { Here } fails { Stop } {
+    let types = if key == "Enter" { "\r" } else if key.len() == 1 { key } else { "" }
+    let how = if types == "" { "\"type\":\"rawKeyDown\"" } else { "\"type\":\"keyDown\",\"text\":${js(types)}" }
+    let _ = p.send("Input.dispatchKeyEvent", "{$how,${key_words(key)}}")?
+}
+pub fn Page.up(mut p: Page, key: str) needs { Here } fails { Stop } {
+    let _ = p.send("Input.dispatchKeyEvent", "{\"type\":\"keyUp\",${key_words(key)}}")?
+}
+/// The key as the page hears of it: its name, its place on the keyboard, and its number in Windows.
+priv fn key_words(key: str) -> str {
+    let upper = std.text.ascii_upper_str(key)
+    let letter = key.len() == 1 && upper.byte(0) >= 'A' && upper.byte(0) <= 'Z'
+    let code = if key == " " { "Space" } else if letter { "Key$upper" } else { key }
+    let number: u8 = match key {
+        "ArrowLeft" => 37
+        "ArrowUp" => 38
+        "ArrowRight" => 39
+        "ArrowDown" => 40
+        "Enter" => 13
+        "Tab" => 9
+        "Escape" => 27
+        "Home" => 36
+        "End" => 35
+        _ => upper.byte(0)
+    }
+    "\"key\":${js(key)},\"code\":${js(code)},\"windowsVirtualKeyCode\":$number"
+}
+/// Shows the page from `y` pixels below its top.
+pub fn Page.scroll(mut p: Page, y: f64) needs { Here } fails { Stop } { p.run("scrollTo({ top: $y, behavior: \"instant\" })")? }
+
+/// A picture into site/.cache/looks: of the window, or of one element whatever its size, with some room around it.
+pub fn Page.picture(mut p: Page, what: str = "", sel: str = "", room: f64 = 24.0) needs { Here } fails { Stop } {
+    // For a picture larger than the window Chrome makes the window larger, and a long page then stands somewhere else.
+    let at: f64 = p.eval("scrollY")?
+    let clip = if sel == "" { "" } else { ",\"captureBeyondViewport\":true,\"clip\":${p.clip(sel, room)?}" }
+    let shot = p.send("Page.captureScreenshot", "{\"format\":\"png\"$clip}")?
+    if sel != "" { p.scroll(at)? }
+    let file = "${p.pictures}/${p.name}-${p.kind.word()}${if what == "" { "" } else { "-$what" }}.png"
+    try {
+        std.sys.Fs.make_dir_all(p.pictures)?
+        std.sys.Fs.write(file, std.enc.base64_decode_vec(std.bytes.of_str(words(shot, "data")), .Standard)?)?
+    } catch { _ => stop<()>("cannot write $file")? }
+    say(file)
+}
+priv fn Page.clip(mut p: Page, sel: str, room: f64) -> str needs { Here } fails { Stop } {
+    let clip: std.json.Value = p.eval("""
+        (() => {
+            const e = document.querySelector(${js(sel)})
+            if (!e) return null
+            const r = e.getBoundingClientRect(), x = r.left + scrollX, y = r.top + scrollY
+            const width = r.width + 2 * $room, height = Math.min(6000, r.height + 2 * $room)
+            return { x: Math.max(0, x - $room), y: Math.max(0, y - $room), width, height, scale: 1 }
+        })()
+        """)?
+    if clip.is_null() { stop<()>("there is no $sel")? }
+    clip.encode()
+}
+
+/// How a stretch of time went: pictures a second, the longest one in milliseconds, and the share of the time that the page computed.
+@derive(Copy)
+pub struct Busy { pub fps: f64, pub longest_ms: f64, pub script: f64, pub all: f64 }
+/// Milliseconds of script for one picture.
+pub fn Busy.script_ms(b: Busy) -> f64 { b.script / b.fps * 1000.0 }
+/// `8.4 ms of script a picture, 38 pictures a second, the longest 300 ms`.
+pub fn Busy.told(b: Busy) -> str {
+    let few = std.text.fmt_f64_fixed(b.script_ms(), 1)
+    "$few ms of script a picture, ${std.text.fmt_f64_fixed(b.fps, 0)} pictures a second, the longest ${std.text.fmt_f64_fixed(b.longest_ms, 0)} ms"
+}
+/// Counts pictures and script from here on, until `busy` asks for them.
+pub fn Page.watch(mut p: Page) needs { Here } fails { Stop } {
+    let _ = p.send("Performance.enable")?
+    p.run("""
+        (() => {
+            const g = window.__f = { t: 0, n: 0, long: 0, go: true }
+            const f = t => { if (g.t) { g.n++; g.long = Math.max(g.long, t - g.t) } g.t = t; if (g.go) requestAnimationFrame(f) }
+            requestAnimationFrame(f)
+        })()
+        """)?
+    p.since = p.spent()?
+}
+/// How it went since `watch`.
+pub fn Page.busy(mut p: Page) -> Busy needs { Here } fails { Stop } {
+    let now = p.spent()?
+    let f: Vec<f64> = p.eval("(__f.go = false, [__f.n, __f.long])")?
+    let took = now.at - p.since.at
+    Busy { fps: f[0] / took, longest_ms: f[1], script: (now.script - p.since.script) / took, all: (now.all - p.since.all) / took }
+}
+/// Seconds: which it is, and how many of them the page has spent on script and on everything.
+@derive(Copy)
+priv struct Spent { at: f64 = 0.0, script: f64 = 0.0, all: f64 = 0.0 }
+priv fn Page.spent(mut p: Page) -> Spent needs { Here } fails { Stop } {
+    let list = dig(p.send("Performance.getMetrics")?, "metrics")
+    let s = Spent {}
+    for i in 0..list.len() {
+        let m = list.at(i) ?? .Null
+        let value = dig(m, "value").as_f64() ?? 0.0
+        match words(m, "name") {
+            "Timestamp" => s.at = value
+            "ScriptDuration" => s.script = value
+            "TaskDuration" => s.all = value
+            _ => {}
+        }
+    }
+    s
+}
+
+/// A file of the repo as text, by its path from the top: `eyes.file("games/gym/shop.blood")?`.
+pub fn file(path: str) -> str needs { std.sys.Fs } fails { Stop } {
+    try { std.sys.Fs.read_text("../../$path")? } catch { _ => stop("cannot read $path")? }
+}
+/// A JSON file of the repo as a struct that derives `std.Json`: `let told: Story = eyes.data("site/data/story.json")?`.
+pub fn data<T: std.Json>(path: str) -> T needs { std.sys.Fs } fails { Stop } {
+    let text = file(path)?
+    try { std.json.decode<T>(text)? } catch { std.json.Bad { .. } => stop("$path does not hold what the look wants")? }
+}
