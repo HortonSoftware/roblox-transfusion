@@ -199,17 +199,10 @@ priv fn DripState.lay(mut s: DripState) -> bool {
     if s.inlet.x != 0.0 || s.inlet.y != 0.0 {
         let (x, y) = (s.inlet.x + s.inlet.w / 2.0 - ox, s.inlet.y + s.inlet.h / 2.0 - oy)
         tail = DripTrack.from(gap, end)
-        let deep = std.f32.max(end, y)
-        if x - gap > 420.0 {
-            // It sags, and comes to the arm from below.
-            let low = deep + 74.0
-            if low - 160.0 > end { tail.straight(gap, low - 160.0) }
-            tail.bend(gap, low - 10.0, gap + 110.0, low + 36.0, gap + 230.0, low - 8.0)
-            tail.bend(gap + 330.0, low - 46.0, x - 130.0, y - 6.0, x, y)
-        } else {
-            if deep - 20.0 > end { tail.straight(gap, deep - 20.0) }
-            tail.bend(gap, deep + 60.0, x - 70.0, y, x, y)
-        }
+        // It hangs straight down, and comes to the cap of the mech's column from above.
+        let turn = std.f32.max(end, y - 220.0)
+        tail.straight(gap, turn)
+        tail.bend(gap, turn + (y - turn) * 0.6, x, turn + (y - turn) * 0.3, x, y)
     }
     if s.laid && out.d == s.out.d && way.d == s.way.d && tail.d == s.tail.d { return false }
     s.gap = gap
