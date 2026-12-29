@@ -136,7 +136,10 @@ priv fn GymState.shows(mut s: GymState) {
 /// No key is down any more: the focus has gone. A thumb on the stick stays where it is.
 pub fn GymState.keys_up(mut s: GymState) { s.keys = [false; 4]; s.steer() }
 /// Nor the pointer: whoever had the stick has gone.
-priv fn GymState.let_go(mut s: GymState) { s.stick = (0.0, 0.0); s.held = false; s.on_stick = false; s.keys = [false; 4]; s.pushed = (0.0, 0.0); s.a.push(0, 0.0, 0.0) }
+priv fn GymState.let_go(mut s: GymState) {
+    s.stick = (0.0, 0.0); s.on_stick = false; s.held = false; s.keys = [false; 4]; s.pushed = (0.0, 0.0)
+    s.a.push(0, 0.0, 0.0)
+}
 priv fn gym_held(on: bool) -> f32 { if on { 1.0 } else { 0.0 } }
 /// Holds the stick where the keys and the thumb say: up is away from the camera, whichever way it looks.
 pub fn GymState.steer(mut s: GymState) {
@@ -223,7 +226,9 @@ priv fn GymState.lead(mut s: GymState, ev: web.Event) {
     if s.rides && s.over == 0.0 {
         let k = s.seen.kaiju.at
         if s.sheet.place(press.v3(k.x, 8.0, k.z)) is .Some(c) {
-            if std.f32.hypot(c.0 - p.x.to_f32(), c.1 - p.y.to_f32()) < s.sheet.port.size.height.to_f32() * 0.16 { s.chase = true; s.goal = .None; s.drove = true; return }
+            let off = std.f32.hypot(c.0 - p.x.to_f32(), c.1 - p.y.to_f32())
+            s.chase = off < s.sheet.port.size.height.to_f32() * 0.16
+            if s.chase { s.goal = .None; s.drove = true; return }
         }
     }
     let .Some(at) = s.sheet.floor(ev) else { return }
@@ -263,7 +268,8 @@ pub fn GymState.line(s: GymState) -> u32 {
 
 /// Reads the player's own screen. True when something else stands there than before.
 pub fn GymState.read(mut s: GymState) -> bool {
-    let w = GymWords { mech: "${std.f32.ceil(s.seen.mech.health * 100.0).to_u32()}", kaiju: "${std.f32.ceil(s.seen.kaiju.health * 300.0).to_u32()}", asks: [] }
+    let (mech, kaiju) = (std.f32.ceil(s.seen.mech.health * 100.0).to_u32(), std.f32.ceil(s.seen.kaiju.health * 300.0).to_u32())
+    let w = GymWords { mech: "$mech", kaiju: "$kaiju", asks: [] }
     let (title, price) = ("", "")
     for x in s.a.screen(0) {
         if x.name == "Radio" { w.radio = x.text.clone() }
@@ -281,7 +287,10 @@ pub fn GymState.read(mut s: GymState) -> bool {
     }
     // The prompt on the mech one sits in says that it is taken; everything else near by is of use.
     let next_to: f64 = 1000.0
-    for o in s.a.prompts(0) { if o.why == "" && s.over == 0.0 && o.far < next_to { next_to = o.far; w.near = o.words.clone(); w.thing = o.id } }
+    for o in s.a.prompts(0) {
+        if o.why != "" || s.over > 0.0 || o.far >= next_to { continue }
+        next_to = o.far; w.near = o.words.clone(); w.thing = o.id
+    }
     if s.asked != "" { w.answer = s.a.why_not(0, s.asked) }
     if w.answer == "" || s.since > 3.0 && !w.answer.starts_with("Ready") { s.asked = ""; w.answer = "" }
     let now = "${w.mech}|${w.kaiju}|${w.answer}|${w.near}|${w.radio}|${s.rides}"
@@ -321,7 +330,7 @@ pub fn GymState.picture(mut s: GymState, dt: f32, mut cmds: web.Cmds<GymMsg>) ->
     s.eases(dt)
 
     // At rest nothing asks for a frame: before the blood is in, when it has not come for a while; after a fight, when the dust has sunk.
-    let rests = if s.seat != .Waits { s.over > GYM_ENDS + 1.0 } else if s.seen.lit < 0.0 { s.rests > 4.0 } else { s.played && s.seen.lit > 4.0 && s.rests > 4.0 }
+    let rests = if s.seat != .Waits { s.over > GYM_ENDS + 1.0 } else { s.rests > 4.0 && (s.seen.lit < 0.0 || s.played && s.seen.lit > 4.0) }
     s.sheet.still = rests && !moves && s.fight.is_quiet()
     // For somebody who wants no motion the game goes on only while they do something.
     let does = s.pushed.0 != 0.0 || s.pushed.1 != 0.0 || s.goal.is_some() || s.chase || std.f32.min(s.since, s.sat) < 1.2
@@ -331,10 +340,11 @@ pub fn GymState.picture(mut s: GymState, dt: f32, mut cmds: web.Cmds<GymMsg>) ->
 
 /// The blood in the column, and the lamps, which come on when all of it is in. True while it rises or falls.
 priv fn GymState.fills(mut s: GymState, dt: f32) -> bool {
-    let moves = false
-    if s.sheet.calm() { s.level.x = s.came } else { moves = s.level.step(s.came, 0.5, dt) }
+    let (calm, moves) = (s.sheet.calm(), false)
+    if calm { s.level.x = s.came } else { moves = s.level.step(s.came, 0.5, dt) }
     s.seen.blood = s.level.x
-    if s.level.x > 0.995 { s.seen.lit = if s.sheet.calm() { 1000.0 } else { std.f32.max(0.0, s.seen.lit) + dt } } else if s.seat == .Waits { s.seen.lit = -1.0 }
+    if s.level.x > 0.995 { s.seen.lit = if calm { 1000.0 } else { std.f32.max(0.0, s.seen.lit) + dt } }
+    else if s.seat == .Waits { s.seen.lit = -1.0 }
     moves
 }
 /// The game, sixty steps a second, until a moment after one of the two is down.
@@ -357,14 +367,18 @@ priv fn GymState.sees(mut s: GymState, l: arena.Look, dt: f32) {
     for x in l.shapes {
         match x.sort {
             .Mech => {
-                let faces = gym_turned(mech.faces, x.facing, dt)
-                mech = shapes.ScoutSeen { at: gym_at(x.at), faces, manned: x.with != 0, health: x.full.to_f32(), boosted: x.a.to_f32(), swung: x.b.to_f32(), flared: x.c.to_f32(), hurt: x.d.to_f32(), swing: x.swing }
+                mech = shapes.ScoutSeen {
+                    at: gym_at(x.at), faces: gym_turned(mech.faces, x.facing, dt), manned: x.with != 0, health: x.full.to_f32(), swing: x.swing
+                    boosted: x.a.to_f32(), swung: x.b.to_f32(), flared: x.c.to_f32(), hurt: x.d.to_f32()
+                }
                 truth.0 = press.Stands { at: gym_at(x.truth), faces: gym_faces(x.truth_facing) }
             }
             .Kaiju => {
-                let faces = gym_turned(kaiju.faces, x.facing, dt)
-                let temper: shapes.Temper = match x.state { 0 => .Walking, 1 => .Roaring, 2 => .Charging, 3 => .Stunned, _ => .Dead }
-                kaiju = shapes.BeastSeen { at: gym_at(x.at), faces, temper, since: x.age.to_f32(), health: x.full.to_f32(), stomped: x.stomped.to_f32() - GYM_FALLS }
+                kaiju = shapes.BeastSeen {
+                    at: gym_at(x.at), faces: gym_turned(kaiju.faces, x.facing, dt), health: x.full.to_f32()
+                    temper: match x.state { 0 => .Walking, 1 => .Roaring, 2 => .Charging, 3 => .Stunned, _ => .Dead }
+                    since: x.age.to_f32(), stomped: x.stomped.to_f32() - GYM_FALLS
+                }
                 truth.1 = press.Stands { at: gym_at(x.truth), faces: gym_faces(x.truth_facing) }
                 s.seen.crater = gym_at(x.crater)
             }
@@ -376,13 +390,17 @@ priv fn GymState.sees(mut s: GymState, l: arena.Look, dt: f32) {
     s.seen.kaiju = kaiju
     s.seen.truth = if s.truth && s.seat == .Drives { .Some(truth) } else { .None }
     s.me = if s.rides { press.v3(mech.at.x, 0.0, mech.at.z) } else { on_floor(l.at) }
-    let faces = if s.seen.foot is .Some(f) { f.faces } else { mech.faces }
-    let way = s.pushed.0 != 0.0 || s.pushed.1 != 0.0
-    s.seen.foot = if s.seat == .Drives && !s.rides && s.over == 0.0 && l.inside && s.sat > 0.5 { .Some(press.Stands { at: shapes.at(s.me.x, 0.0, s.me.z), faces: if way { gym_turned(faces, Vector3.new(s.pushed.0.to_f64(), 0.0, s.pushed.1.to_f64()), dt) } else { faces } }) } else { .None }
+    s.seen.foot = if s.seat == .Drives && !s.rides && s.over == 0.0 && l.inside && s.sat > 0.5 { .Some(s.on_foot(dt)) } else { .None }
     // A scene of the game has chosen where one looks from.
-    s.seen.shot = if s.seat != .Drives || l.shot == "" { .None }
-        else if l.shot == "Eye" { .Some(press.Eye { at: press.v3(kaiju.at.x - 8.0, 9.0, kaiju.at.z + 18.0), look: press.v3(kaiju.at.x, 8.0, kaiju.at.z), clear: 60.0, dark: 230.0 }) }
-        else { .Some(press.Eye { at: press.v3(l.eye.x, l.eye.y, l.eye.z), look: press.v3(0.0, 4.0, -34.0), clear: 60.0, dark: 230.0 }) }
+    let (at, look) = (press.v3(l.eye.x, l.eye.y, l.eye.z), press.v3(0.0, 4.0, -34.0))
+    if l.shot == "Eye" { look = press.v3(kaiju.at.x, 8.0, kaiju.at.z); at = look.add(press.v3(-8.0, 1.0, 18.0)) }
+    s.seen.shot = if s.seat == .Drives && l.shot != "" { .Some(press.Eye { at, look, clear: 60.0, dark: 230.0 }) } else { .None }
+}
+/// Where the visitor stands beside the mech. They look the way they go.
+priv fn GymState.on_foot(s: GymState, dt: f32) -> press.Stands {
+    let faces = if s.seen.foot is .Some(f) { f.faces } else { s.seen.mech.faces }
+    if s.pushed.0 != 0.0 || s.pushed.1 != 0.0 { faces = gym_turned(faces, Vector3.new(s.pushed.0.to_f64(), 0.0, s.pushed.1.to_f64()), dt) }
+    press.Stands { at: shapes.at(s.me.x, 0.0, s.me.z), faces }
 }
 /// The game says where the middle of a body is, three studs above the floor. The picture wants to know where it stands.
 priv fn gym_at(at: Vector3) -> shapes.At { shapes.at(at.x, at.y - 3.0, at.z) }
@@ -442,9 +460,12 @@ priv fn GymState.eases(mut s: GymState, dt: f32) {
 /// On a phone the stick and the pads are printed too, with the same dots as everything else.
 priv fn GymState.pads(s: GymState, mut tones: Vec<u8>, w: u64, h: u64, right: f32, low: f32) {
     let at = s.sheet.pitch
-    gym_round(mut tones, w, h, 78.0 / at, (low - 84.0) / at, 50.0 / at, false, false)
-    gym_round(mut tones, w, h, (78.0 + s.stick.0 * 30.0) / at, (low - 84.0 + s.stick.1 * 30.0) / at, 22.0 / at, true, s.on_stick)
-    for (x, y) in [(50.0f32, 146.0f32), (119.0, 102.0), (50.0, 58.0)] { gym_round(mut tones, w, h, (right - x) / at, (low - y) / at, 37.0 / at, false, false) }
+    let (x, y) = (78.0f32, low - 84.0)
+    gym_round(mut tones, w, h, x / at, y / at, 50.0 / at, false, false)
+    gym_round(mut tones, w, h, (x + s.stick.0 * 30.0) / at, (y + s.stick.1 * 30.0) / at, 22.0 / at, true, s.on_stick)
+    for (x, y) in [(50.0f32, 146.0f32), (119.0, 102.0), (50.0, 58.0)] {
+        gym_round(mut tones, w, h, (right - x) / at, (low - y) / at, 37.0 / at, false, false)
+    }
 }
 /// A stud seen from above, in tones: a ring, or a full round. In cells.
 priv fn gym_round(mut tones: Vec<u8>, w: u64, h: u64, cx: f32, cy: f32, cr: f32, full: bool, red: bool) {

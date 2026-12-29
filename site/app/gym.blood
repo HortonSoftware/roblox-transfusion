@@ -36,6 +36,9 @@ pub struct GymWords {
 }
 
 const GYM_REPO: str = "https://github.com/HortonSoftware/roblox-transfusion"
+const GYM_IS: str = "a game made to try the framework, in Blood. it plays here, in the page. Roblox gets the same code as Luau, through a sync tool."
+/// For whoever hears the page.
+const GYM_HEARD: str = "The gym. W A S D or the arrows drive, Q boosts, R punches, F flares, E uses what is near, Escape leads back to the page."
 
 /// What stands over the picture. Which one, says `GymState.line`; the first three are only for ears.
 const GYM_LINES: [str; 7] = [
@@ -54,14 +57,13 @@ pub fn gym_draw(s: GymState, mut v: web.View<GymMsg>) {
             v.div { v => v.class("rail"); v.h2 { v => v.text("play the gym") } }
             v.div { v =>
                 v.class("body")
-                v.p { v => v.text("a game made to try the framework, in Blood. it plays here, in the page. Roblox gets the same code as Luau, and a sync tool puts it into Studio.") }
+                v.p { v => v.text(GYM_IS) }
                 v.p { v => v.a("$GYM_REPO/tree/main/games/gym") { v => v.class("red"); v.text("games/gym") } }
             }
         }
         sheet_with(mut v, s.sheet, "stage", "The gym's mech from behind, with its glass column of blood, and before it in the hall the kaiju.") { v =>
             v.div { v =>
-                v.class("floor"); v.role("application"); v.aria_label("The gym. W A S D or the arrows drive, Q boosts, R punches, F flares, E uses what is near, Escape leads back to the page.")
-                v.tabindex(if drives { "0" } else { "-1" })
+                v.class("floor"); v.role("application"); v.aria_label(GYM_HEARD); v.tabindex(if drives { "0" } else { "-1" })
                 v.on_pointer_down(.Aim); v.on_pointer_move(.Drag); v.on_pointer_up(.Let); v.on_pointer_cancel(.Drop)
                 v.on_keydown(.KeyDown); v.on_keyup(.KeyUp); v.on_blur(.Blur)
             }
@@ -70,11 +72,19 @@ pub fn gym_draw(s: GymState, mut v: web.View<GymMsg>) {
             v.div { v =>
                 v.class("say")
                 v.p { v => v.class(if line < 3 { "unseen" } else { "line" }); v.aria("live", "polite"); v.text(GYM_LINES[line.to_u64()]) }
-                v.button { v => v.type_attr("button"); v.class("stamp get"); if drives && !over { v.attr("hidden", "") }; v.on_click(.In); v.text(if over { "play again" } else { "get in" }) }
+                v.button { v =>
+                    v.type_attr("button"); v.class("stamp get"); if drives && !over { v.attr("hidden", "") }
+                    v.on_click(.In); v.text(if over { "play again" } else { "get in" })
+                }
             }
             if drives && !over && s.touch {
-                v.div { v => v.class("stick"); v.aria_hidden(); v.on_pointer_down(.Stick); v.on_pointer_move(.StickMove); v.on_pointer_up(.StickEnd); v.on_pointer_cancel(.StickEnd); v.on_lost_pointer_capture(.StickEnd) }
-                for i in [0u32, 1, 3] { v.button { v => v.type_attr("button"); v.class("pad pad-$i"); v.on_pointer_down(GymMsg.Do(i)); v.text(gym_does(s, i)) } }
+                v.div { v =>
+                    v.class("stick"); v.aria_hidden(); v.on_pointer_down(.Stick); v.on_pointer_move(.StickMove)
+                    v.on_pointer_up(.StickEnd); v.on_pointer_cancel(.StickEnd); v.on_lost_pointer_capture(.StickEnd)
+                }
+                for i in [0u32, 1, 3] {
+                    v.button { v => v.type_attr("button"); v.class("pad pad-$i"); v.on_pointer_down(GymMsg.Do(i)); v.text(gym_does(s, i)) }
+                }
             }
         }
         v.div { v =>
@@ -87,13 +97,19 @@ pub fn gym_draw(s: GymState, mut v: web.View<GymMsg>) {
 
 /// What a key does now, in a word or two.
 priv fn gym_does(s: GymState, i: u32) -> str {
-    match i { 0 => "boost", 1 => "punch", 2 => "flare", _ => if s.words.near != "" { s.words.near.lower() } else if s.rides { "get out" } else { "use" } }
+    match i {
+        0 => "boost", 1 => "punch", 2 => "flare"
+        _ => if s.words.near != "" { s.words.near.lower() } else if s.rides { "get out" } else { "use" }
+    }
 }
 
 /// What the game shows its player, over the picture: the prompt near by, the words of a scene, and the buttons of an open screen.
 priv fn gym_over(mut v: web.View<GymMsg>, w: GymWords, plays: bool) {
     let (near, radio) = (w.near.clone(), w.radio.clone())
-    v.button { v => v.type_attr("button"); v.class("pin near"); if !plays || near == "" { v.attr("hidden", "") }; v.tabindex("-1"); v.on_click(GymMsg.Do(3)); v.span { v => v.class("key"); v.text("E") }; v.text(near) }
+    v.button { v =>
+        v.type_attr("button"); v.class("pin near"); v.tabindex("-1"); if !plays || near == "" { v.attr("hidden", "") }
+        v.on_click(GymMsg.Do(3)); v.span { v => v.class("key"); v.text("E") }; v.text(near)
+    }
     v.div { v =>
         v.class("told"); v.aria("live", "polite")
         if plays && radio != "" { v.p { v => v.span { v => v.text(radio) } } }
@@ -120,7 +136,9 @@ priv fn gym_hud(mut v: web.View<GymMsg>, s: GymState) {
         v.class("hud")
         v.p { v =>
             v.class("state")
-            for (name, value) in [("mech", s.words.mech.clone()), ("kaiju", s.words.kaiju.clone())] { v.span { v => v.text(name); v.strong { v => v.text(value) } } }
+            for (name, value) in [("mech", s.words.mech.clone()), ("kaiju", s.words.kaiju.clone())] {
+                v.span { v => v.text(name); v.strong { v => v.text(value) } }
+            }
             let answer = s.words.answer.clone()
             v.span { v => v.class("answer"); v.aria("live", "polite"); v.text(answer) }
         }
@@ -139,7 +157,10 @@ priv fn gym_hud(mut v: web.View<GymMsg>, s: GymState) {
 }
 
 priv fn gym_key(mut v: web.View<GymMsg>, name: str, key: str, does: str, msg: GymMsg, off: bool) {
-    v.button { v => v.type_attr("button"); v.class(name); if off { v.attr("disabled", "") }; v.on_click(msg); v.span { v => v.class("key"); v.text(key) }; v.text(does) }
+    v.button { v =>
+        v.type_attr("button"); v.class(name); if off { v.attr("disabled", "") }
+        v.on_click(msg); v.span { v => v.class("key"); v.text(key) }; v.text(does)
+    }
 }
 
 pub fn gym_init(mut s: GymState, mut cmds: web.Cmds<GymMsg>) {
@@ -158,9 +179,20 @@ pub fn gym_on(mut s: GymState, move msg: GymMsg, ev: web.Event, mut cmds: web.Cm
         .KeyUp => s.key(web.KeyEvent.parse(ev.value), false, mut cmds)
         .Blur => { s.keys_up(); false }
         // The picture itself is a way in. A finger may still want to scroll, so there it counts when it goes up again.
-        .Aim => { if s.fights() { s.aim(ev, mut cmds) } else if s.seat != .Drives { s.held = true; if !s.touch { s.gets_in(mut cmds); return true } }; false }
+        .Aim => {
+            if s.fights() { s.aim(ev, mut cmds); return false }
+            if s.seat == .Drives { return false }
+            s.held = true
+            if !s.touch { s.gets_in(mut cmds) }
+            !s.touch
+        }
         .Drag => { if s.fights() { s.drag(ev, mut cmds) }; false }
-        .Let => { if s.fights() { s.lift(ev, mut cmds) } else if s.held && s.touch && s.seat != .Drives { s.gets_in(mut cmds); return true }; false }
+        .Let => {
+            if s.fights() { s.lift(ev, mut cmds); return false }
+            let taps = s.held && s.touch && s.seat != .Drives
+            if taps { s.gets_in(mut cmds) }
+            taps
+        }
         .Drop => { s.held = false; false }
         .Stick => {
             cmds.pointer_capture_sel("#gym .stick", web.PointerEvent.parse(ev.value).pointer_id, true)
@@ -190,7 +222,10 @@ pub fn gym_notify(mut s: GymState, kind: u32, req_id: u32, payload: str, mut cmd
     match web.HostEvent.decode(kind, req_id, payload) {
         .Broadcast(m) => { if m.topic == "blood" { s.told = true; s.comes(std.num.parse_f32(m.data) ?? s.came, mut cmds) }; false }
         // Nobody says how much has come: then it is as much as one has read.
-        .WindowScroll(e) => { if !s.told && e.scroll_h >= 1.0 { s.comes(std.f32.max(s.came, ((e.top + e.client_h) / e.scroll_h).to_f32()), mut cmds) }; false }
+        .WindowScroll(e) => {
+            if !s.told && e.scroll_h >= 1.0 { s.comes(std.f32.max(s.came, ((e.top + e.client_h) / e.scroll_h).to_f32()), mut cmds) }
+            false
+        }
         .WindowKey(_, k) => {
             if !s.wants_in(k) { return false }
             s.gets_in(mut cmds)

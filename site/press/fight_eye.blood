@@ -37,7 +37,8 @@ fn Fight.follows(mut f: Fight, dt: f32, new: bool) {
     f.eye = if new || cuts { wants } else {
         let k = 1.0 - std.f32.exp(-(if f.now.seat == .Film { 1.6 } else { 5.0 } + 6.0 * std.f32.min(f.sat * 0.6, 1.0)) * dt)
         let e = f.eye
-        Eye { at: e.at.add(wants.at.sub(e.at).mul(k)), look: e.look.add(wants.look.sub(e.look).mul(k)), fov: e.fov + (wants.fov - e.fov) * k, ..wants }
+        let (at, look) = (e.at.add(wants.at.sub(e.at).mul(k)), e.look.add(wants.look.sub(e.look).mul(k)))
+        Eye { at, look, fov: e.fov + (wants.fov - e.fov) * k, ..wants }
     }
     f.eye.at = shoved(f.eye.at, f.now.kaiju)
 }

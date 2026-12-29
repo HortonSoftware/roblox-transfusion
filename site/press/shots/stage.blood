@@ -2,7 +2,10 @@
 namespace shots
 
 fn stage_names() -> Vec<str> {
-    ["stage-wait", "stage-lamp", "stage-fight", "stage-hit", "stage-heavy", "stage-stomp", "stage-boost", "stage-down", "stage-hurt", "stage-film", "stage-roar", "stage-foot", "stage-blow", "stage-charge"]
+    [
+        "stage-wait", "stage-lamp", "stage-fight", "stage-hit", "stage-heavy", "stage-stomp", "stage-boost", "stage-down"
+        "stage-hurt", "stage-film", "stage-roar", "stage-foot", "stage-blow", "stage-charge"
+    ]
 }
 
 /// As large as the stage is in a window, or on a phone. Two are strips of eight moments: the heavy blow, and a charge that nobody goes out of the
@@ -45,34 +48,65 @@ priv fn stage_strip(cols: u64, rows: u64, name: str, at: [f32; 8]) -> Vec<u8> {
 
 /// After how many seconds the picture is taken.
 priv fn stage_ends(name: str) -> f32 {
-    match name { "stage-lamp" => 3.0, "stage-hit" => 1.27, "stage-heavy" => 1.37, "stage-stomp" => 1.98, "stage-boost" => 1.13, "stage-down" => 3.0, "stage-hurt" => 1.27, "stage-roar" => 1.8, "stage-film" => 7.0, _ => 1.0 }
+    match name {
+        "stage-lamp" | "stage-down" => 3.0, "stage-hit" | "stage-hurt" => 1.27, "stage-heavy" => 1.37, "stage-stomp" => 1.98
+        "stage-boost" => 1.13, "stage-roar" => 1.8, "stage-film" => 7.0, _ => 1.0
+    }
 }
 
 /// The fight as the game would have it after `t` seconds of the picture `name`. What it shows begins after the first of them.
 priv fn stage_scene(name: str, t: f32) -> press.FightSeen {
     let since = if t < 1.0 { 1000.0f32 } else { t - 1.0 }
+    let begun = t >= 1.0
     let mech = shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -20.0), manned: true }
-    let kaiju = shapes.BeastSeen { at: shapes.at(0.0, 0.0, -70.0), faces: std.f32.PI }
-    let near = shapes.BeastSeen { at: shapes.at(0.0, 0.0, -58.0), faces: std.f32.PI, health: 0.62 }
+    let empty = shapes.ScoutSeen { manned: false, ..mech }
     let close = shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -45.0), ..mech }
+    let kaiju = shapes.BeastSeen { at: shapes.at(0.0, 0.0, -70.0), faces: std.f32.PI }
+    let near = shapes.BeastSeen { at: shapes.at(0.0, 0.0, -58.0), health: 0.62, ..kaiju }
     match name {
-        "stage-wait" => press.FightSeen { seat: .Waits, blood: 0.45, lit: -1.0, mech: shapes.ScoutSeen { manned: false, ..mech }, kaiju }
-        "stage-lamp" => press.FightSeen { seat: .Waits, lit: t, mech: shapes.ScoutSeen { manned: false, ..mech }, kaiju }
-        "stage-hit" => press.FightSeen { mech: shapes.ScoutSeen { swung: since, swing: 1, ..close }, kaiju: if t < 1.1 { near } else { shapes.BeastSeen { health: 0.58, ..near } } }
-        "stage-heavy" => press.FightSeen { mech: shapes.ScoutSeen { swung: since, swing: 2, ..close }, kaiju: if t < 1.1 { near } else { shapes.BeastSeen { health: 0.55, ..near } } }
-        "stage-stomp" => press.FightSeen { mech: shapes.ScoutSeen { at: shapes.at(-6.0, 0.0, -36.0), ..mech }, kaiju: shapes.BeastSeen { at: shapes.at(2.0, 0.0, -64.0), stomped: since - 0.6, ..near }, crater: shapes.at(2.0, 0.0, -64.0) }
-        "stage-boost" => press.FightSeen { mech: shapes.ScoutSeen { at: shapes.at(-9.0 + 27.0 * std.f32.clamp(t - 1.0, 0.0, 0.3), 0.0, -26.0 - 86.0 * std.f32.clamp(t - 1.0, 0.0, 0.3)), faces: -0.3, boosted: since, ..mech }, kaiju: shapes.BeastSeen { at: shapes.at(4.0, 0.0, -78.0), ..near } }
-        "stage-hurt" => press.FightSeen { mech: shapes.ScoutSeen { hurt: since, health: if t < 1.0 { 0.75 } else { 0.5 }, ..close }, kaiju: shapes.BeastSeen { at: shapes.at(1.0, 0.0, -78.0 + 26.0 * t), temper: .Charging, since: t, ..near } }
-        "stage-charge" => {
-            let runs = shapes.BeastSeen { at: shapes.at(2.0, 0.0, -100.0 + 70.0 * std.f32.clamp(t - 1.0, 0.0, 1.5)), ..near }
-            let beast = if t < 1.0 { shapes.BeastSeen { temper: .Roaring, since: t, ..runs } } else if t < 2.5 { shapes.BeastSeen { temper: .Charging, since: t - 1.0, ..runs } } else { runs }
-            press.FightSeen { mech: if t < 1.67 { close } else { shapes.ScoutSeen { hurt: t - 1.67, health: 0.75, ..close } }, kaiju: beast }
+        "stage-wait" => press.FightSeen { seat: .Waits, blood: 0.45, lit: -1.0, mech: empty, kaiju }
+        "stage-lamp" => press.FightSeen { seat: .Waits, lit: t, mech: empty, kaiju }
+        "stage-hit" => press.FightSeen {
+            mech: shapes.ScoutSeen { swung: since, swing: 1, ..close }, kaiju: shapes.BeastSeen { health: if t < 1.1 { 0.62 } else { 0.58 }, ..near }
         }
-        "stage-down" => press.FightSeen { mech: close, kaiju: if t < 1.0 { shapes.BeastSeen { health: 0.03, ..near } } else { shapes.BeastSeen { health: 0.0, temper: .Dead, since, ..near } } }
-        "stage-roar" => press.FightSeen { mech: shapes.ScoutSeen { at: shapes.at(-3.0, 0.0, -34.0), ..mech }, kaiju: if t < 1.0 { near } else { shapes.BeastSeen { temper: .Roaring, since, ..near } } }
+        "stage-heavy" => press.FightSeen {
+            mech: shapes.ScoutSeen { swung: since, swing: 2, ..close }, kaiju: shapes.BeastSeen { health: if t < 1.1 { 0.62 } else { 0.55 }, ..near }
+        }
+        "stage-stomp" => {
+            let crater = shapes.at(2.0, 0.0, -64.0)
+            let kaiju = shapes.BeastSeen { at: crater, stomped: since - 0.6, ..near }
+            press.FightSeen { mech: shapes.ScoutSeen { at: shapes.at(-6.0, 0.0, -36.0), ..mech }, kaiju, crater }
+        }
+        "stage-boost" => {
+            let far = std.f32.clamp(t - 1.0, 0.0, 0.3)
+            let at = shapes.at(27.0 * far - 9.0, 0.0, -26.0 - 86.0 * far)
+            let kaiju = shapes.BeastSeen { at: shapes.at(4.0, 0.0, -78.0), ..near }
+            press.FightSeen { mech: shapes.ScoutSeen { at, faces: -0.3, boosted: since, ..mech }, kaiju }
+        }
+        "stage-hurt" => {
+            let kaiju = shapes.BeastSeen { at: shapes.at(1.0, 0.0, -78.0 + 26.0 * t), temper: .Charging, since: t, ..near }
+            press.FightSeen { mech: shapes.ScoutSeen { hurt: since, health: if begun { 0.5 } else { 0.75 }, ..close }, kaiju }
+        }
+        "stage-charge" => {
+            let at = shapes.at(2.0, 0.0, -100.0 + 70.0 * std.f32.clamp(t - 1.0, 0.0, 1.5))
+            let temper: shapes.Temper = if t < 1.0 { .Roaring } else if t < 2.5 { .Charging } else { .Walking }
+            let kaiju = shapes.BeastSeen { at, temper, since: if begun { t - 1.0 } else { t }, ..near }
+            press.FightSeen { mech: if t < 1.67 { close } else { shapes.ScoutSeen { hurt: t - 1.67, health: 0.75, ..close } }, kaiju }
+        }
+        "stage-down" => press.FightSeen {
+            mech: close
+            kaiju: shapes.BeastSeen { health: if begun { 0.0 } else { 0.03 }, temper: if begun { .Dead } else { .Walking }, since, ..near }
+        }
+        "stage-roar" => press.FightSeen {
+            mech: shapes.ScoutSeen { at: shapes.at(-3.0, 0.0, -34.0), ..mech }
+            kaiju: shapes.BeastSeen { temper: if begun { .Roaring } else { .Walking }, since, ..near }
+        }
         "stage-film" => press.FightSeen { seat: .Film, mech: shapes.ScoutSeen { health: 0.6, ..close }, kaiju: near }
-        "stage-foot" => press.FightSeen { mech: shapes.ScoutSeen { manned: false, ..mech }, foot: .Some(press.Stands { at: shapes.at(6.0, 0.0, -14.0 - 4.0 * t), faces: 0.2 }), kaiju }
-        _ => press.FightSeen { mech: shapes.ScoutSeen { at: shapes.at(-3.0, 0.0, -36.0 - 6.0 * t), health: 0.8, ..mech }, kaiju: shapes.BeastSeen { at: shapes.at(0.0, 0.0, -72.0 + 4.0 * t), since: t, ..near } }
+        "stage-foot" => press.FightSeen { mech: empty, foot: .Some(press.Stands { at: shapes.at(6.0, 0.0, -14.0 - 4.0 * t), faces: 0.2 }), kaiju }
+        _ => press.FightSeen {
+            mech: shapes.ScoutSeen { at: shapes.at(-3.0, 0.0, -36.0 - 6.0 * t), health: 0.8, ..mech }
+            kaiju: shapes.BeastSeen { at: shapes.at(0.0, 0.0, -72.0 + 4.0 * t), since: t, ..near }
+        }
     }
 }
 

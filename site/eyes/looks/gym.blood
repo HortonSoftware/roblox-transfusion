@@ -37,7 +37,8 @@ priv fn fills(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
             return [(a.x - b.x) / b.width, (a.y - b.y) / b.height]
         })()
         """)?
-    if inlet[0] < 0.1 || inlet[0] > 0.5 || inlet[1] < 0.05 || inlet[1] > 0.5 { p.wrong.push("the inlet stands at ${inlet[0]}, ${inlet[1]} of the picture") }
+    let (x, y) = (inlet[0], inlet[1])
+    if x < 0.1 || x > 0.5 || y < 0.05 || y > 0.5 { p.wrong.push("the inlet stands at $x, $y of the picture") }
 }
 /// All of it: the lamp comes on, and then those of the hall.
 priv fn is_full(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
