@@ -24,7 +24,8 @@ pub fn need_linker(root: str, more: Vec<str>) -> Vec<sys.Var> needs { sys.Here }
     if vc == "" { lacks.push(NO_VISUAL_C.clone()) }
     if !lacks.is_empty() {
         let all = std.text.join(["  $l" for l in lacks], "\n")
-        fail sys.Stop { why: "the compiler from Blood to Luau is built on your computer, once, and this is missing for it:\n$all\nThen open a new terminal and run the same command again." }
+        let why = "the compiler from Blood to Luau is built on your computer, once, and this is missing for it"
+        fail sys.Stop { why: "$why:\n$all\nThen open a new terminal and run the same command again." }
     }
     let env: Vec<sys.Var> = [sys.var("ZIG_GLOBAL_CACHE_DIR", sys.win("$cache/zig")), sys.var("ZIG_LOCAL_CACHE_DIR", sys.win("$cache/zig"))]
     let tools: Vec<str> = ["clang", "lld-link"]
@@ -38,13 +39,21 @@ pub fn need_linker(root: str, more: Vec<str>) -> Vec<sys.Var> needs { sys.Here }
     env.push(sys.var("PATH", "${sys.win(shims)};${std.sys.Env.var("PATH") ?? ""}"))
     env
 }
-const NO_ZIG: str = "zig 0.17, on the PATH:\n    winget install zig.zig --version 0.17.0\n    or https://ziglang.org/download"
-const NO_VISUAL_C: str = "Microsoft's C++ build tools with the Windows SDK:\n    winget install Microsoft.VisualStudio.2022.BuildTools --override \"--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended\"\n    or https://visualstudio.microsoft.com/visual-cpp-build-tools, workload \"Desktop development with C++\""
+const NO_ZIG: str = """
+    zig 0.17, on the PATH:
+        winget install zig.zig --version 0.17.0
+        or https://ziglang.org/download
+    """
+const NO_VISUAL_C: str = """
+    Microsoft's C++ build tools with the Windows SDK:
+        winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+        or https://visualstudio.microsoft.com/visual-cpp-build-tools, workload "Desktop development with C++"
+    """
 
 /// A small program with the name of a tool of zig's.
 priv fn make_shim(root: str, zig: str, tool: str, env: [sys.Var]) needs { sys.Here } fails { sys.Stop } {
-    let names: Vec<str> = ["-DTOOL=L\"$tool\"", "-DZIG_EXE=L\"${sys.win(zig).replace("\\", "\\\\")}\""]
-    let words: Vec<str> = [zig.clone(), "cc", "-O2", "-s", names[0].clone(), names[1].clone(), "$root/compiler/shim/forward.c", "-o", "$root/.cache/shim/$tool.exe"]
+    let words: Vec<str> = [zig.clone(), "cc", "-O2", "-s", "-DTOOL=L\"$tool\"", "-DZIG_EXE=L\"${sys.win(zig).replace("\\", "\\\\")}\""]
+    for w in ["$root/compiler/shim/forward.c", "-o", "$root/.cache/shim/$tool.exe"] { words.push(w.clone()) }
     let r = sys.run(sys.Call { words, at: "$root/.cache", env: [v.clone() for v in env] })?
     if !r.ok { fail sys.Stop { why: "cannot build the shim for $tool with $zig (zig 0.17 is what it is made for): ${beginning(r.out, 1500)}" } }
 }
@@ -55,7 +64,8 @@ priv fn visual_c(at: str) -> str needs { sys.Here } fails { sys.Stop } {
     if std.sys.Env.var_non_empty("VCToolsInstallDir") is .Some(dir) { return dir }
     let vswhere = "C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
     if !sys.is_there(vswhere) { return "" }
-    let words: Vec<str> = [vswhere.clone(), "-products", "*", "-latest", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"]
+    let part = "Microsoft.VisualStudio.Component.VC.Tools.x86.x64"
+    let words: Vec<str> = [vswhere.clone(), "-products", "*", "-latest", "-requires", part, "-property", "installationPath"]
     let all = "${sys.slash(sys.run(sys.Call { words, at: at.clone(), env: [] })?.out.trim())}/VC/Tools/MSVC"
     let versions = sys.names(all)
     if versions.is_empty() { "" } else { "${sys.win("$all/${versions[versions.len() - 1]}")}\\" }

@@ -17,7 +17,7 @@ namespace printer
 
 pub fn run(words: [str]) -> u8 needs { sys.Here } {
     let r = try { called(words)? } catch { sys.Stop { why } => Printed { code: 2, said: "$why\n" } }
-    if r.code == 0 { let _ = try std.sys.Stdio.write_out(r.said) } else { std.sys.Stdio.eprintln(r.said.trim_end()) }
+    let _ = if r.code == 0 { try std.sys.Stdio.write_out(r.said) } else { try std.sys.Stdio.write_err_bytes(r.said) }
     r.code.to_u8()
 }
 priv fn called(words: [str]) -> Printed needs { sys.Here } fails { sys.Stop } {
@@ -90,7 +90,8 @@ pub fn to_luau(root: str, j: Job) -> Printed needs { sys.Here } fails { sys.Stop
     if r.code != 0 { return r }
     let gaps = gaps_in(r.said)
     if !gaps.is_empty() && !j.allow_gaps {
-        return refused("${std.text.join(gaps, "\n")}\n${gaps.len()} ${if gaps.len() == 1 { "thing" } else { "things" }} cannot be printed, so nothing is written to ${j.out}.")
+        let things = if gaps.len() == 1 { "1 thing" } else { "${gaps.len()} things" }
+        return refused("${std.text.join(gaps, "\n")}\n$things cannot be printed, so nothing is written to ${j.out}.")
     }
     let made = [f.clone() for f in sys.names(making) if f.ends_with(".luau")]
     let r = load(root, j, making, made)?

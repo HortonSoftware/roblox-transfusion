@@ -1,7 +1,7 @@
-/// The compiler from Blood to Luau, as programs. `blood run start.compiler.main -- [OUT]` builds it into the folder OUT (compiler/bin): front.exe, which reads
-/// checked Blood, print.exe, which writes Luau, and beside them the runtime (rt.luau) and the names of the library functions that the runtime answers
+/// The compiler from Blood to Luau, as programs. `blood run start.compiler.main -- [OUT]` builds it into the folder OUT (compiler/bin): front.exe, which
+/// reads checked Blood, print.exe, which writes Luau, and beside them the runtime (rt.luau) and the names of the library functions that it answers
 /// (kept.txt). The first build fetches the tools and compiles the parts of Blood's own compiler that front.exe uses; later ones only what changed.
-/// A finished build is kept for the other checkouts on this computer, and whoever needs the compiler builds it by himself when there is none.
+/// A finished build is kept for the other checkouts on this computer. Every command that needs the compiler starts this by itself when there is none.
 namespace compiler
 
 pub fn run(words: [str]) -> u8 needs { sys.Here } {
@@ -63,12 +63,12 @@ pub fn need(root: str) needs { sys.Here } fails { sys.Stop } {
         let _ = try std.sys.Fs.set_times("$kept/built.txt", .Now, .Now)
         return
     }
-    std.sys.Stdio.eprintln(NOW)
+    std.sys.Stdio.eprintln("The compiler from Blood to Luau is built now, out of its sources. $HOW_LONG")
     let made = try build(root, bin, { line => std.sys.Stdio.eprintln(line) })
     if made is .Err(stop) { std.sys.Stdio.eprintln(stop.why) }
     if made.is_err() || !is_built(bin, say) { fail sys.Stop { why: "the compiler does not build" } }
 }
-const NOW: str = "The compiler from Blood to Luau is built now, out of its sources. The first time on a computer that takes about a quarter of an hour, later ones well under a minute."
+const HOW_LONG: str = "The first time on a computer that takes about a quarter of an hour, later ones well under a minute."
 
 /// Builds the compiler into `out`, which changes only when everything is built. `tell` gets a line whenever a part of it is done.
 pub fn build(root: str, out: str, tell: str -> ()) needs { sys.Here } fails { sys.Stop } {
@@ -89,7 +89,7 @@ pub fn build(root: str, out: str, tell: str -> ()) needs { sys.Here } fails { sy
     tools.need_tools(root)?
     let env = tools.env_for(cache)?
     for v in tools.need_linker(root, [])? { env.push(v.clone()) }
-    let ws = blood_sources(root)?
+    let ws = blood_sources(root, tell)?
     for p in programs() {
         build_one(p, if p.name == "front" { ws.clone() } else { "$root/compiler" }, making, env)?
         tell("${p.name}.exe (${took(from)})")
@@ -136,14 +136,14 @@ priv fn free_gb(root: str) -> f64 needs { sys.Here } fails { sys.Stop } {
 }
 
 /// The workspace that front.exe is built in: Blood's own compiler and library, unchanged, with our `tree` and `front` beside them.
-priv fn blood_sources(root: str) -> str needs { sys.Here } fails { sys.Stop } {
+priv fn blood_sources(root: str, tell: str -> ()) -> str needs { sys.Here } fails { sys.Stop } {
     let ws = "$root/.cache/ws"
     // a file named after the version stands in it when all of it is there
     if !sys.is_there("$ws/$BLOOD_SOURCES") {
         let making = "$ws.new"
         let top = "blood-$BLOOD_SOURCES"
         for old in [making.clone(), ws.clone()] { sys.remove(old)? }
-        tools.unpack("https://codeload.github.com/anomalyco/blood/tar.gz/$BLOOD_SOURCES", "", making, ["$top/$p" for p in blood_parts()])?
+        tools.unpack("https://codeload.github.com/anomalyco/blood/tar.gz/$BLOOD_SOURCES", "", making, ["$top/$p" for p in blood_parts()], tell)?
         if !tools.moved("$making/$top", ws) { fail sys.Stop { why: "cannot put Blood's sources into $ws" } }
         sys.remove(making)?
         let members = blood_parts()

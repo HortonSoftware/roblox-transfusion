@@ -5,10 +5,14 @@ test "what cannot be printed is said at its line in the program's own code, once
     let library = "not printed: std.deep (std/deep.blood:7): the standard function std.deep [asked for by shop.dig (game/shop.blood:20)]"
     let constant = "not printed: shop.b (game/shop.blood:9): a constant that is not printed: shop.BIG (game/shop.blood:3): a whole number past 2^53"
     let all = gaps_in("2 files, 9 things printed\n$own\n$library\n$own\n$constant\nnot printed: something else\n")
+    assert all.len() == 4 && all[3] == "not printed: something else"
     assert all[0] == "game/shop.blood:12: shop.sum cannot be printed: bit operations on i64\n    Instead: use u32 for sets of bits."
-    assert all[1].starts_with("game/shop.blood:20: std.deep, which shop.dig asks for, cannot be printed: the standard function std.deep\n    Instead: this function")
-    assert all[2].starts_with("game/shop.blood:3: shop.BIG cannot be printed: a whole number past 2^53\n") && all[3] == "not printed: something else" && all.len() == 4
-    assert gap_of("shop.Pair<(u32, str)>.new (game/shop.blood:4): (odd) why").starts_with("game/shop.blood:4: shop.Pair<(u32, str)>.new cannot be printed: (odd) why\n")
+    assert all[1].starts_with("game/shop.blood:20: std.deep, which shop.dig asks for, cannot be printed: the standard function std.deep\n    Instead: ")
+    assert all[2].starts_with("game/shop.blood:3: shop.BIG cannot be printed: a whole number past 2^53\n")
+}
+test "a name may have brackets of its own" {
+    let says = gap_of("shop.Pair<(u32, str)>.new (game/shop.blood:4): (odd) why")
+    assert says.starts_with("game/shop.blood:4: shop.Pair<(u32, str)>.new cannot be printed: (odd) why\n")
 }
 test "what luau-compile says of a file" {
     let u = unloaded(".\\door.luau(12,5): CompileError: Out of local registers") ?? fail std.NotFound {}
