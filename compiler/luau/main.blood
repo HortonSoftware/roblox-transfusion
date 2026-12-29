@@ -1,4 +1,4 @@
-/// `luau TREE OUT_DIR [--fast] [--careful] [--unchecked] [--native BLOOD_TYPE=LUAU_TYPE].. [--host OP=LUAU].. [--root NAME]..`: prints
+/// `luau TREE OUT_DIR [--fast] [--careful] [--unchecked] [--names] [--native BLOOD_TYPE=LUAU_TYPE].. [--host OP=LUAU].. [--root NAME]..`: prints
 /// a typed tree as Luau modules. `luau --kept` lists the standard functions it answers itself.
 namespace luau
 
@@ -21,6 +21,7 @@ fn print_all(a: Vec<str>) -> str needs { std.sys.Fs } fails { Trouble } {
         if a[i] == "--fast" { shop.checked = false; shop.careful = false }
         if a[i] == "--careful" { shop.careful = true }
         if a[i] == "--unchecked" { shop.trusting = true }
+        if a[i] == "--names" { shop.naming = true }
         if a[i] == "--root" && i + 1 < a.len() {
             for k in 0..program.defs.len() { if program.defs[k].name == a[i + 1] { roots.push(k.to_u32()) } }
             i += 1

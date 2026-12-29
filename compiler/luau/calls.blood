@@ -34,6 +34,7 @@ fn call_text(name: str, args: [Text]) -> Text { Text { text: "$name(${std.text.j
 
 pub fn Page.ready(mut o: Page, p: tree.Program, mut s: Shop, e: u32) -> Ready {
     let d = p.defs[o.frame.def.to_u64()]
+    if d.exprs[e.to_u64()].line > 0 && !o.frame.guest { s.at = d.exprs[e.to_u64()].line }
     if d.exprs[e.to_u64()].node is .All { .. } | .Race { .. } | .Within { .. } { return o.together(p, mut s, e) }
     let .Call { callee, types, proofs, args } = d.exprs[e.to_u64()].node else { return plain(o.value(p, mut s, e)) }
     let ret = o.ty_of(p, mut s, e)
@@ -415,7 +416,8 @@ fn Page.invoke_with(mut o: Page, p: tree.Program, mut s: Shop, def: u32, op: u32
         }
     }
     // Where the answer of the call in there would need a copy on its way out, the function stays.
-    if forwards(p, def, func) is .Some(inner) && !o.is_lent(p, s, p.defs[def.to_u64()], inner) {
+    let named = s.naming && p.defs[def.to_u64()].path.len() > 0
+    if !named && forwards(p, def, func) is .Some(inner) && !o.is_lent(p, s, p.defs[def.to_u64()], inner) {
         let names: Map<u32, Text> = Map.new()
         for i in 0..all.len() { names.insert(func.params[i].slot, all[i].clone()) }
         let bases = bases_of(generics_of(p, def, func))

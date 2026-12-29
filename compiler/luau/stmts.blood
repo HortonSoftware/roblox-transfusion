@@ -5,7 +5,7 @@ namespace luau
 pub fn Page.run(mut o: Page, p: tree.Program, mut s: Shop, e: u32, dest: Dest) {
     let d = p.defs[o.frame.def.to_u64()]
     let x = d.exprs[e.to_u64()]
-    if x.line > 0 { o.line = x.line }
+    if x.line > 0 { o.line = x.line; if !o.frame.guest { s.at = x.line } }
     let ty = o.ty(mut s, x.ty)
     // Something with no value cannot be handed on: do it, then finish.
     if dest is .Return { .. } && s.types.at(ty) is .Unit && !(x.node is .Lit { .. }) {

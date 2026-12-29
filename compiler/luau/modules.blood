@@ -22,10 +22,12 @@ pub struct File { path: str, text: str, map: str, uses: Vec<str> = [] }
 fn Shop.print(mut s: Shop, p: tree.Program, n: u64) -> Made {
     let job = s.jobs[n].clone()
     let d = p.defs[job.def.to_u64()]
-    s.now = "${d.name} (${d.path}:${d.line})"
+    s.now = d.name.clone()
+    s.file = d.path.clone()
+    s.at = d.line
     s.trouble = []
     let made = s.printed(p, job, d)
-    if s.doubted(p, job) is .Some(f) { s.gap("line ${f.line}: ${f.why}") }
+    if s.doubted(p, job) is .Some(f) { if f.line > 0 { s.at = f.line }; s.gap("the compiler does not trust its own reading: ${f.why}") }
     if s.trouble.len() == 0 { return made }
     made.stop(s.trouble, d.line)
     made
@@ -64,6 +66,31 @@ fn Shop.spread(s: Shop, p: tree.Program, mut made: Vec<Made>) {
     }
 }
 
+/// Who asks for each job, and on which line of Blood.
+fn askers(made: [Made]) -> Vec<Vec<(u32, u32)>> {
+    let out: Vec<Vec<(u32, u32)>> = [[] for _ in 0..made.len()]
+    for i in 0..made.len() {
+        for l in made[i].lines { for part in marks(l.text) { if part is .Job { n } { out[n.to_u64()].push((i.to_u32(), l.from)) } } }
+    }
+    out
+}
+
+/// The nearest line of the program itself that leads to a function of Blood's own library.
+fn Shop.asked_from(s: Shop, p: tree.Program, all: [Vec<(u32, u32)>], n: u32) -> str {
+    let seen: Set<u32> = Set.new()
+    let next: Vec<u32> = [n]
+    let i = 0u64
+    while i < next.len() {
+        for (by, line) in all[next[i].to_u64()] {
+            let d = p.defs[s.jobs[by.to_u64()].def.to_u64()]
+            if d.path.len() > 0 { return " [asked for by ${d.name} (${d.path}:${if line > 0 { line } else { d.line }})]" }
+            if seen.insert(by) { next.push(by) }
+        }
+        i += 1
+    }
+    ""
+}
+
 /// Which jobs the printed program gets to. A way of printing that was tried and dropped may have
 /// asked for others.
 fn wanted(made: [Made], first: u64) -> Set<u32> {
@@ -99,7 +126,7 @@ fn Shop.printed(mut s: Shop, p: tree.Program, job: Job, d: tree.Def) -> Made {
     o.frame.wraps = func.wraps
     for x in d.exprs {
         let ty = s.types.fill(x.ty, job.types)
-        if s.types.get(ty) is .List { item } && s.may_be_nil(p, item) { s.gap("a list of values that can be nil: Luau's lists end at the first one"); break }
+        if s.types.get(ty) is .List { item } && s.may_be_nil(p, item) { if x.line > 0 { s.at = x.line }; s.gap("a list of values that can be nil: Luau's lists end at the first one"); break }
     }
     o.frame.census.walk(d, root, 0)
     o.frame.census.settle()
@@ -580,20 +607,29 @@ pub fn Shop.files(mut s: Shop, p: tree.Program, roots: [u32]) -> Vec<File> {
     s.now = ""
     s.spread(p, mut made)
     let wants = wanted(made, first)
+    let by: Vec<Vec<(u32, u32)>> = []
     for i in 0..made.len() {
         if !wants.contains(i.to_u32()) { made[i].lines = []; made[i].outs = []; continue }
-        for g in made[i].gaps { if !s.gaps.contains(g) { s.gaps.push(g.clone()) } }
+        if made[i].gaps.len() == 0 { continue }
+        let foreign = p.defs[s.jobs[i].def.to_u64()].path.len() == 0
+        if foreign && by.len() == 0 { by = askers(made) }
+        let from = if foreign { s.asked_from(p, by, i.to_u32()) } else { "" }
+        for g in made[i].gaps { let whole = "$g$from"; if !s.gaps.contains(whole) { s.gaps.push(whole) } }
     }
     let same = merge(s, made)
     for i in 0..made.len() { if !wants.contains(i.to_u32()) { same[i] = same[0] } }
     s.homes = homes_of(p, roots[0])
+    if s.naming { for i in 0..s.homes.len() { if s.homes[i] == "names" { s.homes[i] = "names_" } } }
     let place = s.places(p, made, same)
     loop {
         let files = s.laid_out(p, roots, made, same, place)
         // Luau cannot load files that require each other: a ring of them becomes one file.
         let starts = [s.home_of(r) for r in roots]
         let rings = rings(files, starts)
-        if rings.is_empty() { return files }
+        if rings.is_empty() {
+            if s.naming { files.push(s.directory(p, made, same, place)) }
+            return files
+        }
         for (old, new) in rings.entries() {
             for (from, to) in s.joined.entries() { if to == old { s.joined.insert(from.clone(), new.clone()) } }
             s.joined.insert(old.clone(), new.clone())
@@ -718,14 +754,14 @@ fn Shop.laid_out(mut s: Shop, p: tree.Program, roots: [u32], made: [Made], same:
     for m in modules {
         let count = 0u64
         for i in 0..made.len() { if same[i].to_u64() == i && place[i] == m { count += 1 } }
-        if count + modules.len() < 170 { continue }
+        if !s.naming && count + modules.len() < 170 { continue }
         for i in 0..made.len() { if place[i] == m && made[i].func is .Some { names[i] = "$OWN${names[i]}" } }
     }
     // `Bag_add` of the module `Bag` is `Bag.add` to everybody else.
     for i in 0..made.len() {
         let lead = "${module_local(place[i])}_"
         let own = bare_name(names[i])
-        let short = if own.starts_with(lead) { own[lead.len()..own.len()].clone() } else { "" }
+        let short = if !s.naming && own.starts_with(lead) { own[lead.len()..own.len()].clone() } else { "" }
         let free = short.len() > 0 && field_name(short) == short && for k in 0..made.len() { if place[k] == place[i] && bare_name(names[k]) == short { break false } } else { true }
         s.keys.push(if free { short } else { own })
     }
@@ -757,6 +793,35 @@ fn Shop.laid_out(mut s: Shop, p: tree.Program, roots: [u32], made: [Made], same:
         i += 1
     }
     done
+}
+
+/// Every printed function by its full name in Blood: the tables it is in, and the key in each. The program itself calls it
+/// through that table, so a tool that puts another function there has replaced it.
+fn Shop.directory(s: Shop, p: tree.Program, made: [Made], same: [u32], place: [str]) -> File {
+    let rows: Map<str, Vec<str>> = Map.new()
+    let uses: Vec<str> = []
+    for i in 0..made.len() {
+        if same[i].to_u64() != i || made[i].func is .None { continue }
+        let job = s.jobs[i].clone()
+        let d = p.defs[job.def.to_u64()]
+        let op = if func_of(p, job.def, job.op) is .Some(f) { f.name } else { "open" }
+        let name = if d.item is .Fn { .. } { d.name.clone() } else { "${d.name}.$op" }
+        let at = rows.lookup(name) ?? []
+        at.push("{ ${module_local(place[i])}, ${quoted(s.keys[i])} }")
+        rows.insert(name, at)
+        if !uses.contains(place[i]) { uses.push(place[i].clone()) }
+    }
+    uses.sort()
+    let names = [n.clone() for n in rows.keys()]
+    names.sort()
+    let out: Vec<Line> = []
+    for t in ["--!strict", "--!optimize 2", "-- Written by the Blood back end: every printed function by its full name in Blood, as { the table it is in, its key }.", ""] { out.push(Line { depth: 0, text: t.clone(), from: 0 }) }
+    for u in uses { out.push(Line { depth: 0, text: "local ${module_local(u)} = require(\"./$u\") :: any", from: 0 }) }
+    out.push(blank())
+    out.push(Line { depth: 0, text: "return {", from: 0 })
+    for n in names { out.push(Line { depth: 1, text: "[${quoted(n)}] = { ${std.text.join(rows.lookup(n) ?? [], ", ")} },", from: 0 }) }
+    out.push(Line { depth: 0, text: "} :: { [string]: { { any } } }", from: 0 })
+    write_out("names", out)
 }
 
 /// The table that holds the functions of a file with more of them than Luau allows locals.
@@ -829,7 +894,7 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
         }
     }
     for n in later { if !names[n.to_u64()].starts_with(OWN) { body.push(Line { depth: 0, text: "local ${names[n.to_u64()]}", from: 0 }); held = true } }
-    let wide = for n in mine { if names[n.to_u64()].starts_with(OWN) { break true } } else { false }
+    let wide = s.naming || for n in mine { if names[n.to_u64()].starts_with(OWN) { break true } } else { false }
     if wide { body.push(Line { depth: 0, text: "local own = {}", from: 0 }); held = true }
     if held { body.push(blank()) }
 
@@ -867,7 +932,10 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
     }
 
     let shown = [n for n in order if asked.contains(n)]
-    if shown.len() == 0 { body.push(Line { depth: 0, text: "return {}", from: 0 }) }
+    if s.naming {
+        for n in shown { let i = n.to_u64(); if made[i].func is .None { body.push(Line { depth: 0, text: "own.${s.keys[i]} = ${names[i]}", from: 0 }) } }
+        body.push(Line { depth: 0, text: "return own", from: 0 })
+    } else if shown.len() == 0 { body.push(Line { depth: 0, text: "return {}", from: 0 }) }
     else if shown.len() == 1 { let i = shown[0].to_u64(); body.push(Line { depth: 0, text: "return { ${s.keys[i]} = ${names[i]} }", from: 0 }) }
     else {
         body.push(Line { depth: 0, text: "return {", from: 0 })

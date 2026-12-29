@@ -62,10 +62,15 @@ pub struct Shop {
     /// The same, for the definition being printed.
     trouble: Vec<str> = []
     now: str = ""
+    /// The file and the line that are being printed.
+    file: str = ""
+    at: u32 = 0
     /// What the check found in each definition it was asked about.
     asked: Map<u32, Vec<Doubt>> = Map.new()
     /// Whether to print without that check.
     trusting: bool = false
+    /// Whether every function can be reached, and replaced, under its full name in Blood (`names.luau`).
+    naming: bool = false
 }
 
 /// How a type is held in Luau.
@@ -89,7 +94,7 @@ pub enum Kind {
 
 pub fn Shop.gap(mut s: Shop, what: str) {
     if s.now.len() == 0 { if !s.gaps.contains(what) { s.gaps.push(what.clone()) }; return }
-    let whole = "${s.now}: $what"
+    let whole = "${s.now} (${s.file}:${s.at}): $what"
     if !s.trouble.contains(whole) { s.trouble.push(whole) }
 }
 

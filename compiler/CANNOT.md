@@ -1,0 +1,72 @@
+# What the compiler does not print, and what is different in Luau
+
+Without `--allow-gaps`, one of these stops `blood2luau.ts` with the file, the line and what to write instead, and nothing is written.
+With it, the rest is printed, and such a function stops with `not printed from Blood: NAME (file:line): why` when it is called.
+
+## Not printed. What to write instead
+
+- A root that `needs` a service nobody provides and that has no default layer. Write a small function that says `provide { .. }` and print that one.
+- Whole numbers past 9007199254740992 (2^53), as a literal, a constant (`1 << 62`, `std.u64.MAX`) or a result. Use u32, two u32, or f64.
+  For "none" use an `Option`, or the highest u32. Count time in f64 seconds or u32 milliseconds, not in nanoseconds since 1970.
+- `|`, `&`, `^`, `~` and shifts on i64, and `~` on u64. Use u32 for sets of bits.
+- `to_bits` and `from_bits` of an f64. Those of an f32 work.
+- A list of values that can be nothing (`Vec<Option<T>>`, `Vec<()>`). Use an enum of your own with two variants, or a `Map<u32, T>`.
+- A part of a list lent `mut` (`f(mut xs[1..3])`). Lend the whole list and the two places. All of it (`xs.slice_mut(0, xs.len())`) prints.
+- A map or set whose key has an `Eq` you wrote yourself. Derive `Eq` and `Hash`, and make the key what counts (`word.lower()`).
+- A guard on a match arm that itself needs statements (a block, a loop, a call that can fail). Work it out before the `match`.
+- A struct you `fail` with that has a field called `tag`, where the same function can fail with another type too. Name the field something else.
+- A layer that can fail to be made, and `errdefer` among a layer's `let`s. Make the value first and hand it to the layer; use `defer`.
+- A layer that keeps something (`let` or `mut`) given in a task that waits, given again inside its own reach, or given again and again by a function that takes a block. Give such a layer once, outside, before the tasks start.
+- Waiting inside `with_mutex`, and `with_mutex` given a named function. Write the block in place, and wait outside of it.
+- A `Tasks` layer of your own, `par_map`, `run_workers`, `Shared.try_unwrap_mutex`, and a `fork` outside of a `scope`.
+- A closure that can fail, handed to a library function that Luau has its own version of (`xs.retain({ x => .. fail .. })`). Write the loop.
+- Code that writes code (a `quote` function). What it writes is printed; the function itself is not.
+- Reading files, the network, arguments. Put it behind a service of your own, and name the Luau for each operation with `--host SERVICE.op=symbol`.
+- SIMD and raw memory, and the library functions made of them: `std.enc.*`, `std.json`, `std.hash`, dates (`std.time.days_from_civil` and
+  its kind), `parse_hex`, `camel_case`, `is_alphabetic`, `is_alphanumeric`, `from_utf8_lossy`, `push_f64_sci`, `fma`, `reverse_bits`, `copy_from_slice`, `std.sync.Atomic`. The everyday functions of lists, maps, sets,
+  texts and numbers are printed, and so are `std.bytes.Bytes`, `Writer`, `Reader`, `std.text.Builder`, and a `Vec<u8>` with `push_u16_le`, `push_str`, `push_bytes`.
+- An enum as the id of a `std.arena.Arena` (a list that only its own ids open). A struct with one number in it prints.
+- `min`, `max` and `clamp` of a struct, tuple or enum that holds a float. Compare what counts, or write the `if`.
+- `sort_unstable_by`: Blood does not say how equal items end up. Write `sort_by`.
+- `Box.set` and `Box.take`. Put the value in a struct, and change that.
+- The other containers: `VecDeque`, `BinaryHeap`, `OrderedMap`, `BTreeMap`, `BTreeSet`, `BitSet`, `BitMatrix`, `IdSet`, `Worklist`, and parts of `Flags`.
+  Use `Vec`, `Map` and `Set` (both keep the order things went in), `sort_by`, and a u32 for flags.
+
+## Stops when it runs
+
+- A negative number turned into a u64, or a u64 that would go round. Luau has no such number.
+- What stops in Blood stops here with the same word: `trap: integer_overflow`, `trap: bounds_check`, `trap: requires_violation` ..
+  `--fast` leaves out the checks of whole numbers and of places in a list. A program that would have stopped then goes on with a wrong value.
+
+- A list or table of whole numbers past 2^53 that a function works out for a constant (64-bit masks): its whole file stops when it is loaded.
+
+## Runs, and answers a little differently
+
+- `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `exp`, `ln`, `pow` are Luau's own: the last digit differs now and then (sin 2 of 100, atan2 4 of 100, `cosh` 17 of 100). Never compare, hash or save such a number whole; round it first.
+- Two tasks that are due at the very same instant: Blood draws who goes first from a seed, Luau goes in the order they started. Never let the answer hang on that.
+- `std.tasks.scope_cancelled()` is always `false` in `blood test`; here it says what a native build says.
+
+## Waiting tasks (`std.tasks`: sleep, fork, scope, all, race, with_timeout, flags, channels)
+
+- Each task is a coroutine. Nothing is ever killed: a cancel makes the waiting call fail with `Cancelled`, and `defer` and `catch` run as in Blood.
+- Called plainly, a root runs to its end at once, on a clock that jumps from one wake to the next. That is for tests.
+- In a game: `local task = rt.start(root)` once, and `rt.step(now)` every frame, with `now` in nanoseconds. `task.done` says whether it ended.
+
+## Slower than you may expect
+
+- `xs[a..b]` and `text.slice` make a new list or text. In a loop over something long, carry the place along, not the rest.
+- A list of bytes is a list of numbers. Packing with `Writer` or a `Vec<u8>` costs a table entry for each byte.
+
+## Looks odd, and is right
+
+- A list, struct or map lent `mut` is changed in place. A number, text, bool, enum or option lent `mut` comes back as an extra result, before the answer; a failure is always the last result.
+- An `Option` of something that can itself be nothing is a table `{ value = x }`.
+- `xs[i + 1] or rt.past()` is the check that the place exists. In a loop `for i in 0..xs.len()` over the same list it is not needed and not written.
+- An extra local or `rt.copy` in the middle of a line stands where Blood reads or copies a value before a later part of the same line changes it.
+- `error("not printed from Blood: ...")` in a file is a gap that `--allow-gaps` let through. Look it up above.
+
+## When it says that the compiler does not trust its own reading
+
+The printer holds each function against what the compiler says about it, both ways, and refuses the function when
+the two do not agree. That is a mistake in this tool, not in your code: please keep the file and the message.
+`--unchecked` prints it all the same; do not trust that function then.

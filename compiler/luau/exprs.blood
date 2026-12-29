@@ -42,6 +42,7 @@ fn Page.never(o: Page, p: tree.Program, mut s: Shop, e: u32) -> bool {
 pub fn Page.value(mut o: Page, p: tree.Program, mut s: Shop, e: u32) -> Text {
     let d = p.defs[o.frame.def.to_u64()]
     if o.frame.known.lookup(e) is .Some(t) { return t }
+    if d.exprs[e.to_u64()].line > 0 && !o.frame.guest { s.at = d.exprs[e.to_u64()].line }
     match d.exprs[e.to_u64()].node {
         .Lit { lit } => {
             if !is_exact(lit) { s.gap("a whole number past 2^53") }
