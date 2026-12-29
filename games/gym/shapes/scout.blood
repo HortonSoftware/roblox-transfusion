@@ -1,21 +1,284 @@
-//! The mech "Scout". This is only its beginning: hips, a chest, legs and arms in a few blocks, with the limbs in their right order.
+//! The mech "Scout": white armour that stands a little off a black skeleton, a pilot in an open tub, and on its back ten bricks of blood behind
+//! glass. Its right fist is a brick on a piston, whose studs are the knuckles; its left hand is a claw with three fingers.
+//!
+//! Every limb is built straight and upright, legs and upper arms hanging down, forearms to the front, and `scout` then bends all of them into the
+//! rest that one sees.
 namespace shapes
 
-pub fn scout() -> Vec<Limb> {
-    let thigh = Limb { name: "LeftThigh", on: "Hips", hinge: at(-2.1, 6.6, 0.0), pieces: [between(.Frame, at(-3.0, 4.4, -1.0), at(-1.2, 6.9, 1.0))] }
-    let shin = Limb { name: "LeftShin", on: "LeftThigh", hinge: at(-2.1, 4.4, 0.0), pieces: [between(.Shell, at(-3.2, 1.2, -1.2), at(-1.0, 4.3, 1.1))] }
-    let foot = Limb { name: "LeftFoot", on: "LeftShin", hinge: at(-2.1, 1.2, 0.0), pieces: [between(.Rubber, at(-3.4, 0.0, -2.4), at(-0.8, 1.1, 1.8))] }
-    let arm = Limb { name: "LeftArm", on: "Chest", hinge: at(-4.4, 10.0, 0.0), pieces: [between(.Shell, at(-6.2, 7.0, -1.1), at(-4.0, 11.0, 1.1))] }
-    let fore = Limb { name: "LeftFore", on: "LeftArm", hinge: at(-5.1, 7.0, 0.0), pieces: [between(.Red, at(-6.6, 4.9, -5.0), at(-3.7, 7.6, -0.4))] }
-    let out: Vec<Limb> = [
-        Limb { name: "Hips", on: "", hinge: at(0.0, 7.0, 0.0), pieces: [between(.Frame, at(-1.1, 6.0, -1.2), at(1.1, 7.3, 1.3))] }
-        Limb { name: "Chest", on: "Hips", hinge: at(0.0, 7.4, 0.0), pieces: [between(.Shell, at(-3.6, 7.4, -2.5), at(3.6, 11.2, 2.4)), between(.Lamp, at(-1.0, 11.3, -1.4), at(1.0, 12.0, -0.6))] }
-    ]
-    for l in [thigh, shin, foot, arm, fore] {
-        out.push(mirrored(l))
-        out.push(l.clone())
+pub fn scout() -> Vec<Limb> { scout_rested(scout_upright()) }
+
+priv fn scout_upright() -> Vec<Limb> {
+    let out: Vec<Limb> = [scout_hips(), scout_chest(), scout_seat(), scout_motor(), scout_blood(), scout_head(), scout_lamp()]
+    for l in scout_leg() { out.push(mirrored(l)) }
+    for l in scout_leg() { out.push(l.clone()) }
+    for l in scout_claw_arm() { out.push(l.clone()) }
+    for l in scout_fist_arm() { out.push(l.clone()) }
+    out
+}
+
+/// How each limb is bent from upright to its rest, in degrees: nod, spin, lean.
+priv fn scout_rest(name: str) -> At {
+    match name {
+        "LeftThigh" => at(24.0, 6.0, -5.0), "RightThigh" => at(24.0, -6.0, 5.0)
+        "LeftShin" => at(-44.0, 0.0, 0.0), "RightShin" => at(-44.0, 0.0, 0.0)
+        "LeftArm" => at(-14.0, 0.0, -8.0), "RightArm" => at(-20.0, 0.0, 9.0)
+        "LeftFore" => at(-6.0, -8.0, 8.0), "RightFore" => at(-22.0, 6.0, -9.0)
+        "LeftFist" => at(8.0, 0.0, 0.0)
+        _ => At {}
+    }
+}
+/// Bends the limbs into their rest. The feet end flat on the floor.
+priv fn scout_rested(limbs: Vec<Limb>) -> Vec<Limb> {
+    let turns: Vec<Turned> = []
+    let places: Vec<At> = []
+    let names: Vec<str> = []
+    let out: Vec<Limb> = []
+    for l in limbs {
+        let on: u64 = 0
+        for i in 0..names.len() { if names[i] == l.on { on = i } }
+        let first = names.is_empty()
+        let (turn, place) = if first { (Turned {}, l.hinge) } else { (turns[on], places[on].add(turns[on].of(l.hinge.sub(limbs[on].hinge)))) }
+        let r = scout_rest(l.name).mul(1.0 / DEGREE)
+        let own = if l.name.ends_with("Foot") {
+            Turned.of_bend(Bend { spin: if l.name == "LeftFoot" { 0.16 } else { -0.16 } })
+        } else { turn.with(Turned.of_bend(Bend { nod: r.x, spin: r.y, lean: r.z })) }
+        let pieces: Vec<Piece> = []
+        for p in l.pieces {
+            let t = p.turn.mul(1.0 / DEGREE)
+            let b = own.with(Turned.of_bend(Bend { nod: t.x, spin: t.y, lean: t.z })).bend()
+            pieces.push(Piece { at: place.add(own.of(p.at.sub(l.hinge))), turn: at(b.nod, b.spin, b.lean).mul(DEGREE), ..p })
+        }
+        names.push(l.name.clone())
+        turns.push(own)
+        places.push(place)
+        out.push(Limb { name: l.name.clone(), on: l.on.clone(), hinge: place, pieces })
     }
     out
 }
 
-test "the mech stands well" { assert std.text.join(wrong(scout()), "\n") == "" }
+/// A stud, as large everywhere: a machine of one system of bricks.
+priv fn scout_stud(coat: Coat, at_: At) -> Piece { rod(coat, at_, at_.add(at(0.0, 0.26, 0.0)), 0.92) }
+/// The pieces, and the same on the other side.
+priv fn scout_both(pieces: Vec<Piece>) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for p in pieces { out.push(p); out.push(flipped(p)) }
+    out
+}
+
+priv fn scout_hips() -> Limb {
+    Limb { name: "Hips", on: "", hinge: at(0.0, 6.3, 0.2), pieces: [
+        rod(.Frame, at(-1.5, 6.3, 0.2), at(1.5, 6.3, 0.2), 1.5)
+        block(.Frame, at(1.7, 1.5, 2.0), at(0.0, 6.2, 0.2))
+        block(.Trim, at(1.5, 1.3, 0.35), at(0.0, 5.75, -1.05), at(-14.0, 0.0, 0.0))
+        rod(.Steel, at(0.0, 6.8, 0.2), at(0.0, 7.25, 0.2), 2.3)
+    ] }
+}
+
+priv fn scout_chest() -> Limb {
+    let pieces: Vec<Piece> = [
+        // The black tub behind the armour.
+        block(.Frame, at(4.4, 0.9, 4.0), at(0.0, 7.75, 0.1))
+        block(.Frame, at(4.2, 2.0, 0.5), at(0.0, 9.0, -2.05))
+        block(.Frame, at(4.6, 2.6, 0.5), at(0.0, 9.2, 2.05))
+        // The rim of the cockpit.
+        rod(.Rubber, at(-2.1, 10.15, -2.35), at(2.1, 10.15, -2.35), 0.42)
+        block(.Frame, at(1.5, 0.5, 0.5), at(0.0, 9.95, -1.75), at(-30.0, 0.0, 0.0))
+        block(.Lamp, at(1.1, 0.12, 0.3), at(0.0, 10.18, -1.62), at(-30.0, 0.0, 0.0))
+    ]
+    for p in scout_both([
+        block(.Frame, at(0.5, 2.2, 3.8), at(2.25, 9.0, 0.0))
+        rod(.Rubber, at(2.3, 10.2, -2.3), at(2.3, 10.4, 1.9), 0.42)
+        // The prow: two plates that meet in a ridge, and the hull under them.
+        block(.Shell, at(2.45, 2.3, 0.36), at(1.24, 9.0, -2.85), at(22.0, -26.0, 0.0))
+        block(.Trim, at(2.2, 1.35, 0.32), at(1.12, 7.35, -2.62), at(-34.0, -26.0, 0.0))
+        block(.Shell, at(0.36, 2.0, 2.7), at(2.75, 8.6, -0.25), at(0.0, 0.0, -8.0))
+        rod(.Steel, at(0.75, 9.3, -1.2), at(0.85, 9.95, -1.45), 0.16)
+        ball(.Rubber, at(0.34, 0.34, 0.34), at(0.85, 10.0, -1.47))
+    ]) { pieces.push(p) }
+    Limb { name: "Chest", on: "Hips", hinge: at(0.0, 7.1, 0.2), pieces }
+}
+
+priv fn scout_seat() -> Limb {
+    Limb { name: "Seat", on: "Chest", hinge: at(0.0, 8.2, 1.0), pieces: [
+        block(.Rubber, at(1.9, 0.4, 1.9), at(0.0, 8.0, 0.3))
+        block(.Rubber, at(1.9, 2.5, 0.4), at(0.0, 9.5, 1.4), at(-6.0, 0.0, 0.0))
+        block(.Trim, at(1.1, 0.6, 0.36), at(0.0, 11.15, 1.6), at(-6.0, 0.0, 0.0))
+    ] }
+}
+
+/// The bottom of the glass column, how high a brick of blood is with the gap over it, and where the column stands.
+priv const SCOUT_WELL: f32 = 9.35
+priv const SCOUT_BRICK: f32 = 0.4
+priv const SCOUT_BACK: f32 = 3.3
+
+priv fn scout_motor() -> Limb {
+    let (well, back) = (SCOUT_WELL, SCOUT_BACK)
+    let pieces: Vec<Piece> = [
+        // The closed half of the column: as deep as the ten bricks are high.
+        rod(.Steel, at(0.0, well - 4.25, back), at(0.0, well, back), 2.3)
+        rod(.Frame, at(0.0, well - 0.35, back), at(0.0, well + 0.06, back), 2.7)
+        rod(.Frame, at(0.0, well - 4.4, back), at(0.0, well - 3.9, back), 2.6)
+        // The cap over the glass.
+        rod(.Shell, at(0.0, well + 4.15, back), at(0.0, well + 4.5, back), 2.4)
+        scout_stud(.Shell, at(0.0, well + 4.5, back))
+    ]
+    for p in scout_both([
+        block(.Frame, at(1.9, 2.5, 1.5), at(2.0, 8.7, 2.9))
+        block(.Shell, at(1.5, 1.1, 1.7), at(2.15, 9.6, 3.0))
+        // Nozzles of the boost.
+        rod(.Trim, at(2.05, 7.9, 3.3), at(2.05, 7.55, 4.6), 1.6)
+        rod(.Rubber, at(2.05, 7.6, 4.4), at(2.05, 7.54, 4.63), 1.25)
+        rod(.Glass, at(0.98, well, back + 0.98), at(0.98, well + 4.2, back + 0.98), 0.16)
+        rod(.Glass, at(0.98, well, back - 0.98), at(0.98, well + 4.2, back - 0.98), 0.16)
+    ]) { pieces.push(p) }
+    Limb { name: "Motor", on: "Chest", hinge: at(0.0, 8.4, 2.3), pieces }
+}
+
+/// Ten bricks, one on the other; the dark between them is a core that goes along.
+priv fn scout_blood() -> Limb {
+    let pieces: Vec<Piece> = [block(.Rubber, at(1.3, 3.9, 1.3), at(0.0, SCOUT_WELL + 1.95, SCOUT_BACK))]
+    for i in 0u32..10 { pieces.push(block(.Blood, at(1.5, SCOUT_BRICK - 0.09, 1.5), at(0.0, SCOUT_WELL + SCOUT_BRICK * (i.to_f32() + 0.5), SCOUT_BACK))) }
+    Limb { name: "Blood", on: "Motor", hinge: at(0.0, SCOUT_WELL, SCOUT_BACK), pieces }
+}
+
+/// The lamp on a neck beside the cockpit, as a bird on a shoulder: it looks around, and it is where the machine seems to live.
+priv fn scout_head() -> Limb {
+    Limb { name: "Head", on: "Chest", hinge: at(-2.6, 11.7, 0.7), pieces: [
+        rod(.Frame, at(-2.6, 10.2, 1.2), at(-2.6, 11.9, 0.6), 0.6)
+        block(.Frame, at(1.4, 1.2, 1.3), at(-2.6, 12.6, 0.4))
+        block(.Shell, at(1.9, 0.34, 2.0), at(-2.6, 13.45, 0.1), at(-6.0, 0.0, 0.0))
+        block(.Shell, at(0.3, 0.9, 1.3), at(-3.55, 12.7, 0.5))
+        rod(.Steel, at(-3.3, 13.4, 0.9), at(-3.6, 14.8, 1.3), 0.12)
+    ] }
+}
+priv fn scout_lamp() -> Limb {
+    Limb { name: "Lamp", on: "Head", hinge: at(-2.6, 12.55, 0.0), pieces: [
+        rod(.Steel, at(-2.7, 12.55, -0.2), at(-2.7, 12.55, -0.85), 1.6)
+        rod(.Lamp, at(-2.7, 12.55, -0.7), at(-2.7, 12.55, -0.95), 1.25)
+        rod(.Trim, at(-1.7, 12.8, -0.1), at(-1.7, 12.8, -0.6), 0.6)
+        rod(.Lamp, at(-1.7, 12.8, -0.5), at(-1.7, 12.8, -0.68), 0.36)
+    ] }
+}
+
+/// The right leg; the left one is its mirror.
+priv fn scout_leg() -> Vec<Limb> {
+    [
+        Limb { name: "RightThigh", on: "Hips", hinge: at(1.7, 6.3, 0.2), pieces: [
+            rod(.Frame, at(1.1, 6.3, 0.2), at(2.9, 6.3, 0.2), 1.8)
+            rod(.Steel, at(2.9, 6.3, 0.2), at(3.08, 6.3, 0.2), 1.0)
+            block(.Frame, at(1.2, 2.6, 1.3), at(2.0, 5.0, 0.2))
+            block(.Shell, at(1.7, 2.0, 0.4), at(2.05, 4.95, -0.8))
+            block(.Shell, at(0.36, 1.7, 1.4), at(2.95, 4.7, 0.25))
+        ] }
+        Limb { name: "RightShin", on: "RightThigh", hinge: at(2.0, 3.5, 0.2), pieces: [
+            rod(.Steel, at(1.1, 3.5, 0.2), at(2.95, 3.5, 0.2), 1.25)
+            block(.Shell, at(1.5, 1.2, 0.45), at(2.0, 3.6, -0.85))
+            block(.Frame, at(1.0, 2.4, 1.1), at(2.0, 2.2, 0.3))
+            block(.Shell, at(2.0, 2.0, 0.5), at(2.0, 1.8, -0.7), at(-6.0, 0.0, 0.0))
+            block(.Shell, at(0.4, 2.1, 1.6), at(3.1, 1.9, 0.3), at(0.0, 0.0, 5.0))
+            block(.Trim, at(0.35, 1.8, 1.4), at(0.95, 2.0, 0.3))
+            block(.Trim, at(1.5, 1.6, 0.5), at(2.0, 2.2, 1.25))
+        ] }
+        Limb { name: "RightFoot", on: "RightShin", hinge: at(2.0, 0.85, 0.2), pieces: [
+            rod(.Steel, at(1.15, 0.85, 0.2), at(2.85, 0.85, 0.2), 0.9)
+            block(.Rubber, at(2.7, 0.36, 3.2), at(2.0, -0.22, 0.5))
+            block(.Shell, at(2.4, 0.75, 1.2), at(2.0, 0.4, -0.95))
+            block(.Trim, at(2.3, 0.8, 1.0), at(2.0, 0.42, 1.5))
+            scout_stud(.Shell, at(1.45, 0.77, -0.95)), scout_stud(.Shell, at(2.55, 0.77, -0.95))
+        ] }
+        Limb { name: "RightToes", on: "RightFoot", hinge: at(2.0, -0.1, -1.3), pieces: [
+            wedge(.Shell, at(1.2, 0.8, 1.6), at(1.35, 0.3, -2.45)), wedge(.Shell, at(1.2, 0.8, 1.6), at(2.65, 0.3, -2.45))
+            block(.Rubber, at(2.7, 0.3, 1.7), at(2.0, -0.25, -2.35))
+        ] }
+    ]
+}
+
+/// The left arm, slim and quick: a claw with three fingers.
+priv fn scout_claw_arm() -> Vec<Limb> {
+    let out: Vec<Limb> = [
+        Limb { name: "LeftShoulder", on: "Chest", hinge: at(-3.6, 9.9, 0.2), pieces: [
+            block(.Shell, at(1.8, 0.9, 2.4), at(-4.3, 11.0, 0.2))
+            scout_stud(.Shell, at(-4.3, 11.45, -0.4)), scout_stud(.Shell, at(-4.3, 11.45, 0.8))
+            block(.Shell, at(0.32, 1.2, 1.9), at(-5.25, 10.0, 0.2))
+        ] }
+        Limb { name: "LeftArm", on: "Chest", hinge: at(-3.6, 9.9, 0.2), pieces: [
+            rod(.Frame, at(-2.5, 9.9, 0.2), at(-4.95, 9.9, 0.2), 1.6)
+            block(.Frame, at(0.8, 2.6, 0.9), at(-4.3, 8.5, 0.2))
+            block(.Shell, at(0.3, 1.6, 1.2), at(-4.9, 8.4, 0.2))
+        ] }
+        Limb { name: "LeftFore", on: "LeftArm", hinge: at(-4.3, 7.3, 0.2), pieces: [
+            rod(.Steel, at(-3.6, 7.3, 0.2), at(-5.0, 7.3, 0.2), 1.0)
+            rod(.Frame, at(-4.3, 7.3, 0.7), at(-4.3, 7.3, -2.8), 0.9)
+            block(.Shell, at(1.2, 0.3, 2.4), at(-4.3, 7.95, -1.1))
+            block(.Shell, at(0.3, 1.0, 2.7), at(-5.0, 7.3, -1.2))
+        ] }
+        Limb { name: "LeftFist", on: "LeftFore", hinge: at(-4.3, 7.3, -2.8), pieces: [
+            rod(.Trim, at(-4.3, 7.3, -2.7), at(-4.3, 7.3, -3.2), 1.6)
+            rod(.Steel, at(-4.3, 7.3, -3.2), at(-4.3, 7.3, -3.4), 1.0)
+        ] }
+    ]
+    for i in 0u32..3 {
+        let round = Turned.of_bend(Bend { lean: (i.to_f32() * 120.0 + 0.0) / DEGREE })
+        let middle = at(-4.3, 7.3, 0.0)
+        let root = middle.add(round.of(at(0.0, 0.62, 0.0))).add(at(0.0, 0.0, -3.1))
+        let pieces: Vec<Piece> = []
+        for p in scout_finger() {
+            let t = p.turn.mul(1.0 / DEGREE)
+            let b = round.with(Turned.of_bend(Bend { nod: t.x, spin: t.y, lean: t.z })).bend()
+            pieces.push(Piece { at: root.add(round.of(p.at)), turn: at(b.nod, b.spin, b.lean).mul(DEGREE), ..p })
+        }
+        out.push(Limb { name: "LeftFinger${i + 1}", on: "LeftFist", hinge: root, pieces })
+    }
+    out
+}
+/// One finger of the claw, counted from its root: out to the front, and in again to the tip.
+priv fn scout_finger() -> Vec<Piece> {
+    [
+        rod(.Steel, at(-0.3, 0.0, 0.0), at(0.3, 0.0, 0.0), 0.5)
+        block(.Frame, at(0.42, 0.42, 1.2), at(0.0, 0.3, -0.55), at(30.0, 0.0, 0.0))
+        block(.Shell, at(0.55, 0.34, 1.5), at(0.0, 0.5, -1.65), at(-16.0, 0.0, 0.0))
+    ]
+}
+
+/// The right arm: a barrel, and in it on a piston a fist that is a brick.
+priv fn scout_fist_arm() -> Vec<Limb> {
+    [
+        Limb { name: "RightShoulder", on: "Chest", hinge: at(3.7, 9.95, 0.2), pieces: [
+            block(.Shell, at(2.9, 1.25, 2.6), at(4.75, 11.35, 0.5))
+            wedge(.Shell, at(2.9, 1.25, 0.9), at(4.75, 11.35, -1.25))
+            scout_stud(.Shell, at(4.05, 11.97, -0.1)), scout_stud(.Shell, at(5.45, 11.97, -0.1)), scout_stud(.Shell, at(4.05, 11.97, 1.15)), scout_stud(.Shell, at(5.45, 11.97, 1.15))
+            block(.Shell, at(0.36, 1.6, 2.5), at(6.05, 9.75, 0.2))
+        ] }
+        Limb { name: "RightArm", on: "Chest", hinge: at(3.7, 9.95, 0.2), pieces: [
+            rod(.Frame, at(2.5, 9.95, 0.2), at(5.7, 9.95, 0.2), 2.1)
+            block(.Frame, at(1.6, 2.7, 1.5), at(4.6, 8.5, 0.2))
+            block(.Shell, at(0.36, 1.2, 1.5), at(5.65, 8.2, 0.2))
+        ] }
+        Limb { name: "RightFore", on: "RightArm", hinge: at(4.6, 7.3, 0.2), pieces: [
+            rod(.Steel, at(3.4, 7.3, 0.2), at(5.8, 7.3, 0.2), 1.3)
+            rod(.Frame, at(4.6, 7.3, 1.4), at(4.6, 7.3, -2.2), 2.1)
+            rod(.Steel, at(4.6, 7.3, -2.0), at(4.6, 7.3, -2.35), 2.5)
+            block(.Shell, at(2.1, 0.4, 3.0), at(4.6, 8.55, -0.3))
+            block(.Shell, at(0.4, 1.9, 3.2), at(5.95, 7.3, -0.3))
+            block(.Shell, at(0.4, 1.8, 2.4), at(3.25, 7.3, -0.7))
+            block(.Trim, at(1.9, 0.4, 2.8), at(4.6, 6.05, -0.4))
+        ] }
+        Limb { name: "RightFist", on: "RightFore", hinge: at(4.6, 7.3, -2.5), pieces: scout_fist() }
+    ]
+}
+priv fn scout_fist() -> Vec<Piece> {
+    let pieces: Vec<Piece> = [
+        rod(.Steel, at(4.6, 7.3, 1.0), at(4.6, 7.3, -2.8), 1.0)
+        rod(.Frame, at(4.6, 7.3, -2.4), at(4.6, 7.3, -2.8), 2.1)
+        block(.Shell, at(3.1, 2.7, 1.3), at(4.6, 7.3, -3.4))
+        block(.Frame, at(2.9, 2.5, 0.5), at(4.6, 7.3, -4.2))
+    ]
+    for i in 0u32..3 {
+        let x = 4.6 + (i.to_f32() - 1.0) * 1.05
+        pieces.push(block(.Shell, at(0.92, 2.6, 0.9), at(x, 7.3, -4.65)))
+        for up in [-0.66f32, 0.66] { pieces.push(rod(.Shell, at(x, 7.3 + up, -5.1), at(x, 7.3 + up, -5.34), 0.74)) }
+    }
+    pieces
+}
+
+test "the mech stands well" { assert std.text.join(wrong(scout_upright()), "\n") == "" && std.text.join(wrong(scout()), "\n") == "" }

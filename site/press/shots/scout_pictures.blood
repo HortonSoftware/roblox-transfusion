@@ -1,0 +1,63 @@
+//! The mech "Scout" to look at: from all sides, close by, and its movements as strips, eight moments side by side.
+namespace shots
+
+fn scout_names() -> Vec<str> {
+    ["scout", "scout-front", "scout-side", "scout-right", "scout-back", "scout-game", "scout-below", "scout-cockpit", "scout-fist", "scout-claw", "scout-foot", "scout-column", "scout-head", "scout-all"]
+}
+/// Pictures of eight moments, four over four.
+fn is_strip(name: str) -> bool { name == "scout-all" }
+
+/// Where one looks from in the picture `name`.
+priv fn scout_eye(name: str, sway: f32) -> press.Eye {
+    let (from, to, fov): (press.V3, press.V3, f32) = match name {
+        "scout-front" => (press.v3(sway, 7.0, -31.0), press.v3(0.0, 6.9, 0.0), 32.0)
+        "scout-side" => (press.v3(-32.0, 8.0, sway), press.v3(0.0, 6.9, 0.0), 32.0)
+        "scout-right" => (press.v3(32.0, 8.0, sway), press.v3(0.0, 6.9, 0.0), 32.0)
+        "scout-back" => (press.v3(-14.0 + sway, 12.0, 27.0), press.v3(0.0, 7.0, 0.0), 32.0)
+        "scout-game" => (press.v3(4.0 + sway, 19.0, 30.0), press.v3(0.0, 6.6, -6.0), 34.0)
+        "scout-below" => (press.v3(12.0 + sway, 1.2, -21.0), press.v3(0.0, 7.2, 0.0), 42.0)
+        "scout-cockpit" => (press.v3(-6.0 + sway, 15.0, -15.0), press.v3(-0.6, 10.2, 0.0), 26.0)
+        "scout-fist" => (press.v3(14.0 + sway, 7.0, -15.0), press.v3(4.4, 6.0, -1.5), 28.0)
+        "scout-claw" => (press.v3(-15.0 + sway, 9.0, -13.0), press.v3(-4.4, 7.0, -1.5), 28.0)
+        "scout-foot" => (press.v3(12.0 + sway, 5.0, -15.0), press.v3(1.0, 2.4, 0.0), 26.0)
+        "scout-column" => (press.v3(7.0 + sway, 14.0, 17.0), press.v3(0.0, 9.0, 2.0), 32.0)
+        "scout-head" => (press.v3(-9.0 + sway, 13.0, -10.0), press.v3(-2.4, 12.4, 0.0), 24.0)
+        _ => (press.v3(17.0 + sway, 6.0, -25.0), press.v3(0.0, 6.9, 0.0), 32.0)
+    }
+    press.Eye { at: from, look: to, fov, clear: 70.0, dark: 200.0 }
+}
+
+fn Models.scout_picture(m: Models, mut p: press.Print, name: str, sway: f32) {
+    p.begin(scout_eye(name, sway))
+    p.paint(true)
+    p.spot_floor(press.v3(0.0, 0.0, 0.0), 24.0)
+    m.scout.put(mut p)
+    p.put(m.sitting, press.Pose {})
+    p.paint(false)
+}
+
+/// Moment `k` of the strip `name`, from 0 to 7.
+fn Models.moment(m: Models, mut p: press.Print, name: str, k: u32) {
+    let views = ["scout", "scout-front", "scout-side", "scout-right", "scout-back", "scout-game", "scout-below", "scout-column"]
+    let eye = scout_eye(views[k.to_u64()], 0.0)
+    p.begin(press.Eye { fov: eye.fov * 1.12, ..eye })
+    p.paint(true)
+    p.spot_floor(press.v3(0.0, 0.0, 0.0), 24.0)
+    m.scout.put(mut p)
+    p.put(m.sitting, press.Pose {})
+    p.paint(false)
+}
+
+/// Somebody who sits in the mech, five studs high if they stood, with the hips at (0, 8.6, 0.4).
+fn sitting() -> Vec<press.Block> {
+    let some: Vec<press.Block> = [
+        press.Block { size: press.v3(1.9, 1.9, 1.0), at: press.v3(0.0, 9.6, 0.45), shade: 0.5 }
+        press.Block { shape: .Ball, size: press.v3(1.35, 1.4, 1.35), at: press.v3(0.0, 11.35, 0.35), shade: 0.7 }
+        press.Block { size: press.v3(1.0, 0.3, 0.3), at: press.v3(0.0, 11.45, -0.25), shade: 0.05 }
+    ]
+    for x in [-0.5f32, 0.5] {
+        some.push(press.Block { size: press.v3(0.85, 0.85, 1.9), at: press.v3(x, 8.55, -0.5), shade: 0.35 })
+        some.push(press.Block { size: press.v3(0.6, 0.6, 1.7), at: press.v3(x * 2.5, 9.7, -0.55), turn: press.Turn.nod(-0.1), shade: 0.45 })
+    }
+    some
+}
