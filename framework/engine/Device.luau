@@ -1,0 +1,82 @@
+--!strict
+-- What only a player's device does: which bodies Roblox works out ahead here, what the player pushes, and once a frame what
+-- they see and hear.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Hands = require(script.Parent.Hands)
+local Key = require(script.Parent.Key)
+local Look = require(script.Parent.Look)
+local Settings = require(script.Parent.Settings)
+
+local ON, OFF = Enum.PredictionMode.On, Enum.PredictionMode.Off
+
+local Device = {}
+Device.__index = Device
+
+function Device.new(side: any): any
+	local device: any = setmetatable({ side = side, look = nil, stale = true, turn = 0 }, Device)
+	device.look = Look.new(side, function(name) Hands.ask(side.me, name) end)
+	return device
+end
+function Device.learn(device: any) device.look:learn() end
+
+--- A player is in the game when the server says so; until then there is nothing about them in the tables.
+local function follow(side: any, player: any)
+	local function playing()
+		local is = player:GetAttribute("Playing") == true
+		if is == (side.id_of[player] ~= nil) or not side.kinds.Player then return end
+		if not is then side:leave(player); return end
+		local row = side:enter(player, "Player", Key.user(player))
+		row.path = `Players.{player.Name}`
+		side:came(row)
+	end
+	player:GetAttributeChangedSignal("Playing"):Connect(playing)
+	playing()
+end
+
+--- What this device works out ahead: its player, and what they sit in. Left alone, Roblox would take everything near them that
+--- moves, also the machine of somebody else. What it takes and no rule moves here jumps all the time, so everything else is
+--- only shown. With the setting `GuessNear` the few big things near the player are worked out ahead too, with their rules.
+function Device.modes(device: any)
+	local side, me = device.side, Key.user(device.side.me)
+	device.turn += 1
+	local all, near = device.turn % 10 == 0, Settings.get("GuessNear")
+	local own = side.rows[me]
+	local at, few = own and own.part and own.part.Position, Settings.get("GuessFew")
+	for _, row in side.order do
+		if row.kind.at == 0 or not row.part then continue end
+		if row.tag == "Player" then
+			local figure = row.inst.Character
+			if row ~= own and row.mode ~= figure then row.mode = figure; RunService:SetPredictionMode(figure, OFF) end
+			continue
+		end
+		local seats = row.kind.seats
+		if not all and #seats == 0 and row.mode then continue end
+		local want = OFF
+		if #seats > 0 then
+			for _, seat in seats do if row.raw[seat.k] == me then want = ON end end
+		elseif row.part.Anchored then continue
+		elseif near and at and (row.part.Position - at).Magnitude <= Settings.get("GuessWithin") and side:count(row.tag) <= few then want = ON end
+		side.near[row] = if want == ON then true else nil
+		if row.mode ~= want then row.mode = want; RunService:SetPredictionMode(row.inst, want) end
+	end
+end
+
+function Device.start(device: any)
+	local side, me = device.side, device.side.me
+	side.guesses = (workspace :: any).AuthorityMode == Enum.AuthorityMode.Server
+	me.DescendantAdded:Connect(function() device.stale = true end)
+	side:find(function(row) side:came(row) end)
+	Players.PlayerAdded:Connect(function(player) follow(side, player) end)
+	Players.PlayerRemoving:Connect(function(player) side:leave(player) end)
+	for _, player in Players:GetPlayers() do follow(side, player) end
+end
+function Device.frame(device: any)
+	local side = device.side
+	if device.stale then device.stale = false; Hands.find(side.me) end
+	if side.guesses then device:modes() end
+	Hands.push(side.me)
+	device.look:frame(side.step)
+end
+
+return Device

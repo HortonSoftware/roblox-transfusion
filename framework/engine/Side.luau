@@ -22,8 +22,8 @@ Side.__index = Side
 --- is, nil on the server.
 function Side.new(made: any, me: Player?): any
 	local side: any = setmetatable({
-		me = me, server = me == nil, rows = {}, order = {}, id_of = {}, late = {}, queue = {}, stopped = {}, told = {}, prompts = {},
-		now = 0, dt = 1 / 60, steps = 0, writes = 0, ahead = {}, near = {}, guesses = false,
+		me = me, server = me == nil, turn = 0, rows = {}, order = {}, id_of = {}, late = {}, queue = {}, stopped = {}, told = {}, prompts = {},
+		now = 0, dt = 1 / 60, steps = 0, writes = 0, step = nil, on_body = nil, cost = { n = 0, sum = 0, worst = 0 }, ahead = {}, near = {}, guesses = false,
 	}, Side)
 	side:learn(made)
 	return side
@@ -32,12 +32,13 @@ function Side.learn(side: any, made: any)
 	side.code, side.world, side.kinds, side.list = made.code, made.code.new_place(), {}, {}
 	for _, k in made.code.kinds() do
 		local own = made.rows[k.tag]
-		local kind = { tag = k.tag, keys = k.keys, field = k.field, one = k.one, blank = k.blank, access = {}, cues = {}, children = {}, at = own.at, here = own.here, body = own.body, seats = own.seats, store = own.store }
+		local kind = { tag = k.tag, keys = k.keys, field = k.field, one = k.one, blank = k.blank, access = {}, cues = {}, children = {}, long = false, at = own.at, here = own.here, body = own.body, seats = own.seats, store = own.store }
 		for i, key in k.keys do
 			kind.access[i] = Key.access(key, i, k.tag == "Player" and key.saved > 0, own.now[i] == true)
 			if key.cue ~= "" then table.insert(kind.cues, i) end
 			local child = string.match(key.name, "^(.+):.+$")
-			if child then table.insert(kind.children, { i, child, key.class }) end
+			if child and child ~= "" then table.insert(kind.children, { i, child, key.class }) end
+			kind.long = kind.long or key.long
 		end
 		side.kinds[k.tag] = kind
 		table.insert(side.list, kind)
@@ -70,10 +71,19 @@ local function listen(row: any, on: any)
 end
 local function listen_long(side: any, row: any)
 	for i, key in row.kind.keys do
-		if not key.long then continue end
+		if not key.long or row.heard[key.name] then continue end
 		local text = row.inst:FindFirstChild(key.name)
 		if not text and side.server then text = Instance.new("StringValue"); text.Name, text.Parent = key.name, row.inst end
-		if text then table.insert(row.ears, text.Changed:Connect(function(v) if v ~= row.raw[i] then row.fresh = true end end)) end
+		if not text then continue end
+		row.heard[key.name], row.fresh = true, true
+		table.insert(row.ears, text.Changed:Connect(function(v) if v ~= row.raw[i] then row.fresh = true end end))
+	end
+end
+
+--- What a player carries and does not keep stands on their figure. A new figure gets it from here.
+local function carry_over(row: any)
+	for i, key in row.kind.keys do
+		if key.saved == 0 and row.raw[i] ~= nil and not string.find(key.name, ":") then row.kind.access[i].write(row, row.raw[i], i) end
 	end
 end
 
@@ -90,16 +100,27 @@ function Side.stand(side: any, row: any): boolean
 	row.part, row.fresh = part, true
 	if row.tag == "Player" then
 		row.on = part
-		if part then listen(row, part) end
+		if part then
+			if side.server then carry_over(row) end
+			listen(row, part)
+		end
 	end
 	row.single = part ~= nil and #part:GetConnectedParts(true) <= 1
+	if part and side.on_body then side.on_body(row) end
 	return true
 end
---- Whether it hangs on the body of another thing, as a plate does on a kaiju: then that one moves it, and nobody else.
-local function carried(side: any, row: any): boolean
-	local above = row.of ~= 0 and side.rows[row.of]
-	return above and above.part and above.part ~= row.part and row.part.AssemblyRootPart == above.part.AssemblyRootPart or false
+--- How many there are of a kind.
+function Side.count(side: any, tag: string): number
+	local n = 0
+	for _, row in side.order do if row.tag == tag then n += 1 end end
+	return n
 end
+--- Whether it hangs on the body of another thing, as a plate does on a kaiju: then that one moves it, and nobody else.
+local function carried(side: any, row: any): boolean?
+	local above = row.of ~= 0 and side.rows[row.of]
+	return above and above.part and above.part ~= row.part and row.part.AssemblyRootPart == above.part.AssemblyRootPart
+end
+Side.carried = carried
 
 --- The thing in whose model this one stands, the innermost; 0 for none.
 local function model_of(side: any, inst: any): number
@@ -114,13 +135,13 @@ end
 function Side.enter(side: any, inst: any, tag: string, id: number): any
 	local row = {
 		inst = inst, tag = tag, id = id, path = inst:GetFullName(), of = 0, kind = side.kinds[tag], on = if tag == "Player" then nil else inst, raw = {}, home = {},
-		child = {}, missed = {}, waits = {}, ears = {}, fresh = true, single = false, things = side.id_of,
+		child = {}, missed = {}, waits = {}, ears = {}, heard = {}, fresh = true, single = false, things = side.id_of,
 	}
 	side.rows[id], side.id_of[inst] = row, id
 	local n = #side.order
 	while n > 0 and side.order[n].id > id do n -= 1 end
 	table.insert(side.order, n + 1, row)
-	if tag ~= "Player" then listen(row, inst) end
+	listen(row, inst)
 	listen_long(side, row)
 	return row
 end
@@ -148,9 +169,14 @@ function Side.settle(side: any, row: any)
 		if v ~= nil then row.raw[i] = v; row.kind.access[i].write(row, v, i) end
 	end
 end
---- Looks for the children that were not there yet; a device gets the parts of a thing one after another.
-function Side.children(side: any)
-	for _, row in side.order do
+--- Looks after what comes and goes: the figure of a player, and on a device, which gets a place piece by piece, any part of
+--- a thing. Players at every turn, of all others an eighth.
+function Side.tend(side: any)
+	side.turn = (side.turn + 1) % 8
+	for n, row in side.order do
+		if row.tag ~= "Player" and n % 8 ~= side.turn then continue end
+		if row.kind.at > 0 then side:stand(row) end
+		if row.kind.long then listen_long(side, row) end
 		for _, c in row.kind.children do
 			local had = row.child[c[1]]
 			if (not had or not had.Parent) and Key.child_of(row, c[1], c[2], c[3]) then row.fresh = true end
@@ -175,7 +201,7 @@ local function list_prompts(side: any)
 	for _, row in side.order do
 		if row.tag == "Player" then continue end
 		for _, d in row.inst:GetDescendants() do
-			if d:IsA("ProximityPrompt") and d:GetAttribute("Asks") and side:thing_of(d) == row.id then table.insert(side.prompts, { row.id, d:GetAttribute("Asks") }) end
+			if d:IsA("ProximityPrompt") and d:GetAttribute("Asks") and side:thing_of(d) == row.id then table.insert(side.prompts, { row.id, d:GetAttribute("Asks"), d }) end
 		end
 	end
 end
@@ -186,23 +212,41 @@ function Side.thing_of(side: any, inst: any): number?
 	return at and side.id_of[at]
 end
 
---- Everything in the place that has a tag the game knows, now and whenever something comes or goes. First each one gets its
---- number, in the order of the names, then they are taken in: a plate may be found before its kaiju.
+--- Everything in the place that has a tag the game knows, now and whenever something comes or goes. The server gives each
+--- one a number, in the order of the names, and writes it on it. A device takes a thing in once its number is there, so that
+--- all sides walk the things in the same order.
 function Side.find(side: any, came: (any) -> ())
-	local first, id = {}, side.code.first_number()
-	local gui = game:GetService("StarterGui")
-	local function counts(inst) return inst:IsDescendantOf(workspace) or inst:IsDescendantOf(gui) end
+	local id = side.code.first_number()
+	local function counts(inst) return inst:IsDescendantOf(workspace) end
+	local function meet(inst, tag)
+		if not side.kinds[tag] or not counts(inst) or side.id_of[inst] then return end
+		if side.server then
+			id += 1
+			inst:SetAttribute("ThingId", id)
+			came(side:enter(inst, tag, id))
+		elseif inst:GetAttribute("ThingId") then came(side:enter(inst, tag, inst:GetAttribute("ThingId")))
+		else inst:GetAttributeChangedSignal("ThingId"):Once(function() meet(inst, tag) end) end
+	end
+	local first = {}
 	for tag in side.kinds do
 		if tag == "Player" then continue end
-		for _, inst in CollectionService:GetTagged(tag) do if counts(inst) then table.insert(first, { inst, tag, `{inst:GetFullName()} {tag}` }) end end
-		CollectionService:GetInstanceAddedSignal(tag):Connect(function(inst)
-			if side.kinds[tag] and counts(inst) and not side.id_of[inst] then id += 1; came(side:enter(inst, tag, id)) end
-		end)
+		for _, inst in CollectionService:GetTagged(tag) do
+			local n = inst:GetAttribute("ThingId")
+			if counts(inst) and (side.server or n) then table.insert(first, { inst, tag, if side.server then `{inst:GetFullName()} {tag}` else n }) else meet(inst, tag) end
+		end
+		CollectionService:GetInstanceAddedSignal(tag):Connect(function(inst) meet(inst, tag) end)
 		CollectionService:GetInstanceRemovedSignal(tag):Connect(function(inst) side:leave(inst) end)
 	end
+	-- First all of them, then what stands on them: a plate may be found before its kaiju.
 	table.sort(first, function(a, b) return a[3] < b[3] end)
-	for _, one in first do id += 1; side:enter(one[1], one[2], id) end
-	for _, row in table.clone(side.order) do if row.tag ~= "Player" then came(row) end end
+	local all = {}
+	for _, one in first do
+		if side.id_of[one[1]] then continue end
+		local n = one[3]
+		if side.server then id += 1; n = id; one[1]:SetAttribute("ThingId", n) end
+		table.insert(all, side:enter(one[1], one[2], n))
+	end
+	for _, row in all do came(row) end
 end
 
 -- ------------------------------------------------------------ from the instances to the tables
@@ -216,7 +260,11 @@ function Side.take(side: any, row: any, home: boolean)
 		if row.later and row.later[i] ~= nil then raw[i] = row.later[i] -- written in this step, and on its way there
 		elseif row.waits[i] and side.now < row.waits[i] then -- told to sit down, and not there yet
 		elseif row.away and kind.at > 0 and n >= 1 and n <= 3 then raw[i] = row.away[n]
-		else raw[i] = a.read(row, i) end
+		else
+			local v = a.read(row, i)
+			-- Between two figures a player keeps what they carry.
+			if v ~= nil or row.on then raw[i] = v end
+		end
 		vals[i] = Key.val(raw[i])
 	end
 	row.fresh = false
@@ -321,6 +369,12 @@ local function move(side: any, row: any, b: any, parts: { any }, places: { CFram
 	local part, raw, p, h = row.part, row.raw, row.kind.at, row.kind.here
 	if not part then return end
 	local at, vel, facing, was = b.at, b.vel, b.facing, raw[h] ~= false
+	if was and not b.here and side.server and #row.kind.seats > 0 then
+		-- Whoever sits in it gets out first, else they would go with it.
+		local taken = false
+		for _, seat in row.kind.seats do if row.kind.access[seat.k].read(row, seat.k) ~= 0 then taken = true; side:wait(row, seat.k, 0) end end
+		if taken then return end
+	end
 	if b.here ~= was then
 		raw[h] = b.here
 		row.on:SetAttribute("Here", b.here)
@@ -372,7 +426,9 @@ function Side.store(side: any)
 			end
 		end
 	end
-	if #parts > 0 then workspace:BulkMoveTo(parts, places, Enum.BulkMoveMode.FireCFrameChanged) end
+	if #parts == 0 then return end
+	if Settings.get("BulkMove") then workspace:BulkMoveTo(parts, places, Enum.BulkMoveMode.FireCFrameChanged)
+	else for i, part in parts do part.CFrame = places[i] end end
 end
 
 -- ------------------------------------------------------------ the step
@@ -411,7 +467,7 @@ function Side.after(side: any)
 		for i, v in later or {} do row.kind.access[i].write(row, v, i) end
 	end
 	for _, f in queue do f() end
-	side:children()
+	side:tend()
 	if side.prompts_old then list_prompts(side) end
 end
 --- New code between two steps: new tables from the same instances. Nothing else is carried over, because nothing else exists.

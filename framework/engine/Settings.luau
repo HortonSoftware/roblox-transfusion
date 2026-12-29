@@ -15,6 +15,8 @@ local Settings = {
 	GuessFew = 8,
 	--- How near, in studs.
 	GuessWithin = 120,
+	--- Whether all places of a step are written in one call.
+	BulkMove = true,
 	--- So many asks by a button does the server take from one player in a second.
 	AsksASecond = 10,
 }
