@@ -7,6 +7,8 @@ const AT_ONCE: u64 = 8
 /// One function and what Blood's build of it did. `step`: it is one of p4, called with numbers of which most make it stop.
 priv struct Job { unit: str, name: str, want: str, step: bool }
 priv fn Job.full(j: Job) -> str { "${j.unit}.${j.name}" }
+/// Every job is printed and played in a folder of its own.
+priv fn Job.folder(j: Job, out: str) -> str { "$out/${j.unit}_${j.name}" }
 
 /// What came of a job. `how` says it in words, `fault` when it is one that nobody knows of, `told` is what there is to show.
 priv struct Outcome { how: str, fault: bool, told: str }
@@ -23,15 +25,22 @@ pub fn play(b: checks.Bench, all: bool) -> u64 needs { sys.Here } fails { sys.St
     let env = parts.env_for(b.cache())?
     joined(b, out, jobs, env)?
     let rt = sys.read("${b.dir()}/rt.luau")?
+    let printing: Vec<sys.Call> = []
     for j in jobs {
-        let _ = sys.write("$out/${j.unit}_${j.name}/rt.luau", rt)?
-        let _ = sys.write("$out/${j.unit}_${j.name}/run.luau", "print(require(\"./${j.unit}\").${j.name}${if j.step { "(${j.name[1..j.name.len()]}, 0, 1)" } else { "()" }})")?
+        // a step is called with its number: `t33(33, 0, 1)`
+        let numbers = if j.step { "${j.name[1..j.name.len()]}, 0, 1" } else { "" }
+        let _ = sys.write("${j.folder(out)}/rt.luau", rt)?
+        let _ = sys.write("${j.folder(out)}/run.luau", "print(require(\"./${j.unit}\").${j.name}($numbers))")?
+        let words: Vec<str> = ["${b.dir()}/print.exe", sys.win("$out/all.tree"), sys.win(j.folder(out)), "--root", "sample.${j.full()}"]
+        printing.push(sys.Call { words, at: out.clone(), env: env.clone() })
     }
-    let printing = [sys.Call { words: ["${b.dir()}/print.exe", sys.win("$out/all.tree"), sys.win("$out/${j.unit}_${j.name}"), "--root", "sample.${j.full()}"], at: out.clone(), env: env.clone() } for j in jobs]
     let printed = sys.run_all(printing, AT_ONCE)?
-    let played = checks.luau_says(["$out/${j.unit}_${j.name}" for j in jobs], AT_ONCE)?
+    let played = checks.luau_says([j.folder(out) for j in jobs], AT_ONCE)?
     let outcomes: Vec<Outcome> = []
-    for i in 0..jobs.len() { outcomes.push(outcome(jobs[i], printed[i], sys.is_there("$out/${jobs[i].unit}_${jobs[i].name}/${jobs[i].unit}.luau"), played[i])) }
+    for i in 0..jobs.len() {
+        let there = sys.is_there("${jobs[i].folder(out)}/${jobs[i].unit}.luau")
+        outcomes.push(outcome(jobs[i], printed[i], there, played[i]))
+    }
     tell("98 everyday programs", [outcomes[i].how.clone() for i in 0..jobs.len() if !jobs[i].step])
     tell("35 steps, most of which have to stop", [outcomes[i].how.clone() for i in 0..jobs.len() if jobs[i].step])
     let told = [o.told.clone() for o in outcomes if o.told != "" && (all || o.how != IN_WORDS)]
@@ -55,8 +64,9 @@ priv fn jobs_of(dir: str) -> Vec<Job> needs { std.sys.Fs } fails { sys.Stop } {
 priv fn joined(b: checks.Bench, out: str, jobs: Vec<Job>, env: Vec<sys.Var>) needs { sys.Here } fails { sys.Stop } {
     let front = "${b.cache()}/front"
     sys.folder(front)?
+    let paths: Vec<str> = ["${b.folder()}/everyday/sample", front, tools.std_store(), tools.blood(), "${b.dir()}/kept.txt", "$out/all.tree"]
     let words: Vec<str> = ["${b.dir()}/front.exe"]
-    for w in ["${b.folder()}/everyday/sample", front, tools.std_store(), tools.blood(), "${b.dir()}/kept.txt", "$out/all.tree"] { words.push(sys.win(w)) }
+    for p in paths { words.push(sys.win(p)) }
     for j in jobs { words.push("sample.${j.full()}") }
     let r = sys.run(sys.Call { words, at: out.clone(), env: env.clone() })?
     if !sys.is_there("$out/all.tree") { sys.stop<()>(r.out)? }

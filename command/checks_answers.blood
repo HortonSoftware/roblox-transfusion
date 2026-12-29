@@ -1,6 +1,6 @@
-/// Asks Blood itself what every function of FOLDER/NAME.blood answers (NAME is the folder's own name), and writes the answers into the file's last test,
-/// for the judge. The file: `namespace NAME`, then functions `pub fn a1_words() -> str`: one letter, one digit from 1 to 9, an underscore, words. An
-/// answer has at most about 150 letters and no "; ".
+/// Asks Blood itself what every function of FOLDER/NAME.blood answers (NAME is the folder's own name), and writes the answers into the file's
+/// last test, for the judge. The file: `namespace NAME`, then functions `pub fn a1_words() -> str`: one letter, one digit, an underscore, words.
+/// An answer has at most about 150 letters and no "; ".
 namespace checks.answers
 
 /// Whether every function has an answer now and the written test passes; what there is to say it has said.
@@ -92,7 +92,8 @@ priv fn usable(names: Vec<str>, said: Map<str, Said>) -> Option<Vec<str>> needs 
     }
     let bad = names.len() - all.len()
     if bad == 0 { return .Some(all) }
-    sys.say("$bad functions have no usable answer: a function that stops, answers more than about 150 letters or answers \"; \" cannot be used. Change it or take it out.")
+    let why = "a function that stops, answers more than about 150 letters or answers \"; \" cannot be used"
+    sys.say("$bad functions have no usable answer: $why. Change it or take it out.")
     .None
 }
 

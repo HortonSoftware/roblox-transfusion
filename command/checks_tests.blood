@@ -42,4 +42,7 @@ test "a text is written in quotes so that Blood reads the same, dollars too" {
     assert text_of(quoted("\"say \\\"hi\\\" \\\\\" } more \""))? == "say \"hi\" \\"
 }
 test "the first letters of a text, however many bytes they have" { assert cut("é☕ab", 3) == "é☕a" && cut("ab", 9) == "ab" }
-test "a group goes by its name and by its folder's" { assert is_in("hard/odd", "hard") && is_in("hard/odd", "hard/odd") && !is_in("hard/odd", "har") && !is_in("lent", "lost") }
+test "a group goes by its name and by its folder's" {
+    assert is_in("hard/odd", "hard") && is_in("hard/odd", "hard/odd")
+    assert !is_in("hard/odd", "har") && !is_in("lent", "lost")
+}
