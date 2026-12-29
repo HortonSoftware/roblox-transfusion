@@ -1,0 +1,77 @@
+//! What the pretend Roblox has to do as the real one does it, on the smallest game: a pier with its keepers and one screen.
+@derive(Cell) @Cell(saved: 1) pub struct Chest { volume: f64 = 0.5, coins: u32 }
+@derive(Cell) @Cell(saved: 1, seen: "all") pub struct Rank { stripes: u32 = 1 }
+@derive(Copy, Cell) @Cell(class: "Humanoid") pub struct Legs { walk_speed: f64 = 16.0 }
+@derive(Thing) @Thing(tag: "Player") pub struct Keeper {
+    @Thing(at: ":UserId") who: Who, body: Body, humanoid: Legs, warmth: f64 = 37.0, chest: Chest, rank: Rank
+}
+@derive(Copy, Word) pub enum Sound { Music, Gulls }
+@derive(Copy, Word) pub enum Turn { Mute, Less(Sound), More(Sound) }
+@derive(Cell) pub struct Dial { title: Sign, less: Button, more: Button }
+@derive(Screen) pub struct Mixer { dials: Cards<Dial> }
+@derive(Place) pub struct Pier { keepers: Things<Keeper> }
+impl Game for Pier {
+    fn rules() -> Vec<str> { [] }
+    fn run(mut _p: Self, _rule: u32, _: Step) {}
+    fn ask(mut _p: Self, _hand: Hand, _ask: str, _: Step) {}
+    fn broken(_p: Self, _: Step) -> Vec<str> { [] }
+    /// Every button is grey and says what it would ask for.
+    fn why(_p: Self, _hand: Hand, ask: str, _: Step) -> str { ask.clone() }
+    fn screen(_p: Self, _which: u32, _me: Who, _: Step, mut out: Vec<Rec>) {
+        let mixer = new_screen<Mixer>()
+        for sound in all_of<Sound>() {
+            mixer.dials.card { mut c => c.title.text = name_of(sound); c.less.asks(Turn.Less(sound)); c.more.asks(Turn.More(sound)) }
+        }
+        out.push(said_by(mixer))
+    }
+    fn screen_kinds() -> Vec<Kind> { [screen_kind<Mixer>()] }
+    fn asks() -> Vec<str> { [name_of(t) for t in all_of<Turn>()] }
+    fn about(_ask: str) -> str { "" }
+    fn upgrade(_from: u32, mut _old: Saved) {}
+    fn grow(_model: Rec, mut _out: Vec<Rec>) {}
+}
+const PIER: str = """
+Workspace
+  Spawn SpawnLocation @0,3,0
+StarterGui
+  Mixer ScreenGui
+    Dials Frame
+      Card Frame
+        Title TextLabel
+        Less TextButton
+        More TextButton
+"""
+
+test "who comes in for the first time has what the struct says, and what the place says goes before it" {
+    let s = Stage.open<Pier>(PIER, Net.good(), 1)
+    let _ = s.join("Ada"); s.run(1.0)
+    assert s.num("Ada", "Volume") == 0.5 && s.num("Ada", "Warmth") == 37.0 && s.num("Ada", "Stripes") == 1.0
+    let t = Stage.open<Pier>("$PIER\nStarterPlayer Volume=0.2", Net.good(), 1)
+    let _ = t.join("Ada"); t.run(1.0)
+    assert t.num("Ada", "Volume") == 0.2 && t.num("Ada", "Stripes") == 1.0
+}
+
+test "what somebody keeps reaches nobody else, but for a group that all may see" {
+    let s = Stage.open<Pier>(PIER, Net.good(), 1)
+    s.shelve("Ada", Saved { version: 1, vals: [("Coins", Val.Num(7.0)), ("Stripes", Val.Num(3.0))] })
+    let (ada, ben) = (s.join("Ada"), s.join("Ben")); s.run(1.0)
+    assert s.get_on(ada, "Ada", "Coins") == .Num(7.0) && s.get_on(ben, "Ada", "Coins") == .Num(0.0)
+    assert s.get_on(ada, "Ada", "Stripes") == .Num(3.0) && s.get_on(ben, "Ada", "Stripes") == .Num(3.0)
+}
+
+test "a player walks as fast as their humanoid says" {
+    let s = Stage.open<Pier>(PIER, Net.good(), 1)
+    let ada = s.join("Ada"); s.run(1.0)
+    s.push(ada, Vector3.new(1.0, 0.0, 0.0)); s.run(1.0)
+    s.set("Ada", "Humanoid:WalkSpeed", .Num(4.0)); s.run(0.5)
+    let from = s.spot("Ada").x
+    s.run(1.0)
+    assert (s.spot("Ada").x - from - 4.0).abs() < 0.01
+}
+
+test "a button is pressed by its own name, on the card that is meant" {
+    let s = Stage.open<Pier>(PIER, Net.good(), 1)
+    let ada = s.join("Ada"); s.run(1.0)
+    assert s.click(ada, "More", "Gulls") == "MoreGulls" && s.click(ada, "Less", "Music") == "LessMusic"
+    assert s.click(ada, "More") == "MoreMusic" && s.click(ada, "Gulls") == "LessGulls"
+}

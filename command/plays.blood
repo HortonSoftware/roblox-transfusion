@@ -28,6 +28,7 @@ priv fn in_blood(g: Game, words: str, engine: str) -> sys.Call needs { sys.Here 
     let call: Vec<str> = [tools.blood(), "test", "--engine", engine.clone()]
     if words != "" { call.push("-k"); call.push(words.clone()) }
     call.push(g.at.clone())
+    if g.name == "framework" { call.push("framework/stage") }
     sys.Call { words: call, at: parts.workspace_of(g.w, g.name, g.cache)?, env: parts.env_for(g.cache)? }
 }
 /// What Blood said, without what it says about itself.
@@ -63,7 +64,7 @@ pub fn fields(g: Game) -> u8 needs { sys.Here } fails { sys.Stop } {
     try {
         let s = as_it_stands(g)
         let _ = in_luau(g, s)?
-        sys.say("Everybody who plays can read all of this, also what somebody keeps in their save.\n${answer(g, s, ["fields"])?}")
+        sys.say("Everybody who plays can read all of this, but not what stands there for nobody else.\n${answer(g, s, ["fields"])?}")
         0
     } catch { Over { said } => last_words(said), _ => ? }
 }

@@ -1,0 +1,175 @@
+/// What a player keeps reaches the device of its owner and no other one. An ask, a screen and many a rule run on a player's device: of anybody
+/// else they would read there what a new player begins with. The build looks for that, in these functions and in what they call.
+namespace weave
+
+/// A place where a function reads what a player keeps: whose, and how one would say it. `by_dot`: it stands in front of a method, and another kind
+/// of thing can have one of the same name.
+struct Look { whose: str, at: u64, says: str, by_dot: bool }
+/// A function that reads it of somebody it is given, `fn Person.worth(p: Person)`, and which of its parameters that is.
+struct ReadsKept { f: Func, i: u64, method: bool }
+
+fn check_kept(g: Game, mut wrong: Wrong) {
+    let k = g.kinds
+    let player = k.find(k.player) ?? return
+    let kept: Vec<str> = [f.name.clone() for f in player.fields if k.is_private(f.ty)]
+    let readers = readers_of(g, kept)
+    for f in on_devices(g) {
+        let .Some(p) = page_of(g.pages, f.file) else { continue }
+        for l in looks_in(p.text, f, kept, readers) {
+            if !is_of_another(p.text, f, l, k) { continue }
+            wrong.add(p.place(l.at), [
+                "`${f.full()}` runs on a player's device, and what others keep does not come there: ${l.says} as on their first day."
+                "What all may see goes into a group with `@Cell(saved: 1, seen: \"all\")`, or into a field of `${k.player}` that is not saved"
+            ])
+        }
+    }
+}
+/// `Kept`, with `@Cell(saved: 1)` and nothing about who sees it.
+fn Kinds.is_private(k: Kinds, group: str) -> bool {
+    let .Some(t) = k.find(group) else { return false }
+    let says = std.text.join(attribute(t.marks, "Cell"), "\n")
+    says.contains("saved:") && !says.contains("seen:")
+}
+/// A device works out ahead its player, what they sit in, and a kind of thing that says how near it has to be.
+fn Kinds.is_ahead(k: Kinds, kind: str) -> bool {
+    let .Some(t) = k.find(kind) else { return false }
+    kind == k.player || t.fields.any({ f => f.ty == "Seat" }) || std.text.join(attribute(t.marks, "Thing"), "\n").contains("near:")
+}
+fn Func.has_all_players(f: Func, k: Kinds) -> bool { f.params.any({ p => p.ty == "Things<${k.player}>" }) }
+/// An ask about another player: `fn greet(by: Person, other: Person)`.
+fn Func.is_to_another(f: Func, k: Kinds) -> bool { f.role is .Some(.Ask) && f.params[1..f.params.len()].any({ p => p.ty == k.player }) }
+
+/// The functions that run on a device and get other players, and the helpers that get all of them from one of these.
+fn on_devices(g: Game) -> Vec<Func> {
+    let k = g.kinds
+    let out: Vec<Func> = []
+    for f in g.fns {
+        let runs = match f.role {
+            .Some(.Ask) | .Some(.Screen) => true
+            .Some(.Rule) => needs_of(f, k).any({ n => n.changes && k.is_ahead(n.kind) })
+            _ => false
+        }
+        if runs && (f.has_all_players(k) || f.is_to_another(k)) { out.push(f.clone()) }
+    }
+    let helpers: Vec<Func> = []
+    for p in g.pages {
+        for f in fns_in(p) { if !f.public && f.has_all_players(k) { helpers.push(f.clone()) } }
+        for f in methods_in(p) { if f.has_all_players(k) { helpers.push(f.clone()) } }
+    }
+    let n: u64 = 0
+    while n < out.len() {
+        let .Some(p) = page_of(g.pages, out[n].file) else { break }
+        let body: str = p.text[out[n].from..out[n].to].clone()
+        for h in helpers {
+            if out.any({ f => f.file == h.file && f.at == h.at }) { continue }
+            let by_dot = h.ns != ns_of(g, h) && body.contains(".${h.name}(")
+            if by_dot || calls(body, "${h.full()}(") || (h.file == p.name && calls(body, "${h.name}(")) { out.push(h.clone()) }
+        }
+        n += 1
+    }
+    out
+}
+/// The namespace of the file in which a function stands; what a method has instead is its type.
+fn ns_of(g: Game, f: Func) -> str { if page_of(g.pages, f.file) is .Some(p) { p.ns.clone() } else { "" } }
+
+/// The functions that read what somebody keeps whom they are given, by themselves or through another one.
+fn readers_of(g: Game, kept: Vec<str>) -> Vec<ReadsKept> {
+    let out: Vec<ReadsKept> = []
+    loop {
+        let before = out.len()
+        for p in g.pages {
+            for method in [false, true] {
+                for f in if method { methods_in(p) } else { fns_in(p) } {
+                    let looks = looks_in(p.text, f, kept, out)
+                    for i in 0..f.params.len() {
+                        let q = f.params[i]
+                        if q.ty != g.kinds.player || out.any({ r => r.f.file == f.file && r.f.at == f.at && r.i == i }) { continue }
+                        if looks.any({ l => l.whose == q.name && last_given(p.text[f.from..l.at], q.name) is .None }) {
+                            out.push(ReadsKept { f: f.clone(), i, method })
+                        }
+                    }
+                }
+            }
+        }
+        if out.len() == before { return out }
+    }
+}
+/// Where a function reads what a player keeps: `p.kept` itself, or `p.worth()` and `worth(p)`, which read it for them.
+fn looks_in(t: str, f: Func, kept: Vec<str>, readers: Vec<ReadsKept>) -> Vec<Look> {
+    let out: Vec<Look> = []
+    for field in kept {
+        for at in found(t, f, ".$field") {
+            if word_at(t, at + 1) != field { continue }
+            let whose = word_before(t, at)
+            out.push(Look { whose: whose.clone(), at, says: "`$whose.$field` is", by_dot: false })
+        }
+    }
+    for r in readers {
+        for at in found(t, f, "${r.f.name}(") {
+            if is_word(t.byte(at - 1)) { continue }
+            let of = if t.byte(at - 1) == '.' { word_before(t, at - 1) } else { "" }
+            let open = at + r.f.name.len()
+            let by_dot = r.method && of != r.f.ns
+            if !by_dot && of != r.f.ns && (of != "" || r.f.file != f.file) { continue }
+            // `p.worth()`: the first one stands in front of the dot
+            let given: Vec<str> = if by_dot { [of.clone()] } else { [] }
+            given.append_move(split(without_notes(t[open + 1..closes(t, open)].clone())))
+            let one = given.get(r.i) ?? continue
+            let whose = word_at(one, if one.starts_with("mut ") { 4 } else { 0 })
+            if whose == "" { continue }
+            out.push(Look { whose, at, says: "`${if of == "" { "" } else { "$of." }}${t[at..closes(t, open)]})` reads it", by_dot })
+        }
+    }
+    out
+}
+/// Where `what` stands in the body of a function, but not in a note.
+fn found(t: str, f: Func, what: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let at = f.from
+    loop {
+        at = t.find_from(what, at + 1) ?? break
+        if at >= f.to { break }
+        let line = std.text.rskip_bytes(t, at, { c => c != '\n' })
+        if !t[line..at].contains("//") { out.push(at) }
+    }
+    out
+}
+/// Whether it is somebody else's. The player in the head is the one whose device it is, but for the one that an ask is about. So is whoever a
+/// block may change, `pilots.each { mut p => .. }`: on a device that is nobody else.
+fn is_of_another(t: str, f: Func, l: Look, k: Kinds) -> bool {
+    let body: str = t[f.from..l.at].clone()
+    if last_given(body, l.whose) is .Some(by) {
+        if by.may_change { return false }
+        let line: str = body[std.text.rskip_bytes(body, by.at, { c => c != '\n' })..body.find_from("\n", by.at) ?? body.len()].clone()
+        return !l.by_dot || f.params.any({ p => p.ty == "Things<${k.player}>" && has_word(line, p.name) })
+    }
+    for i in 0..f.params.len() { if f.params[i].name == l.whose { return f.params[i].ty == k.player && i > 0 && f.role is .Some(.Ask) } }
+    !l.by_dot
+}
+fn has_word(t: str, word: str) -> bool {
+    let at: u64 = 0
+    loop {
+        at = t.find_from(word, at) ?? return false
+        if begins(t, at, word) && word_at(t, at) == word { return true }
+        at += 1
+    }
+}
+/// What gave a name its meaning last, and whether that is a block that may change it.
+struct Given { at: u64, may_change: bool }
+/// Nothing when `name` has no meaning here but what the head says.
+fn last_given(t: str, name: str) -> Option<Given> {
+    let out: Option<Given> = .None
+    let last: u64 = 0
+    for how in ["$name =>", "for $name in ", "Some($name)", "let $name "] {
+        let from: u64 = 0
+        loop {
+            let at = t.find_from(how, from) ?? break
+            if begins(t, at, how) && at >= last {
+                last = at
+                out = .Some(Given { at, may_change: how.ends_with("=>") && t[0..at].ends_with("mut ") })
+            }
+            from = at + 1
+        }
+    }
+    out
+}

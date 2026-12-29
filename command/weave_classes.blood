@@ -41,6 +41,19 @@ fn in_blood(ty: str) -> Option<str> {
     }
 }
 
+/// What the humanoid of a new figure says in Roblox. Nobody lays one out in the place, and until a player has a figure these stand there.
+fn in_new_humanoid(prop: str) -> Option<str> {
+    match prop {
+        "health" | "max_health" => .Some("f64 = 100.0")
+        "walk_speed" => .Some("f64 = 16.0")
+        "jump_height" => .Some("f64 = 7.2")
+        "jump_power" => .Some("f64 = 50.0")
+        "max_slope_angle" => .Some("f64 = 89.0")
+        "auto_rotate" | "auto_jump_enabled" => .Some("bool = true")
+        _ => .None
+    }
+}
+
 /// These names the framework gives a meaning of its own.
 const OURS: str = " Seat Body Hinge Sign Button "
 
@@ -87,7 +100,8 @@ fn class_of(name: str, all: Vec<Child>, pages: Vec<Page>, k: Kinds, props: Vec<P
     let out = Class { name: name.clone(), fields: [], unknown: [] }
     for t in touched {
         let ty: Option<str> = if props.find({ p => snake(p.name) == t.prop }) is .Some(p) { in_blood(p.ty) } else { .None }
-        if ty is .Some(blood) { out.fields.push("${t.prop}: $blood") } else { out.unknown.push(t.clone()) }
+        let first: Option<str> = if name == "Humanoid" { in_new_humanoid(t.prop) } else { .None }
+        if ty is .Some(blood) { out.fields.push("${t.prop}: ${first ?? blood}") } else { out.unknown.push(t.clone()) }
     }
     out
 }

@@ -23,14 +23,18 @@ pub fn Wall.has(w: Wall, p: Vector3) -> bool {
 
 /// Moves bodies for one step as the engine would: a wall stops them, a player on foot goes where they
 /// push, a rider sits where the seat is and gets out of it with a jump or when they are gone. `me`: on whose device this
-/// is, which knows of nobody else whether they jump; none on the server.
-pub fn physics(mut all: Vec<Moving>, walls: Vec<Wall>, hands: Hands, dt: f64, me: Who) {
+/// is, which knows of nobody else whether they jump; none on the server. `speeds`: how fast a player walks, by their id.
+pub fn physics(mut all: Vec<Moving>, walls: Vec<Wall>, hands: Hands, dt: f64, me: Who, speeds: Vec<(u64, f64)>) {
     for m in mut all {
         if m.mine { m.riders.retain { who => (me.is_some() && who != me) || hands.all.any { h => h.who == who && !h.new.contains("Jump") } } }
     }
     for m in mut all {
         if !m.mine { continue }
-        if m.id < FIRST_THING { m.body.vel = hands.push(player(m.id)).unit().mul(16.0) }
+        if m.id < FIRST_THING {
+            let speed = 16.0f64
+            for (id, says) in speeds { if id == m.id { speed = says } }
+            m.body.vel = hands.push(player(m.id)).unit().mul(speed)
+        }
         let v = m.body.vel
         if v.x == 0.0 && v.y == 0.0 && v.z == 0.0 { continue }
         let to = m.body.at.add(v.mul(dt))

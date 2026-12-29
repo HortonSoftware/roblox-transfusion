@@ -25,7 +25,8 @@ The field `stay` is the attribute `Stay`. The type of a field says what it is:
 | a list of names, `Item` | one name out of the list | `@derive(Copy, Eq, Word, Cell)` in front of the enum |
 | `Phase<Leaf>` | one name, and since when | `.go(.Open, step)`, `.is(.Open)`, `.age(step)`, `.now` in a `match` |
 | `Set<Item>` | several names | `.has(x)`, `.add(x)`, `.remove(x)`; in Properties `Owns = "Power, Coolant"` |
-| `Moment` | when it last happened | `m.boosted.again(step, 3.0)?` happens now, or refuses with "Ready in 2"; `.mark(step)`; `.ago(step)` seconds; `.left(step, 3.0)` whole seconds until it may happen again, 0 when it may; `.just(step)`: it happened in the step before |
+| `Counts<Ore>` | how many of each name | `.of(.Iron)`, `.add(.Iron, 3)`, `.take(.Iron, 5)?` refuses with "2 more Iron" and takes none; in Properties `Ore = "Iron 12, Gold 3"` |
+| `Moment` | when it last happened | `m.boosted.again(step, 3.0)?` happens now, or refuses with "Ready in 2"; `p.kept.gift.today(step)?` once a day, from midnight in UTC, or "Ready in 5 h"; `.mark(step)`; `.ago(step)` seconds; `.left(step, 3.0)` whole seconds until it may happen again, 0 when it may; `.just(step)`: it happened in the step before |
 | `Who` | a player | `.is_some()`, `.is_none()`, `Who.none()`. `Vec<Who>` holds several, and keeps those who left: who fought tonight. Not on a pilot or a mech |
 | `Body` | where it is and how it moves | `.at`, `.run(dir, speed)`, `.stop()`, `.stopped()`, `.near(point, studs)`, `.here` (false: put away), `.part_of(kaiju.body)` (stands inside its model, like a plate of its armour) |
 | `Seat` | a seat with the field's name | `.who` sits in it. A thing may have several; who sits in the first one drives |
@@ -64,16 +65,16 @@ Nothing waits: keep a `Moment` or a `Phase` and look at its age. What is not in 
 
 **Rules hear of each other through moments.** One marks `k.died.mark(step)`, any other asks `k.died.just(step)`, or of all of them, `crawlers.just(step) { c => c.squashed }` (how many, also those put away since). Every rule sees it in one step and no more, whichever runs first. There is nothing to connect and nothing to let go of.
 
-**The order of the rules** stands in `games/gym/order.txt`; the build adds a new one at the end and says which others touch the same things. A rule that stops with a mistake is undone, reported and left out, and the game goes on without it.
+**The order of the rules** stands in `games/gym/order.txt`; the build adds a new one at the end and says which others touch the same things. A rule, a scene or a screen that stops with a mistake is undone and left out, a rule only for the thing at which it stopped, and the game goes on without it. It is tried again after 5, 10, 20 and 40 seconds, then every minute. Each stop counts in Roblox's Error Report (Creator Dashboard, Monitoring).
 
 ## Where a value lives decides who has it
 
 - On the **mech**: it stays with the mech. The next pilot finds it as it is, and who drives feels a change at once.
 - On the **pilot**: it goes with the player from mech to mech, and is gone when they leave the game. A long wait there ends when somebody leaves and comes back.
-- In the pilot's **`Kept`**: it is saved. A `Moment` there too: a wait in `Kept` is not cut short by leaving and coming back.
+- In the pilot's **`Kept`**: it is saved. A `Moment` there too: a wait in `Kept` is not cut short by leaving and coming back. It reaches the pilot's own device and no other. What all may see goes into a group of its own, `@Cell(saved: 1, seen: "all")`; the build refuses an ask, a screen or a rule that would look for more on a device.
 - On the **mission**: one for everybody.
 
-A player feels at once what happens to their own pilot and to the mech they sit in: their device works those two out ahead. What is in `Kept`, and everything else, they see when the server has done it, a moment later. You never ask where you are. Everybody can read what stands on an instance, so nothing there is secret.
+A player feels at once what happens to their own pilot and to the mech they sit in: their device works those two out ahead. What is in `Kept`, and everything else, they see when the server has done it, a moment later. You never ask where you are. Everybody can read what stands on an instance, so only what is in `Kept` is secret.
 
 ## Adding a control: a horn
 
@@ -108,6 +109,7 @@ A new file for a new feature is welcome: start it with `namespace` and a name of
 | something that must never happen | a law, on the page it is about |
 | something to buy | a name in `Item`, its title and its price. Card, rule and save follow. Ask with `by.kept.owns.has(.Power)` |
 | something else a player keeps | a field in `Kept` (`pilot.blood`) |
+| somebody who cannot walk, runs, or dies | a field `humanoid: Humanoid` in the pilot is the one in their figure: a rule sets `p.humanoid.walk_speed` to 0, 16 or 24 from all that slows them, and their own device feels it at once. `p.humanoid.health` is 0 from a death until they come back |
 | another name or another meaning for something saved | raise `saved:`, and mend old saves in `pilot.upgrade`. `games/gym/saves.lock` holds what players have in their saves; a test run refuses what would lose any of it, also what `upgrade` forgets |
 
 ## A scene
@@ -165,7 +167,7 @@ A test plays like a person, by the names in the place.
         assert s.heard(ada, "Mech.Honked") == 1 && s.heard(ben, "Mech.Honked") == 1
     }
 
-- **Do:** `s.walk(p, point)`, `s.push(p, direction)`, `s.press(p, "punch")`, `s.use(p, "Door")` and `s.click(p, "Coolant")` (both answer why not, `""` when it was done), `s.leave(p)`, `s.run_until(10.0) { s => .. }`.
+- **Do:** `s.walk(p, point)`, `s.push(p, direction)`, `s.press(p, "punch")`, `s.use(p, "Door")` and `s.click(p, "Skip")` (both answer why not, `""` when it was done; on a card also what the card shows, `s.click(p, "Buy", "Coolant")`), `s.leave(p)`, `s.run_until(10.0) { s => .. }`.
 - **Look:** `s.reads(p, "Radio")`, `s.sees(p)` (the shot of a film), `s.num("Ada", "Credits")`, `s.text("Door", "Leaf")`, `s.get("Crawler1", "Here") == .Flag(false)`, `s.spot("Kaiju")`.
 - **Bend:** `s.set("Kaiju", "Health", .Num(10.0))` like a hand in Properties, `s.shelve("Ada", ..)` for an old save, `s.next_server(60.0)` for another server a minute later, `s.crash(60.0)` for one that dies, `s.store = .Fails` or `.Lies` for a bad data store, `s.forge(p, "BuyPower", "")` for a cheat, `s.swap()` for new code in the running game.
 - What somebody asks for reaches the server and the screen some tenths of a second later: `s.run(0.5)` before you look. A name that is not in the place fails the test and says which there are. With `(seed: u64)` behind its name a test plays eight times with other bad luck on the line.
@@ -197,7 +199,7 @@ After every change: `blood run -- build harbour`, then `gate push --copy harbour
 
 What a screen, a key or a sound looks like stands in `games/harbour/models/`: `Hud.model.json`, `Inputs.model.json`, `Cues.model.json`. While a file is missing, the build makes a plain one from the text of the place.
 
-In Studio saves stay in the memory of the server, so a test never touches a player's data.
+In Studio saves stay in the memory of the server, so a test never touches a player's data. To try the real way there, give `ReplicatedStorage.Blood` the attribute `RealSaves`, ticked, before you press Play: they go to a data store for tests, `PlayersInStudio`, and never to that of your players. Studio needs "Enable Studio Access to API Services" for it (File, Experience Settings, Security). That opens the data stores to everything in Studio, so Roblox advises to do it in a game for tests and not in the live one.
 
 ## Blood, where it surprises
 

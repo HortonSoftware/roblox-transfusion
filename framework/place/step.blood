@@ -1,5 +1,8 @@
 /// One step of the game: the time, how long a step is, and what all players do in it. Only the framework makes one.
-pub struct Step { now: f64, dt: f64 = 0.05, hands: Hands }
+/// `started`: what the world's clock said when this server's was at 0; with `now` that is the time since 1970.
+pub struct Step { now: f64, dt: f64 = 0.05, hands: Hands, started: f64 = 0.0 }
+/// Seconds since the last midnight in UTC, the same for everybody in the world.
+pub fn Step.since_midnight(s: Step) -> f64 { let t = s.started + s.now; t - (t / 86400.0).floor() * 86400.0 }
 /// Where a player pushes to walk, as a direction in the world.
 pub fn Step.push(s: Step, who: Who) -> Vector3 { s.hands.push(who) }
 /// Held down, also when it was pressed earlier.

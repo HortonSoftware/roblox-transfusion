@@ -1,9 +1,10 @@
-@derive(Cell) @Cell(saved: 3) pub struct Bag { coins: u32, hats: Set<TryGood>, title: str, flown: Moment }
+@derive(Cell) @Cell(saved: 3) pub struct Bag { coins: u32, hats: Set<TryGood>, title: str, flown: Moment, ore: Counts<TryGood> }
 @derive(Thing) @Thing(tag: "Player") pub struct Shopper { bag: Bag }
 @derive(Place) pub struct Market { shoppers: Things<Shopper> }
 
 test "a released save cannot lose anything by accident" {
-    assert save_shape<Market>() == "3: Coins = a number; Hats = any of Armor/Power/Legs; Title = text; Flown = a number"
+    let (ore_is, ore) = ("how many of Armor/Power/Legs", "Ore = how many of Armor/Power/Legs")
+    assert save_shape<Market>() == "3: Coins = a number; Hats = any of Armor/Power/Legs; Title = text; Flown = a number; $ore"
     assert lost_saves<Market>("3: Coins = a number; Title = text") == []
     assert lost_saves<Market>("2: Gold = a number") == []
     let how = "write `saved: 4` and say in `upgrade` what becomes of it"
@@ -15,6 +16,10 @@ test "a released save cannot lose anything by accident" {
     // A list may grow; a name that is gone from it lies in somebody's save.
     assert lost_saves<Market>("3: Hats = any of Armor/Legs") == []
     assert lost_saves<Market>("3: Hats = any of Armor/Cape/Legs") == ["`Hats` can be `Cape` in a save of version 3, and there is no `Cape` now; $how"]
+    assert lost_saves<Market>("3: Ore = how many of Legs/Cape") == ["`Ore` can be `Cape` in a save of version 3, and there is no `Cape` now; $how"]
+    let cape = "`Ore` of version 2 after `upgrade`: there is no `Cape`; it knows Armor, Power, Legs"
+    assert left_over<Fair>("2: Ore = how many of Legs/Cape") == [cape]
+    assert lost_saves<Market>("3: Ore = any of Legs") == ["`Ore` was any of Legs in every save of version 3 and is $ore_is now; $how"]
 }
 
 test "a time from long before this server stays in the save, and one that never was does not stand there" {

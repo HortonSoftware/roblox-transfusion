@@ -143,7 +143,7 @@ function Host.after(host: any)
 	end
 	for player in table.clone(host.outside) do
 		local user = Key.user(player)
-		if saves:state(user) == "open" then bring_in(host, player, user, started) end
+		if saves:state(user) == "open" and player:FindFirstChildOfClass("PlayerGui") then bring_in(host, player, user, started) end
 		local words = if host.outside[player] then saves:words(user) else nil
 		if player:GetAttribute("Waiting") ~= words then player:SetAttribute("Waiting", words) end
 	end

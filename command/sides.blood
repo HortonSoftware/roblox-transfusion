@@ -3,7 +3,7 @@
 namespace sides
 
 /// A value of a thing and where it stands, as the printed game says it: framework/place/cell.blood explains each of them.
-@derive(std.Json) pub struct Key { name: str, zero: Zero, class: str, saved: u32, field: str, long: bool }
+@derive(std.Json) pub struct Key { name: str, zero: Zero, class: str, saved: u32, seen: str = "", field: str, long: bool }
 /// The type of a value: `Num`, `Text`, `Flag` or `Spot`.
 @derive(std.Json) pub struct Zero { tag: str }
 /// A kind of thing. `row` is one of them as it is when nobody has said anything about it.
@@ -74,10 +74,10 @@ priv fn stored(key: Key, i: u64, at_once: bool, player: bool) -> str {
     let write = if key.long || at_once { "row.kind.access[$i].write(row, v, $i)" }
         else if child != "" { "side:wait(row, $i, v)" }
         else if player && key.saved == 0 { "if on then on:SetAttribute(\"${key.name}\", v) end" }
-        else { "row.inst:SetAttribute(\"${key.name}\", v)" }
+        else { "row.${if player && key.seen == "" { "box" } else { "inst" }}:SetAttribute(\"${key.name}\", v)" }
     // NaN is never the same as before, and would be written in every step
     let number = if key.zero.tag == "Num" || key.zero.tag == "Spot" { " and v == v" } else { "" }
-    // what a player keeps stands on the Player, which never goes back after a wrong guess: only the server writes it
+    // what a player keeps never goes back after a wrong guess: only the server writes it
     let server = if key.saved > 0 { " and side.server" } else { "" }
     "\t\tv = it.${key.field}\n\t\tif v ~= raw[$i]$number$server then raw[$i] = v; side.writes += 1; $write end"
 }

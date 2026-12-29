@@ -1,0 +1,42 @@
+/// A lantern that a rule turns a little in every step.
+@derive(Thing) pub struct Lantern { turns: u32 }
+@derive(Place) pub struct Yard { lanterns: Things<Lantern> }
+impl Game for Yard {
+    fn rules() -> Vec<str> { ["lantern.turn"] }
+    fn run(mut y: Self, _rule: u32, _: Step) { y.lanterns.run_each { mut l => l.turns += 1 } }
+    fn ask(mut _y: Self, _hand: Hand, _ask: str, _: Step) {}
+    fn broken(_y: Self, _: Step) -> Vec<str> { [] }
+    fn why(_y: Self, _hand: Hand, _ask: str, _: Step) -> str { "" }
+    fn screen(_y: Self, _which: u32, _me: Who, _: Step, mut _out: Vec<Rec>) {}
+    fn screen_kinds() -> Vec<Kind> { [] }
+    fn asks() -> Vec<str> { [] }
+    fn about(_ask: str) -> str { "" }
+    fn upgrade(_from: u32, mut _old: Saved) {}
+    fn grow(_model: Rec, mut _out: Vec<Rec>) {}
+}
+fn new_yard() -> Yard {
+    let y = Place.empty<Yard>()
+    for id in [1u64, 2] { Place.load(mut y, Rec { tag: "Lantern", id, path: "Workspace.Lantern$id", vals: [.Num(0.0)] }, true) }
+    Place.own(mut y, Who.none())
+    y
+}
+/// Which of the two turns in the step of this time.
+fn Yard.turn(mut y: Yard, now: f64, mut stopped: Vec<Stop>) -> str {
+    y.lanterns.each { mut l => l.turns = 0 }
+    let _ = one_step(mut y, at(now), mut stopped)
+    std.text.join(["${l.turns}" for l in y.lanterns.all()], " ")
+}
+
+test "a rule that stopped at one thing is tried there again after 5, 10, 20 and 40 seconds, then every minute" {
+    let (y, stopped, now) = (new_yard(), Vec.new<Stop>(), 100.0f64)
+    for rest in [5.0f64, 10.0, 20.0, 40.0, 60.0, 60.0] {
+        note_stop(mut stopped, "lantern.turn", "made up", 1, now)
+        assert y.turn(now + rest - 0.1, mut stopped) == "0 1"
+        now += rest
+        assert y.turn(now, mut stopped) == "1 1"
+    }
+    assert stopped.len() == 1
+    // It was well for more than a minute: the next time it is out for 5 seconds again.
+    note_stop(mut stopped, "lantern.turn", "made up", 1, now + 61.0)
+    assert y.turn(now + 65.9, mut stopped) == "0 1" && y.turn(now + 66.0, mut stopped) == "1 1"
+}

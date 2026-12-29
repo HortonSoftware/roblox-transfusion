@@ -53,7 +53,7 @@ function Look.learn(look: any)
 		local kind = { access = {}, child = {}, class = {} }
 		for i, key in k.keys do
 			local child, prop = string.match(key.name, "^(.*):(.+)$")
-			kind.access[i], kind.child[i] = Key.access(key, i, false, true), child or ""
+			kind.access[i], kind.child[i] = Key.access(key, i, "on", true), child or ""
 			kind.class[i] = if prop == "Cards" then "GuiObject" elseif prop and string.sub(prop, 1, 1) == "@" then "" else key.class
 		end
 		look.kinds[k.tag] = kind

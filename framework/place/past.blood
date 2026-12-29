@@ -13,18 +13,33 @@ pub struct Past { home: Vec<Rec> = [], from: str = "as the builder left it", ste
 /// Who can change something within a step: a player who asks, or a rule.
 pub enum Doer { Asks { hand: Hand, ask: str }, Rule(u32) }
 
-/// Something of the game's own code that stopped with a mistake: its name, what Luau said, in the step of what time, and at
-/// which thing; 0 when that is not known.
-pub struct Stop { what: str, why: str, at: f64 = 0.0, thing: u64 = 0 }
+/// Something of the game's own code that stopped with a mistake: its name, what Luau said, in the step of what time, at
+/// which thing (0 when that is not known), and for which time.
+pub struct Stop { what: str, why: str, at: f64 = 0.0, thing: u64 = 0, times: u32 = 1 }
+/// How many seconds it is left out then. After that it is tried again: what was wrong may be gone, and nobody looks after
+/// a server.
+fn Stop.rest(s: Stop) -> f64 { match s.times { 1 => 5.0, 2 => 10.0, 3 => 20.0, 4 => 40.0, _ => 60.0 } }
+fn Stop.rests(s: Stop, now: f64) -> bool { now < s.at + s.rest() }
+/// Notes that something stopped, once for each thing. When it was well for a minute, it counts from the start.
+fn note_stop(mut stopped: Vec<Stop>, what: str, why: str, thing: u64, now: f64) {
+    let times = 1u32
+    for s in stopped { if s.what == what && s.thing == thing && now < s.at + s.rest() + 60.0 { times = s.times + 1 } }
+    stopped.retain { s => s.what != what || s.thing != thing }
+    stopped.push(Stop { what: what.clone(), why: why.clone(), at: now, thing, times })
+}
 /// A step: what the players ask for, then the rules in their order. False when one of them stopped with a mistake. It may
 /// have changed half of something, so put everything back and do the step again: then it is left out, and nobody else
-/// pays for it. A rule stays out until there is new code, and only for the thing at which it stopped; an ask only in this step.
+/// pays for it. A rule stays out for a while, and only for the thing at which it stopped; an ask only in this step.
 pub fn one_step<G: Place + Game>(mut g: G, step: Step, mut stopped: Vec<Stop>) -> bool {
     let rules = Game.rules<G>()
     for d in doers<G>(step) {
         let name = match d { .Asks { ask, .. } => ask.clone(), .Rule(r) => rules[r.to_u64()].clone() }
         let (without, lately): (Vec<u64>, u32) = ([], 0)
-        for s in stopped { if s.what == name { if d is .Rule(_) || s.at == step.now { without.push(s.thing) }; if s.at == step.now { lately += 1 } } }
+        for s in stopped {
+            if s.what != name { continue }
+            if s.at == step.now { lately += 1 }
+            if if d is .Rule(_) { s.rests(step.now) } else { s.at == step.now } { without.push(s.thing) }
+        }
         // 0: an ask, or a rule that was at no thing of its own.
         if without.contains(0) { continue }
         if without.len() > 0 { Place.leave_out(mut g, without) }
@@ -34,7 +49,7 @@ pub fn one_step<G: Place + Game>(mut g: G, step: Step, mut stopped: Vec<Stop>) -
             let ats: Vec<u64> = []
             Place.stopped_at(mut g, mut ats)
             // One that stops at a third thing in the same step would stop at all of them.
-            stopped.push(Stop { what: name, why, at: step.now, thing: if ats.len() == 1 && lately < 2 { ats[0] } else { 0 } })
+            note_stop(mut stopped, name, why, if ats.len() == 1 && lately < 2 { ats[0] } else { 0 }, step.now)
             return false
         }
     }
@@ -59,9 +74,9 @@ pub fn screens_of<G: Game>(g: G, me: Who, step: Step, mut stopped: Vec<Stop>) ->
     let (kinds, out) = (G.screen_kinds(), Vec.new<Rec>())
     for i in 0..kinds.len() {
         let name = "the screen ${kinds[i].tag}"
-        if stopped.any({ s => s.what == name }) { continue }
+        if stopped.any({ s => s.what == name && s.rests(step.now) }) { continue }
         let why = mistake_in(name) { Game.screen(g, i.to_u32(), me, step, mut out) }
-        if why != "" { stopped.push(Stop { what: name, why }) }
+        if why != "" { note_stop(mut stopped, name, why, 0, step.now) }
     }
     out
 }
@@ -301,4 +316,10 @@ priv fn short(rows: Vec<Rec>, k: Key, v: Val) -> str {
         _ => "nothing"
     }
 }
-pub fn Step.same(s: Step) -> Step { Step { now: s.now, dt: s.dt, hands: Hands { all: [h.same() for h in s.hands.all], keys: [(a.clone(), k.clone()) for (a, k) in s.hands.keys], prompts: [(i, a.clone()) for (i, a) in s.hands.prompts] } } }
+pub fn Step.same(s: Step) -> Step {
+    let hands = Hands {
+        all: [h.same() for h in s.hands.all], keys: [(a.clone(), k.clone()) for (a, k) in s.hands.keys],
+        prompts: [(i, a.clone()) for (i, a) in s.hands.prompts]
+    }
+    Step { now: s.now, dt: s.dt, started: s.started, hands }
+}

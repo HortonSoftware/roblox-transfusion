@@ -72,8 +72,17 @@ test "the shop says why it refuses, and a cheat gets nothing" {
     s.run(0.3)
     assert s.reads(p, "Credits") == "50"
     assert s.click(p, "Power fists") == "You have it" && s.click(p, "Coolant") == "You need 30 more"
+    assert s.click(p, "Buy", "Coolant") == "You need 30 more"
     s.leave(p); s.run(1.0)
     assert s.shelved("Ada", "Credits") == .Num(50.0) && s.shelved("Ada", "Owns") == .Text("Power")
+}
+
+test "what a player keeps reaches their own device and no other" {
+    let s = Stage.open<World>(town(), Net.good(), 1)
+    s.shelve("Ada", Saved { version: 2, vals: [("Credits", Val.Num(200.0))] })
+    let (ada, ben) = (s.join("Ada"), s.join("Ben")); s.run(1.0)
+    assert s.num("Ada", "Credits") == 200.0 && s.get_on(ada, "Ada", "Credits") == .Num(200.0)
+    assert s.get_on(ben, "Ada", "Credits") == .Num(0.0)
 }
 
 test "the mission, from the radio to the reward" {

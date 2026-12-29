@@ -2,7 +2,10 @@ namespace weave
 
 const PLAYER: str = """
 @derive(Thing) @Thing(tag: "Player")
-pub struct Person { @Thing(at: ":UserId") who: Who, body: Body, coins: u32 }
+pub struct Person { @Thing(at: ":UserId") who: Who, body: Body, kept: Kept }
+/// What a player keeps between visits.
+@derive(Cell) @Cell(saved: 1)
+pub struct Kept { coins: u32 }
 """
 const LAMP: str = """
 /// A lamp with a button.
@@ -53,6 +56,15 @@ test "weave: a function around each function hands it what its head asks for" {
         assert says.len() == 1 && says[0].text == "It is lit" && says[0].at == "lamp.blood:11"
     }
 }
+test "weave: until a player has a figure, their humanoid is as Roblox makes one" {
+    provide { std.sys.MemFs } {
+        folder("pub fn legs(mut p: Person, _: Step) { p.humanoid.walk_speed = if p.humanoid.health > 0.0 { 9.0 } else { 0.0 } }\n")?
+        let _ = sys.write("root/framework/tools/api.txt", "${CLASSES}Humanoid < Instance: WalkSpeed float*, Health float\n")?
+        let _ = sys.write("game/player.blood", PLAYER.replace("body: Body,", "body: Body, humanoid: Humanoid,"))?
+        let _ = weave("root", "game")?
+        assert sys.read("game/build.blood")?.contains("pub struct Humanoid { health: f64 = 100.0, walk_speed: f64 = 16.0 }")
+    }
+}
 test "weave: a new rule goes to the end of the order, and a line says what it shares with the others" {
     provide { std.sys.MemFs } {
         folder("pub fn dim(mut lamps: Things<Lamp>, step: Step) {}\n")?
@@ -72,6 +84,42 @@ test "weave: a refusal names the place, and then nothing is written" {
         assert !sys.is_there("game/build.blood") && !sys.is_there("game/order.txt")
     }
 }
+test "weave: what a player keeps is read on their own device only, and on the server" {
+    provide { std.sys.MemFs } {
+        let ask = "pub fn dim(by: Person, mut persons: Things<Person>) fails { No }"
+        let said = refused("$ask {\n    if persons.any { p => p.kept.coins > 3 } { fail because(\"No\") }\n}\n")?
+        assert said.starts_with("lamp.blood:17: `lamp.dim` runs on a player's device, and what others keep does not come there: `p.kept` is as")
+        // their own, and whoever a block may change
+        assert refused("$ask {\n    persons.each { mut p => p.kept.coins += by.kept.coins }\n}\n")? == ""
+        // the helper that looks for it runs where its caller runs
+        let rest = """
+         persons: Things<Person>, _: Step) { x.body.here = rich(persons) }
+        fn rich(persons: Things<Person>) -> bool {
+            for p in persons.all() { if p.kept.coins > 3 { return true } }
+            false
+        }
+        """
+        assert refused("pub fn dim(mut x: Person,$rest")?.starts_with("lamp.blood:18: `lamp.rich` runs")
+        assert refused("pub fn dim(mut x: Lamp,$rest")? == ""
+    }
+}
+test "weave: what reads what a player keeps for somebody else is found too" {
+    provide { std.sys.MemFs } {
+        let ask = "pub fn dim(by: Person, mut persons: Things<Person>) fails { No }"
+        let worth = "fn Person.worth(p: Person) -> u32 { p.kept.coins + 1 }\n"
+        let rich = "fn rich(p: Person, least: u32) -> bool { p.worth() > least }\n"
+        let said = "lamp.blood:17: `lamp.dim` runs on a player's device, and what others keep does not come there:"
+        let by_method = "$ask {\n    if persons.any { p => p.worth() > 3 } { fail because(\"No\") }\n}\n$worth"
+        assert refused(by_method)?.starts_with("$said `p.worth()` reads it as on their first day.")
+        let by_helper = "$ask {\n    for q in persons.all() { if rich(q, 3) { fail because(\"No\") } }\n}\n$worth$rich"
+        assert refused(by_helper)?.starts_with("$said `rich(q, 3)` reads it")
+        // their own, and a word of the same name that something else has
+        let own = "$ask {\n    let day = by.bright\n    if by.worth() > 3 || rich(by, 3) || day.worth() { fail because(\"No\") }\n}\n$worth$rich"
+        assert refused(own)? == ""
+        // somebody is still writing it
+        assert refused("fn Person.worth(p: Person) -> u32 { p.kept")?.starts_with("lamp.blood:16: nothing calls `worth`.")
+    }
+}
 test "weave: what a beat writes into must live longer than the beat" {
     provide { std.sys.MemFs } {
         let scene = """
@@ -79,14 +127,16 @@ test "weave: what a beat writes into must live longer than the beat" {
             let left = 3
             s.once("they come") { mut w => let on = true; w.lamps.each { mut l => l.lit = on }; left -= 1 }
             s.wait("a while", step.now)?
+            s.until("the lamp was lit") { w => w.lamps.just(step) { l => l.lit_at } > 0 }?
         }
         //    Convoy Configuration #Scene
 
         """
         let said = refused(scene)?.split("\n")
-        assert said.len() == 3 && said[0].starts_with("lamp.blood:18: this beat writes into `left`")
-        assert said[1].starts_with("lamp.blood:19: outside of a beat `step` is another one")
-        assert said[2].starts_with("lamp.blood:16: no place has an instance `Convoy`")
+        assert said.len() == 4 && said[0].starts_with("lamp.blood:18: this beat writes into `left`")
+        assert said[1].starts_with("lamp.blood:20: `.just(..)` is true for one step")
+        assert said[2].starts_with("lamp.blood:19: outside of a beat `step` is another one")
+        assert said[3].starts_with("lamp.blood:16: no place has an instance `Convoy`")
     }
 }
 test "weave: brackets, commas and names" {

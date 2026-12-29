@@ -79,6 +79,20 @@ test "a scene that stops with a mistake is undone and left out, and everybody el
     assert s.stopped.len() == 1
 }
 
+test "a scene that stopped is tried again, and goes on once its reason is gone" {
+    if !catches() { return }
+    let s = Stage.open<World>(town(), Net.good(), 3)
+    s.may_stop = true
+    // The next mission would have a number that no `u32` can be.
+    s.set("Mission", "Run", .Num(4294967295.0))
+    let _ = piloting(mut s, "Ada", "MechA")
+    assert s.stopped.len() == 1 && s.stopped[0].what == "mission.first_contact" && s.text("Mission", "Act") == "Calm"
+    s.set("Mission", "Run", .Num(0.0)); s.run(3.5)
+    assert s.text("Mission", "Act") == "Calm"
+    s.run(1.0)
+    assert s.text("Mission", "Act") == "Fight"
+}
+
 test "two hundred crawlers run at the mech that is manned and die under its feet" {
     let s = Stage.open<World>(town().replace("Count=12", "Count=200"), Net.good(), 2)
     let p = piloting(mut s, "Ada", "MechA")
