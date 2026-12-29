@@ -2,10 +2,210 @@
 /// this game's types, and the place. It stops with a sentence, and the old .out stays, when something would not load in Roblox or does not fit the place.
 namespace deliver
 
+/// Studio takes no script with more letters than this.
+const LETTERS: u64 = 199_999
+
+/// What the printed game says of itself: its kinds of things, the instances of its place, what of them does not fit, and what its nests grow.
+@derive(std.Json) priv struct Told { kinds: Vec<sides.Kind>, nodes: Vec<world.Node>, misfits: Vec<str>, grown: Option<std.json.Value> }
+/// All files of a delivery by their paths. The first `printed` are the game's code; `plain` are the paths of what nobody has made a model for.
+priv struct Delivery { files: Map<str, str>, printed: u64, plain: Vec<str> }
+
 /// Answers whether it is built; what there is to say it has said.
 pub fn build(w: parts.Where, name: str, with_checks: bool) -> bool needs { sys.Here } fails { sys.Stop } {
-    let code = "const { build } = await import('${w.root}/framework/tools/build.ts'); process.exit(await build('$name', '${w.cache(name)}', $with_checks) ? 0 : 1)"
-    let r = sys.run(sys.Call { words: ["bun", "-e", code], at: w.root.clone(), env: [] })?
-    sys.say(r.out.trim())
-    r.ok
+    let made = try { made_of(w, name, with_checks)? } catch {
+        sys.Stop { why } => {
+            sys.say("the build stops here, and games/$name/.out stays as it was\n${why.trim()}")
+            return false
+        }
+    }
+    let changed = mirror(made.files, "${w.game(name)}/.out")?
+    let largest = 0u64
+    for text in made.files.values_view()[0..made.printed] { largest = std.num.max(largest, letters(text)) }
+    sys.say("games/$name/.out: ${made.files.len()} files, $changed of them changed. ${made.printed} printed from Blood, the largest $largest letters.")
+    if !made.plain.is_empty() { sys.say("Plain ones, because games/$name/models has none: ${std.text.join(made.plain, ", ")}") }
+    true
+}
+
+priv fn made_of(w: parts.Where, name: str, with_checks: bool) -> Delivery needs { sys.Here } fails { sys.Stop } {
+    let dir = "${w.cache(name)}/build"
+    let engine = "${w.root}/framework/engine"
+    copy_of(w, name, "$dir/copy")?
+    print(w, name, dir)?
+    let told = ask(w, name, dir)?
+    if !told.misfits.is_empty() { return refuse("the place does not fit the code:", told.misfits)? }
+
+    let files: Map<str, str> = []
+    take("$dir/printed", "border", mut files)?
+    let printed = files.len()
+    let roblox = api.read(w.root)?
+    files.insert("Blood/game/rows.luau", sides.rows(roblox, told.kinds))
+    for f in sys.names(engine) { if f.ends_with(".luau") || f.ends_with(".json") { files.insert("Blood/$f", sys.read("$engine/$f")?) } }
+    let place = world.files(roblox, w.root, w.game(name), told.nodes, told.grown ?? std.json.object().finish())?
+    if !place.wrong.is_empty() { return refuse("what stands in games/$name/models does not fit the code:", place.wrong)? }
+    place.files.for_each { f, text => files.insert(f.clone(), text.clone()) }
+    if with_checks { checks(w.game(name), engine, mut files)? }
+    fits_studio(files, "$dir/out")?
+
+    let unmapped = world.unmapped(w.game(name), name, place.tree)?
+    if !unmapped.is_empty() { return refuse("games/$name/default.project.json has to say:", unmapped)? }
+    Delivery { files, printed, plain: place.plain }
+}
+priv fn refuse(what: str, why: Vec<str>) -> Delivery fails { sys.Stop } { sys.stop<Delivery>("$what\n  ${std.text.join(why, "\n  ")}")? }
+
+/// The game and its border as a workspace that the compiler can print: no tests, no stage, the place's text as a page of the game.
+priv fn copy_of(w: parts.Where, name: str, copy: str) needs { sys.Here } fails { sys.Stop } {
+    let _ = played.copy(w.root, w.home, name, copy, true)?
+    let places = "$copy/game/places_tests.blood"
+    if !sys.is_there(places) { return sys.stop<()>("games/$name/places_tests.blood is missing: it holds the place as text")? }
+    let text = sys.read(places)?
+    if !text.split("\n").any({ l => l.starts_with("pub fn $name() -> str") }) {
+        return sys.stop<()>("games/$name/places_tests.blood has no `pub fn $name() -> str`: that is the place that gets built")?
+    }
+    let _ = sys.write("$copy/game/places.blood", text)?
+    for part in ["place", "game"] {
+        for f in sys.names("$copy/$part") { if f.ends_with("_tests.blood") { sys.remove("$copy/$part/$f")? } }
+    }
+    sys.remove("$copy/stage")?
+    let _ = sys.write("$copy/border/border.blood", sys.read("${w.root}/framework/engine/border.blood")?)?
+    let _ = sys.write("$copy/game/package.blood", "Package { name: \"game\", caps: [], deps: [Dep { name: \"place\" }] }\n")?
+    let _ = sys.write("$copy/border/package.blood", "Package { name: \"border\", caps: [], deps: [Dep { name: \"place\" }, Dep { name: \"game\" }] }\n")?
+    let _ = sys.write("$copy/workspace.blood", "Workspace { members: [\"place\", \"game\", \"border\"] }\n")?
+}
+
+/// Prints what the border reaches, and the place's text, into `dir`/printed.
+priv fn print(w: parts.Where, name: str, dir: str) needs { sys.Here } fails { sys.Stop } {
+    let roots: Vec<str> = []
+    for line in sys.read("$dir/copy/border/border.blood")?.split("\n") {
+        if line.starts_with("pub fn ") { roots.push(line.split("(")[0].replace("pub fn ", "border.")) }
+    }
+    roots.push("play.$name")
+    // in Roblox `Vector3` is the engine's own
+    let made = printer.to_luau(w.root, printer.Job { project: "$dir/copy", out: "$dir/printed", roots, native: ["Vector3=Vector3"] })?
+    if made.code != 0 { return sys.stop<()>(made.said)? }
+
+    let held = 0u64
+    for f in sys.names("$dir/printed") {
+        if !f.ends_with(".luau") { continue }
+        let text = sys.read("$dir/printed/$f")?
+        if with_body(text, "mistake_in", MISTAKE_IN) is .Some(holds) {
+            held += 1
+            text = holds
+        }
+        let _ = sys.write("$dir/printed/$f", with_body(text, "catches", "\treturn true") ?? text)?
+    }
+    if held == 1 { return }
+    sys.stop<()>("the printed game has `mistake_in` $held times, and the build knows how to hold it once; a rule that stops would stop the game")?
+}
+/// The one place where the Luau says more than the Blood: a run of the game's code that stops is an answer, and not the end.
+/// framework/place/past.blood says why Blood itself cannot; `catches` tells that here it is so.
+const MISTAKE_IN: str = "\tlocal fine, why = xpcall(f, function(e) return tostring(e) end)\n\treturn if fine then \"\" else why"
+
+/// Printed Luau in which the function `name` does something else; nothing when there is no such function.
+priv fn with_body(text: str, name: str, body: str) -> Option<str> {
+    let head = text.find("function $name(") ?? text.find("function own.$name(") ?? return .None
+    let from = (text.find_from("\n", head) ?? return .None) + 1
+    let to = text.find_from("\nend", from) ?? return .None
+    .Some("${text[0..from]}$body${text[to..text.len()]}")
+}
+
+/// Loads the printed game in plain Luau, once, and asks it what the engine's side has to know.
+priv fn ask(w: parts.Where, name: str, dir: str) -> Told needs { sys.Here } fails { sys.Stop } {
+    let code = std.text.join(parts.in_one("$dir/printed")?, "\n")
+    let asks = sys.read("${w.root}/framework/tools/ask.luau")?
+    // plain Luau has no `Vector3`, so this one copy gets one
+    let whole = "local Vector3 = { new = vector.create, zero = vector.zero }\n$code\nlocal NAME = \"$name\"\n$asks"
+    let _ = sys.write("$dir/plain/ask.luau", whole)?
+    // beside the file and by its name only: Luau opens no path with a letter past ASCII
+    let r = sys.run(sys.Call { words: [tools.luau(), "-O2", "ask.luau"], at: "$dir/plain", env: [] })?
+    let said = try { r.out.split_once("@@")?.after } catch { _ => "" }
+    if !r.ok || said == "" { return sys.stop<Told>("the printed game does not load:\n${first_letters(r.out.trim(), 1500)}")? }
+    try { std.json.decode<Told>(said)? } catch { bad => sys.stop<Told>("the printed game says what the build does not understand: ${bad.format()}")? }
+}
+
+/// Puts a printed file into the delivery, and all that it needs.
+priv fn take(printed: str, name: str, mut files: Map<str, str>) needs { std.sys.Fs } fails { sys.Stop } {
+    let path = "Blood/game/$name.luau"
+    if files.contains(path) { return }
+    let text = sys.read("$printed/$name.luau")?
+    files.insert(path, text.clone())
+    let needs = text.split("require(\"./")
+    for n in needs[1..needs.len()] { take(printed, n.split("\"")[0], mut files)? }
+}
+
+/// The named checks of a game, for a copy of the place in Studio: games/GAME/checks.luau with a script for each side, the plain Workspace, and for each
+/// `-- plant NAME: "OLD" => "NEW"` in it the game's code once more with that change, as new code that comes while somebody plays.
+priv fn checks(game: str, engine: str, mut files: Map<str, str>) needs { std.sys.Fs } fails { sys.Stop } {
+    let file = "$game/checks.luau"
+    if !sys.is_there(file) { return sys.stop<()>("$file is missing")? }
+    let text = sys.read(file)?
+    let code = [(f.clone(), t.clone()) for (f, t) in files.entries() if f.starts_with("Blood/game/")]
+    files.insert("Blood/Checks/init.luau", text.clone())
+    files.insert("Blood/Plain.luau", files.get("plain.luau") ?? "")
+    for side in ["Client", "Server"] {
+        for end in ["server.luau", "meta.json"] { files.insert("Blood/Checks/$side.$end", sys.read("$engine/$side.$end")?) }
+    }
+    for line in text.split("\n") {
+        let .Some(plant) = plant_of(line) else { continue }
+        let found = 0u64
+        for (f, t) in code {
+            found += t.count(plant.old)
+            let at = t.find(plant.old) ?? t.len()
+            let planted = if at == t.len() { t.clone() } else { "${t[0..at]}${plant.now}${t[at + plant.old.len()..t.len()]}" }
+            files.insert(f.replace("Blood/game/", "Blood/Checks/${plant.name}/"), planted)
+        }
+        if found != 1 { return sys.stop<()>("$file: what `${plant.name}` replaces is in the printed game $found times")? }
+    }
+}
+priv struct Plant { name: str, old: str, now: str }
+priv fn plant_of(line: str) -> Option<Plant> {
+    let named = line.strip_prefix("-- plant ") ?? return .None
+    let .Ok(two) = try named.split_once(": \"") else { return .None }
+    let .Ok(texts) = try two.after.rsplit_once("\" => \"") else { return .None }
+    let old = std.json.decode<str>("\"${texts.before}\"") ?? return .None
+    let now = std.json.decode<str>("\"${texts.after}") ?? return .None
+    .Some(Plant { name: two.before.clone(), old, now })
+}
+
+/// Studio would refuse a script that is too long or is no Luau, and gate the whole delivery with it.
+priv fn fits_studio(files: Map<str, str>, dir: str) needs { sys.Here } fails { sys.Stop } {
+    let words: Vec<str> = [tools.luau_compile(), "--null"]
+    for (f, text) in files.entries() {
+        if !f.ends_with(".luau") { continue }
+        words.push(f.clone())
+        let long = letters(text)
+        if long > LETTERS { return sys.stop<()>("$f would have $long letters, and Studio takes $LETTERS")? }
+    }
+    let _ = mirror(files, dir)?
+    let r = sys.run(sys.Call { words, at: dir.clone(), env: [] })?
+    if !r.ok { sys.stop<()>("not every file is Luau:\n${first_letters(r.out.trim(), 1500)}")? }
+}
+/// Letters as Studio counts them: one past U+FFFF, such as most emoji, is two.
+priv fn letters(text: str) -> u64 {
+    let n = 0u64
+    for b in std.bytes.of_str(text) { n += if b >= 240 { 2 } else if b < 128 || b >= 192 { 1 } else { 0 } }
+    n
+}
+priv fn first_letters(text: str, most: u64) -> str { text[0..text.floor_char_boundary(std.num.min(most, text.len()))].clone() }
+
+/// Makes a folder hold these files and no others, and touches only what differs. Answers how many files came, went or changed.
+priv fn mirror(files: Map<str, str>, to: str) -> u64 needs { std.sys.Fs } fails { sys.Stop } {
+    let changed = clear(files, to, "")?
+    for (f, text) in files.entries() { if sys.write("$to/$f", text)? { changed += 1 } }
+    changed
+}
+/// Takes away what is not in the list. A folder with nothing left in it goes too, or gate would make one in Studio.
+priv fn clear(files: Map<str, str>, to: str, inside: str) -> u64 needs { std.sys.Fs } fails { sys.Stop } {
+    let gone = 0u64
+    let all: Vec<std.sys.DirEntry> = try { std.sys.Fs.list("$to/$inside")? } catch { _ => [] }
+    for e in all {
+        let path = "$inside${e.name}"
+        if e.kind is .Dir {
+            gone += clear(files, to, "$path/")?
+            if sys.names("$to/$path").is_empty() { sys.remove("$to/$path")? }
+        } else if !files.contains(path) {
+            sys.remove("$to/$path")?
+            gone += 1
+        }
+    }
+    gone
 }
