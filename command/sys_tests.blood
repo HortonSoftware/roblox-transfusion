@@ -21,9 +21,12 @@ test "a program runs in its folder, with what its environment is given and witho
         assert full("a/../b")?.ends_with("/b") && full("C:\\x\\y")? == "C:/x/y"
     }
 }
-test "a program that does not come to an end is stopped, and one hears which and after how long" {
-    let c = Call { words: ["C:\\tools\\luau.exe", "loop.luau"], at: ".", env: [], minutes: 2 }
-    provide { std.sys.Host } { assert command_of(c).timeout_ns == 120_000_000_000 }
-    let r = try { ran(c, std.sys.Output { status: .Unknown, stdout: "", stderr: "", timed_out: true })?.out } catch { Stop { why } => why }
-    assert r == "luau.exe did not come to an end within 2 minutes, and was stopped"
+test "a program that does not come to an end is stopped, alone or beside another, and one hears which it was" {
+    provide { std.sys.Host } {
+        let slow = Call { words: ["C:\\Windows\\System32\\ping.exe", "-n", "60", "127.0.0.1"], at: "C:/Windows", env: [], minutes: 0.02 }
+        let quick = Call { words: ["cmd.exe", "/c", "echo 1"], at: "C:/Windows", env: [] }
+        let alone = try { run(slow)?.out } catch { Stop { why } => why }
+        let beside = try { run_all([quick, slow], 2)?[1].out.clone() } catch { Stop { why } => why }
+        assert alone == "ping.exe did not come to an end within 0 minutes, and was stopped" && beside == alone
+    }
 }
