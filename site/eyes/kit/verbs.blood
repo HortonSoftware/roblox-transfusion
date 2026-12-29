@@ -46,6 +46,10 @@ pub fn Page.text(mut p: Page, sel: str) -> str needs { Here } fails { Stop } {
 pub fn Page.says(mut p: Page, sel: str, part: str) needs { Here } fails { Stop } {
     p.until("(document.querySelector(${js(sel)})?.innerText ?? \"\").includes(${js(part)})")?
 }
+/// How high something stands, in whole pixels: an exhibit neither grows nor shrinks while one plays with it.
+pub fn Page.height(mut p: Page, sel: str) -> u64 needs { Here } fails { Stop } {
+    p.eval("Math.round(document.querySelector(${js(sel)}).getBoundingClientRect().height)")?
+}
 /// Notes when something is not what it should be: `p.equal(n, 6, "how many pictures there are")`.
 pub fn Page.equal<T: std.Eq + std.Json>(mut p: Page, found: T, should: T, what: str) {
     if found != should { p.wrong.push("$what is ${std.json.encode(found)}, not ${std.json.encode(should)}") }
