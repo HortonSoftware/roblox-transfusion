@@ -62,6 +62,7 @@ priv fn check_acts(mut p: Page) needs { Here } fails { Stop } {
     assert p.eval<f64>("scrollY")? == 40.0
     p.point(".far")?
     p.says(".far", "seen")?
+    assert p.height(".far")? == 100
     p.until("document.title === 'late'")?
     let at: f64 = p.eval("scrollY")?
     p.picture("far", ".far")?

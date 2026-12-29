@@ -1,7 +1,88 @@
-/// Not written in Blood yet: what it has to try stands in site/looks/wild.ts.
+/// Plays half a minute to its end, faster, and holds it against the run that the test runner printed; other dice; the test with a cheat.
+/// Whoever wants nothing to move gets each end at once.
 namespace look.wild
 
+/// The run as the test runner printed it: `said` holds rows like `[4.65, "Ben punches"]`.
+@derive(std.Json)
+priv struct Run { changes: u64, said: Vec<Vec<std.json.Value>> }
+
+/// The four things that the exhibit counts.
+const CLOCK: u64 = 0
+const HAPPENED: u64 = 1
+const CHANGES: u64 = 2
+const LAW: u64 = 3
+priv fn counter(n: u64) -> str { "document.querySelectorAll('.x-wild .counter strong')[$n].textContent" }
+priv fn count(mut p: eyes.Page, n: u64) -> str needs { eyes.Here } fails { eyes.Stop } { p.eval(counter(n))? }
+
 pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.until("document.querySelectorAll('.x-wild .log li').length > 3")?
+    eyes.rest(500)
     p.picture("", "#wild")?
-    p.wrong.push("this look is not written in Blood yet; site/looks/wild.ts has it")
+    let high = p.height("#wild")?
+    p.click(".x-wild .keys .stamp")?
+    if p.kind == .Calm { ends_at_once(mut p)? } else { runs(mut p, high)? }
+    p.click("#wild-tab-1")?
+    p.until("${counter(HAPPENED)} === '7' && document.querySelector('.x-wild #wild-2').textContent === 'Eve'")?
+    p.equal(p.height("#wild")?, high, "the height of the other tab")
+    cheats(mut p)?
+}
+
+/// All of it at normal speed, then faster while the key is held, then with other dice.
+priv fn runs(mut p: eyes.Page, high: u64) needs { eyes.Here } fails { eyes.Stop } {
+    eyes.rest(2300)
+    p.picture("playing", "#wild")?
+    p.watch()?
+    eyes.rest(3000)
+    eyes.say(p.busy()?.told())
+    p.run("document.querySelector('.x-wild .hold').focus()")?
+    p.down("Enter")?
+    eyes.rest(900)
+    p.watch()?
+    eyes.rest(1200)
+    eyes.say("faster: ${p.busy()?.told()}")
+    p.until("${counter(CLOCK)} === '30.00'", 20000)?
+    p.up("Enter")?
+    is_recorded(mut p)?
+    p.equal(p.height("#wild")?, high, "the height at the end")
+    eyes.rest(1600)
+    p.picture("end", "#wild")?
+    p.click(".x-wild .keys .act")?
+    p.until("${counter(HAPPENED)} === '0'")?
+    eyes.rest(4000)
+}
+priv fn ends_at_once(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.until("${counter(CLOCK)} === '30.00'")?
+    p.picture("end", "#wild")?
+    is_recorded(mut p)?
+    let start = std.sys.Clock.now()
+    p.click(".x-wild .keys .act")?
+    p.until("${counter(HAPPENED)} === '0' && ${counter(CLOCK)} === '30.00'")?
+    eyes.say("600 steps at once: ${(std.sys.Clock.now() - start) / 1_000_000} ms")
+}
+
+/// The page came to the same end as the recording. The recording names less: every line of it has to be there. It counts its steps from 0;
+/// the page counts them as the story of a failed test does.
+priv fn is_recorded(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let run: Run = eyes.data("site/data/wild.json")?
+    let changes: str = p.eval("(${run.changes}).toLocaleString('en-US')")?
+    p.equal(count(mut p, CHANGES)?, changes, "changes in this run and in the recording")
+    p.equal(count(mut p, LAW)?, "checked 600 times", "the law")
+    let told: Vec<str> = p.eval("[...document.querySelectorAll('.x-wild .log li')].map(l => l.innerText.replace(/\\s+/g, ' ').trim())")?
+    for i in run.said.len() - 6..run.said.len() {
+        let at = std.text.fmt_f64_fixed((run.said[i][0].as_f64() ?? 0.0) + 0.05, 2)
+        let line = "$at${run.said[i][1].as_str() ?? ""}"
+        if !told.contains(line) { p.wrong.push("what happened last is ${std.text.join(told, " | ")}, without $line") }
+    }
+}
+
+/// The test with a cheat: a changed device asks for anything, from anywhere, and the same law is checked.
+priv fn cheats(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    eyes.say(count(mut p, CHANGES)?)
+    p.click(".x-wild .keys .stamp")?
+    if p.kind == .Calm {
+        p.until("${counter(CLOCK)} === '20.00'")?
+        p.equal(count(mut p, LAW)?, "checked 400 times", "the law with a cheat")
+    } else { eyes.rest(4500) }
+    p.picture("cheat", "#wild")?
+    if !p.eval<bool>("/^\\d\\d+ times$/.test(${counter(CHANGES)})")? { p.equal(count(mut p, CHANGES)?, "many times", "how often the cheat asked") }
 }

@@ -1,7 +1,59 @@
-/// Not written in Blood yet: what it has to try stands in site/looks/why.ts.
+/// Walks the story back to Ada's press, plays it forward again, picks every line, and holds the replay against the printed story.
 namespace look.why
 
+@derive(std.Json)
+priv struct Story { lines: Vec<Line> }
+@derive(std.Json)
+priv struct Line { at: f64, text: str }
+/// The line of the story that is lit.
+const ON: str = "[...document.querySelectorAll('.x-why .link')].findIndex(l => l.classList.contains('on'))"
+
 pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let story: Story = eyes.data("site/data/story.json")?
+    p.until("document.querySelectorAll('.x-why .link').length === 6")?
+    let when: Vec<str> = []
+    for i in [4u64, 3, 2, 0] { when.push(std.text.fmt_f64_fixed(story.lines[i].at, 2)) }
+    p.equal(p.eval<str>("document.querySelector('.x-why .scene').dataset.seconds")?, std.text.join(when, " "), "when it happens in the replay")
+    let words: Vec<str> = p.eval("[...document.querySelectorAll('.x-why .link')].map(l => l.textContent)")?
+    p.equal(words, story.lines.map({ l => l.text.clone() }), "the words of the story")
+    eyes.rest(600)
     p.picture("", "#why")?
-    p.wrong.push("this look is not written in Blood yet; site/looks/why.ts has it")
+    let high = p.height("#why")?
+    for i in 1u64..5 {
+        p.click(".x-why .next .stamp")?
+        p.until("$ON === $i")?
+        settles(p.kind, 1700)
+        p.equal(p.height("#why")?, high, "the height at line $i")
+        p.picture("$i", "#why")?
+    }
+    plays_again(mut p)?
+    p.click(".x-why .link:last-child")?
+    p.until("$ON === 5")?
+    settles(p.kind, 1500)
+    p.picture("5", "#why")?
+    p.click("#why-tab-1")?
+    settles(p.kind, 1500)
+    p.equal(p.height("#why")?, high, "the height of the other tab")
+    p.picture("versions", "#why")?
+    if p.kind == .Phone { stays_in_sight(mut p)? }
+}
+/// Whoever wants no motion sees each step at once.
+priv fn settles(kind: eyes.Kind, ms: u64) needs { std.sys.Clock } { eyes.rest(if kind == .Calm { 200 } else { ms }) }
+
+/// From Ada's press forward to the line that failed.
+priv fn plays_again(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.watch()?
+    p.click(".x-why .next .stamp")?
+    settles(p.kind, 2800)
+    eyes.say(p.busy()?.told())
+    p.until("$ON === 0", 9000)?
+    settles(p.kind, 1600)
+    p.picture("played", "#why")?
+}
+/// On a phone the picture stays in sight while one walks down the story and the code.
+priv fn stays_in_sight(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.click("#why-tab-0")?
+    p.run("document.querySelector('.x-why .next').scrollIntoView({ block: 'center', behavior: 'instant' })")?
+    let top: i64 = p.eval("Math.round(document.querySelector('.x-why .scene').getBoundingClientRect().top)")?
+    p.equal(top, 0, "where the picture stands above the code")
 }

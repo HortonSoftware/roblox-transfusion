@@ -1,7 +1,155 @@
-/// Not written in Blood yet: what it has to try stands in site/looks/gym.ts.
+/// Plays through the end of the page: the filling, getting in, driving, the answers of the keys, and out again.
 namespace look.gym
 
+const FLOOR: str = "document.querySelector('#gym .floor')"
+/// What the line above the picture says. Several lie in one place, and one of them shows.
+const LINE: str = """
+([...document.querySelectorAll('#gym .say .one-of > *')].find(x => getComputedStyle(x).visibility !== 'hidden')?.textContent ?? '')
+"""
+priv fn has(sel: str, class: str) -> str { "document.querySelector('$sel').classList.contains('$class')" }
+priv fn told(sel: str) -> str { "document.querySelector('$sel').textContent" }
+
 pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
-    p.picture("", "#gym")?
-    p.wrong.push("this look is not written in Blood yet; site/looks/gym.ts has it")
+    fills(mut p)?
+    // Whoever wants no motion gets in before that here: the rest runs in at once.
+    if p.kind != .Calm { is_full(mut p)? }
+    gets_in(mut p)?
+    if p.kind == .Phone {
+        thumbs(mut p)?
+        return
+    }
+    drives(mut p)?
+    walks(mut p)?
+    sees_the_server(mut p)?
+    if p.kind != .Calm {
+        p.watch()?
+        p.down("w")?
+        eyes.rest(1500)
+        p.up("w")?
+        costs(mut p, "driving")?
+    }
+    p.picture("later")?
+    gets_out(mut p)?
+}
+priv fn costs(mut p: eyes.Page, when: str) needs { eyes.Here } fails { eyes.Stop } { eyes.say("$when: ${p.busy()?.told()}") }
+
+/// First the blood has come only so far. On a page with this exhibit alone nobody broadcasts, and it goes by how far one has read.
+priv fn fills(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let alone: bool = p.eval("!document.querySelector('#hero')")?
+    if alone { p.until("$LINE.includes('of the blood is in')")? }
+    p.run("document.body.style.paddingBottom = '1800px'")?
+    eyes.rest(1700)
+    let above: f64 = if p.kind == .Phone { 0.0 } else { 0.25 }
+    let top: f64 = p.eval("document.querySelector('#gym').getBoundingClientRect().top + scrollY - innerHeight * $above")?
+    p.scroll(if alone { 30.0 } else { top })?
+    eyes.rest(1600)
+    let part: u64 = p.eval("parseInt($LINE) || 0")?
+    if part <= 5 || part >= 95 { p.wrong.push("the line above says $part% while the page goes on below") }
+    if p.eval<bool>("document.querySelector('#gym .get button').disabled")? { p.wrong.push("get in cannot be pressed while it fills") }
+    p.picture("fills")?
+    let inlet: Vec<f64> = p.eval("""
+        (() => {
+            const a = document.querySelector("#gym .inlet").getBoundingClientRect(), b = document.querySelector("#gym .stage").getBoundingClientRect()
+            return [(a.x - b.x) / b.width, (a.y - b.y) / b.height]
+        })()
+        """)?
+    if inlet[0] <= 0.1 || inlet[0] >= 0.9 || inlet[1] <= 0.2 || inlet[1] >= 0.8 {
+        p.wrong.push("the inlet stands at ${inlet[0]}, ${inlet[1]} of the picture")
+    }
+}
+/// All of it.
+priv fn is_full(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("document.body.style.paddingBottom = ''")?
+    p.run("scrollTo(0, document.documentElement.scrollHeight)")?
+    p.until("$LINE.includes('all of it is in.')")?
+    p.run("document.querySelector('#gym').scrollIntoView({ block: 'start' })")?
+    eyes.rest(2200)
+    p.picture("full")?
+    p.watch()?
+    eyes.rest(1000)
+    costs(mut p, "the mech is full")?
+}
+
+priv fn gets_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.click("#gym .get button")?
+    p.until(has("#gym", "plays"))?
+    if p.kind == .Calm { eyes.rest(300) } else {
+        eyes.rest(700)
+        p.picture("swing")?
+    }
+    eyes.rest(1300)
+    p.equal(p.eval<bool>("document.activeElement === $FLOOR")?, true, "the picture has the focus after get in")
+    p.says("#gym .state", "300 / 300")?
+    p.picture("plays")?
+}
+/// It drives, and nothing else moves.
+priv fn drives(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let top: f64 = p.eval("scrollY")?
+    p.down("w")?
+    eyes.rest(900)
+    p.key("q")?
+    eyes.rest(120)
+    p.key("q")?
+    p.until("${told("#gym .answer")}.startsWith('Ready in')")?
+    p.picture("boosts")?
+    p.up("w")?
+    p.key("ArrowDown")?
+    p.equal(p.eval<f64>("scrollY")?, top, "an arrow does not scroll while one plays")
+    p.key("f")?
+    eyes.rest(500)
+    p.key("r")?
+    eyes.rest(60)
+    p.picture("flare")?
+}
+/// Out of it on foot, and in again.
+priv fn walks(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.key("e")?
+    p.until("$LINE.includes('on foot')")?
+    eyes.rest(900)
+    p.picture("foot")?
+    p.until("!document.querySelector('#gym .near').hidden")?
+    p.key("e")?
+    p.until("!$LINE.includes('on foot')")?
+}
+/// What the server knows is drawn beside it. The focus goes while a key is down: it must not stay down.
+priv fn sees_the_server(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.key("g")?
+    p.until("${told("#gym .server")}.includes('hide the server')")?
+    p.down("d")?
+    eyes.rest(1000)
+    p.picture("server")?
+    p.run("document.activeElement.blur()")?
+    eyes.rest(500)
+    p.up("d")?
+    p.run("$FLOOR.focus({ preventScroll: true })")?
+    p.key("g")?
+    p.until("${told("#gym .server")}.includes('show the server')")?
+}
+/// And the page has its arrows back.
+priv fn gets_out(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.key("Escape")?
+    p.until(has("#gym", "waits"))?
+    eyes.rest(1900)
+    let before: f64 = p.eval("scrollY")?
+    p.key("ArrowUp")?
+    eyes.rest(400)
+    if p.eval<f64>("scrollY")? >= before { p.wrong.push("an arrow does not scroll the page after Escape") }
+    p.picture("out")?
+}
+
+/// On a phone: the stick, both pads, and out.
+priv fn thumbs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.watch()?
+    eyes.rest(1500)
+    costs(mut p, "playing")?
+    p.click("#gym .stick", 0.9, 0.2)?
+    p.click("#gym .pad-0")?
+    eyes.rest(150)
+    p.click("#gym .pad-0")?
+    p.until("${told("#gym .answer")}.startsWith('Ready in')")?
+    p.click("#gym .pad-1")?
+    eyes.rest(60)
+    p.picture("pads")?
+    p.click("#gym .leave")?
+    p.until(has("#gym", "waits"))?
 }

@@ -31,8 +31,8 @@ pub struct Page {
     priv since: Spent = Spent {}
 }
 
-/// So long Chrome has for one answer.
-const ANSWER_NS: u64 = 30_000_000_000
+/// So long Chrome has for one answer. A computer on which many work at once stood still for a minute once, and every browser with it.
+const ANSWER_NS: u64 = 120_000_000_000
 
 /// One command of Chrome's DevTools protocol, and its answer. What Chrome tells in between is heard on the way.
 pub fn Page.send(mut p: Page, method: str, params: str = "{}") -> std.json.Value needs { Here } fails { Stop } {

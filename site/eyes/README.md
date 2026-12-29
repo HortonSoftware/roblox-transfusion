@@ -53,6 +53,7 @@ wrong as well: a click on something that is not there, JavaScript that throws. T
 | `let l: Line = p.eval("({ stops: 4, off: 0 })")?` | several values at once: `priv struct Line { stops: u64, off: u64 }` with `@derive(std.Json)` above it. What it does not name is left out |
 | `p.run("document.querySelector('.floor').focus()")?` | JavaScript for what it does |
 | `p.text(".x-shop .said")?` | the text of an element, as one sees it |
+| `let high = p.height("#shop")?` | how high it stands, in whole pixels: an exhibit neither grows nor shrinks while one plays with it |
 | `p.spot(".squeeze", 0.2, 0.5)?` | where in the window it is, `x` and `y`; the numbers say where in it, from 0 to 1. It is scrolled into the window first |
 | `let told: Story = eyes.data("site/data/story.json")?` | a JSON file of the repo, into a struct with `@derive(std.Json)` |
 | `eyes.file("games/gym/shop.blood")?` | any other file of the repo, as text |
@@ -95,6 +96,15 @@ wrong as well: a click on something that is not there, JavaScript that throws. T
 `p.send("Input.insertText", "{\"text\":\"0\"}")?` gives any command of Chrome's DevTools protocol, with its parameters as JSON. It answers a
 `std.json.Value`: `eyes.words(shot, "data")` is the text in it at `data`, or at `a.b.c`. `eyes.js(words)` writes a text as JavaScript does, with
 its quotes, for the middle of an expression.
+
+### Does it see anything?
+
+Break a copy of the finished page and play the look there, with `--in`. It has to answer `WRONG`, and to say what you broke. Two easy ways:
+
+- **a word**: put one of the same length in its place, in `index.html` and in the program, `assets/app.*.wasm`. The program keeps the text that
+  came with the page, and brings its own where something changes.
+- **a style** at the end of `assets/site.*.css`: `#wild:has(#wild-tab-1[aria-selected=true]) { padding-bottom: 199px }` makes one tab higher than the
+  others.
 
 ## From `site/looks/NAME.ts`
 
