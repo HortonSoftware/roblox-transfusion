@@ -31,7 +31,7 @@ pub fn field_name(name: str) -> str { if is_taken_word(name) && is_luau_word(nam
 
 /// A word that cannot stand after a dot.
 pub fn is_luau_word(name: str) -> bool {
-    match name { "math" | "table" | "string" | "error" | "print" | "require" | "rt" | "tostring" | "bit32" | "game" | "workspace" => false, _ => true }
+    match name { "math" | "table" | "string" | "error" | "print" | "require" | "rt" | "f32" | "tostring" | "bit32" | "game" | "workspace" => false, _ => true }
 }
 
 /// Whether Luau's doubles hold this whole number exactly.

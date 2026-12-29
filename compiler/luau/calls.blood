@@ -460,7 +460,7 @@ fn Shop.convert(mut s: Shop, from: u32, to: u32, t: Text) -> Text {
     let a = s.types.get(from)
     let b = s.types.get(to)
     match b {
-        .Float { bits: 32 } if !(a is .Float { bits: 32 }) => atom("rt.f32(${t.text})")
+        .Float { bits: 32 } if !(a is .Float { bits: 32 }) => t.rounded()
         .Float { .. } => t.clone()
         .Int { signed: out, bits: size } => match a {
             .Int { signed: has, bits: held } => {
@@ -518,7 +518,9 @@ fn Page.invoke_with(mut o: Page, p: tree.Program, mut s: Shop, def: u32, op: u32
     }
     // Where the answer of the call in there would need a copy on its way out, the function stays.
     let named = s.naming && p.defs[def.to_u64()].path.len() > 0
-    if !named && forwards(p, def, func) is .Some(inner) && !o.is_lent(p, s, p.defs[def.to_u64()], inner) {
+    let step = s.one_step(p, def, func)
+    let inside = if named || step.is_some() { step } else { forwards(p, def, func) }
+    if inside is .Some(inner) && !o.is_lent(p, s, p.defs[def.to_u64()], inner) {
         let names: Map<u32, Text> = Map.new()
         for i in 0..all.len() { names.insert(func.params[i].slot, all[i].clone()) }
         let bases = bases_of(generics_of(p, def, func))
@@ -570,8 +572,8 @@ fn leaves(d: tree.Def, e: u32) -> bool {
     }
 }
 
-/// The call that a function's body is, when the function does nothing but pass its arguments on.
-fn forwards(p: tree.Program, def: u32, func: tree.Func) -> Option<u32> {
+/// What a function's body is, when that is one expression and nothing else.
+fn body_of(p: tree.Program, def: u32, func: tree.Func) -> Option<u32> {
     if func.fails.len() > 0 || func.forwards { return .None }
     for a in func.params { if a.mode is .Mut { return .None } }
     let d = p.defs[def.to_u64()]
@@ -579,9 +581,32 @@ fn forwards(p: tree.Program, def: u32, func: tree.Func) -> Option<u32> {
     loop {
         match d.exprs[at.to_u64()].node {
             .Block { stmts, tail: .Some(t) } if stmts.len() == 0 => { at = t; continue }
-            _ => break
+            _ => return .Some(at)
         }
     }
+}
+
+/// The body of a function that only makes one vector of its parameters, reading each once and in its turn: `a + b`, `a * k`, `Vector3.new(x, y, z)`.
+/// Luau takes longer to call that than to do it.
+fn Shop.one_step(s: Shop, p: tree.Program, def: u32, func: tree.Func) -> Option<u32> {
+    let d = p.defs[def.to_u64()]
+    let at = body_of(p, def, func) ?? return .None
+    let .Struct { def: made, fields, base: .None } = d.exprs[at.to_u64()].node else { return .None }
+    let .Struct { fields: wanted, .. } = p.defs[made.to_u64()].item else { return .None }
+    if !s.is_native_vector(p, made) || !as_declared(fields, wanted) { return .None }
+    let read: Vec<u32> = if s.sum_of(p, d, made, fields) is .Some(sum) { [sum.a, sum.b] } else { [f.value for f in fields] }
+    if read.len() != func.params.len() { return .None }
+    for i in 0..read.len() {
+        let .Local { slot } = d.exprs[uncast(d, read[i]).to_u64()].node else { return .None }
+        if slot != func.params[i].slot { return .None }
+    }
+    .Some(at)
+}
+
+/// The call that a function's body is, when the function does nothing but pass its arguments on.
+fn forwards(p: tree.Program, def: u32, func: tree.Func) -> Option<u32> {
+    let d = p.defs[def.to_u64()]
+    let at = body_of(p, def, func) ?? return .None
     let .Call { callee, args, .. } = d.exprs[at.to_u64()].node else { return .None }
     match callee { .Service { .. } => {}, .Def { def: to } if to != def => {}, _ => return .None }
     let seen: Vec<u32> = []

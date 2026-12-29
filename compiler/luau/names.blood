@@ -6,7 +6,7 @@ fn is_taken_word(name: str) -> bool {
     match name {
         "and" | "break" | "do" | "else" | "elseif" | "end" | "false" | "for" | "function" | "if" | "in"
             | "local" | "nil" | "not" | "or" | "repeat" | "return" | "then" | "true" | "until" | "while" => true
-        "math" | "table" | "string" | "error" | "print" | "require" | "rt" | "tostring" | "bit32" | "game" | "workspace"
+        "math" | "table" | "string" | "error" | "print" | "require" | "rt" | "f32" | "tostring" | "bit32" | "game" | "workspace"
             | "utf8" | "own" | "assert" | "type" | "typeof" | "export" | "continue" | "self" | "script" | "task" | "coroutine" | "buffer" | "vector" => true
         _ => false
     }

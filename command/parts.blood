@@ -87,6 +87,12 @@ pub fn in_one(dir: str) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } {
     }
     out
 }
+/// `Vector3` is a value of the engine (`--native`), in Roblox and in the tests.
+pub const VECTOR: str = "Vector3=Vector3"
+/// The same file for plain Luau, which has it under another name.
+pub fn in_plain_luau(dir: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    std.text.join(in_one(dir)?, "\n").replace("Vector3.new(", "vector.create(")
+}
 /// A line of a module on its own as a line of the one file: `require("./door")` is `need("door")`, a type is nobody else's, and what a file says to
 /// Luau at its top (`--!strict`) goes.
 priv fn module_line(line: str) -> str {

@@ -283,9 +283,8 @@ end
 
 --- The nearest f32. A sum, product, quotient or root worked out as a double and then cut to this is
 --- what the same sum gives in f32.
-function rt.f32(x: number): number
-	buffer.writef32(scratch, 0, x)
-	return buffer.readf32(scratch, 0)
+local function f32(x: number): number
+	return (vector.one * x).x
 end
 
 function rt.f32_bits(x: number): number
@@ -305,7 +304,7 @@ function rt.text32(x: number): string
 	end
 	for digits = 1, 9 do
 		local near = tonumber(string.format(`%.{digits}g`, x)) :: number
-		if rt.f32(near) == x then
+		if f32(near) == x then
 			return rt.f64(near)
 		end
 	end
@@ -1273,7 +1272,7 @@ function rt.maximum(a: number, b: number): number
 end
 
 function rt.sin_cos32(x: number): { number }
-	return { rt.f32(math.sin(x)), rt.f32(math.cos(x)) }
+	return { f32(math.sin(x)), f32(math.cos(x)) }
 end
 
 function rt.signum(x: number): number
