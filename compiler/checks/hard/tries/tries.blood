@@ -1,0 +1,20 @@
+/// Where does a `?` inside a `try` block go?
+namespace tries
+
+pub struct Bad { why: str }
+pub struct Save { coins: i32 }
+fn read(kept: str) -> i32 fails { Bad } { if kept == "broken" { fail Bad { why: "not a number".clone() } }; 500 }
+fn load(n: i32) -> Save fails { Bad } { if n < 0 { fail Bad { why: "too few".clone() } }; Save { coins: n } }
+
+pub fn c1_catch() -> str { let s = try { load(read("broken")?)? } catch { _ => Save { coins: 1 } }; "coins ${s.coins}" }
+pub fn c2_option() -> str { let s: Option<Save> = try { .Some(load(read("broken")?)?) } catch { _ => .None }; if s is .Some(_) { "some" } else { "none" } }
+pub fn c3_call() -> str { if (try read("broken")) is .Ok(n) { "ok $n" } else { "no" } }
+pub fn c4_match() -> str { match try { load(read("broken")?)? } { .Ok(s) => "ok ${s.coins}", .Err(e) => "err ${e.why}" } }
+pub fn c5_if() -> str { if (try { load(read("broken")?)? }) is .Ok(s) { "ok ${s.coins}" } else { "no" } }
+pub fn c6_kept() -> str { let r = try { load(read("broken")?)? }; if r is .Ok(s) { "ok ${s.coins}" } else { "no" } }
+pub fn c7_else() -> str { let .Ok(s) = try { load(read("broken")?)? } else { return "no" }; "ok ${s.coins}" }
+pub fn c8_call_else() -> str { let .Ok(n) = try read("broken") else { return "no" }; "ok $n" }
+fn inner() -> str fails { Bad } { let s = try { load(read("broken")?)? } catch { Bad { why } => fail Bad { why: "inner: $why" } }; "ok ${s.coins}" }
+pub fn c9_again() -> str { match try inner() { .Ok(s) => s, .Err(e) => e.why } }
+
+test "all" { assert "${c1_catch()}; ${c2_option()}; ${c3_call()}; ${c4_match()}; ${c5_if()}; ${c6_kept()}; ${c7_else()}; ${c8_call_else()}; ${c9_again()}" == "coins 1; none; no; err not a number; no; no; no; no; inner: not a number" }

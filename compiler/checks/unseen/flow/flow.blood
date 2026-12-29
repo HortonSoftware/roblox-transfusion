@@ -1,0 +1,862 @@
+namespace flow
+
+@derive(Copy, Eq, Show)
+pub enum Element { Fire, Ice, Plain }
+
+@derive(Eq, Show)
+pub enum Item {
+    Sword { power: i64, element: Element }
+    Potion { heal: i64 }
+    Key(str)
+    Junk
+}
+
+pub struct Unit {
+    pub name: str
+    pub hp: i64
+    pub max_hp: i64 = 100
+    pub shield: Option<i64> = .None
+    pub bag: Vec<Item> = []
+}
+
+@derive(Eq, Show)
+pub enum ShopError {
+    Broke { missing: u64 }
+    SoldOut
+    Unknown { name: str }
+}
+
+@derive(Copy, Show)
+pub struct Jammed { pub at: u64 }
+
+pub struct Shelf { pub name: str, pub price: u64, pub stock: u64 }
+
+const GRID_W: u64 = 5
+const GRID: [u8; 15] = b"..#...#..k....#"
+
+fn new_unit(name: str, hp: i64) -> Unit { Unit { name: name.clone(), hp } }
+
+fn list_of(xs: Vec<i64>) -> str {
+    let out = "["
+    for i in 0..xs.len() {
+        if i > 0 { out.push(" ") }
+        out.push("${xs[i]}")
+    }
+    out.push("]")
+    out
+}
+
+// Finds the key on the grid row by row, counting the free cells passed on the way.
+pub fn a1_key_on_grid() -> str {
+    let free: u64 = 0
+    let walls: u64 = 0
+    let found: Option<(u64, u64)> = .None
+    for y in 0..3 {
+        for x in 0..GRID_W {
+            let cell = GRID[y * GRID_W + x]
+            if cell == '#' {
+                walls += 1
+                continue
+            }
+            if cell == 'k' {
+                found = .Some((x, y))
+                break
+            }
+            free += 1
+        }
+        if found.is_some() { break }
+    }
+    let place = match found { .Some((x, y)) => "$x,$y", .None => "nowhere" }
+    "key at $place free $free walls $walls"
+}
+
+fn hit(mut u: Unit, damage: i64) -> i64 {
+    let left = damage
+    if u.shield is .Some(s) && s > 0 {
+        let soaked = std.num.min(s, left)
+        left -= soaked
+        u.shield = if soaked == s { .None } else { .Some(s - soaked) }
+    }
+    let before = u.hp
+    u.hp = std.num.max(u.hp - left, 0)
+    before - u.hp
+}
+
+fn shield_text(u: Unit) -> str {
+    match u.shield { .Some(s) => "s$s", .None => "bare" }
+}
+
+// Hits a shielded unit until it falls and says what every hit took.
+pub fn a2_shield_then_health() -> str {
+    let knight = Unit { shield: .Some(25), ..new_unit("knight", 30) }
+    let twin = new_unit("twin", 30)
+    let log: Vec<str> = []
+    for damage in [10i64, 20, 12, 50, 7] {
+        if knight.hp == 0 { break }
+        let lost = hit(mut knight, damage)
+        log.push("$lost/${shield_text(knight)}")
+    }
+    "${std.text.join(log, " ")} hp ${knight.hp} of ${knight.max_hp} twin ${twin.hp} ${shield_text(twin)}"
+}
+
+fn use_item(mut u: Unit, item: Item) -> str {
+    match item {
+        .Sword { power, element: .Fire } if power > 10 => "blaze ${power * 2}",
+        .Sword { power, element } if element != .Plain => "magic $power",
+        .Sword { power, .. } => "swing $power",
+        .Potion(heal) if u.hp + heal > u.max_hp => {
+            let over = u.hp + heal - u.max_hp
+            u.hp = u.max_hp
+            "over $over"
+        }
+        .Potion(heal) => { u.hp += heal; "heal $heal" }
+        .Key(name) => "open $name",
+        .Junk => "nothing",
+    }
+}
+
+// Uses a bag of items in order, with guards that choose between similar ones.
+pub fn a3_use_the_bag() -> str {
+    let hero = new_unit("hero", 60)
+    let bag: Vec<Item> = [
+        .Sword { power: 12, element: .Fire },
+        .Sword { power: 8, element: .Fire },
+        .Sword { power: 30, element: .Plain },
+        .Potion(25),
+        .Key("gate"),
+        .Potion(25),
+        .Junk,
+    ]
+    let words = bag.map { item => use_item(mut hero, item) }
+    "${std.text.join(words, ", ")} | hp ${hero.hp} bag ${bag.len()}"
+}
+
+fn buy(mut shelves: Vec<Shelf>, mut gold: u64, name: str) -> u64 fails { ShopError } {
+    let at = shelves.find_index({ s => s.name == name })
+    let .Some(i) = at else { fail .Unknown { name: name.clone() } }
+    if shelves[i].stock == 0 { fail .SoldOut }
+    let price = shelves[i].price
+    if gold < price { fail .Broke { missing: price - gold } }
+    gold -= price
+    shelves[i].stock -= 1
+    price
+}
+
+// Buys from a shop until the list ends; every refusal has its own answer and costs nothing.
+pub fn a4_shopping_list() -> str {
+    let shelves: Vec<Shelf> = [
+        Shelf { name: "rope", price: 15, stock: 1 },
+        Shelf { name: "lamp", price: 40, stock: 3 },
+    ]
+    let gold: u64 = 60
+    let log: Vec<str> = []
+    for name in ["rope", "rope", "boat", "lamp", "lamp"] {
+        let word = try {
+            let paid = buy(mut shelves, mut gold, name)?
+            "paid $paid"
+        } catch {
+            ShopError.SoldOut => "sold out",
+            ShopError.Unknown { name } => "no $name",
+            ShopError.Broke { missing } => "short $missing",
+        }
+        log.push(word)
+    }
+    "${std.text.join(log, ", ")} | gold $gold stock ${shelves[0].stock} ${shelves[1].stock}"
+}
+
+fn each_try(times: u64, step: u64 -> bool) -> Option<u64> {
+    for i in 1..=times {
+        if step(i) { return .Some(i) }
+    }
+    .None
+}
+
+// Calls a block again and again until it answers true, while the block changes a counter outside.
+pub fn a5_pick_the_lock() -> str {
+    let pins: u64 = 7
+    let noise: u64 = 0
+    let opened = each_try(6) { i =>
+        noise += i
+        pins -= std.num.min(pins, 2)
+        pins == 0
+    }
+    let after = noise
+    let again = each_try(2) { _ =>
+        noise += 10
+        false
+    }
+    "opened ${opened ?? 0} noise $after then ${again ?? 99} noise $noise pins $pins"
+}
+
+pub enum Tree {
+    Leaf(i64)
+    Node { name: str, kids: Vec<Tree> }
+}
+
+fn weigh(t: Tree, depth: u64, mut deepest: u64) -> i64 {
+    if depth > deepest { deepest = depth }
+    match t {
+        .Leaf(w) => w,
+        .Node { kids, .. } => {
+            let total: i64 = 0
+            for kid in kids { total += weigh(kid, depth + 1, mut deepest) }
+            total
+        }
+    }
+}
+
+fn find_heavy(t: Tree, limit: i64) -> Option<str> {
+    let .Node { name, kids } = t else { return .None }
+    for kid in kids {
+        if kid is .Leaf(w) && w > limit { return .Some(name.clone()) }
+        if find_heavy(kid, limit) is .Some(inner) { return .Some("$name/$inner") }
+    }
+    .None
+}
+
+// Walks a tree of loot twice: once for weight and depth, once for the path to a heavy leaf.
+pub fn a6_loot_tree() -> str {
+    let tree = Tree.Node { name: "cart", kids: [
+        .Leaf(3),
+        .Node { name: "chest", kids: [.Leaf(4), .Node { name: "box", kids: [.Leaf(20)] }] },
+        .Node { name: "sack", kids: [] },
+        .Leaf(15),
+    ] }
+    let deepest: u64 = 0
+    let total = weigh(tree, 0, mut deepest)
+    let path = find_heavy(tree, 18) ?? "none"
+    let light = find_heavy(tree, 10) ?? "none"
+    let huge = find_heavy(tree, 99) ?? "none"
+    "total $total deep $deepest path $path light $light huge $huge"
+}
+
+pub trait Shape {
+    fn area(s: Self) -> i64
+    fn grow(mut s: Self, by: i64)
+    fn label(s: Self) -> str
+}
+
+pub struct Square { side: i64 }
+pub struct Slab { w: i64, h: i64, fixed: bool = false }
+
+impl Shape for Square {
+    fn area(s: Square) -> i64 { s.side * s.side }
+    fn grow(mut s: Square, by: i64) { s.side += by }
+    fn label(s: Square) -> str { "sq${s.side}" }
+}
+
+impl Shape for Slab {
+    fn area(s: Slab) -> i64 { s.w * s.h }
+    fn grow(mut s: Slab, by: i64) {
+        if s.fixed { return }
+        s.w += by
+        s.h += by * 2
+    }
+    fn label(s: Slab) -> str { "slab${s.w}x${s.h}" }
+}
+
+fn grow_past<T: Shape>(mut shape: T, goal: i64) -> u64 {
+    let rounds: u64 = 0
+    while shape.area() < goal && rounds < 5 {
+        shape.grow(1)
+        rounds += 1
+    }
+    rounds
+}
+
+// Grows three shapes through one generic function; the fixed one never gets there.
+pub fn a7_growing_shapes() -> str {
+    let square = Square { side: 2 }
+    let slab = Slab { w: 1, h: 2 }
+    let stone = Slab { w: 3, h: 3, fixed: true }
+    let start = "${square.label()} ${slab.label()}"
+    let a = grow_past(mut square, 20)
+    let b = grow_past(mut slab, 20)
+    let c = grow_past(mut stone, 20)
+    "$start -> $a:${square.label()} $b:${slab.label()} $c:${stone.label()} area ${slab.area()}"
+}
+
+pub service Bank {
+    fn pay(who: str, amount: i64) -> bool
+    fn name() -> str
+}
+
+pub layer Bank.Kind: Bank {
+    fn pay(who: str, amount: i64) -> bool { !who.is_empty() }
+    fn name() -> str { "kind" }
+}
+
+pub layer Bank.Strict(limit: i64): Bank {
+    fn pay(who: str, amount: i64) -> bool { amount <= limit && who != "thief" }
+    fn name() -> str { "strict$limit" }
+}
+
+fn payday(people: Vec<(str, i64)>) -> str needs { Bank } {
+    let paid: i64 = 0
+    let refused = ""
+    for (who, wage) in people {
+        if !Bank.pay(who, wage) {
+            refused.push(who[0..1])
+            continue
+        }
+        paid += wage
+    }
+    "${Bank.name()} $paid ($refused)"
+}
+
+// Runs one payday against two different banks.
+pub fn a8_two_banks() -> str {
+    let people: Vec<(str, i64)> = [("ann", 30), ("thief", 5), ("bob", 80), ("", 1), ("cid", 50)]
+    people.retain { p => p.1 > 1 }
+    let easy = provide { Bank.Kind } { payday(people) }
+    let hard = provide { Bank.Strict(50) } { payday(people) }
+    let cap: i64 = 4
+    let none = provide { Bank.Strict(cap) } { payday(people) }
+    "$easy, $hard, $none, people ${people.len()}"
+}
+
+// Shadows a name in a loop and in a branch and shows that the outer one stays.
+pub fn a9_shadowed_scores() -> str {
+    let score: i64 = 100
+    let seen: Vec<i64> = []
+    for i in 0..4 {
+        let score = score - i.to_i64() * 30
+        if score < 50 {
+            let score = -score
+            seen.push(score)
+            continue
+        }
+        seen.push(score)
+    }
+    let grade = if score is 100 { "full" } else { "part" }
+    let score = seen.fold(score) { sum, s => sum + s }
+    "seen ${list_of(seen)} grade $grade end $score"
+}
+
+fn fire(mut ammo: u64, shot: u64) -> u64 fails { Jammed, std.NotFound } {
+    if ammo == 0 { fail std.NotFound {} }
+    ammo -= 1
+    if shot % 4 == 3 { fail Jammed { at: shot } }
+    shot * 10
+}
+
+// Fires until the magazine is empty; a jam loses the round but the burst goes on.
+pub fn b1_burst_with_jams() -> str {
+    let ammo: u64 = 6
+    let jams: Vec<u64> = []
+    let (shots, damage) = loop (shot: u64 = 1, sum: u64 = 0) {
+        let gain = try { fire(mut ammo, shot)? } catch {
+            Jammed { at } => { jams.push(at); 0 }
+            std.NotFound { .. } => break (shot - 1, sum),
+        }
+        continue(shot + 1, sum + gain)
+    }
+    "shots $shots damage $damage jams ${jams.len()} first ${jams.get_cloned(0) ?? 0} ammo $ammo"
+}
+
+fn load_level(mut log: Vec<str>, name: str, bad: bool) -> u64 fails { Jammed } {
+    log.push("open $name")
+    defer log.push("close $name")
+    errdefer log.push("undo $name")
+    if bad { fail Jammed { at: name.len() } }
+    log.push("read $name")
+    name.len() * 2
+}
+
+// Loads levels with cleanup on the way out, once well and once badly.
+pub fn b2_cleanup_order() -> str {
+    let log: Vec<str> = []
+    let good = load_level(mut log, "cave", false) ?? 0
+    let bad = load_level(mut log, "tower", true) catch { Jammed { at } => at + 100 }
+    "$good $bad: ${std.text.join(log, ", ")}"
+}
+
+fn duel(a: Element, b: Element) -> i64 {
+    match (a, b) {
+        (.Fire, .Ice) | (.Ice, .Fire) => 2,
+        (.Plain, _) => 1,
+        (x, y) if x == y => 0,
+        _ => -1,
+    }
+}
+
+// Lets every element meet every other one, skipping the pairs with itself.
+pub fn b3_element_table() -> str {
+    let all: Vec<Element> = [.Fire, .Ice, .Plain]
+    let table = ""
+    let skipped: u64 = 0
+    for (i, a) in [(0u64, all[0]), (1, all[1]), (2, all[2])] {
+        for j in 0..all.len() {
+            if i == j { skipped += 1; continue }
+            table.push("${duel(a, all[j])} ")
+        }
+        table.push("/ ")
+    }
+    "$table same ${duel(.Fire, .Fire)} ${duel(.Plain, .Plain)} skipped $skipped"
+}
+
+
+fn drink(mut u: Unit, cost: i64) -> i64 fails { ShopError } {
+    if cost > u.hp { fail .Broke { missing: (cost - u.hp).to_u64() } }
+    u.hp -= cost
+    u.hp
+}
+
+fn spend_twice(mut u: Unit, a: i64, b: i64) -> i64 fails { ShopError } {
+    let first = drink(mut u, a)?
+    let second = drink(mut u, b)?
+    first * 1000 + second
+}
+
+// Pays twice with life; the first payment stays paid when the second one fails.
+pub fn b4_half_paid() -> str {
+    let mage = new_unit("mage", 50)
+    let one: Result<i64, ShopError> = try spend_twice(mut mage, 10, 15)
+    let middle = mage.hp
+    let two = try spend_twice(mut mage, 20, 30)
+    let first = match one { .Ok(n) => "ok $n", .Err(_) => "failed" }
+    let second = match two {
+        .Ok(n) => "ok $n",
+        .Err(.Broke { missing }) if missing > 20 => "far off by $missing",
+        .Err(.Broke { missing }) => "off by $missing",
+        .Err(_) => "other",
+    }
+    "$first hp $middle, $second hp ${mage.hp}"
+}
+
+pub struct Wave { pub kind: str, pub count: u64, pub boss: Option<Unit> = .None }
+
+// Spawns waves from a queue; a boss with little life is skipped and a big wave is split.
+pub fn b5_wave_queue() -> str {
+    let queue: Vec<Wave> = [
+        Wave { kind: "rat", count: 3 },
+        Wave { kind: "orc", count: 9 },
+        Wave { kind: "imp", count: 1, boss: .Some(new_unit("Zog", 5)) },
+        Wave { kind: "bat", count: 2, boss: .Some(new_unit("Vex", 80)) },
+    ]
+    let log: Vec<str> = []
+    while queue.try_pop() is .Some(wave) {
+        if wave.boss is .Some(b) && b.hp < 10 { continue }
+        if wave.count > 4 {
+            let half = wave.count / 2
+            queue.push(Wave { kind: wave.kind.clone(), count: half })
+            queue.push(Wave { kind: "big ${wave.kind}", count: wave.count - half })
+            continue
+        }
+        let lead = match wave.boss { .Some(b) => "${b.name}+", .None => "" }
+        log.push("$lead${wave.kind}${wave.count}")
+    }
+    "${std.text.join(log, ", ")} left ${queue.len()}"
+}
+
+fn is_even_step(n: u64, mut trail: str) -> bool {
+    trail.push("e$n")
+    if n == 0 { true } else { is_odd_step(n - 1, mut trail) }
+}
+
+fn is_odd_step(n: u64, mut trail: str) -> bool {
+    trail.push("o$n")
+    if n == 0 { return false }
+    is_even_step(n - 1, mut trail)
+}
+
+fn hanoi(n: u64, from: u64, to: u64, mut pegs: Vec<Vec<u64>>) -> u64 {
+    if n == 0 { return 0 }
+    let spare = 3 - from - to
+    let a = hanoi(n - 1, from, spare, mut pegs)
+    if pegs[from].try_pop() is .Some(disk) { pegs[to].push(disk) }
+    a + 1 + hanoi(n - 1, spare, to, mut pegs)
+}
+
+// Recursion in two shapes: two functions that call each other, and a tower that moves.
+pub fn b6_two_recursions() -> str {
+    let trail = ""
+    let even = is_even_step(3, mut trail)
+    let pegs: Vec<Vec<u64>> = [[4, 3, 2, 1], [], []]
+    let moves = hanoi(3, 0, 2, mut pegs)
+    let sizes = [p.len() for p in pegs]
+    "even $even $trail moves $moves pegs ${sizes[0]} ${sizes[1]} ${sizes[2]} low ${pegs[0][0]} top ${pegs[2][2]}"
+}
+
+pub trait Mob {
+    fn think(mut m: Self, turn: u64) -> Option<str>
+    fn noise(m: Self) -> str { "..." }
+}
+
+pub struct Wolf { hunger: u64 }
+pub struct Ghost { seen: bool }
+
+impl Mob for Wolf {
+    fn think(mut m: Wolf, turn: u64) -> Option<str> {
+        m.hunger += turn
+        if m.hunger < 4 { return .None }
+        m.hunger = 0
+        .Some("bite$turn")
+    }
+    fn noise(m: Wolf) -> str { if m.hunger > 2 { "howl" } else { "sniff" } }
+}
+
+impl Mob for Ghost {
+    fn think(mut m: Ghost, turn: u64) -> Option<str> {
+        m.seen = !m.seen
+        if m.seen { .None } else { .Some("boo$turn") }
+    }
+}
+
+fn run_mob<M: Mob>(mut mob: M, turns: u64, mut log: Vec<str>) -> u64 {
+    let idle: u64 = 0
+    for turn in 1..=turns {
+        let .Some(act) = mob.think(turn) else {
+            idle += 1
+            continue
+        }
+        log.push(act)
+    }
+    log.push(mob.noise())
+    idle
+}
+
+// Runs two kinds of monster through the same loop; one of them keeps the common noise.
+pub fn b7_monsters_think() -> str {
+    let wolf = Wolf { hunger: 1 }
+    let ghost = Ghost { seen: false }
+    let log: Vec<str> = [wolf.noise()]
+    let a = run_mob(mut wolf, 5, mut log)
+    let b = run_mob(mut ghost, 5, mut log)
+    "${std.text.join(log, " ")} idle $a $b hunger ${wolf.hunger} seen ${ghost.seen}"
+}
+
+pub service Dice {
+    fn roll(throw_no: u64, sides: u64) -> u64
+    fn name() -> str
+}
+
+pub layer Dice.Row(start: u64): Dice {
+    fn roll(throw_no: u64, sides: u64) -> u64 { (start + throw_no * 3) % sides + 1 }
+    fn name() -> str { "row$start" }
+}
+
+pub layer Dice.Loaded: Dice needs { Dice } {
+    fn roll(throw_no: u64, sides: u64) -> u64 { std.num.max(Dice.roll(throw_no, sides), sides / 2) }
+    ..
+}
+
+fn roll_until(goal: u64) -> (u64, u64) needs { Dice } {
+    let sum: u64 = 0
+    let throws: u64 = 0
+    while sum < goal {
+        throws += 1
+        sum += Dice.roll(throws, 6)
+    }
+    (throws, sum)
+}
+
+// Rolls dice to a goal, bare and under a layer that lifts low throws and passes the name on.
+pub fn b8_layered_dice() -> str {
+    let (throws, sum) = provide { Dice.Row(3) } { roll_until(12) }
+    let ((t2, s2), who) = provide { Dice.Row(3), Dice.Loaded } { (roll_until(12), Dice.name()) }
+    "bare $throws throws $sum, loaded $t2 throws $s2 by $who"
+}
+
+// Looks for the first unit that can be healed, with an answer for the case that there is none.
+pub fn b9_first_to_heal() -> str {
+    let team: Vec<Unit> = [new_unit("ada", 100), new_unit("ben", 0), new_unit("cy", 40), new_unit("dot", 10)]
+    let words: Vec<str> = []
+    for limit in [50i64, 20, 5] {
+        for u in team {
+            if u.hp == 0 || u.hp >= limit { continue }
+            words.push("$limit:${u.name}")
+            break
+        } else {
+            words.push("$limit:nobody")
+        }
+    }
+    for u in mut team {
+        if u.name == "ben" { continue }
+        u.hp = std.num.min(u.hp + 50, u.max_hp)
+    }
+    "${std.text.join(words, " ")} then ${list_of([u.hp for u in team])}"
+}
+
+fn retry<T>(times: u64, mut used: u64, job: u64 -> Result<T, Jammed>) -> T fails { Jammed } {
+    for i in 1..times {
+        used = i
+        if job(i) is .Ok(good) { return good }
+    }
+    used = times
+    job(times)?
+}
+
+// Asks a flaky door until it opens; each try is counted by the block itself.
+pub fn c1_flaky_door() -> str {
+    let knocks: u64 = 0
+    let used: u64 = 0
+    let door = retry(5, mut used) { i =>
+        knocks += 1
+        if i < 3 { .Err(Jammed { at: i }) } else { .Ok("open$i") }
+    } catch { Jammed { at } => "stuck$at" }
+    let first = used
+    let wall = retry(2, mut used) { i =>
+        knocks += 10
+        if i > 0 { .Err(Jammed { at: i * 7 }) } else { .Ok("never") }
+    } catch { Jammed { at } => "stuck$at" }
+    "$door after $first, $wall after $used, knocks $knocks"
+}
+
+@derive(Copy, Eq, Show)
+pub enum Order { Go(i64), Turn { left: bool }, Wait }
+
+fn read_order(word: str) -> Order fails { std.Malformed, std.Overflow, ShopError } {
+    if word == "wait" { return .Wait }
+    if word == "left" || word == "right" { return .Turn { left: word == "left" } }
+    if !word.starts_with("go") { fail ShopError.Unknown { name: word.clone() } }
+    .Go(std.num.parse_i64(word[2..])?)
+}
+
+fn read_script(text: str) -> Vec<Order> fails { ShopError } {
+    let orders: Vec<Order> = []
+    for word in text.split(" ") {
+        if word.is_empty() { continue }
+        let order = try { read_order(word)? } catch {
+            std.Malformed { .. } | std.Overflow { .. } => Order.Go(1),
+            _ => ?
+        }
+        orders.push(order)
+    }
+    orders
+}
+
+// Reads a small script and walks it; a bad number becomes one step, a bad word ends it all.
+pub fn c2_robot_script() -> str {
+    let orders = read_script("go3 left  go2 wait gox right go4") catch { _ => [] }
+    let (x, y) = (0i64, 0i64)
+    let (dx, dy) = (1i64, 0i64)
+    for order in orders {
+        match order {
+            .Go(n) => { x += dx * n; y += dy * n }
+            .Turn { left: true } => { let old = dx; dx = dy; dy = -old }
+            .Turn { .. } => { let old = dx; dx = -dy; dy = old }
+            .Wait => {}
+        }
+    }
+    let bad = read_script("go1 jump go2") catch {
+        ShopError.Unknown { name } => { x += 100; Vec.filled(name.len(), Order.Wait) }
+        _ => []
+    }
+    "orders ${orders.len()} at $x,$y facing $dx,$dy bad ${bad.len()}"
+}
+
+fn steps_to(start: (i64, i64), goal: (i64, i64), blocked: (i64, i64) -> bool) -> Option<u64> {
+    let queue: Vec<((i64, i64), u64)> = [(start, 0)]
+    let seen: Set<(i64, i64)> = [start]
+    let at: u64 = 0
+    while at < queue.len() {
+        let (place, dist) = queue[at]
+        at += 1
+        if place == goal { return .Some(dist) }
+        for (dx, dy) in [(1i64, 0i64), (0, 1), (-1, 0), (0, -1)] {
+            let next = (place.0 + dx, place.1 + dy)
+            if next.0 < 0 || next.1 < 0 || next.0 > 4 || next.1 > 4 { continue }
+            if blocked(next.0, next.1) || !seen.insert(next) { continue }
+            queue.push((next, dist + 1))
+        }
+    }
+    .None
+}
+
+// Finds the shortest way on a small field, around a wall, through nothing, and into a closed room.
+pub fn c3_shortest_way() -> str {
+    let asked: u64 = 0
+    let open = steps_to((0, 0), (4, 4)) { _, _ => false }
+    let wall = steps_to((0, 0), (4, 0)) { x, y =>
+        asked += 1
+        x == 2 && y < 4
+    }
+    let shut = steps_to((0, 0), (4, 0)) { x, _ => x == 2 }
+    let here = steps_to((3, 3), (3, 3)) { _, _ => true }
+    let words = [match d { .Some(n) => "$n", .None => "no way" } for d in [open, wall, shut, here]]
+    "${std.text.join(words, ", ")}, asked ${asked > 20}"
+}
+
+pub struct Pool<T> { free: Vec<T>, live: Vec<T>, cap: u64 }
+
+fn Pool.new<T>(cap: u64) -> Pool<T> { Pool { free: [], live: [], cap } }
+
+fn Pool.spawn<T>(mut p: Pool<T>, make: u64 -> T) -> bool {
+    if p.live.len() >= p.cap { return false }
+    match p.free.try_pop() {
+        .Some(old) => p.live.push(old),
+        .None => p.live.push(make(p.live.len())),
+    }
+    true
+}
+
+fn Pool.sweep<T>(mut p: Pool<T>, dead: T -> bool) -> u64 {
+    let i: u64 = 0
+    let gone: u64 = 0
+    while i < p.live.len() {
+        if !dead(p.live[i]) { i += 1; continue }
+        if p.live.try_remove(i) is .Some(x) { p.free.push(x) }
+        gone += 1
+    }
+    gone
+}
+
+// Spawns into a pool with a limit, sweeps the dead and spawns again from what was freed.
+pub fn c4_bullet_pool() -> str {
+    let pool = Pool.new<i64>(4)
+    let made: u64 = 0
+    let refused: u64 = 0
+    for _ in 0..6 {
+        let ok = pool.spawn { n => made += 1; n.to_i64() * 10 }
+        if !ok { refused += 1 }
+    }
+    let before = list_of(pool.live)
+    let gone = pool.sweep { x => x == 10 || x == 20 }
+    let mid = list_of(pool.live)
+    pool.spawn { _ => made += 1; 99 }
+    "$before refused $refused gone $gone $mid then ${list_of(pool.live)} free ${pool.free.len()} made $made"
+}
+
+// Counts down several timers in place, fires the ones that end and starts one of them anew.
+pub fn c5_timers() -> str {
+    let timers: Map<str, i64> = Map.new()
+    for (name, ticks) in [("bomb", 3i64), ("door", 1), ("regen", 2)] { timers.insert(name.clone(), ticks) }
+    let fired: Vec<str> = []
+    let tick: u64 = 0
+    while !timers.is_empty() && tick < 5 {
+        tick += 1
+        timers.for_each_mut { _, left => left -= 1 }
+        for (name, left) in timers.entries() {
+            if left > 0 { continue }
+            fired.push("$name@$tick")
+            if name == "regen" { timers.insert(name.clone(), 2) } else { let _ = timers.shift_remove(name) }
+        }
+    }
+    "${std.text.join(fired, " ")} after $tick, left ${timers.len()} regen ${timers.get("regen") ?? -1}"
+}
+
+pub enum Skill {
+    Strike { power: i64 }
+    Chain(Vec<Skill>)
+    Maybe { when_low: bool, then: Box<Skill> }
+}
+
+fn cast(s: Skill, mut from: Unit, mut to: Unit) -> i64 {
+    match s {
+        .Strike { power } if from.hp <= power => 0,
+        .Strike { power } => {
+            from.hp -= 1
+            hit(mut to, power)
+        }
+        .Chain(parts) => {
+            let sum: i64 = 0
+            for part in parts {
+                let done = cast(part, mut from, mut to)
+                if done == 0 { break }
+                sum += done
+            }
+            sum
+        }
+        .Maybe { when_low, then } => if (from.hp < 20) == when_low { cast(then.view(), mut from, mut to) } else { 0 },
+    }
+}
+
+// Casts a chain of skills made of other skills; the first part that does nothing ends its chain.
+pub fn c6_skill_chain() -> str {
+    let hero = new_unit("hero", 21)
+    let ogre = Unit { shield: .Some(4), ..new_unit("ogre", 60) }
+    let combo = Skill.Chain([
+        .Strike { power: 10 },
+        .Chain([.Strike { power: 5 }, .Strike { power: 50 }, .Strike { power: 6 }]),
+        .Maybe { when_low: true, then: Box.new(Skill.Strike { power: 7 }) },
+        .Maybe { when_low: true, then: Box.new(Skill.Strike { power: 3 }) },
+    ])
+    let first = cast(combo, mut hero, mut ogre)
+    let middle = "${hero.hp}/${ogre.hp}"
+    let second = cast(combo, mut hero, mut ogre)
+    "first $first $middle second $second ${hero.hp}/${ogre.hp} ${shield_text(ogre)}"
+}
+
+fn best_by<T: std.Clone, K: std.Ord>(xs: Vec<T>, key: T -> Option<K>) -> Option<(u64, T)> {
+    let best: Option<(u64, K)> = .None
+    for i in 0..xs.len() {
+        let .Some(k) = key(xs[i]) else { continue }
+        let wins = match best { .Some((_, top)) => k > top, .None => true }
+        if wins { best = .Some((i, k)) }
+    }
+    match best { .Some((i, _)) => .Some((i, xs[i].clone())), .None => .None }
+}
+
+// Picks the best of a list with a key that may be missing: by number, by text and with none at all.
+pub fn c7_pick_the_best() -> str {
+    let names: Vec<str> = ["owl", "tiger", "bee", "zebra", "ox"]
+    let nums: Vec<i64> = [4, -9, 7, 7, 12]
+    let longest = best_by(names) { n => if n.starts_with("t") { .None } else { .Some(n.len()) } }
+    let odd = best_by(nums) { n => if n % 2 == 0 { .None } else { .Some(n) } }
+    let far = best_by(nums) { n => if n > 10 { Option<i64>.None } else { .Some(n * n) } }
+    let none = best_by(nums) { _ => Option<u64>.None }
+    let a = match longest { .Some((i, n)) => "$i:$n", .None => "-" }
+    let b = match odd { .Some((i, n)) => "$i:$n", .None => "-" }
+    let c = if far is .Some(pair) && pair.1 < 0 { "${pair.0}:${pair.1}" } else { "plus" }
+    "$a $b $c none ${none.is_none()} of ${names.len()}"
+}
+
+pub service Rules {
+    fn damage(base: i64) -> i64 fails { Jammed }
+}
+
+pub layer Rules.Normal: Rules {
+    fn damage(base: i64) -> i64 { base }
+}
+
+pub layer Rules.Hard(factor: i64): Rules {
+    fn damage(base: i64) -> i64 fails { Jammed } {
+        if base > 40 { fail Jammed { at: base.to_u64() } }
+        base * factor
+    }
+}
+
+fn volley(mut u: Unit, shots: Vec<i64>) -> i64 needs { Rules } fails { Jammed } {
+    let total: i64 = 0
+    for s in shots {
+        total += hit(mut u, Rules.damage(s)?)
+        if u.hp == 0 { return total }
+    }
+    total
+}
+
+// The same volley under two sets of rules, then with a failure that stops it halfway.
+pub fn c8_rules_of_war() -> str {
+    let (easy, hard, boss) = (new_unit("e", 90), new_unit("h", 90), new_unit("b", 300))
+    let shots: Vec<i64> = [10, 30, 20]
+    let a = provide { Rules.Normal } { volley(mut easy, shots) catch { Jammed { .. } => -1 } }
+    let (b, c) = provide { Rules.Hard(3) } {
+        let b = volley(mut hard, shots) ?? -1
+        shots.push(41)
+        shots.push(5)
+        let c = volley(mut boss, shots) catch { Jammed { at } => -at.to_i64() }
+        (b, c)
+    }
+    "normal $a hp ${easy.hp}, hard $b hp ${hard.hp}, boss $c hp ${boss.hp}, shots ${shots.len()}"
+}
+
+// Plays rounds of a small card game until one side has won twice, with draws that count for nobody.
+pub fn c9_best_of_three() -> str {
+    let mine: Vec<u64> = [3, 9, 5, 2, 8, 1]
+    let theirs: Vec<u64> = [3, 4, 7, 2, 6, 9]
+    let round: u64 = 0
+    let (wins, losses, draws) = loop (w: u64 = 0, l: u64 = 0, d: u64 = 0) {
+        if w == 2 || l == 2 { break (w, l, d) }
+        let (.Some(a), .Some(b)) = (mine.get_cloned(round), theirs.get_cloned(round)) else { break (w, l, d) }
+        round += 1
+        if a == b { continue(w, l, d + 1) }
+        if a > b { continue(w + 1, l, d) }
+        continue(w, l + 1, d)
+    }
+    let verdict = if wins > losses && draws > 1 { "hard won" } else if wins > losses { "won" } else { "lost" }
+    let rest = [m for m in mine[round..] if m < 5]
+    "$verdict $wins:$losses draws $draws rounds $round of ${mine.len()} weak left ${rest.len()}"
+}
+
+test "all" { assert "${a1_key_on_grid()}; ${a2_shield_then_health()}; ${a3_use_the_bag()}; ${a4_shopping_list()}; ${a5_pick_the_lock()}; ${a6_loot_tree()}; ${a7_growing_shapes()}; ${a8_two_banks()}; ${a9_shadowed_scores()}; ${b1_burst_with_jams()}; ${b2_cleanup_order()}; ${b3_element_table()}; ${b4_half_paid()}; ${b5_wave_queue()}; ${b6_two_recursions()}; ${b7_monsters_think()}; ${b8_layered_dice()}; ${b9_first_to_heal()}; ${c1_flaky_door()}; ${c2_robot_script()}; ${c3_shortest_way()}; ${c4_bullet_pool()}; ${c5_timers()}; ${c6_skill_chain()}; ${c7_pick_the_best()}; ${c8_rules_of_war()}; ${c9_best_of_three()}" == "key at 4,1 free 7 walls 2; 0/s15 5/bare 12/bare 13/bare hp 0 of 100 twin 30 bare; blaze 24, magic 8, swing 30, heal 25, open gate, over 10, nothing | hp 100 bag 7; paid 15, sold out, no boat, paid 40, short 35 | gold 5 stock 0 2; opened 4 noise 10 then 99 noise 30 pins 0; total 42 deep 3 path cart/chest/box light cart/chest/box huge none; sq2 slab1x2 -> 3:sq5 3:slab4x8 5:slab3x3 area 32; kind 165 (), strict50 80 (tb), strict4 0 (atbc), people 4; seen [100 70 -40 -10] grade full end 220; shots 6 damage 180 jams 1 first 3 ammo 0; 8 105: open cave, read cave, close cave, open tower, undo tower, close tower; 2 -1 / 2 -1 / 1 1 /  same 0 1 skipped 3; ok 40025 hp 25, far off by 25 hp 5; Vex+bat2, big big orc3, big orc2, orc4, rat3 left 0; even false e3o2e1o0 moves 7 pegs 1 0 3 low 4 top 1; sniff bite2 bite4 bite5 sniff boo2 boo4 ... idle 2 3 hunger 0 seen true; bare 6 throws 15, loaded 4 throws 14 by row3; 50:cy 20:dot 5:nobody then [100 0 90 60]; open3 after 3, stuck14 after 2, knocks 23; orders 7 at 107,-3 facing 1,0 bad 4; 8, 12, no way, 0, asked true; [0 10 20 30] refused 2 gone 2 [0 30] then [0 30 20] free 1 made 4; door@1 regen@2 bomb@3 regen@4 after 5, left 1 regen 1; first 21 17/39 second 25 13/14 bare; 3:zebra 2:7 1:-9 none true of 5; normal 60 hp 30, hard 90 hp 0, boss -41 hp 120, shots 5; hard won 2:1 draws 2 rounds 5 of 6 weak left 1" }

@@ -69,17 +69,20 @@ if (gaps.length && !gaps_are_fine) stop(1, ...gaps, `${gaps.length} ${gaps.lengt
 const made = readdirSync(making).filter(f => f.endsWith(".luau")).sort()
 const loads = await run([luau_compile, "--null", "-O2", ...made], making)
 if (loads.code !== 0) {
+  let limits = 0
   const lines = loads.text.split("\n").filter(l => /\(\d+,\d+\): /.test(l)).map(l => {
-    const m = /^(\w+)\.luau\((\d+),\d+\): (.*)$/.exec(l.trim())
+    const m = /^(?:\.[\\/])?(\w+)\.luau\((\d+),\d+\): (.*)$/.exec(l.trim())
     if (!m) return l
+    const full = /Out of (local |upvalue )?registers/.test(m[3])
     const map = existsSync(`${making}/${m[1]}.map`) ? readFileSync(`${making}/${m[1]}.map`, "utf8").trim().split("\n").map(r => r.split(" ").map(Number)) : [], from = map.filter(([at]) => at <= +m[2]).at(-1)?.[1]
-    return `${m[1]}.luau:${m[2]}${from ? ` (from line ${from} of the Blood)` : ""}: ${m[3]}`
+    if (full) limits++
+    return `${m[1]}.luau:${m[2]}${from ? ` (from line ${from} of the Blood)` : ""}: ${m[3]}${full ? "\n    Instead: Luau allows a function 200 names at a time, so cut this one in two." : ""}`
   })
   const aside = `${cache}/unloaded`
   rmSync(aside, { recursive: true, force: true })
   mkdirSync(aside, { recursive: true })
   for (const f of made) copyFileSync(`${making}/${f}`, `${aside}/${f}`)
-  stop(1, ...(lines.length ? lines : [loads.text.slice(0, 2000)]), `Luau cannot load this, so nothing is written to ${to}. That is a mistake in the compiler; what it wrote is in ${aside}. A shorter function may get round it.`)
+  stop(1, ...(lines.length ? lines : [loads.text.slice(0, 2000)]), `Luau cannot load this, so nothing is written to ${to}. ${limits && limits === lines.length ? "" : "That is a mistake in the compiler. "}What it made is in ${aside}.`)
 }
 
 // Whole. Take away what an earlier run left here and this one no longer has, and put the rest in place.

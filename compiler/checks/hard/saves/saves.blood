@@ -1,0 +1,23 @@
+/// Reading a save, in the form that a careful author writes: whatever goes wrong, say so and overwrite nothing.
+namespace saves
+
+pub struct Bad { why: str }
+pub struct Save { coins: i32 }
+pub enum Found { New, Kept(Save), Unreadable }
+fn read(kept: str) -> i32 fails { Bad } { if kept == "broken" { fail Bad { why: "not a number".clone() } }; 500 }
+fn load(n: i32) -> Save fails { Bad } { if n < 0 { fail Bad { why: "too few".clone() } }; Save { coins: n } }
+fn open(kept: Option<str>) -> Found {
+    if kept is .Some(text) {
+        let .Ok(there) = try { load(read(text)?)? } else { return .Unreadable }
+        return .Kept(there)
+    }
+    .New
+}
+fn say(f: Found) -> str { match f { .New => "a new save, 0 coins", .Kept(s) => "kept, ${s.coins} coins", .Unreadable => "unreadable: touch nothing" } }
+pub fn s1_good() -> str { say(open(.Some("500"))) }
+pub fn s2_broken() -> str { say(open(.Some("broken"))) }
+pub fn s3_new() -> str { say(open(.None)) }
+/// The same with `is`: a caller that only asks whether there is a save.
+pub fn s4_asked() -> str { if open(.Some("broken")) is .Unreadable { "hands off" } else { "goes on and writes" } }
+
+test "all four" { assert "${s1_good()}; ${s2_broken()}; ${s3_new()}; ${s4_asked()}" == "kept, 500 coins; unreadable: touch nothing; a new save, 0 coins; hands off" }

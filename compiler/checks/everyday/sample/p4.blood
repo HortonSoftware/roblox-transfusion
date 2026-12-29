@@ -1,0 +1,222 @@
+namespace sample.p4
+
+@derive(Copy, Eq, Show)
+struct Spot { x: u32, y: u32 }
+
+struct Bag { items: Vec<u32> = [], flags: Vec<bool> = [], words: Vec<str> = [] }
+
+fn dive(n: u32) -> u32 { if n == 0 { 0 } else { dive(n - 1) + 1 } }
+
+pub fn t10(k: u32, z: u32, one: i32) -> str {
+    let xs: Vec<u32> = [1, 2, 3]
+    let i = k.to_u64()
+    xs[i] = 5; "wrote past the end, ${xs.len()}"
+}
+
+pub fn t11(k: u32, z: u32, one: i32) -> str {
+    let xs: Vec<u32> = [1, 2, 3]
+    let i = k.to_u64()
+    let v = xs[i]; "read past the end, $v"
+}
+
+pub fn t12(k: u32, z: u32, one: i32) -> str {
+    "divided by zero, ${k / z}"
+}
+
+pub fn t13(k: u32, z: u32, one: i32) -> str {
+    "rest by zero, ${k % z}"
+}
+
+pub fn t14(k: u32, z: u32, one: i32) -> str {
+    let most: u32 = 4294967295 - z
+    "sum too big, ${most + k}"
+}
+
+pub fn t15(k: u32, z: u32, one: i32) -> str {
+    "below zero, ${z - k}"
+}
+
+pub fn t16(k: u32, z: u32, one: i32) -> str {
+    let low: i32 = -2147483647 - one + 1
+    "product too big, ${low * (one + one)}"
+}
+
+pub fn t17(k: u32, z: u32, one: i32) -> str {
+    let spots: Vec<Spot> = [Spot { x: 1, y: 1 }]
+    let i = k.to_u64()
+    spots[i].x = 9; "wrote a field past the end, ${spots.len()}"
+}
+
+pub fn t18(k: u32, z: u32, one: i32) -> str {
+    let low: i32 = -2147483647 - one + 1
+    "negated the lowest, ${-(low - one)}"
+}
+
+pub fn t19(k: u32, z: u32, one: i32) -> str {
+    let flags: Vec<bool> = [true, false]
+    let i = k.to_u64()
+    "read a flag past the end, ${flags[i]}"
+}
+
+pub fn t20(k: u32, z: u32, one: i32) -> str {
+    let flags: Vec<bool> = [true, false]
+    let i = k.to_u64()
+    if flags[i] { "flag on" } else { "flag past the end is off" }
+}
+
+pub fn t21(k: u32, z: u32, one: i32) -> str {
+    let words: Vec<str> = ["a"]
+    let i = k.to_u64()
+    "read a word past the end, ${words[i]}"
+}
+
+pub fn t22(k: u32, z: u32, one: i32) -> str {
+    let flags: Vec<bool> = [true, false]
+    let i = k.to_u64()
+    flags[i] = true; "wrote a flag past the end, ${flags.len()}"
+}
+
+pub fn t23(k: u32, z: u32, one: i32) -> str {
+    "signed by zero, ${one / (one - 1)}"
+}
+
+pub fn t24(k: u32, z: u32, one: i32) -> str {
+    let low: i32 = -2147483647 - one + 1
+    "lowest by minus one, ${(low - one) / -one}"
+}
+
+pub fn t25(k: u32, z: u32, one: i32) -> str {
+    let b = 250u8; let c = b + one.to_u8() * 10; "byte too big, $c"
+}
+
+pub fn t26(k: u32, z: u32, one: i32) -> str {
+    let xs: Vec<u32> = [1, 2, 3]
+    let i = k.to_u64()
+    let v = xs[i - 24]; let w = xs[i - 23]; "one inside, one past, $v $w"
+}
+
+pub fn t27(k: u32, z: u32, one: i32) -> str {
+    let spots: Vec<Spot> = [Spot { x: 1, y: 1 }]
+    let i = k.to_u64()
+    "read a field past the end, ${spots[i].y}"
+}
+
+pub fn t28(k: u32, z: u32, one: i32) -> str {
+    let xs: Vec<u32> = [1, 2, 3]
+    let i = k.to_u64()
+    xs[i - 25] += 1; "added past the end, ${xs.len()}"
+}
+
+pub fn t29(k: u32, z: u32, one: i32) -> str {
+    let i = k.to_u64()
+    let t = "héy"; "cut inside a letter, ${t[0..i - 27]}"
+}
+
+pub fn t30(k: u32, z: u32, one: i32) -> str {
+    let i = k.to_u64()
+    let t = "abc"; "cut past the end, ${t[1..i]}"
+}
+
+pub fn t31(k: u32, z: u32, one: i32) -> str {
+    let i = k.to_u64()
+    let t = "abc"; "byte past the end, ${t.byte(i)}"
+}
+
+pub fn t32(k: u32, z: u32, one: i32) -> str {
+    let most: u32 = 4294967295 - z
+    "shift too far, ${most << k}"
+}
+
+pub fn t33(k: u32, z: u32, one: i32) -> str {
+    let n = 4000000000u32 + z; "wide product, ${n.to_u64() * n.to_u64()}"
+}
+
+pub fn t34(k: u32, z: u32, one: i32) -> str {
+    let n = 9007199254740991u64 + z.to_u64(); "past two to the 53, ${n + 1}"
+}
+
+pub fn t35(k: u32, z: u32, one: i32) -> str {
+    let s = Spot { x: 0, y: 1 }; s.x -= 1; "field below zero, ${s.x}"
+}
+
+pub fn t36(k: u32, z: u32, one: i32) -> str {
+    let xs: Vec<u32> = [1, 2, 3]
+    let n = 0u64; let last = xs[n + z.to_u64() - 1]; "before the start, $last"
+}
+
+pub fn t37(k: u32, z: u32, one: i32) -> str {
+    assert k == 1; "assertion went by"
+}
+
+pub fn t38(k: u32, z: u32, one: i32) -> str {
+    let m: Map<u32, u32> = Map.new(); let v = m.lookup(k) ?? 5; "fine $v"
+}
+
+pub fn t39(k: u32, z: u32, one: i32) -> str {
+    let xs: Vec<u32> = [1, 2, 3]
+    let i = k.to_u64()
+    let part = xs.slice(1, i); "slice past the end, ${part.len()}"
+}
+
+pub fn t40(k: u32, z: u32, one: i32) -> str {
+    let a = 4000000001u32 + z; let b = 3999999999u32 - z; "wide odd product, ${a.to_u64() * b.to_u64()}"
+}
+
+pub fn t41(k: u32, z: u32, one: i32) -> str {
+    let n = 9007199254740991u64 + z.to_u64(); "two past two to the 53, ${n + 2}"
+}
+
+pub fn t42(k: u32, z: u32, one: i32) -> str {
+    let i = k.to_u64()
+    let n = 0u64; for i in 0u64..3 { n = n * 4294967296 + 4294967295 - z.to_u64() + i - i }; "built up, $n"
+}
+
+pub fn t43(k: u32, z: u32, one: i32) -> str {
+    let a = -1i32 * one; "halved, ${a / 2}"
+}
+
+pub fn t44(k: u32, z: u32, one: i32) -> str {
+    let a = -6i32 * one; "rest of six, ${a % 3}"
+}
+
+pub fn trap(k: u32, z: u32, one: i32) -> str {
+    match k {
+        10 => t10(k, z, one)
+        11 => t11(k, z, one)
+        12 => t12(k, z, one)
+        13 => t13(k, z, one)
+        14 => t14(k, z, one)
+        15 => t15(k, z, one)
+        16 => t16(k, z, one)
+        17 => t17(k, z, one)
+        18 => t18(k, z, one)
+        19 => t19(k, z, one)
+        20 => t20(k, z, one)
+        21 => t21(k, z, one)
+        22 => t22(k, z, one)
+        23 => t23(k, z, one)
+        24 => t24(k, z, one)
+        25 => t25(k, z, one)
+        26 => t26(k, z, one)
+        27 => t27(k, z, one)
+        28 => t28(k, z, one)
+        29 => t29(k, z, one)
+        30 => t30(k, z, one)
+        31 => t31(k, z, one)
+        32 => t32(k, z, one)
+        33 => t33(k, z, one)
+        34 => t34(k, z, one)
+        35 => t35(k, z, one)
+        36 => t36(k, z, one)
+        37 => t37(k, z, one)
+        38 => t38(k, z, one)
+        39 => t39(k, z, one)
+        40 => t40(k, z, one)
+        41 => t41(k, z, one)
+        42 => t42(k, z, one)
+        43 => t43(k, z, one)
+        44 => t44(k, z, one)
+        _ => "fine"
+    }
+}
+

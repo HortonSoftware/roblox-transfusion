@@ -1,0 +1,683 @@
+namespace things
+
+const MAX_HP: i64 = 100
+const BAG_SLOTS: u64 = 4
+
+@derive(Copy, Eq, Show, Hash, Ord) pub enum Team { Red, Blue, Green }
+
+@derive(Copy, Eq, Show) pub struct Pos { pub x: i64, pub y: i64 }
+
+@derive(Eq, Show) pub struct Item { pub name: str, pub count: u64 = 1, pub weight: u64 = 1 }
+
+@derive(Eq) pub struct Unit {
+    pub name: str
+    pub team: Team
+    pub hp: i64 = 100
+    pub pos: Pos = Pos { x: 0, y: 0 }
+    pub bag: Vec<Item> = []
+}
+
+@derive(Copy, Eq, Show) pub enum Door { Open { left: u64 }, Closed, Locked { key: u64 } }
+
+pub enum Event { Hit { who: str, amount: i64 }, Heal(str, i64), Spawn(Unit), Quiet }
+
+fn Pos.dist2(a: Pos, b: Pos) -> i64 {
+    let dx = a.x - b.x
+    let dy = a.y - b.y
+    dx * dx + dy * dy
+}
+
+fn Team.label(t: Team) -> str {
+    match t { .Red => "red", .Blue => "blue", .Green => "green" }
+}
+
+fn Unit.new(name: str, team: Team, hp: i64) -> Unit { Unit { name: name.clone(), team, hp } }
+
+fn Unit.alive(u: Unit) -> bool { u.hp > 0 }
+
+fn Unit.hurt(mut u: Unit, amount: i64) -> i64 {
+    let before = u.hp
+    u.hp = std.num.max(u.hp - amount, 0)
+    before - u.hp
+}
+
+fn roster(units: [Unit]) -> str {
+    std.text.join([ "${u.name}:${u.hp}" for u in units ], " ")
+}
+
+fn bag_text(bag: [Item]) -> str {
+    let out = ""
+    for item in bag {
+        if !out.is_empty() { out.push(",") }
+        out.push("${item.name}x${item.count}")
+    }
+    out
+}
+
+fn add_item(mut bag: Vec<Item>, name: str, count: u64) -> bool {
+    for item in mut bag {
+        if item.name == name {
+            item.count += count
+            return true
+        }
+    }
+    if bag.len() >= BAG_SLOTS { return false }
+    bag.push(Item { name: name.clone(), count })
+    true
+}
+
+fn squad() -> Vec<Unit> {
+    [
+        Unit.new("ann", .Red, 80),
+        Unit { pos: Pos { x: 3, y: 4 }, ..Unit.new("bob", .Blue, 45) },
+        Unit { pos: Pos { x: -2, y: 1 }, ..Unit.new("cid", .Red, 10) },
+        Unit { pos: Pos { x: 6, y: 0 }, ..Unit.new("dot", .Green, 60) },
+    ]
+}
+
+// Stacks picked-up items in a bag with four slots and reports what no longer fits.
+pub fn a1_bag_stacks_and_fills() -> str {
+    let bag: Vec<Item> = [Item { name: "arrow", count: 5 }]
+    let before = bag_text(bag)
+    let refused: Vec<str> = []
+    for name in ["rope", "arrow", "gem", "torch", "map", "rope"] {
+        if !add_item(mut bag, name, 2) { refused.push(name.clone()) }
+    }
+    "$before -> ${bag_text(bag)} refused ${std.text.join(refused, ",")}"
+}
+
+// Ticks a door that closes by itself and stays closed after that.
+fn Door.tick(d: Door) -> Door {
+    match d {
+        .Open { left } if left > 1 => .Open { left: left - 1 },
+        .Open { .. } => .Closed,
+        .Closed => .Closed,
+        .Locked { key } => .Locked { key },
+    }
+}
+
+fn Door.text(d: Door) -> str {
+    match d { .Open { left } => "open$left", .Closed => "closed", .Locked { key } => "locked#$key" }
+}
+
+fn Door.try_key(mut d: Door, key: u64) -> bool {
+    if d is .Locked { key: want } && want == key {
+        d = .Open { left: 2 }
+        return true
+    }
+    false
+}
+
+// Tries a wrong and a right key on a locked door, then lets it swing shut.
+pub fn a2_door_opens_with_right_key() -> str {
+    let door: Door = .Locked { key: 7 }
+    let steps: Vec<str> = [door.text()]
+    let wrong = door.try_key(3)
+    steps.push(door.text())
+    let right = door.try_key(7)
+    for _ in 0..3 {
+        steps.push(door.text())
+        door = door.tick()
+    }
+    steps.push(door.text())
+    "${std.text.join(steps, ">")} wrong=$wrong right=$right"
+}
+
+// Hits every red unit, removes the dead and leaves the others alone.
+pub fn a3_blast_hits_one_team() -> str {
+    let units = squad()
+    let start = roster(units)
+    let dealt: i64 = 0
+    for u in mut units {
+        if u.team == .Red { dealt += u.hurt(25) }
+    }
+    units.retain { u => u.alive() }
+    "$start -> ${roster(units)} dealt $dealt left ${units.len()}"
+}
+
+fn nearest(units: [Unit], from: Pos, but: str) -> Option<u64> {
+    let best: Option<u64> = .None
+    for i in 0..units.len() {
+        if units[i].name == but || !units[i].alive() { continue }
+        let closer = match best {
+            .Some(b) => units[i].pos.dist2(from) < units[b].pos.dist2(from),
+            .None => true,
+        }
+        if closer { best = .Some(i) }
+    }
+    best
+}
+
+// Finds the nearest living target, and the next one after the first has fallen.
+pub fn a4_nearest_living_target() -> str {
+    let units = squad()
+    let me = units[0].pos
+    let first = nearest(units, me, "ann")
+    if first is .Some(i) { units[i].hp = 0 }
+    let second = nearest(units, me, "ann")
+    let nobody = nearest([], me, "ann")
+    let name = second.map({ move i => units[i].name.clone() }).unwrap_or("none")
+    "first $first second $second is $name nobody $nobody ${roster(units)}"
+}
+
+@derive(Eq, Show) struct Score { name: str, points: i64, deaths: u64 = 0 }
+
+// Sorts a scoreboard by points, then fewest deaths, then name, on a copy.
+pub fn a5_scoreboard_with_ties() -> str {
+    let scores = [
+        Score { name: "zed", points: 12, deaths: 2 },
+        Score { name: "amy", points: 30, deaths: 4 },
+        Score { name: "kim", points: 12, deaths: 1 },
+        Score { name: "bea", points: 12, deaths: 2 },
+    ]
+    let sorted: Vec<Score> = scores.to_vec()
+    sorted.sort_by { a, b => b.points.cmp(a.points).then(a.deaths.cmp(b.deaths)).then_with({ => a.name.cmp(b.name) }) }
+    let lines: Vec<str> = []
+    for i in 0..sorted.len() { lines.push("${i + 1}.${sorted[i].name}=${sorted[i].points}") }
+    "${std.text.join(lines, " ")} first in list still ${scores[0].name}"
+}
+
+// Works through a queue of events in which a heal can put a new event at the end.
+pub fn a6_event_queue_runs_dry() -> str {
+    let units: Vec<Unit> = [Unit.new("ann", .Red, 50)]
+    let queue: std.VecDeque<Event> = std.VecDeque.new()
+    queue.push_back(.Hit { who: "ann", amount: 20 })
+    queue.push_back(.Spawn(Unit.new("eve", .Blue, 90)))
+    queue.push_back(.Quiet)
+    queue.push_back(.Heal("eve", 30))
+    queue.push_front(.Hit { who: "ghost", amount: 1 })
+    let log = ""
+    while queue.pop_front() is .Some(ev) {
+        match move ev {
+            .Hit { who, amount } => {
+                if units.find_index({ u => u.name == who }) is .Some(i) {
+                    let _ = units[i].hurt(amount)
+                    log.push("h")
+                } else { log.push("?") }
+            }
+            .Heal(who, amount) => {
+                for u in mut units {
+                    if u.name != who { continue }
+                    let sum = u.hp + amount
+                    u.hp = std.num.min(sum, MAX_HP)
+                    if sum > MAX_HP { queue.push_back(.Hit { who: who.clone(), amount: sum - MAX_HP }) }
+                }
+                log.push("+")
+            }
+            .Spawn(u) => {
+                units.push(move u)
+                log.push("s")
+            }
+            .Quiet => log.push("."),
+        }
+    }
+    "$log ${roster(units)} queue ${queue.len()}"
+}
+
+// Counts points per team in a map and names the leading team.
+pub fn a7_team_totals() -> str {
+    let totals: Map<Team, i64> = Map.new()
+    for u in squad() {
+        totals.insert(u.team, (totals.get(u.team) ?? 0) + u.hp)
+    }
+    let best = Team.Green
+    for t in totals.keys_view() {
+        if (totals.get(t) ?? 0) > (totals.get(best) ?? 0) { best = t }
+    }
+    let parts = [ "${t.label()}=$n" for (t, n) in totals.entries() ]
+    let gone = totals.remove(.Blue)
+    "${std.text.join(parts, " ")} best ${best.label()} removed $gone left ${totals.len()} blue ${totals.contains(.Blue)}"
+}
+
+// Moves an item from one unit's bag to another's and keeps the giver's other things.
+pub fn a8_trade_between_two_units() -> str {
+    let ann = Unit.new("ann", .Red, 80)
+    let bob = Unit.new("bob", .Blue, 45)
+    ann.bag = [Item { name: "sword", weight: 6 }, Item { name: "bread", count: 3 }, Item { name: "shield", weight: 9 }]
+    let copy = ann.clone()
+    if ann.bag.find_index({ it => it.name == "bread" }) is .Some(i) {
+        if ann.bag.try_remove(i) is .Some(it) { bob.bag.push(move it) }
+    }
+    bob.bag[0].count -= 1
+    let same = ann == copy
+    "ann ${bag_text(ann.bag)} bob ${bag_text(bob.bag)} copy ${bag_text(copy.bag)} same $same"
+}
+
+@derive(Copy, Eq, Show) enum Phase { Lobby { ready: u64 }, Playing { round: u64 }, Over { winner: Option<Team> } }
+
+fn Phase.next(p: Phase, need: u64) -> Phase {
+    match p {
+        .Lobby { ready } if ready >= need => .Playing { round: 1 },
+        .Lobby { ready } => .Lobby { ready: ready + 1 },
+        .Playing { round } if round == 2 => .Over { winner: .Some(.Blue) },
+        .Playing { round } => .Playing { round: round + 1 },
+        .Over { .. } => p,
+    }
+}
+
+// Runs a match from lobby to end and counts the steps until nothing changes.
+pub fn a9_match_phases() -> str {
+    let phase: Phase = .Lobby { ready: 0 }
+    let steps: u64 = 0
+    let seen = ""
+    while true {
+        let next = phase.next(2)
+        if next == phase { break }
+        seen.push(match next { .Lobby { ready } => "L$ready ", .Playing { round } => "P$round ", .Over { .. } => "O " })
+        phase = next
+        steps += 1
+    }
+    "$seen in $steps steps, $phase"
+}
+
+@derive(Copy, Eq, Show) enum BuyError { TooPoor { missing: u64 }, SoldOut, Unknown }
+
+struct Shop { stock: Map<str, (u64, u64)>, sold: u64 = 0 }
+
+fn Shop.buy(mut s: Shop, mut gold: u64, name: str) -> str fails { BuyError } {
+    let (price, left) = s.stock.get(name) catch { NotFound { .. } => fail .Unknown }
+    if left == 0 { fail .SoldOut }
+    if price > gold { fail .TooPoor { missing: price - gold } }
+    gold -= price
+    s.stock.insert(name.clone(), (price, left - 1))
+    s.sold += 1
+    "got $name"
+}
+
+// Buys from a shop until each kind of refusal has come up once.
+pub fn b1_shop_refuses_politely() -> str {
+    let shop = Shop { stock: Map.new() }
+    shop.stock.insert("potion", (30, 1))
+    shop.stock.insert("axe", (90, 2))
+    let gold: u64 = 100
+    let said: Vec<str> = []
+    for want in ["potion", "potion", "axe", "crown"] {
+        let line = try { shop.buy(mut gold, want)? } catch {
+            BuyError.TooPoor { missing } => "need $missing",
+            BuyError.SoldOut => "sold out",
+            BuyError.Unknown => "no $want",
+        }
+        said.push(move line)
+    }
+    let axes = shop.stock.get("axe") ?? (0, 0)
+    "${std.text.join(said, ", ")} gold $gold sold ${shop.sold} axes ${axes.1}"
+}
+
+@derive(Eq) struct Timer { due: u64, name: str, every: Option<u64> }
+
+impl std.Ord for Timer {
+    fn cmp(a: Timer, b: Timer) -> Ordering { b.due.cmp(a.due).then(b.name.cmp(a.name)) }
+    fn unordered(v: Timer) -> bool { false }
+}
+
+// Fires timers from a heap in order of time, and puts the repeating one back.
+pub fn b2_timers_fire_in_order() -> str {
+    let heap: std.BinaryHeap<Timer> = std.BinaryHeap.new()
+    heap.push(Timer { due: 9, name: "boss", every: .None })
+    heap.push(Timer { due: 3, name: "wave", every: .Some(4) })
+    heap.push(Timer { due: 3, name: "door", every: .None })
+    heap.push(Timer { due: 40, name: "end", every: .None })
+    let fired = ""
+    for now in 0..12 {
+        while heap.peek_view() is .Some(top) && top.due <= now {
+            let .Some(t) = heap.pop() else { break }
+            fired.push("${t.name}@$now ")
+            if t.every is .Some(gap) { heap.push(Timer { due: now + gap, ..t }) }
+        }
+    }
+    let rest = [ "${t.name}:${t.due}" for t in heap.into_sorted_vec() ]
+    "${fired}waiting ${std.text.join(rest, ",")}"
+}
+
+// Compares two sets of found keys: shared, missing, and whether a door set is covered.
+pub fn b3_keys_in_two_pockets() -> str {
+    let mine: Set<u64> = [4, 1, 7]
+    let yours: Set<u64> = [7, 2, 4, 4]
+    let again = mine.insert(7)
+    let doors: Set<u64> = [1, 2]
+    let alone = doors.is_subset(mine)
+    let both = std.Set.intersection(mine.clone(), yours.clone()).items()
+    let all = std.Set.union(mine.clone(), move yours)
+    let together = doors.is_subset(all)
+    let list = all.items()
+    list.sort()
+    "again $again both $both all $list alone $alone together $together mine ${mine.len()}"
+}
+
+// Hands out ids for spawned units and shows that an old id does not find a newer unit.
+pub fn b4_old_ids_stay_dead() -> str {
+    let world: std.SlotMap<Unit> = std.SlotMap.new()
+    let ids: Vec<std.SlotMap.Key<Unit>> = []
+    for u in move squad() { ids.push(world.insert(move u)) }
+    let gone = world.remove(ids[1])
+    let fresh = world.insert(Unit.new("eli", .Green, 33))
+    let ok = try { world.update(ids[2]) { u => u.hp += 5 }?; true } catch { NotFound { .. } => false }
+    let old = world.contains(ids[1])
+    let twice = world.remove(ids[1]).is_none()
+    let who = match world.get_view(fresh) { .Some(u) => u.name.clone(), .None => "nobody" }
+    let left = gone.map_or("?", { move u => u.name })
+    let names = [ "${u.name}:${u.hp}" for u in world.values_view() ]
+    names.sort()
+    "left $left ok $ok old $old twice $twice fresh $who now ${std.text.join(names, " ")}"
+}
+struct Rules { regen: i64 = 2, cap: i64 = 50, team: Option<Team> = .None }
+
+fn regen(mut units: Vec<Unit>, rules: Rules) -> u64 {
+    let healed: u64 = 0
+    for u in mut units {
+        if rules.team is .Some(t) && t != u.team { continue }
+        if !u.alive() || u.hp >= rules.cap { continue }
+        u.hp = std.num.min(u.hp + rules.regen, rules.cap)
+        healed += 1
+    }
+    healed
+}
+
+// Heals with the default rules and then with rules for one team, never over the cap.
+pub fn b5_regeneration_rules() -> str {
+    let units = squad()
+    units.push(Unit.new("fay", .Red, 0))
+    let first = regen(mut units, .{})
+    let mid = roster(units)
+    let second = regen(mut units, regen: 30, cap: 70, team: .Some(.Red))
+    "$first: $mid / $second: ${roster(units)}"
+}
+
+struct Room { name: str, door: Door = .Closed, loot: Vec<Item> = [] }
+
+struct Level { rooms: Vec<Room>, visited: Set<str> = [] }
+
+fn Level.enter(mut l: Level, name: str) -> Vec<Item> {
+    for room in mut l.rooms {
+        if room.name == name && !(room.door is .Locked { .. }) {
+            l.visited.insert(name.clone())
+            room.door = .Open { left: 5 }
+            return std.mem.take(mut room.loot)
+        }
+    }
+    []
+}
+
+// Walks through rooms twice and takes the loot of each open room only once.
+pub fn b6_loot_is_taken_once() -> str {
+    let hall = Room { name: "hall", loot: [Item { name: "coin", count: 12 }] }
+    let vault = Room { name: "vault", door: .Locked { key: 9 }, loot: [Item { name: "crown" }] }
+    let level = Level { rooms: [move hall, move vault, Room { name: "cell" }] }
+    let bag: Vec<Item> = []
+    let sizes: Vec<u64> = []
+    for name in ["hall", "vault", "hall", "cell"] {
+        let found = level.enter(name)
+        sizes.push(found.len())
+        for item in move found { bag.push(move item) }
+    }
+    let doors = [ "${r.door.text()}/${r.loot.len()}" for r in level.rooms ]
+    "found $sizes bag ${bag_text(bag)} doors ${std.text.join(doors, " ")} visited ${level.visited}"
+}
+
+@derive(Copy, Eq) struct Effect { turns: u64, push: i64 }
+
+// Runs poison and healing down turn by turn, and stops when the unit falls.
+pub fn b7_poison_and_healing() -> str {
+    let u = Unit.new("bob", .Blue, 20)
+    let effects: Vec<Effect> = [Effect { turns: 2, push: 5 }, Effect { turns: 6, push: -9 }]
+    let track: Vec<i64> = [u.hp]
+    let turns = loop (turn: u64 = 0) {
+        if !u.alive() || effects.is_empty() { break turn }
+        for e in mut effects {
+            u.hp = std.num.clamp(u.hp + e.push, 0, MAX_HP)
+            e.turns -= 1
+        }
+        effects.retain { e => e.turns > 0 }
+        track.push(u.hp)
+        continue(turn + 1)
+    }
+    let left = effects.fold(0u64, { sum, e => sum + e.turns })
+    "hp $track after $turns turns, ${effects.len()} effect with $left turns left"
+}
+
+// Saves a state, plays on, lists what changed, and goes back to the saved state.
+pub fn b8_quicksave_and_changes() -> str {
+    let units = squad()
+    let save = units.clone()
+    let _ = units[1].hurt(50)
+    units[2].pos.x += 10
+    units.swap(0, 3)
+    let changed: Vec<str> = []
+    for i in 0..units.len() {
+        if units[i] != save[i] { changed.push("$i${units[i].name}") }
+    }
+    let played = roster(units)
+    units = save.clone()
+    "changed ${std.text.join(changed, ",")} played $played back ${units == save} x ${units[2].pos.x}"
+}
+
+// Groups units by team in a map of lists and moves one unit over to another team.
+pub fn b9_unit_changes_team() -> str {
+    let teams: Map<Team, Vec<str>> = Map.new()
+    for u in squad() { teams.push_entry(u.team, u.name.clone()) }
+    let before = "$teams"
+    let moved: Option<str> = .None
+    let _ = teams.modify(.Red) { names => moved = names.try_pop() }
+    if moved is .Some(name) { teams.push_entry(.Green, name.clone()) }
+    let missing = teams.modify(.Blue) { names => names.clear() }
+    let line = [ "${t.label()}:${std.text.join(names, "+")}" for (t, names) in teams.entries() ]
+    "${before.len()} ${std.text.join(line, " ")} blue there $missing"
+}
+
+struct Order { unit: str, dx: i64, dy: i64 }
+
+fn parse_order(line: str) -> Order fails { std.Malformed, std.Overflow, NotFound } {
+    let words = line.trim().split(" ")
+    let dx = std.num.parse_i64(words.get(1)?)?
+    let dy = std.num.parse_i64(words.get(2)?)?
+    Order { unit: words[0].clone(), dx, dy }
+}
+
+// Reads move orders from text, carries out the good ones and counts the bad ones.
+pub fn c1_orders_from_text() -> str {
+    let units = squad()
+    let bad: u64 = 0
+    let lost = ""
+    for line in "bob 2 -1\ncid left 1\ndot 4\n zed 1 1\ncid -3 0".lines() {
+        let order = parse_order(line) catch { _ => { bad += 1; continue } }
+        for u in mut units {
+            if u.name == order.unit {
+                u.pos.x += order.dx
+                u.pos.y += order.dy
+                break
+            }
+        } else { lost.push(order.unit) }
+    }
+    let at = [ "${u.name}(${u.pos.x},${u.pos.y})" for u in units ]
+    "${std.text.join(at, " ")} bad $bad lost $lost"
+}
+
+// Splits the units into two camps with little difference in health, strongest first.
+pub fn c2_balanced_camps() -> str {
+    let pool = squad()
+    pool.push(Unit.new("eli", .Green, 70))
+    pool.sort_by_key { u => -u.hp }
+    let camps: (Vec<Unit>, Vec<Unit>) = ([], [])
+    let sums: [i64; 2] = [0, 0]
+    for u in move pool {
+        if sums[0] <= sums[1] {
+            sums[0] += u.hp
+            camps.0.push(move u)
+        } else {
+            sums[1] += u.hp
+            camps.1.push(move u)
+        }
+    }
+    "${roster(camps.0)} =${sums[0]} | ${roster(camps.1)} =${sums[1]} gap ${(sums[0] - sums[1]).abs()}"
+}
+
+fn spread(grid: Vec<Vec<u8>>, from: (u64, u64)) -> Map<(u64, u64), u64> {
+    let seen: Map<(u64, u64), u64> = Map.new()
+    let open: std.VecDeque<(u64, u64)> = std.VecDeque.new()
+    seen.insert(from, 0)
+    open.push_back(from)
+    while open.pop_front() is .Some(at) {
+        let (r, c) = at
+        let far = (seen.get(at) ?? 0) + 1
+        let next: Vec<(u64, u64)> = [(r + 1, c), (r, c + 1)]
+        if r > 0 { next.push((r - 1, c)) }
+        if c > 0 { next.push((r, c - 1)) }
+        for n in next {
+            if n.0 >= grid.len() || n.1 >= grid[n.0].len() { continue }
+            if grid[n.0][n.1] == '#' || seen.contains(n) { continue }
+            seen.insert(n, far)
+            open.push_back(n)
+        }
+    }
+    seen
+}
+
+// Counts the steps through a small map before and after a wall is broken.
+pub fn c3_steps_through_map() -> str {
+    let grid: Vec<Vec<u8>> = [ row.view_of().to_vec() for row in [std.bytes.of_str(".#.."), std.bytes.of_str(".#.#"), std.bytes.of_str("...#")] ]
+    let before = spread(grid, (0, 0))
+    let goal = before.lookup((0, 3))
+    grid[0][1] = '.'
+    let after = spread(grid, (0, 0))
+    let walls: u64 = 0
+    for row in grid { for cell in row { if cell == '#' { walls += 1 } } }
+    "steps ${goal ?? 99} then ${after.get((0, 3)) ?? 99}, reached ${before.len()} then ${after.len()}, corner ${after.contains((2, 3))} walls $walls"
+}
+
+type Percent = u64 where self <= 100
+
+struct Armor { name: str, block: Percent }
+
+fn soak(armor: Option<Armor>, damage: u64) -> u64 {
+    let .Some(a) = armor else { return damage }
+    let through: u64 = 100 - a.block
+    damage * through / 100
+}
+
+// Lets armor soak up damage, and turns down a value over one hundred percent.
+pub fn c4_armor_soaks_damage() -> str {
+    let made: Vec<str> = []
+    for (name, block) in [("cloth", 10u64), ("plate", 65u64), ("cheat", 140u64)] {
+        let armor: Option<Armor> = match Percent.check(block) {
+            .Some(p) => .Some(Armor { name: name.clone(), block: p }),
+            .None => .None,
+        }
+        made.push("$name ${soak(armor, 75)} ${armor.is_some()}")
+    }
+    std.text.join(made, ", ")
+}
+
+struct Ability { name: str, cost: u64, power: fn(i64) -> i64 }
+
+// Casts spells from a list until the mana is used up, skipping those that cost too much.
+pub fn c5_spells_and_mana() -> str {
+    let mana: u64 = 16
+    let target = Unit.new("ogre", .Green, 100)
+    let book = [
+        Ability { name: "storm", cost: 9, power: { hp => hp / 2 } },
+        Ability { name: "spark", cost: 3, power: { hp => if hp < 95 { 14 } else { 7 } } },
+        Ability { name: "frost", cost: 4, power: { _ => 16 } },
+    ]
+    let cast: Map<str, u64> = Map.new()
+    let round: u64 = 0
+    while round < 3 {
+        round += 1
+        for spell in book {
+            if spell.cost > mana { continue }
+            mana -= spell.cost
+            let power = spell.power
+            let _ = target.hurt(power(target.hp))
+            let _ = cast.update_or_insert(spell.name.clone(), { => 0 }, { n => n += 1 })
+        }
+        if mana < 3 { break }
+    }
+    "mana $mana ogre ${target.hp} rounds $round storm ${cast.get("storm") ?? 0} spark ${cast.get("spark") ?? 0} kinds ${cast.len()}"
+}
+
+enum Goal { Collect { name: str, count: u64 }, Defeat(str), All(Vec<Goal>), Not(Box<Goal>) }
+
+fn Goal.met(g: Goal, bag: [Item], units: [Unit]) -> bool {
+    match g {
+        .Collect { name, count } => bag.any({ it => it.name == name && it.count >= count }),
+        .Defeat(who) => units.all({ u => u.name != who || !u.alive() }),
+        .All(goals) => {
+            for sub in goals { if !sub.met(bag, units) { return false } }
+            true
+        }
+        .Not(inner) => !inner.view().met(bag, units),
+    }
+}
+
+// Checks a quest made of smaller goals before and after the player does the work.
+pub fn c6_quest_made_of_goals() -> str {
+    let units = squad()
+    let bag: Vec<Item> = []
+    let quest: Goal = .All([.Collect { name: "herb", count: 3 }, .Defeat("cid"), .Not(Box.new(Goal.Defeat("ann")))])
+    let marks = ""
+    marks.push_bool(quest.met(bag, units))
+    let _ = add_item(mut bag, "herb", 2)
+    let _ = units[2].hurt(99)
+    marks.push(" ${quest.met(bag, units)}")
+    let _ = add_item(mut bag, "herb", 1)
+    marks.push(" ${quest.met(bag, units)}")
+    units[0].hp = 0
+    "$marks ${quest.met(bag, units)} ${bag_text(bag)} ${roster(units)}"
+}
+
+struct Body { x: f64, v: f64 }
+
+// Moves two bodies in fixed steps, bounces one off a wall and measures the gap.
+pub fn c7_bounce_off_the_wall() -> str {
+    let bodies = [Body { x: 1.0, v: 2.5 }, Body { x: 8.0, v: 4.0 }]
+    let bounces: u64 = 0
+    for _ in 1..=4 {
+        for b in mut bodies {
+            b.x += b.v * 0.25
+            if b.x > 10.0 {
+                b.x = 20.0 - b.x
+                b.v = -b.v / 2.0
+                bounces += 1
+            }
+        }
+    }
+    let gap = (bodies[1].x - bodies[0].x).abs()
+    let rows = [ "${std.text.fmt_f64_fixed(b.x, 2)}/${std.text.fmt_f64_fixed(b.v, 1)}" for b in bodies ]
+    "${std.text.join(rows, " ")} gap ${std.text.fmt_f64_fixed(gap, 3)} cell ${bodies[0].x.floor().to_i64()} bounces $bounces"
+}
+
+// Merges two saved inventories, drops what is empty and sorts the rest by name.
+pub fn c8_merge_two_chests() -> str {
+    let left: Map<str, u64> = Map.new()
+    let right: Map<str, u64> = Map.new()
+    for (name, n) in [("wood", 4u64), ("iron", 0u64), ("gold", 2u64)] { left.insert(name.clone(), n) }
+    for (name, n) in [("gold", 5u64), ("clay", 1u64), ("wood", 1u64)] { right.insert(name.clone(), n) }
+    let old = left.clone()
+    let all = std.Map.union_with(move left, move right, { move a, move b => a + b })
+    all.retain { _, n => n > 0 }
+    let rows = all.into_entries()
+    rows.sort_by { a, b => a.0.cmp(b.0) }
+    let text = [ "$name $n" for (name, n) in rows ]
+    "${std.text.join(text, ", ")} (before: gold ${old.get("gold") ?? 0}, iron ${old.contains("iron")}, ${old.len()} kinds)"
+}
+
+fn pick<T: std.Clone>(xs: [T], better: (T, T) -> bool) -> Option<T> {
+    if xs.is_empty() { return .None }
+    let best: u64 = 0
+    for i in 1..xs.len() { if better(xs[i], xs[best]) { best = i } }
+    .Some(xs[best].clone())
+}
+
+// Picks the strongest unit and the heaviest item with one helper, then changes the picked copy.
+pub fn c9_strongest_and_heaviest() -> str {
+    let units = squad()
+    let items = [Item { name: "anvil", weight: 40 }, Item { name: "feather" }, Item { name: "statue", weight: 40 }]
+    let champ = pick(units, { a, b => a.hp > b.hp })
+    champ = champ.map { move c => Unit { hp: c.hp + 500, ..c } }
+    let heavy = pick(items, { a, b => a.weight * a.count > b.weight * b.count })
+    let late = pick(items, { a, b => a.weight >= b.weight })
+    let none = pick(units[..0], { a, b => a.hp < b.hp })
+    let hp = match champ { .Some(c) => c.hp, .None => -1 }
+    "champ $hp of ${units[0].hp} heavy ${heavy.map_or("-", { move i => i.name })} late ${late.map_or("-", { move i => i.name })} none ${none.is_none()}"
+}
+
+test "all" { assert "${a1_bag_stacks_and_fills()}; ${a2_door_opens_with_right_key()}; ${a3_blast_hits_one_team()}; ${a4_nearest_living_target()}; ${a5_scoreboard_with_ties()}; ${a6_event_queue_runs_dry()}; ${a7_team_totals()}; ${a8_trade_between_two_units()}; ${a9_match_phases()}; ${b1_shop_refuses_politely()}; ${b2_timers_fire_in_order()}; ${b3_keys_in_two_pockets()}; ${b4_old_ids_stay_dead()}; ${b5_regeneration_rules()}; ${b6_loot_is_taken_once()}; ${b7_poison_and_healing()}; ${b8_quicksave_and_changes()}; ${b9_unit_changes_team()}; ${c1_orders_from_text()}; ${c2_balanced_camps()}; ${c3_steps_through_map()}; ${c4_armor_soaks_damage()}; ${c5_spells_and_mana()}; ${c6_quest_made_of_goals()}; ${c7_bounce_off_the_wall()}; ${c8_merge_two_chests()}; ${c9_strongest_and_heaviest()}" == "arrowx5 -> arrowx7,ropex4,gemx2,torchx2 refused map; locked#7>locked#7>open2>open1>closed>closed wrong=false right=true; ann:80 bob:45 cid:10 dot:60 -> ann:55 bob:45 dot:60 dealt 35 left 3; first Option.Some { value: 2 } second Option.Some { value: 1 } is bob nobody Option.None ann:80 bob:45 cid:0 dot:60; 1.amy=30 2.kim=12 3.bea=12 4.zed=12 first in list still zed; ?hs.+h ann:30 eve:80 queue 0; red=90 blue=45 green=60 best red removed Option.Some { value: 45 } left 2 blue false; ann swordx1,shieldx1 bob breadx2 copy swordx1,breadx3,shieldx1 same false; L1 L2 P1 P2 O  in 5 steps, Phase.Over { winner: Option.Some { value: Team.Blue } }; got potion, sold out, need 20, no crown gold 70 sold 1 axes 2; door@3 wave@3 wave@7 boss@9 wave@11 waiting end:40,wave:15; again false both [4, 7] all [1, 2, 4, 7] alone false together true mine 3; left bob ok true old false twice true fresh eli now ann:80 cid:15 dot:60 eli:33; 2: ann:80 bob:47 cid:12 dot:60 fay:0 / 1: ann:80 bob:47 cid:42 dot:60 fay:0; found [1, 0, 0, 0] bag coinx12 doors open5/0 locked#9/1 open5/0 visited [hall, cell]; hp [20, 16, 12, 3, 0] after 4 turns, 1 effect with 2 turns left; changed 0dot,1bob,2cid,3ann played dot:60 bob:0 cid:10 ann:80 back true x -2; 59 red:ann blue: green:dot+cid blue there true; ann(0,0) bob(5,3) cid(-5,1) dot(6,0) bad 2 lost zed; ann:80 bob:45 cid:10 =135 | eli:70 dot:60 =130 gap 5; steps 7 then 3, reached 8 then 9, corner false walls 3; cloth 67 true, plate 26 true, cheat 75 false; mana 0 ogre 20 rounds 1 storm 0 spark 0 kinds 3; false false true false herbx3 ann:0 bob:45 cid:0 dot:60; 3.50/2.5 8.50/-2.0 gap 5.000 cell 3 bounces 1; clay 1, gold 7, wood 5 (before: gold 2, iron true, 3 kinds); champ 580 of 80 heavy anvil late statue none true" }

@@ -1,0 +1,445 @@
+namespace values
+
+const CHUNK: i32 = 16
+const MAX_STACK: u8 = 99
+const FEE_PERMILLE: u64 = 25
+
+const POISONED: u8 = 1
+const BURNING: u8 = 2
+const FROZEN: u8 = 4
+const INVISIBLE: u8 = 128
+
+type Percent = u64 where self <= 100
+
+@derive(Copy, Eq, Ord, Show, Hash)
+pub enum Rarity { Common, Rare, Epic, Legendary }
+
+@derive(Copy, Eq, Ord, Show, Hash)
+pub struct Cell { pub x: i32, pub y: i32 }
+
+@derive(Eq, Ord, Show, Hash)
+pub struct Item { pub rarity: Rarity, pub name: str, pub price: u64 = 10 }
+
+priv fn chunk_of(x: i32) -> Cell {
+    let q = x / CHUNK
+    let r = x % CHUNK
+    if r < 0 { Cell { x: q - 1, y: r + CHUNK } } else { Cell { x: q, y: r } }
+}
+
+/// Which chunk a block is in and where inside the chunk, also left of zero.
+pub fn a1_chunk_of_block() -> str {
+    let out: Vec<str> = []
+    for x in [-33i32, -16, -1, 0, 17] {
+        let c = chunk_of(x)
+        out.push("$x:${c.x}/${c.y}")
+    }
+    let plain = -33i32 / CHUNK
+    let rest = -33i32 % CHUNK
+    "${std.text.join(out, " ")} plain $plain rest $rest floor ${(-33i64).div_floor(16)} ${(-33i64).rem_floor(16)}"
+}
+
+/// Damage taken from a small health number, once held at zero and once allowed to wrap.
+pub fn a2_health_bytes() -> str {
+    let hp: u8 = 40
+    let hit: u8 = 55
+    let safe = hp.checked_sub(hit) ?? 0
+    let wrapped = hp.wrapping_sub(hit)
+    let healed = hp.saturating_add(230)
+    let stack = std.num.min(hp.to_u16() * 3, MAX_STACK.to_u16()).to_u8()
+    hp -= 15
+    "safe $safe wrapped $wrapped healed $healed stack $stack hp $hp signed ${wrapped.to_i8()}"
+}
+
+/// Turns status flags on, off and over, and lists the ones that are left.
+pub fn a3_status_flags() -> str {
+    let flags: u8 = 0
+    flags |= POISONED | FROZEN | INVISIBLE
+    let before = flags
+    flags &= ~FROZEN
+    flags ^= BURNING
+    let names: Vec<str> = []
+    for (bit, name) in [(POISONED, "poisoned"), (BURNING, "burning"), (FROZEN, "frozen"), (INVISIBLE, "invisible")] {
+        if flags & bit != 0 { names.push(name.clone()) }
+    }
+    "$before to $flags: ${std.text.join(names, "+")} count ${flags.popcount()} inverse ${~flags} top ${flags >> 7}"
+}
+
+priv fn money(cents: i64) -> str {
+    let sign = if cents < 0 { "-" } else { "" }
+    let whole = cents.unsigned_abs()
+    let s = "$sign${whole / 100}."
+    s.push_u64_pad_start(whole % 100, 2, std.text.Char('0'))
+    s
+}
+
+/// A sale with a fee that is rounded up, and a purse that goes below zero.
+pub fn b1_market_fee() -> str {
+    let purse: i64 = 1_005
+    let price: u64 = 1_999
+    let fee = (price * FEE_PERMILLE + 999) / 1000
+    let after = purse - price.to_i64() - fee.to_i64()
+    "purse ${money(purse)} fee ${money(fee.to_i64())} after ${money(after)} nickel ${money(-5)} zero ${money(0)}"
+}
+
+/// Reads a chat command with untidy spaces into its name and arguments.
+pub fn b2_chat_command() -> str {
+    let line = "   /give  Ana   sword 12  "
+    let words = line.trim().split_whitespace()
+    let raw = line.trim().split(" ")
+    let count = std.num.parse_u32(words[3]) ?? 1
+    let bad = std.num.parse_u32(words[2]) ?? 1
+    let name = if words[0].starts_with("/") { words[0][1..].clone() } else { "none" }
+    "$name to ${words[1]} item ${words[2]} count $count bad $bad words ${words.len()} raw ${raw.len()} line ${line.len()}"
+}
+
+/// Counts and cuts names whose letters are longer than one byte.
+pub fn b3_long_letters() -> str {
+    let name = "Žofie Müller"
+    let cut = name[..name.floor_char_boundary(9)].clone()
+    let letters: u64 = 0
+    let wide = ""
+    for c in name.chars() {
+        letters += 1
+        if c > 127 { wide.push_char(c) }
+    }
+    "bytes ${name.len()} letters $letters wide $wide cut $cut upper ${name.upper()} ascii ${name.ascii_upper_str()} at ${name.find("M") ?? 0}"
+}
+
+/// Sorts a shop list by rarity from the top, then price, then name.
+pub fn c1_sorted_shop() -> str {
+    let items: Vec<Item> = [
+        Item { rarity: .Rare, name: "bow", price: 50 }
+        Item { rarity: .Epic, name: "axe", price: 90 }
+        Item { rarity: .Rare, name: "arc", price: 50 }
+        Item { rarity: .Common, name: "pin" }
+        Item { rarity: .Rare, name: "cap", price: 20 }
+    ]
+    items.sort_by { a, b => b.rarity.cmp(a.rarity).then(a.price.cmp(b.price)).then(a.name.cmp(b.name)) }
+    let ours = std.text.join(items.map({ i => i.name.clone() }), ",")
+    items.sort()
+    let derived = std.text.join(items.map({ i => "${i.name}${i.price}" }), ",")
+    "$ours derived $derived top ${items[4].rarity}"
+}
+
+/// Counts words in a map and shows the order in which the map is walked after a removal.
+pub fn c2_word_count() -> str {
+    let counts: Map<str, u32> = Map.new()
+    for w in "red blue red green gold blue red".split(" ") {
+        let had = counts.get(w) ?? 0
+        counts.insert(w.clone(), had + 1)
+    }
+    let before = std.text.join(counts.keys(), ",")
+    let gone = counts.shift_remove("blue") ?? 0
+    counts.insert("blue", 9)
+    let after = ""
+    for (k, v) in counts.entries() { after.push("$k=$v ") }
+    "$before gone $gone after ${after.trim()} len ${counts.len()} has ${counts.contains("pink")}"
+}
+
+/// Keeps visited cells in a set, so that a cell counts once.
+pub fn c3_visited_cells() -> str {
+    let seen: Set<Cell> = Set.new()
+    let x: i32 = 0
+    let again: u64 = 0
+    for step in [1i32, 1, -1, -1, -1, 2] {
+        x += step
+        if !seen.insert(Cell { x, y: x * x }) { again += 1 }
+    }
+    let sorted = seen.items()
+    sorted.sort()
+    let xs = std.text.join(sorted.map({ c => "${c.x}/${c.y}" }), " ")
+    "end $x seen ${seen.len()} again $again first ${seen.items_view()[0]} sorted $xs"
+}
+
+/// The mean of some temperatures as a whole number and as a float, rounded in several ways.
+pub fn a4_mean_temperature() -> str {
+    let temps = [-7i32, 3, -4, -2]
+    let sum: i32 = 0
+    for t in temps { sum += t }
+    let whole = sum / temps.len().to_i32()
+    let mean = sum.to_f64() / temps.len().to_f64()
+    let ways = "${mean.floor()} ${mean.ceil()} ${mean.trunc()} ${mean.round()} ${mean.round_ties_even()}"
+    "sum $sum whole $whole mean $mean ways $ways cast ${mean.to_i32()} fract ${mean.fract()} half ${(2.5f64).round()} ${(2.5f64).round_ties_even()}"
+}
+
+/// Writes ordinary, tiny and huge floats as text.
+pub fn a5_floats_as_text() -> str {
+    let sum: f64 = 0.1 + 0.2
+    let small: f64 = 0.000_000_15
+    let big: f64 = 12_345_678_901_234_567_890.0
+    let third: f32 = 1.0 / 3.0
+    let zero: f64 = 0.0
+    "$sum $small $big $third ${third.to_f64()} ${-zero} ${5.0f64} ${std.text.fmt_f64_fixed(2.345, 1)} ${std.text.fmt_f64_sci(big, 3)}"
+}
+
+priv fn fnv(s: str) -> u32 {
+    let h: u32 = 0x811c_9dc5
+    for i in 0..s.len() {
+        h ^= s.byte(i).to_u32()
+        h = h.wrapping_mul(0x0100_0193)
+    }
+    h
+}
+
+/// Makes a world seed from its name and draws dungeon numbers from it.
+pub fn a6_seed_from_name() -> str {
+    let seed = fnv("Kaer Morhen")
+    let state = seed.to_u64() | 1
+    let rolls = ""
+    for _ in 0..4u64 {
+        state = state.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407)
+        rolls.push("${(state >> 33) % 20 + 1} ")
+    }
+    "seed $seed hex ${std.text.fmt_hex_u64(seed.to_u64(), 8)} rolls ${rolls.trim()} state $state spun ${seed.rotate_left(7)} empty ${fnv("")}"
+}
+
+priv fn setting(line: str) -> str {
+    let pair = line.split_once("=") catch { NotFound { .. } => { return "no value" } }
+    try { "${pair.before.trim()}:${std.num.parse_i32(pair.after.trim())?}" } catch {
+        std.Overflow { .. } => "too big"
+        std.Malformed { .. } => "not a number '${pair.after.trim()}'"
+    }
+}
+
+/// Reads settings lines, of which some are broken in different ways.
+pub fn b4_settings_file() -> str {
+    let file = "volume = 80\nfov=-90\nname=Max\n\nseed=99999999999\r\nlast="
+    let lines = file.lines()
+    let read = lines.map { l => setting(l) }
+    "${lines.len()} lines, ${std.text.join(read, " | ")}"
+}
+
+/// A score table with padded columns, also for names with accents and names that are too long.
+pub fn b5_score_table() -> str {
+    let rows: Vec<(str, f64)> = [("Zoë", 12.5), ("Bartholomew", 7.25), ("Io", 1000.0)]
+    let out = ""
+    for (name, points) in rows {
+        out.push("[")
+        out.push_pad_end(name, 6, std.text.Char('.'))
+        out.push_pad_start(std.text.fmt_f64_fixed(points, 1), 7, std.text.Char(' '))
+        out.push("]")
+    }
+    out.push("=".repeat(4))
+    "$out len ${out.len()} chars ${out.char_count()}"
+}
+
+/// Sorts player names as they stand and then without regard to capitals.
+pub fn b6_sorted_names() -> str {
+    let names: Vec<str> = ["bob", "Zed", "élan", "Bob", "anna", "Émile", "zed", "an"]
+    let plain = names.clone()
+    plain.sort()
+    let folded = names.clone()
+    folded.sort_by_key { n => n.lower() }
+    "plain ${std.text.join(plain, " ")}, folded ${std.text.join(folded, " ")}, first ${names[0]}, less ${"Zed" < "bob"} ${"an" < "anna"}"
+}
+
+priv fn mix(a: [u8; 4], b: [u8; 4]) -> [u8; 4] {
+    let out = a
+    for i in 0..3u64 { out[i] = ((a[i].to_u16() + b[i].to_u16() + 1) / 2).to_u8() }
+    out
+}
+
+/// Mixes two colours held in fixed arrays and leaves the first ones alone.
+pub fn c4_mixed_colours() -> str {
+    let red: [u8; 4] = [255, 0, 10, 255]
+    let sky: [u8; 4] = [100, 200, 255, 0]
+    let both = mix(red, sky)
+    let copy = both
+    copy[0] = 1
+    let packed: u32 = 0
+    for part in both { packed = packed << 8 | part.to_u32() }
+    "red ${red[0]},${red[1]},${red[2]},${red[3]} both ${both[0]},${both[1]},${both[2]},${both[3]} copy ${copy[0]} packed $packed same ${both == copy} len ${both.len()}"
+}
+
+@derive(Eq, Ord, Show, Hash)
+pub enum Loot { Nothing, Gold { amount: u32 }, Gear { name: str, level: u8 }, Pair(i32, i32) }
+
+/// Sorts mixed loot by its derived order and prints it by its derived text.
+pub fn c5_loot_order() -> str {
+    let loot: Vec<Loot> = [.Gear { name: "cap", level: 9 }, .Gold(20), .Pair(-1, 4), .Nothing, .Gold(3), .Gear { name: "cap", level: 2 }]
+    let first = "${loot[0]}"
+    loot.sort()
+    let gold: u32 = 0
+    for l in loot { if l is .Gold(amount) { gold += amount } }
+    let tags = std.text.join(loot.map({ l => match l { .Nothing => "-", .Gold(n) => "g$n", .Gear { level, .. } => "l$level", .Pair(a, b) => "$a/$b" } }), " ")
+    "$first $tags gold $gold ${loot[1]} ${loot[5]} ${loot[0] == .Nothing}"
+}
+
+/// Moves stacks between two bags and drops what is used up, with a quick and an ordered removal.
+pub fn c6_bag_transfer() -> str {
+    let bag: Map<str, i32> = Map.new()
+    for (name, n) in [("oak", 5i32), ("iron", 2), ("rope", 7), ("egg", 1)] { bag.insert(name.clone(), n) }
+    let chest = bag.clone()
+    let moved = bag.remove("oak") ?? 0
+    let _ = chest.modify("rope") { mut n => n -= moved }
+    chest.retain { _, n => n > 1 }
+    let walk = ""
+    bag.for_each { k, v => walk.push("$k$v ") }
+    chest.for_each { k, v => walk.push("$k:$v ") }
+    "moved $moved walk ${walk.trim()} sizes ${bag.len()} ${chest.len()} again ${bag.remove("oak").is_none()}"
+}
+
+priv fn volume_byte(level: f64) -> u8 { (level * 255.0).round().to_u8() }
+
+priv fn fade(from: f64, to: f64, p: Percent) -> f64 { from + (to - from) * p.to_f64() / 100.0 }
+
+/// Fades a volume by checked percentages and squeezes it into a byte, also when it is out of range.
+pub fn a7_volume_fade() -> str {
+    let steps = ""
+    for p in [0u64, 33, 100, 101] {
+        match Percent.check(p) {
+            .Some(ok) => steps.push("${volume_byte(fade(0.2, 0.9, ok))} ")
+            .None => steps.push("no$p ")
+        }
+    }
+    let loud = volume_byte(1.7)
+    let below = volume_byte(-0.3)
+    let broken = volume_byte(std.f64.NAN)
+    "${steps.trim()} loud $loud below $below broken $broken held ${std.num.clamp(-7i64, 0, 100)} ${(1.7f64).clamp(0.0, 1.0)} cut ${300i32.to_u8()}"
+}
+
+priv fn clock_text(seconds: u32) -> str {
+    let s = "${seconds / 3600}:"
+    s.push_u64_pad_start((seconds / 60 % 60).to_u64(), 2, std.text.Char('0'))
+    s.push(":")
+    s.push_u64_pad_start((seconds % 60).to_u64(), 2, std.text.Char('0'))
+    s
+}
+
+/// Adds up play time and very large experience numbers without losing a unit.
+pub fn a8_big_totals() -> str {
+    let played: u32 = 3_599
+    let before = clock_text(played)
+    played += 86_402
+    let xp: u64 = 9_007_199_254_740_993
+    let doubled = xp * 2 + 1
+    let level = xp.isqrt()
+    let over = try { "${xp.checked_mul(5_000)?}" } catch { std.Overflow { .. } => "too much" }
+    let debt: i64 = std.i64.MIN + 1
+    "$before ${clock_text(played)} xp $xp $doubled ${doubled % 1000} level $level $over full ${std.u64.MAX.saturating_add(xp)} debt ${debt / 10} ${debt % 10}"
+}
+
+/// Divides by nothing, halves until nothing is left, and compares the results.
+pub fn a9_float_edges() -> str {
+    let zero: f64 = 0.0
+    let ratio = 5.0 / zero
+    let none = zero / zero
+    let tiny: f64 = 1.0
+    let halvings: u32 = 0
+    while tiny / 2.0 > 0.0 { tiny /= 2.0; halvings += 1 }
+    let near = (0.1f64 * 3.0 - 0.3).abs() < 1e-9
+    let small = std.f32.MAX.to_f64() * 10.0
+    "$ratio ${-ratio} $none ${none == none} ${none < 1.0} least $tiny after $halvings near $near exact ${0.1f64 * 3.0 == 0.3} f32 ${small.to_f32()} int ${ratio.to_i32()} max ${none.max(2.0)}"
+}
+
+priv fn shift_letter(b: u8, by: u8) -> u8 {
+    if b >= 'a' && b <= 'z' { return (b - 'a' + by) % 26 + 'a' }
+    if b >= 'A' && b <= 'Z' { (b - 'A' + by) % 26 + 'A' } else { b }
+}
+
+priv fn shifted(s: str, by: u8) -> str {
+    let out = ""
+    for i in 0..s.len() { out.push_byte(shift_letter(s.byte(i), by)) }
+    out
+}
+
+/// Hides a hint by moving its letters along the alphabet, brings it back, and turns it around.
+pub fn b7_secret_hint() -> str {
+    let hint = "Dig by the Zoo, 3 steps!"
+    let hidden = shifted(hint, 5)
+    let back = shifted(hidden, 21)
+    let letters: Vec<str> = []
+    for c in "Đèn lồng".chars() { letters.push(std.text.from_scalar(c)) }
+    letters.reverse()
+    "$hidden back ${back == hint} around ${std.text.join(letters, "")} letters ${letters.len()} hint ${hint.count("o")}"
+}
+
+/// Stars out a rude word, finds every place of another word and takes file names apart.
+pub fn b8_chat_filter() -> str {
+    let line = "darn the darned ogre, ogres are darn big"
+    let clean = line.replace("darn", "****")
+    let places: Vec<u64> = []
+    let at: u64 = 0
+    while (try line.find_from("ogre", at)).ok() is .Some(i) {
+        places.push(i)
+        at = i + 4
+    }
+    let file = "saves/slot.1.dat"
+    let dot = file.rfind(".") ?? file.len()
+    let stem = file[..dot].strip_prefix("saves/") ?? "?"
+    "$clean at ${places[0]},${places[1]} of ${places.len()} stem $stem kind ${file[dot + 1..]} png ${file.ends_with(".png")} none ${file.strip_suffix(".png") ?? "same"}"
+}
+
+priv fn version(s: str) -> Vec<u32> { s.split(".").map { p => std.num.parse_u32(p) ?? 0 } }
+
+/// Reads a hexadecimal colour into its parts, darkens it, writes it back, and compares versions.
+pub fn b9_hex_and_versions() -> str {
+    let code = "#fF8009"
+    let rgb = (std.num.parse_u64_radix(code[1..], 16) ?? 0).to_u32()
+    let red = rgb >> 16
+    let green = rgb >> 8 & 0xff
+    let blue = rgb & 0xff
+    let dark = red / 2 << 16 | green / 2 << 8 | blue / 2
+    let odd: Option<u64> = try std.num.parse_u64_radix("12g", 16)
+    let bad = odd.is_none()
+    let order = version("1.10.0").view_of().cmp(version("1.9.7"))
+    "$code $rgb parts $red $green $blue dark ${std.text.fmt_hex_u64(dark.to_u64(), 6)} bad $bad order $order text ${"1.10.0".cmp("1.9.7")}"
+}
+
+priv fn listed(s: Set<u32>) -> str { std.text.join(s.items().map({ n => "$n" }), ",") }
+
+/// Compares the achievements of two players as sets and lists them in the order the sets keep.
+pub fn c7_shared_achievements() -> str {
+    let ana: Set<u32> = [7, 3, 11, 5]
+    let ben: Set<u32> = [5, 20, 7]
+    let both = ana.clone().intersection(ben.clone())
+    let only = ana.clone().difference(ben)
+    let all = ana.clone().union(ben.clone())
+    let had = all.remove(7)
+    let twice = all.remove(7)
+    "both ${listed(both)} only ${listed(only)} all ${listed(all)} removed $had $twice ana ${listed(ana)} inside ${both.is_subset(ana)} ${ben.is_subset(ana)}"
+}
+
+/// Groups players by team, sorts each team by points, and looks up where a score would stand.
+pub fn c8_team_groups() -> str {
+    let teams: Map<str, Vec<(u32, str)>> = Map.new()
+    for (team, name, points) in [("red", "ana", 30u32), ("blue", "ben", 12), ("red", "cat", 7), ("red", "dan", 30), ("blue", "eve", 40)] {
+        teams.push_entry(team.clone(), (points, name.clone()))
+    }
+    let out = ""
+    for (team, members) in move teams.entries() {
+        members.sort_by { a, b => b.0.cmp(a.0) }
+        out.push("$team ${std.text.join(members.map({ m => "${m.1}${m.0}" }), ",")} ")
+    }
+    let scores: Vec<u32> = [7, 12, 30, 30, 40]
+    scores.dedup()
+    let spot = scores.binary_search(30) ?? 99
+    "${out}scores ${scores.len()} spot $spot missing ${scores.binary_search(8) ?? 99} best ${teams.get_view("red") is .Some(r) && r[0].0 == 30}"
+}
+
+@derive(Copy, Eq, Hash)
+pub struct Coins { pub copper: u32 }
+
+impl std.Show for Coins {
+    fn show(x: Self, mut s: str) { s.push("${x.copper / 100}s${x.copper % 100}c") }
+}
+
+impl std.Ord for Coins {
+    fn cmp(a: Self, b: Self) -> Ordering { b.copper.cmp(a.copper) }
+    fn unordered(_v: Self) -> bool { false }
+}
+
+/// Changes a copy of an item, compares and hashes both, and sorts coins by an order written by hand.
+pub fn c9_copies_and_coins() -> str {
+    let old = Item { rarity: .Rare, name: "lamp" }
+    let twin = old.clone()
+    let better = Item { rarity: .Legendary, price: old.price * 3, ..old.clone() }
+    twin.name.push("s")
+    let purses: Vec<Coins> = [Coins { copper: 105 }, Coins { copper: 2_050 }, Coins { copper: 99 }]
+    purses.sort()
+    let index: Map<Coins, u8> = Map.new()
+    for i in 0..purses.len() { index.insert(purses[i], i.to_u8()) }
+    "$old ${twin.name} ${better.price} ${better > old} ${old == twin} purses ${purses[0]} ${purses[2]} at ${index.get(Coins { copper: 105 }) ?? 9} less ${purses[0] < purses[1]}"
+}
+
+test "all" { assert "${a1_chunk_of_block()}; ${a2_health_bytes()}; ${a3_status_flags()}; ${b1_market_fee()}; ${b2_chat_command()}; ${b3_long_letters()}; ${c1_sorted_shop()}; ${c2_word_count()}; ${c3_visited_cells()}; ${a4_mean_temperature()}; ${a5_floats_as_text()}; ${a6_seed_from_name()}; ${b4_settings_file()}; ${b5_score_table()}; ${b6_sorted_names()}; ${c4_mixed_colours()}; ${c5_loot_order()}; ${c6_bag_transfer()}; ${a7_volume_fade()}; ${a8_big_totals()}; ${a9_float_edges()}; ${b7_secret_hint()}; ${b8_chat_filter()}; ${b9_hex_and_versions()}; ${c7_shared_achievements()}; ${c8_team_groups()}; ${c9_copies_and_coins()}" == "-33:-3/15 -16:-1/0 -1:-1/15 0:0/0 17:1/1 plain -2 rest -1 floor -3 15; safe 0 wrapped 241 healed 255 stack 99 hp 25 signed -15; 133 to 131: poisoned+burning+invisible count 3 inverse 124 top 1; purse 10.05 fee 0.50 after -10.44 nickel -0.05 zero 0.00; give to Ana item sword count 12 bad 1 words 4 raw 7 line 26; bytes 14 letters 12 wide Žü cut Žofie M upper ŽOFIE MÜLLER ascii ŽOFIE MüLLER at 7; axe,cap,arc,bow,pin derived pin10,arc50,bow50,cap20,axe90 top Rarity.Epic; red,blue,green,gold gone 2 after red=3 green=1 gold=1 blue=9 len 4 has false; end 1 seen 4 again 2 first Cell { x: 1, y: 1 } sorted -1/1 0/0 1/1 2/4; sum -10 whole -2 mean -2.5 ways -3.0 -2.0 -2.0 -3.0 -2.0 cast -2 fract -0.5 half 3.0 2.0; 0.30000000000000004 1.5e-7 1.2345678901234567e19 0.33333334 0.3333333432674408 -0.0 5.0 2.3 1.235e+19; seed 1301189227 hex 4d8e926b rolls 5 19 5 7 state 11014468084792147151 spun 3343463846 empty 2166136261; 6 lines, volume:80 | fov:-90 | not a number 'Max' | no value | too big | not a number ''; [Zoë...   12.5][Bartholomew    7.3][Io.... 1000.0]==== len 55 chars 54; plain Bob Zed an anna bob zed Émile élan, folded an anna bob Bob Zed zed élan Émile, first bob, less true true; red 255,0,10,255 both 178,100,133,255 copy 1 packed 2992932351 same false len 4; Loot.Gear { name: cap, level: 9 } - g3 g20 l2 l9 -1/4 gold 23 Loot.Gold { amount: 3 } Loot.Pair { 0: -1, 1: 4 } true; moved 5 walk egg1 iron2 rope7 oak:5 iron:2 rope:2 sizes 3 3 again true; 51 110 229 no101 loud 255 below 0 broken 0 held 0 1.0 cut 44; 0:59:59 25:00:01 xp 9007199254740993 18014398509481987 987 level 94906265 too much full 18446744073709551615 debt -922337203685477580 -7; inf -inf NaN false false least 5e-324 after 1074 near true exact false f32 inf int 2147483647 max 2.0; Inl gd ymj Ett, 3 xyjux! back true around gnồl nèĐ letters 8 hint 2; **** the ****ed ogre, ogres are **** big at 16,22 of 2 stem slot.1 kind dat png false none same; #fF8009 16744457 parts 255 128 9 dark 7f4004 bad true order Ordering.Greater text Ordering.Less; both 5,7 only 3,11 all 20,3,11,5 removed true false ana 7,3,11,5 inside true false; red ana30,dan30,cat7 blue eve40,ben12 scores 4 spot 2 missing 99 best true; Item { rarity: Rarity.Rare, name: lamp, price: 10 } lamps 30 true false purses 20s50c 0s99c at 1 less true" }

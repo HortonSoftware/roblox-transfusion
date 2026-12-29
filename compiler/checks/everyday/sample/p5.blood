@@ -1,0 +1,95 @@
+namespace sample.p5
+
+enum State { Lobby, Running { left: u32 }, Done { winner: str } }
+
+struct Game { state: State, round: u32 }
+
+fn tell(s: State) -> str {
+    match s {
+        .Lobby => "lobby"
+        .Running { left } => "running $left"
+        .Done { winner } => "done $winner"
+    }
+}
+
+fn on(mut s: State, n: u32) {
+    match s {
+        .Lobby => { s = .Running { left: n } }
+        .Running { left } if left > n => { s = .Running { left: left - n } }
+        .Running { .. } => { s = .Done { winner: "ann" } }
+        .Done { .. } => { s = .Lobby }
+    }
+}
+
+pub fn lent_state() -> str {
+    let s = State.Lobby
+    on(mut s, 3)
+    let a = tell(s)
+    on(mut s, 1)
+    let b = tell(s)
+    on(mut s, 5)
+    let c = tell(s)
+    on(mut s, 5)
+    "$a, $b, $c, ${tell(s)}"
+}
+
+pub fn lent_state_field() -> str {
+    let g = Game { state: .Lobby, round: 1 }
+    on(mut g.state, 4)
+    let before = tell(g.state)
+    on(mut g.state, 9)
+    "$before, ${tell(g.state)} ${g.round}"
+}
+
+pub fn lent_state_elem() -> str {
+    let all: Vec<Game> = [Game { state: .Lobby, round: 1 }, Game { state: .Lobby, round: 2 }]
+    on(mut all[1].state, 2)
+    "${tell(all[0].state)} ${tell(all[1].state)}"
+}
+
+fn fresh(mut xs: Vec<u32>) { xs = [7] }
+pub fn lent_list_whole() -> str {
+    let xs: Vec<u32> = [1, 2]
+    fresh(mut xs)
+    "${xs.len()} ${xs[0]}"
+}
+
+fn wipe(mut m: Map<str, u32>) {
+    m = Map.new()
+    m.insert("b", 2)
+}
+pub fn lent_map_whole() -> str {
+    let m: Map<str, u32> = Map.new()
+    m.insert("a", 1)
+    wipe(mut m)
+    "${m.len()} ${m.lookup("a") is .None}"
+}
+
+fn drop_it(mut o: Option<u32>) { o = .None }
+pub fn lent_option_whole() -> str {
+    let o: Option<u32> = .Some(3)
+    drop_it(mut o)
+    "${o is .None}"
+}
+
+fn restart(mut g: Game) { g = Game { state: .Lobby, round: g.round + 1 } }
+pub fn lent_game_whole() -> str {
+    let g = Game { state: .Done { winner: "bo" }, round: 1 }
+    restart(mut g)
+    "${g.round} ${tell(g.state)}"
+}
+
+fn say(name: str, text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out("$name: $text\n") }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        say("lent_state", lent_state())
+        say("lent_state_field", lent_state_field())
+        say("lent_state_elem", lent_state_elem())
+        say("lent_list_whole", lent_list_whole())
+        say("lent_map_whole", lent_map_whole())
+        say("lent_option_whole", lent_option_whole())
+        say("lent_game_whole", lent_game_whole())
+    }
+    0
+}

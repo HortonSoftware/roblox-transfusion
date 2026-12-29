@@ -1,0 +1,78 @@
+// bun compiler/checks/run.ts [--tools DIR] [all]   checks a build of the compiler against Blood's own answers. `all` also shows what is refused, and why.
+// everyday/: 98 small programs with the answers of the native build, and 35 steps of which most have to stop.
+// hard/: 104 functions chosen to hurt a printer.
+// unseen/: 81 everyday functions by three writers who were told neither what they are for nor what the printer gets wrong. Do not mend the
+//   printer on them and count them again: write new ones, let answers.ts write Blood's answers, and use judge.ts.
+// lent/: 11 changes that reach a table only through a value that was lent and came back.
+// refused/: what blood2luau.ts has to refuse, with the line and the exit code.
+// Exit code 0 when nothing is wrong but what KNOWN names.
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { bin, blood, blood_env, cache, here, luau, run, std_store, win } from "../tools"
+import { judge, tell } from "./judge"
+const args = process.argv.slice(2), t = args.indexOf("--tools"), tools = t >= 0 ? resolve(args.splice(t, 2)[1]).replace(/\\/g, "/") : bin, all = args.includes("all"), from = performance.now()
+const checks = `${here}/checks`, out = `${cache}/checks/everyday`
+if (!existsSync(`${tools}/print.exe`)) { console.error("the compiler is not built: bun compiler/build.ts"); process.exit(2) }
+rmSync(out, { recursive: true, force: true }); mkdirSync(`${cache}/front`, { recursive: true }); mkdirSync(out, { recursive: true })
+
+type Job = { unit: string; name: string; want: string; stops: boolean }
+const jobs: Job[] = [], EVERY = "98 everyday programs", STEPS = "35 steps, most of which have to stop", env = blood_env()
+for (const unit of ["p1", "p2", "p3", "p5", "p4"]) for (const l of readFileSync(`${checks}/everyday/answers/${unit}.native.txt`, "utf8").replace(/\r/g, "").trim().split("\n")) { const i = l.indexOf(": "); jobs.push({ unit, name: l.slice(0, i), want: l.slice(i + 2), stops: unit === "p4" }) }
+const joined = await run([`${tools}/front.exe`, win(`${checks}/everyday/sample`), win(`${cache}/front`), win(std_store), win(blood), win(`${tools}/kept.txt`), win(`${out}/all.tree`), ...jobs.map(j => `sample.${j.unit}.${j.name}`)], out, env)
+if (!existsSync(`${out}/all.tree`)) { console.log(joined.text.slice(-1500)); process.exit(1) }
+// Whole numbers past 2^53 stop in Luau where Blood goes on, and Luau's own atan2 differs in the last digits (CANNOT.md).
+const KNOWN = new Set(["p4.t33", "p4.t34", "p4.t40", "p4.t41", "odd.o3_atan2"])
+const tally: Record<string, Record<string, number>> = { [EVERY]: {}, [STEPS]: {} }, told: string[] = []
+let bad = 0
+const one = async (j: Job) => {
+  const dir = `${out}/${j.unit}_${j.name}`
+  mkdirSync(dir, { recursive: true }); copyFileSync(`${tools}/rt.luau`, `${dir}/rt.luau`)
+  const p = await run([`${tools}/print.exe`, win(`${out}/all.tree`), win(dir), "--root", `sample.${j.unit}.${j.name}`], out, env), gaps = p.text.split("\n").filter(l => l.startsWith("not printed: "))
+  let how = "", got = ""
+  if (!existsSync(`${dir}/${j.unit}.luau`)) how = gaps.length ? "refused in words" : `print.exe stopped with ${p.code}`
+  else {
+    writeFileSync(`${dir}/run.luau`, `print(require("./${j.unit}").${j.name}${j.stops ? `(${j.name.slice(1)}, 0, 1)` : "()"})`)
+    const r = await run([luau, "-O2", "run.luau"], dir)
+    got = r.text.replace(/\n$/, "")
+    if (j.want === "STOPS") how = gaps.length ? "refused in words" : r.code !== 0 ? "stops, as Blood does" : "RAN ON WITHOUT A WORD"
+    else how = got === j.want ? (j.stops ? "runs on, as Blood does" : "the same") : gaps.length ? "refused in words" : r.code !== 0 ? (j.stops ? "stops, where Blood runs on" : "stops when it runs") : "WRONG WITHOUT A WORD"
+  }
+  const count = tally[j.stops ? STEPS : EVERY]
+  count[how] = (count[how] ?? 0) + 1
+  if (/^(the same|.*, as Blood does)$/.test(how)) return
+  if (how !== "refused in words" && !(how === "stops, where Blood runs on" && KNOWN.has(`${j.unit}.${j.name}`))) bad++
+  if (all || how !== "refused in words") told.push(`    ${j.unit}.${j.name}: ${how}${how === "refused in words" ? "" : `\n        Blood ${j.want.slice(0, 200)}\n        Luau  ${got.split("\n")[0].slice(0, 200)}`}${gaps.length ? `\n        ${gaps[0].slice(0, 240)}` : ""}`)
+}
+let next = 0
+await Promise.all(Array.from({ length: 6 }, async () => { while (next < jobs.length) await one(jobs[next++]) }))
+for (const [what, count] of Object.entries(tally)) console.log(`${what}: ${Object.entries(count).sort((a, b) => b[1] - a[1]).map(([how, n]) => `${n} ${how}`).join(", ")}`)
+if (told.length) console.log(told.sort().join("\n"))
+
+for (const [set, what, units] of [
+  ["hard", "functions chosen to hurt it", ["forms", "copies", "moved", "again", "loops", "tries", "saves", "odd", "muts"]],
+  ["unseen", "everyday functions written by three who never saw the printer", ["things", "flow", "values"]],
+  ["lent", "changes of something lent", ["lent"]],
+] as const) {
+  const rows = (await Promise.all(units.map(u => judge(set === "lent" ? `${checks}/lent` : `${checks}/${set}/${u}`, tools)))).flat()
+  tell(what, rows, all)
+  bad += rows.filter(r => (r.how === "WRONG" || r.how === "not loaded") && !KNOWN.has(r.name)).length
+}
+
+// The command itself: what it refuses, at which line, with which exit code, and that nothing is written then.
+const to = `${cache}/checks/refused`, faults: string[] = []
+rmSync(to, { recursive: true, force: true })
+const command = async (...more: string[]) => { const r = await run(["bun", `${here}/blood2luau.ts`, `${checks}/refused`, to, "--tools", tools, ...more], cache); return { ...r, wrote: existsSync(to) ? readdirSync(to).sort().join(" ") : "" } }
+const expect = (what: string, ok: boolean, r: { code: number; text: string; wrote: string }) => { if (!ok) faults.push(`    ${what}: exit code ${r.code}, in OUT ${r.wrote || "nothing"}\n        ${r.text.trim().split("\n").slice(0, 12).join("\n        ")}`) }
+const [no, long, nobody] = await Promise.all([command("refused.bits", "refused.holes", "refused.big", "refused.queue", "refused.fine"), command("refused.names"), command("refused.not_there")])
+expect("four things that cannot be printed", no.code === 1 && !no.wrote && [6, 10, 14, 19].every(n => no.text.includes(`refused.blood:${n}: `)) && no.text.split("\n    Instead: ").length === 5, no)
+expect("a function that Luau cannot load", long.code === 1 && !long.wrote && /refused\.luau:\d+ \(from line \d+ of the Blood\): /.test(long.text), long)
+expect("a root that is not there", nobody.code === 2 && !nobody.wrote, nobody)
+const some = await command("refused.bits", "refused.fine", "--allow-gaps")
+expect("--allow-gaps", some.code === 0 && some.wrote === "refused.luau refused.map rt.luau", some)
+writeFileSync(`${to}/gone.luau`, "-- Written by the Blood back end from gone.blood."); writeFileSync(`${to}/mine.luau`, "return 1")
+const again = await command("refused.fine")
+expect("a second run into the same folder", again.code === 0 && again.wrote === "mine.luau refused.luau refused.map rt.luau", again)
+bad += faults.length
+console.log(`5 calls of the command: ${5 - faults.length} do what README.md says${faults.length ? `\n${faults.join("\n")}` : ""}`)
+console.log(`${bad ? `${bad} wrong` : "nothing wrong but what is known"} (${((performance.now() - from) / 1000).toFixed(0)} s)`)
+process.exit(bad ? 1 : 0)

@@ -1,0 +1,64 @@
+/// Copies that the printer's author never saw: out of borrowed places into names, records, enums, pairs and loops, and clones that must be real ones.
+namespace again
+
+pub struct Body { x: f64 = 0.0, hits: i32 = 0 }
+pub struct Mech { id: u32 = 0, body: Body = Body {}, hp: i32 = 100 }
+pub enum Cargo { Empty, Of(Body), Two(Body, Mech) }
+pub enum Pick { Home, First, Spare }
+pub struct World { home: Body = Body {}, mechs: Vec<Mech> = [], spare: Option<Body> = .None, cargo: Cargo = .Empty, tags: Map<str, Body> = Map.new() }
+const START: Body = Body { x: 1.0, hits: 0 }
+fn world() -> World { World { home: Body { x: 1.0 }, mechs: [Mech { id: 1 }, Mech { id: 2, hp: 50 }], spare: .Some(Body { x: 7.0 }), cargo: .Of(Body { x: 3.0 }) } }
+
+fn in_record(w: World) -> f64 { let h = w.home; let m = Mech { body: h }; m.body.x = 9.0; m.body.x }
+pub fn r1_put_in_a_record() -> str { let w = world(); let a = in_record(w); "$a ${w.home.x}" }
+fn in_list(w: World) -> f64 { let h = w.home; let v = [h]; v[0].x = 5.0; v[0].x }
+pub fn r2_put_in_a_list() -> str { let w = world(); let a = in_list(w); "$a ${w.home.x}" }
+fn settle(mut w: World) { let h = w.home; w.mechs[0].body = h; w.home.x = 2.0 }
+pub fn r3_place_to_place() -> str { let w = world(); settle(mut w); "${w.mechs[0].body.x} ${w.home.x}" }
+fn exchange(mut w: World) { let t = w.mechs[0]; let u = w.mechs[1]; w.mechs[0] = u; w.mechs[1] = t; w.mechs[0].hp += 1; w.mechs[1].hp += 2 }
+pub fn r4_exchange() -> str { let w = world(); exchange(mut w); "${w.mechs[0].id} ${w.mechs[0].hp} ${w.mechs[1].id} ${w.mechs[1].hp}" }
+fn home_of(w: World) -> Body { let h = w.home; h }
+pub fn r5_answered() -> str { let w = world(); let h = home_of(w); h.x = 3.0; "${h.x} ${w.home.x}" }
+fn unpack(w: World) -> f64 { match w.cargo { .Of(b) => { let c = b; c.x += 10.0; c.x }, .Two(b, _) => b.x, .Empty => 0.0 } }
+pub fn r6_out_of_an_enum() -> str { let w = world(); let a = unpack(w); let b = unpack(w); "$a $b" }
+fn whole_cargo(w: World) -> f64 { let c = w.cargo; if c is .Of(b) { let d = b; d.x += 10.0; c = .Of(d) }; if c is .Of(b) { b.x } else { 0.0 } }
+pub fn r7_whole_enum() -> str { let w = world(); let a = whole_cargo(w); let b = whole_cargo(w); "$a $b" }
+fn lend_spare(w: World) -> f64 { if w.spare is .Some(s) { let c = s; c.x += 1.0; c.x } else { 0.0 } }
+pub fn r8_spare_twice() -> str { let w = world(); let a = lend_spare(w); let b = lend_spare(w); "$a $b" }
+fn whole_spare(w: World) -> f64 { let o = w.spare; if o is .Some(s) { let d = s; d.x += 1.0; o = .Some(d) }; if o is .Some(s) { s.x } else { 0.0 } }
+pub fn r9_whole_option() -> str { let w = world(); let a = whole_spare(w); let b = whole_spare(w); "$a $b" }
+
+fn pick(w: World, p: Pick) -> f64 { let b = match p { .Home => w.home, .First => w.mechs[0].body, .Spare => START }; b.x += 1.0; b.x }
+pub fn s1_by_match() -> str { let w = world(); let a = pick(w, .Home); let b = pick(w, .Home); let c = pick(w, .First); let d = pick(w, .Spare); let e = pick(w, .Spare); "$a $b $c $d $e" }
+fn set_to(mut a: Body, b: Body) { let c = b; a = c }
+pub fn s2_through_a_loan() -> str { let w = world(); let other = Body { x: 21.0 }; set_to(mut w.home, other); other.x = 22.0; let again = w.home.x; w.home.x = 23.0; "$again ${other.x}" }
+pub fn s3_constant() -> str { let a = START; a.x = 5.0; let b = START; b.x += 1.0; "${a.x} ${b.x} ${START.x}" }
+fn tired(w: World) -> i32 { let sum = 0; for m in w.mechs { let c = m; c.hp -= 10; sum += c.hp }; sum }
+pub fn s4_loop_copy() -> str { let w = world(); let a = tired(w); let b = tired(w); "$a $b" }
+fn last_seen(mut w: World) -> f64 { let last = w.home; for _ in 0u32..3u32 { last = w.home; w.home.x += 1.0 }; last.x }
+pub fn s5_last_seen() -> str { let w = world(); let a = last_seen(mut w); "$a ${w.home.x}" }
+fn visit(w: World, look: (Mech) -> i32) -> i32 { let sum = 0; for m in w.mechs { sum += look(m) }; sum }
+pub fn s6_in_a_block() -> str { let w = world(); let a = visit(w) { m => let c = m; c.hp += 1; c.hp }; let b = visit(w) { m => let c = m; c.hp += 1; c.hp }; "$a $b" }
+fn there_and_back(mut w: World) -> f64 { let h = w.home; h.x += 1.0; let k = h.clone(); w.home = h; k.x += 1.0; k.x }
+pub fn s7_there_and_back() -> str { let w = world(); let a = there_and_back(mut w); "$a ${w.home.x}" }
+fn deeper(w: World) -> f64 { let b = w.mechs[0]; let c = b.body.clone(); b.body.x = 5.0; c.x += 0.5; b.body.x + c.x }
+pub fn s8_clone_of_a_part() -> str { let w = world(); let a = deeper(w); "$a ${w.mechs[0].body.x}" }
+fn pair(w: World) -> f64 { let h = w.home; let k = w.home; let (a, b) = (h, k); a.x = 11.0; b.x += 1.0; a.x + b.x }
+pub fn s9_pair() -> str { let w = world(); let a = pair(w); "$a ${w.home.x}" }
+
+pub fn t1_cloned_twice() -> str { let b = Body { x: 1.0 }; let v = [b.clone(), b.clone()]; v[0].x = 6.0; "${v[0].x} ${v[1].x} ${b.x}" }
+pub fn t2_cloned_in_a_loop() -> str { let b = Body {}; let v: Vec<Body> = []; for i in 0u32..3u32 { b.x = i.to_f64(); v.push(b.clone()) }; "${v[0].x} ${v[1].x} ${v[2].x}" }
+pub fn t3_cloned_list() -> str { let w = world(); let v = w.mechs.clone(); v[0].body.x = 5.0; v[1].hp = 1; "${v[0].body.x} ${w.mechs[0].body.x} ${w.mechs[1].hp}" }
+pub fn t4_cloned_enum() -> str { let w = world(); let c = w.cargo.clone(); if c is .Of(b) { let d = b; d.x = 9.0; c = .Of(d) }; let a = if c is .Of(b) { b.x } else { 0.0 }; let b = if w.cargo is .Of(b) { b.x } else { 0.0 }; "$a $b" }
+fn counted(mut n: u32) -> u32 { n += 1; n }
+pub fn t5_number_lent() -> str { let k = 1u32; let j = k; let a = counted(mut k); let b = counted(mut k); "$a $b $j $k" }
+fn from_map(w: World) -> f64 { if w.tags.lookup("a") is .Some(b) { let c = b; c.x += 1.0; c.x } else { 0.0 } }
+pub fn t6_out_of_a_map() -> str { let w = world(); w.tags.insert("a", Body { x: 4.0 }); let a = from_map(w); let b = from_map(w); "$a $b" }
+fn older(mut w: World) -> f64 { let was = w.mechs[1].body; w.mechs[1].body.x += 2.0; let now = w.mechs[1].body; now.x - was.x }
+pub fn t7_before_and_after() -> str { let w = world(); let a = older(mut w); let b = older(mut w); "$a $b ${w.mechs[1].body.x}" }
+fn kept_out(mut w: World) -> f64 { let h = w.home; w.home = Body { x: 50.0 }; h.x += 1.0; h.x }
+pub fn t8_replaced_under_it() -> str { let w = world(); let a = kept_out(mut w); "$a ${w.home.x}" }
+fn hit_all(mut w: World) { for m in mut w.mechs { let b = m.body; b.hits += 1; m.body = b; b = m.body; b.hits += 10 } }
+pub fn t9_out_and_in_again() -> str { let w = world(); hit_all(mut w); hit_all(mut w); "${w.mechs[0].body.hits} ${w.mechs[1].body.hits}" }
+
+test "all" { assert "${r1_put_in_a_record()}; ${r2_put_in_a_list()}; ${r3_place_to_place()}; ${r4_exchange()}; ${r5_answered()}; ${r6_out_of_an_enum()}; ${r7_whole_enum()}; ${r8_spare_twice()}; ${r9_whole_option()}; ${s1_by_match()}; ${s2_through_a_loan()}; ${s3_constant()}; ${s4_loop_copy()}; ${s5_last_seen()}; ${s6_in_a_block()}; ${s7_there_and_back()}; ${s8_clone_of_a_part()}; ${s9_pair()}; ${t1_cloned_twice()}; ${t2_cloned_in_a_loop()}; ${t3_cloned_list()}; ${t4_cloned_enum()}; ${t5_number_lent()}; ${t6_out_of_a_map()}; ${t7_before_and_after()}; ${t8_replaced_under_it()}; ${t9_out_and_in_again()}" == "9.0 1.0; 5.0 1.0; 1.0 2.0; 2 51 1 102; 3.0 1.0; 13.0 13.0; 13.0 13.0; 8.0 8.0; 8.0 8.0; 2.0 2.0 1.0 2.0 2.0; 21.0 22.0; 5.0 2.0 1.0; 130 130; 3.0 4.0; 152 152; 3.0 2.0; 5.5 0.0; 13.0 1.0; 6.0 1.0 1.0; 0.0 1.0 2.0; 5.0 0.0 50; 9.0 3.0; 2 3 1 3; 5.0 5.0; 2.0 2.0 4.0; 2.0 50.0; 2 2" }

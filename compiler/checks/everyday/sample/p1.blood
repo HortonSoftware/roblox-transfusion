@@ -1,0 +1,388 @@
+namespace sample.p1
+
+@derive(Copy, Eq, Hash, Show, Ord)
+struct Spot { x: u32, y: u32 }
+
+@derive(Copy, Eq, Show)
+enum Phase { Waiting, Playing { alive: u32 }, Over { winner: u32, by: u32 } }
+
+@derive(Copy, Eq, Show, Ord, Hash)
+enum Rank { Rookie, Expert, Ace }
+
+@derive(Copy)
+struct Two { a: Spot, b: Spot }
+
+struct Body { hp: u32, at: Spot, tags: Vec<u32> = [] }
+
+fn bump(mut n: u32) -> u32 { n += 1; n }
+
+/// A number read before a call changes it.
+pub fn arg_order() -> str {
+    let x = 1u32
+    let y = x * 10 + bump(mut x)
+    let z = x + bump(mut x) * 100 + x
+    "$x $y $z"
+}
+
+fn twice(f: |u32| -> u32) -> u32 { f(1) * 100 + f(2) }
+
+/// A number read before a closure changes it.
+pub fn closure_order() -> str {
+    let n = 1u32
+    let a = n * 1000 + twice({ k => n += k; n })
+    "$n $a"
+}
+
+/// A field read before a method changes it.
+fn Body.hurt(mut b: Body, by: u32) -> u32 { b.hp -= by; b.hp }
+pub fn field_order() -> str {
+    let b = Body { hp: 50, at: Spot { x: 1, y: 2 } }
+    let r = b.hp * 1000 + b.hurt(7)
+    let old = b.hp
+    let _ = b.hurt(3)
+    "$r $old ${b.hp}"
+}
+
+const HOME: Spot = Spot { x: 1, y: 2 }
+const TABLE: [Spot; 2] = [Spot { x: 1, y: 1 }, Spot { x: 2, y: 2 }]
+
+pub fn const_copy() -> str {
+    let a = HOME
+    a.x = 50
+    let b = HOME
+    let t = TABLE
+    t[0].x = 60
+    let c = TABLE[1]
+    c.y = 70
+    "${a.x} ${b.x} ${t[0].x} ${TABLE[0].x} ${c.y} ${TABLE[1].y}"
+}
+
+pub fn swap_elems() -> str {
+    let xs: Vec<Spot> = [Spot { x: 1, y: 1 }, Spot { x: 2, y: 2 }]
+    let t = xs[0]
+    xs[0] = xs[1]
+    xs[1] = t
+    xs[0].x = 100
+    xs.push(xs[1])
+    xs[1].x = 200
+    "${xs[0].x} ${xs[1].x} ${xs[2].x} ${t.x}"
+}
+
+pub fn assign_elem() -> str {
+    let xs: Vec<Spot> = [Spot { x: 1, y: 1 }, Spot { x: 2, y: 2 }]
+    xs[0] = xs[1]
+    xs[0].x = 9
+    "${xs[0].x} ${xs[1].x}"
+}
+
+pub fn field_to_field() -> str {
+    let w = Two { a: Spot { x: 1, y: 1 }, b: Spot { x: 2, y: 2 } }
+    w.a = w.b
+    w.a.x = 9
+    let s = Spot { x: 5, y: 5 }
+    w.b = s
+    s.x = 6
+    "${w.a.x} ${w.b.x} ${s.x}"
+}
+
+pub fn push_copy() -> str {
+    let s = Spot { x: 1, y: 1 }
+    let xs: Vec<Spot> = []
+    for i in 0u32..3 { xs.push(s); s.x += i + 1 }
+    xs[0].y = 9
+    "${xs[0].x} ${xs[1].x} ${xs[2].x} ${xs[1].y} ${s.x} ${s.y}"
+}
+
+pub fn filled() -> str {
+    let xs = Vec.filled(3, Spot { x: 0, y: 0 })
+    xs[0].x = 9
+    let grid = Vec.filled(2, Vec.filled(2, 0u32))
+    grid[0][1] = 5
+    "${xs[0].x} ${xs[1].x} ${grid[0][1]} ${grid[1][1]}"
+}
+
+pub fn arrays() -> str {
+    let flat = [Spot { x: 0, y: 0 }; 3]
+    flat[2].x = 7
+    let rows = [[0u32; 2]; 2]
+    rows[1][0] = 8
+    let more = rows
+    more[0][0] = 3
+    "${flat[2].x} ${flat[0].x} ${rows[1][0]} ${rows[0][0]} ${more[0][0]} ${more[1][0]}"
+}
+
+fn both(mut a: u32, mut b: u32) { let t = a; a = b; b = t }
+
+pub fn lent_fields() -> str {
+    let b = Body { hp: 3, at: Spot { x: 1, y: 2 } }
+    both(mut b.hp, mut b.at.x)
+    let xs: Vec<u32> = [1, 2, 3]
+    let i = 0u64
+    let r = bump(mut xs[i + 1]) + bump(mut b.at.y)
+    "${b.hp} ${b.at.x} ${b.at.y} ${xs[1]} $r"
+}
+
+pub fn map_false() -> str {
+    let m: Map<str, bool> = Map.new()
+    m.insert("a", false)
+    m.insert("b", true)
+    let a = m.lookup("a") ?? true
+    let b = m.lookup("b") ?? false
+    let c = m.lookup("c") ?? true
+    let d = m.contains("a")
+    let e = m.remove("a") ?? true
+    "$a $b $c $d $e ${m.len()}"
+}
+
+fn deep(k: u32) -> Option<Option<u32>> { if k == 0 { .None } else if k == 1 { .Some(.None) } else { .Some(.Some(k)) } }
+
+pub fn nested_option() -> str {
+    let out = ""
+    for k in 0u32..3 {
+        match deep(k) { .None => out.push("n"), .Some(.None) => out.push("sn"), .Some(.Some(v)) => out.push("s$v") }
+        out.push(" ")
+    }
+    out
+}
+
+fn floats_of(z: f64) -> str {
+    let n = z / z
+    "$n ${1.0 / z} ${-1.0 / z} ${-z} ${z + 1e15} ${z + 1e16} ${z + 1e21} ${z + 1.5e300} ${z + 1e-5} ${z + 1e-7} ${z + 0.1 + 0.2} ${z + 123456789012345680.0} ${z + 5e-324}"
+}
+pub fn float_text() -> str { floats_of(0.0) }
+
+fn casts_of(f: f64, n: i32, u: u32) -> str {
+    "${f.to_i32()} ${f.to_u8()} ${(f * 1e10).to_u32()} ${(0.0 - f).to_u32()} ${(f / 0.0).to_i32()} ${(f * 0.0 / 0.0).to_i32()} ${n.to_u8()} ${n.to_u32()} ${u.to_i32()} ${u.to_u8()} ${u.to_f32()} ${n.to_i8()}"
+}
+pub fn casts() -> str { casts_of(300.7, -200, 4000000000) }
+
+fn signed_bits_of(b: i32) -> str { "${b & 255} ${b | 8} ${b ^ 5} ${b >> 1} ${b << 2}" }
+pub fn signed_bits() -> str { signed_bits_of(-5) }
+
+fn bits_of(a: u32, s: u32) -> str { "${a & 255} ${a | 1} ${a ^ a} ${a << 4} ${a >> 28} ${a << s} ${a >> s}" }
+pub fn bits() -> str { bits_of(4042322160, 3) }
+
+fn wide_of(a: u64) -> str { "${a * 3} ${a / 7} ${a % 10} ${a >> 3} ${a & 255} ${a ^ 1} ${a.to_u32()}" }
+pub fn wide() -> str { wide_of(4000000000007) }
+
+fn hash_of(s: str) -> u32 {
+    let h = 2166136261u32
+    for i in 0..s.len() { h = (h ^ s.byte(i).to_u32()).wrapping_mul(16777619) }
+    h
+}
+pub fn small_hash() -> str { "${hash_of("hello")} ${hash_of("")}" }
+
+pub fn wide_hash() -> str {
+    let h = 14695981039346656037u64
+    for i in 0..3 { h = (h ^ i).wrapping_mul(1099511628211) }
+    "$h"
+}
+
+fn kind(n: u32, s: str) -> str {
+    match n {
+        0 => "zero"
+        1 | 2 => "few"
+        k if k >= 3 && k <= 9 => "some"
+        k if k % 2 == 0 => "even"
+        _ => match s { "x" => "ex", _ => "odd" }
+    }
+}
+pub fn match_kinds() -> str { "${kind(0, "")} ${kind(2, "")} ${kind(9, "")} ${kind(10, "")} ${kind(11, "x")} ${kind(13, "y")}" }
+
+fn pair_of(a: Phase, b: Phase) -> str {
+    match (a, b) {
+        (.Waiting, .Waiting) => "ww"
+        (.Playing { alive }, .Waiting) if alive > 3 => "p$alive"
+        (.Playing { alive: x }, .Playing { alive: y }) => "pp${x + y}"
+        (_, .Over { winner, .. }) => "o$winner"
+        _ => "else"
+    }
+}
+pub fn match_pairs() -> str {
+    let p = Phase.Playing { alive: 4 }
+    let q = Phase.Playing { alive: 2 }
+    let o = Phase.Over { winner: 7, by: 1 }
+    "${pair_of(.Waiting, .Waiting)} ${pair_of(p, .Waiting)} ${pair_of(q, .Waiting)} ${pair_of(p, q)} ${pair_of(p, o)} ${pair_of(o, p)}"
+}
+
+pub fn enum_update() -> str {
+    let p = Phase.Playing { alive: 3 }
+    let q = p
+    if p is .Playing { alive } { p = .Playing { alive: alive - 1 } }
+    let a = match p { .Playing { alive } => alive, _ => 0 }
+    let b = match q { .Playing { alive } => alive, _ => 0 }
+    p = .Over { winner: 5, by: 6 }
+    "$a $b ${p is .Over} ${q is .Playing} ${p == q} ${p == .Over { winner: 5, by: 6 }}"
+}
+
+@derive(Copy, Eq, Show)
+enum Bad { Empty, Big { by: u32 } }
+
+fn need(n: u32) -> u32 fails { Bad } { if n == 0 { fail .Empty }; if n > 10 { fail .Big { by: n - 10 } }; n }
+
+pub fn try_loop() -> str {
+    let out = ""
+    for n in [3u32, 0, 12, 4, 20, 5] {
+        let v = need(n) catch { Bad.Empty => continue, Bad.Big { by } => { if by > 5 { break }; by } }
+        out.push("$v ")
+    }
+    out
+}
+
+fn take(mut left: u32, n: u32) -> u32 fails { Bad } { if n > left { fail .Big { by: n - left } }; left -= n; n }
+
+pub fn lent_fail() -> str {
+    let left = 5u32
+    let a = take(mut left, 3) ?? 99
+    let b = take(mut left, 3) ?? 99
+    let c = try { take(mut left, 1)? + take(mut left, 1)? } catch { Bad.Empty => 0, Bad.Big { by } => by * 100 }
+    let d = try { take(mut left, 1)? } catch { Bad.Empty => 0, Bad.Big { by } => by * 100 }
+    "$left $a $b $c $d"
+}
+
+fn note(mut log: str, word: str) { log.push(word); log.push(" ") }
+
+pub fn defers() -> str {
+    let log = ""
+    for i in 0u32..3 {
+        defer note(mut log, "d$i")
+        if i == 1 { continue }
+        note(mut log, "b$i")
+    }
+    log
+}
+
+pub fn swap_take() -> str {
+    let a = Spot { x: 1, y: 1 }
+    let b = Spot { x: 2, y: 2 }
+    std.mem.swap(mut a, mut b)
+    a.x += 10
+    let xs: Vec<u32> = [1, 2, 3]
+    let ys = std.mem.take(mut xs)
+    xs.push(9)
+    let old = std.mem.replace(mut ys, [7])
+    "${a.x} ${b.x} ${xs.len()} ${ys.len()} ${old.len()} ${ys[0]}"
+}
+
+pub fn struct_update() -> str {
+    let base = Two { a: Spot { x: 1, y: 1 }, b: Spot { x: 2, y: 2 } }
+    let c = Two { a: Spot { x: 3, y: 3 }, ..base }
+    c.b.x = 9
+    "${base.b.x} ${c.b.x} ${c.a.x}"
+}
+
+fn reset(mut s: Spot) { s = Spot { x: 0, y: 0 } }
+pub fn lent_struct_whole() -> str { let s = Spot { x: 3, y: 4 }; reset(mut s); "${s.x} ${s.y}" }
+
+fn finish(mut p: Phase, by: u32) { if p is .Playing { alive } { p = .Over { winner: alive, by } } }
+pub fn lent_enum_whole() -> str {
+    let p = Phase.Playing { alive: 3 }
+    let q = p
+    finish(mut p, 8)
+    "${p == .Over { winner: 3, by: 8 }} ${q is .Playing}"
+}
+
+pub fn bool_list() -> str {
+    let xs: Vec<bool> = [false, true, false]
+    xs[0] = xs[1]
+    let n = 0u32
+    for x in xs { if x { n += 1 } }
+    "${xs[0]} ${xs[2]} $n"
+}
+
+pub fn index_after() -> str {
+    let xs: Vec<u32> = [4, 5, 0, 7]
+    let i = 0u64
+    while i < xs.len() && xs[i] != 0 { i += 1 }
+    let j = xs.len()
+    while j > 0 && xs[j - 1] != 5 { j -= 1 }
+    let last = 0u64
+    for k in 0..xs.len() { if xs[k] > 4 { last = k } }
+    "$i $j $last"
+}
+
+fn quick(move xs: Vec<u32>) -> Vec<u32> {
+    if xs.len() < 2 { return xs }
+    let p = xs[0]
+    let low: Vec<u32> = []
+    let high: Vec<u32> = []
+    for i in 1..xs.len() { if xs[i] < p { low.push(xs[i]) } else { high.push(xs[i]) } }
+    let out = quick(low)
+    out.push(p)
+    for h in quick(high) { out.push(h) }
+    out
+}
+pub fn recursion() -> str { let s = quick([5, 3, 9, 1, 5, 7]); let out = ""; for x in s { out.push("$x ") }; out }
+
+pub fn nan_compare() -> str {
+    let z = 0.0f64
+    let n = z / z
+    "${n < 1.0} ${!(n < 1.0)} ${n == n} ${n != n} ${n >= 1.0} ${if n < 1.0 { 1u32 } else { 2 }} ${if !(n >= 1.0) { 1u32 } else { 2 }}"
+}
+
+fn rounds_of(a: f64) -> str { "${a.floor()} ${a.ceil()} ${a.round()} ${a.trunc()} ${a.abs()} ${(-a).round()} ${(a + 1.0).round()}" }
+pub fn rounds() -> str { rounds_of(-2.5) }
+
+pub fn min_max() -> str { "${std.num.min(3u32, 5)} ${std.num.max(-3i32, 2)} ${std.num.clamp(9u32, 1, 5)} ${2.0f64.min(1.0)} ${2.0f64.max(3.5)} ${(-7i32).abs()}" }
+
+struct Kit { slots: [u32; 3], spare: Option<Spot> = .None }
+pub fn option_field() -> str {
+    let k = Kit { slots: [1, 2, 3] }
+    let s = Spot { x: 1, y: 1 }
+    k.spare = .Some(s)
+    s.x = 9
+    let got = k.spare ?? HOME
+    got.x = 11
+    let again = k.spare ?? HOME
+    let other = Kit { slots: k.slots, spare: k.spare }
+    other.slots[0] = 50
+    if other.spare is .Some(t) { let u = t; u.x = 77; other.spare = .Some(u) }
+    let mine = other.spare ?? HOME
+    let first = k.spare ?? HOME
+    "${s.x} ${got.x} ${again.x} ${k.slots[0]} ${other.slots[0]} ${mine.x} ${first.x}"
+}
+
+fn say(name: str, text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out("$name: $text\n") }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        say("arg_order", arg_order())
+        say("closure_order", closure_order())
+        say("field_order", field_order())
+        say("const_copy", const_copy())
+        say("swap_elems", swap_elems())
+        say("assign_elem", assign_elem())
+        say("field_to_field", field_to_field())
+        say("push_copy", push_copy())
+        say("filled", filled())
+        say("arrays", arrays())
+        say("lent_fields", lent_fields())
+        say("map_false", map_false())
+        say("nested_option", nested_option())
+        say("float_text", float_text())
+        say("casts", casts())
+        say("signed_bits", signed_bits())
+        say("bits", bits())
+        say("wide", wide())
+        say("small_hash", small_hash())
+        say("wide_hash", wide_hash())
+        say("match_kinds", match_kinds())
+        say("match_pairs", match_pairs())
+        say("enum_update", enum_update())
+        say("try_loop", try_loop())
+        say("lent_fail", lent_fail())
+        say("defers", defers())
+        say("swap_take", swap_take())
+        say("struct_update", struct_update())
+        say("lent_struct_whole", lent_struct_whole())
+        say("lent_enum_whole", lent_enum_whole())
+        say("bool_list", bool_list())
+        say("index_after", index_after())
+        say("recursion", recursion())
+        say("nan_compare", nan_compare())
+        say("rounds", rounds())
+        say("min_max", min_max())
+        say("option_field", option_field())
+    }
+    0
+}

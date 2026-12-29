@@ -1,0 +1,27 @@
+/// Records without `Copy`: is what Blood keeps apart also apart in Luau?
+namespace copies
+
+@derive(Copy, Eq) pub struct Vec3 { x: f64 = 0.0, y: f64 = 0.0, z: f64 = 0.0 }
+const ZERO: Vec3 = Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+@derive(Eq) pub struct Body { at: Vec3 = ZERO, going: Vec3 = ZERO, until: u32 = 0 }
+pub struct Mech { id: u32 = 0, body: Body = Body {}, hp: i32 = 100 }
+pub struct Table<T> { rows: Vec<T> = [], made: u32 = 0 }
+pub struct World { mechs: Table<Mech> = Table {} }
+fn world(x: f64) -> World { let w = World {}; w.mechs.rows.push(Mech { body: Body { at: Vec3 { x } } }); w }
+
+/// A record out of a row, changed, and read: the row must stay.
+fn nested(w: World) -> f64 { let b = w.mechs.rows[0].body; b.at = Vec3 { x: 9.0 }; b.at.x }
+pub fn a1_taken_out() -> str { let w = world(1.0); let d = nested(w); "$d ${w.mechs.rows[0].body.at.x}" }
+/// The same, given back as an answer.
+fn stopped(w: World) -> Body { let b = w.mechs.rows[0].body; b.at = ZERO; b }
+pub fn a2_given_back() -> str { let w = world(7.0); let b = stopped(w); "${b.at.x} ${w.mechs.rows[0].body.at.x}" }
+/// A guess ahead: where would it be after one second?
+fn ahead(m: Mech) -> f64 { let b = m.body; b.at.x += b.going.x + 5.0; b.at.x }
+pub fn a3_guess() -> str { let w = world(7.0); let a = ahead(w.mechs.rows[0]); let b = ahead(w.mechs.rows[0]); "$a $b ${w.mechs.rows[0].body.at.x}" }
+/// A whole row out of a list.
+fn weaker(w: World) -> i32 { let m = w.mechs.rows[0]; m.hp -= 30; m.hp }
+pub fn a4_row() -> str { let w = world(7.0); let a = weaker(w); let b = weaker(w); "$a $b ${w.mechs.rows[0].hp}" }
+/// A plain number out of a row is always apart.
+pub fn a5_number() -> str { let w = world(7.0); let hp = w.mechs.rows[0].hp; hp -= 30; "$hp ${w.mechs.rows[0].hp}" }
+
+test "say" { assert "${a1_taken_out()}; ${a2_given_back()}; ${a3_guess()}; ${a4_row()}; ${a5_number()}" == "9.0 1.0; 0.0 7.0; 12.0 12.0 7.0; 70 70 100; 70 100" }

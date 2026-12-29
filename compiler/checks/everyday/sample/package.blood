@@ -1,0 +1,6 @@
+Package {
+    name: "sample"
+    entry: "sample.main"
+    caps: [.Stdio, .Clock]
+    ffi: Ffi { symbols: ["*"] }
+}

@@ -1,0 +1,158 @@
+/// What the compiler has to refuse, each for one reason. run.ts knows the lines, so add new ones at the end.
+namespace refused
+
+pub fn bits(a: i64, b: i64) -> i64 {
+    let c = a + 1
+    c & b
+}
+
+pub fn holes(n: u32) -> u64 {
+    let all: Vec<Option<u32>> = [.None, .Some(n)]
+    all.len()
+}
+
+const BIG: u64 = 1 << 62
+pub fn big() -> u64 { BIG }
+
+pub fn queue() -> u64 {
+    let q: std.VecDeque<u32> = std.VecDeque.new()
+    q.push_back(3)
+    q.len()
+}
+
+pub fn fine(n: u32) -> u32 { n + 1 }
+
+/// Luau allows 200 names at a time.
+pub fn names(x: u32) -> u32 {
+    let a0 = x + 0; let b0 = a0 * 2
+    let a1 = x + 1; let b1 = a1 * 2
+    let a2 = x + 2; let b2 = a2 * 2
+    let a3 = x + 3; let b3 = a3 * 2
+    let a4 = x + 4; let b4 = a4 * 2
+    let a5 = x + 5; let b5 = a5 * 2
+    let a6 = x + 6; let b6 = a6 * 2
+    let a7 = x + 7; let b7 = a7 * 2
+    let a8 = x + 8; let b8 = a8 * 2
+    let a9 = x + 9; let b9 = a9 * 2
+    let a10 = x + 10; let b10 = a10 * 2
+    let a11 = x + 11; let b11 = a11 * 2
+    let a12 = x + 12; let b12 = a12 * 2
+    let a13 = x + 13; let b13 = a13 * 2
+    let a14 = x + 14; let b14 = a14 * 2
+    let a15 = x + 15; let b15 = a15 * 2
+    let a16 = x + 16; let b16 = a16 * 2
+    let a17 = x + 17; let b17 = a17 * 2
+    let a18 = x + 18; let b18 = a18 * 2
+    let a19 = x + 19; let b19 = a19 * 2
+    let a20 = x + 20; let b20 = a20 * 2
+    let a21 = x + 21; let b21 = a21 * 2
+    let a22 = x + 22; let b22 = a22 * 2
+    let a23 = x + 23; let b23 = a23 * 2
+    let a24 = x + 24; let b24 = a24 * 2
+    let a25 = x + 25; let b25 = a25 * 2
+    let a26 = x + 26; let b26 = a26 * 2
+    let a27 = x + 27; let b27 = a27 * 2
+    let a28 = x + 28; let b28 = a28 * 2
+    let a29 = x + 29; let b29 = a29 * 2
+    let a30 = x + 30; let b30 = a30 * 2
+    let a31 = x + 31; let b31 = a31 * 2
+    let a32 = x + 32; let b32 = a32 * 2
+    let a33 = x + 33; let b33 = a33 * 2
+    let a34 = x + 34; let b34 = a34 * 2
+    let a35 = x + 35; let b35 = a35 * 2
+    let a36 = x + 36; let b36 = a36 * 2
+    let a37 = x + 37; let b37 = a37 * 2
+    let a38 = x + 38; let b38 = a38 * 2
+    let a39 = x + 39; let b39 = a39 * 2
+    let a40 = x + 40; let b40 = a40 * 2
+    let a41 = x + 41; let b41 = a41 * 2
+    let a42 = x + 42; let b42 = a42 * 2
+    let a43 = x + 43; let b43 = a43 * 2
+    let a44 = x + 44; let b44 = a44 * 2
+    let a45 = x + 45; let b45 = a45 * 2
+    let a46 = x + 46; let b46 = a46 * 2
+    let a47 = x + 47; let b47 = a47 * 2
+    let a48 = x + 48; let b48 = a48 * 2
+    let a49 = x + 49; let b49 = a49 * 2
+    let a50 = x + 50; let b50 = a50 * 2
+    let a51 = x + 51; let b51 = a51 * 2
+    let a52 = x + 52; let b52 = a52 * 2
+    let a53 = x + 53; let b53 = a53 * 2
+    let a54 = x + 54; let b54 = a54 * 2
+    let a55 = x + 55; let b55 = a55 * 2
+    let a56 = x + 56; let b56 = a56 * 2
+    let a57 = x + 57; let b57 = a57 * 2
+    let a58 = x + 58; let b58 = a58 * 2
+    let a59 = x + 59; let b59 = a59 * 2
+    let a60 = x + 60; let b60 = a60 * 2
+    let a61 = x + 61; let b61 = a61 * 2
+    let a62 = x + 62; let b62 = a62 * 2
+    let a63 = x + 63; let b63 = a63 * 2
+    let a64 = x + 64; let b64 = a64 * 2
+    let a65 = x + 65; let b65 = a65 * 2
+    let a66 = x + 66; let b66 = a66 * 2
+    let a67 = x + 67; let b67 = a67 * 2
+    let a68 = x + 68; let b68 = a68 * 2
+    let a69 = x + 69; let b69 = a69 * 2
+    let a70 = x + 70; let b70 = a70 * 2
+    let a71 = x + 71; let b71 = a71 * 2
+    let a72 = x + 72; let b72 = a72 * 2
+    let a73 = x + 73; let b73 = a73 * 2
+    let a74 = x + 74; let b74 = a74 * 2
+    let a75 = x + 75; let b75 = a75 * 2
+    let a76 = x + 76; let b76 = a76 * 2
+    let a77 = x + 77; let b77 = a77 * 2
+    let a78 = x + 78; let b78 = a78 * 2
+    let a79 = x + 79; let b79 = a79 * 2
+    let a80 = x + 80; let b80 = a80 * 2
+    let a81 = x + 81; let b81 = a81 * 2
+    let a82 = x + 82; let b82 = a82 * 2
+    let a83 = x + 83; let b83 = a83 * 2
+    let a84 = x + 84; let b84 = a84 * 2
+    let a85 = x + 85; let b85 = a85 * 2
+    let a86 = x + 86; let b86 = a86 * 2
+    let a87 = x + 87; let b87 = a87 * 2
+    let a88 = x + 88; let b88 = a88 * 2
+    let a89 = x + 89; let b89 = a89 * 2
+    let a90 = x + 90; let b90 = a90 * 2
+    let a91 = x + 91; let b91 = a91 * 2
+    let a92 = x + 92; let b92 = a92 * 2
+    let a93 = x + 93; let b93 = a93 * 2
+    let a94 = x + 94; let b94 = a94 * 2
+    let a95 = x + 95; let b95 = a95 * 2
+    let a96 = x + 96; let b96 = a96 * 2
+    let a97 = x + 97; let b97 = a97 * 2
+    let a98 = x + 98; let b98 = a98 * 2
+    let a99 = x + 99; let b99 = a99 * 2
+    let a100 = x + 100; let b100 = a100 * 2
+    let a101 = x + 101; let b101 = a101 * 2
+    let a102 = x + 102; let b102 = a102 * 2
+    let a103 = x + 103; let b103 = a103 * 2
+    let a104 = x + 104; let b104 = a104 * 2
+    let a105 = x + 105; let b105 = a105 * 2
+    let a106 = x + 106; let b106 = a106 * 2
+    let a107 = x + 107; let b107 = a107 * 2
+    let a108 = x + 108; let b108 = a108 * 2
+    let a109 = x + 109; let b109 = a109 * 2
+    let t = 0u32
+    t += a0 + b0; t += a1 + b1; t += a2 + b2; t += a3 + b3; t += a4 + b4; t += a5 + b5;
+    t += a6 + b6; t += a7 + b7; t += a8 + b8; t += a9 + b9; t += a10 + b10; t += a11 + b11;
+    t += a12 + b12; t += a13 + b13; t += a14 + b14; t += a15 + b15; t += a16 + b16; t += a17 + b17;
+    t += a18 + b18; t += a19 + b19; t += a20 + b20; t += a21 + b21; t += a22 + b22; t += a23 + b23;
+    t += a24 + b24; t += a25 + b25; t += a26 + b26; t += a27 + b27; t += a28 + b28; t += a29 + b29;
+    t += a30 + b30; t += a31 + b31; t += a32 + b32; t += a33 + b33; t += a34 + b34; t += a35 + b35;
+    t += a36 + b36; t += a37 + b37; t += a38 + b38; t += a39 + b39; t += a40 + b40; t += a41 + b41;
+    t += a42 + b42; t += a43 + b43; t += a44 + b44; t += a45 + b45; t += a46 + b46; t += a47 + b47;
+    t += a48 + b48; t += a49 + b49; t += a50 + b50; t += a51 + b51; t += a52 + b52; t += a53 + b53;
+    t += a54 + b54; t += a55 + b55; t += a56 + b56; t += a57 + b57; t += a58 + b58; t += a59 + b59;
+    t += a60 + b60; t += a61 + b61; t += a62 + b62; t += a63 + b63; t += a64 + b64; t += a65 + b65;
+    t += a66 + b66; t += a67 + b67; t += a68 + b68; t += a69 + b69; t += a70 + b70; t += a71 + b71;
+    t += a72 + b72; t += a73 + b73; t += a74 + b74; t += a75 + b75; t += a76 + b76; t += a77 + b77;
+    t += a78 + b78; t += a79 + b79; t += a80 + b80; t += a81 + b81; t += a82 + b82; t += a83 + b83;
+    t += a84 + b84; t += a85 + b85; t += a86 + b86; t += a87 + b87; t += a88 + b88; t += a89 + b89;
+    t += a90 + b90; t += a91 + b91; t += a92 + b92; t += a93 + b93; t += a94 + b94; t += a95 + b95;
+    t += a96 + b96; t += a97 + b97; t += a98 + b98; t += a99 + b99; t += a100 + b100; t += a101 + b101;
+    t += a102 + b102; t += a103 + b103; t += a104 + b104; t += a105 + b105; t += a106 + b106; t += a107 + b107;
+    t += a108 + b108; t += a109 + b109
+    t
+}

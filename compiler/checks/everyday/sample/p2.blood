@@ -1,0 +1,276 @@
+namespace sample.p2
+
+@derive(Copy, Eq, Hash, Show, Ord)
+struct Spot { x: u32, y: u32 }
+
+@derive(Copy, Eq, Show, Ord, Hash)
+enum Rank { Rookie, Expert, Ace }
+
+@derive(Eq, Hash, Show, Ord)
+struct Tag { name: str, level: u32 }
+
+struct Mob { name: str, at: Spot, hp: u32 }
+
+const ZERO: Spot = Spot { x: 0, y: 0 }
+
+fn ranks(all: Vec<Rank>) -> str { std.text.join(["$r" for r in all], " ") }
+pub fn sort_enums() -> str { let all: Vec<Rank> = [.Ace, .Rookie, .Expert, .Rookie]; all.sort(); ranks(all) }
+pub fn max_enum() -> str { "${std.num.max(Rank.Rookie, Rank.Ace)} ${std.num.min(Rank.Expert, Rank.Ace)}" }
+pub fn sort_structs() -> str { let all: Vec<Spot> = [Spot { x: 2, y: 1 }, Spot { x: 1, y: 9 }, Spot { x: 1, y: 3 }]; all.sort(); "${all[0].y} ${all[1].y} ${all[2].y}" }
+pub fn sort_words() -> str { let all: Vec<str> = ["b", "B", "a", "é", "Z", "10", "9"]; all.sort(); std.text.join(all, " ") }
+pub fn sort_key_words() -> str { let all: Vec<Spot> = [Spot { x: 3, y: 1 }, Spot { x: 1, y: 2 }, Spot { x: 3, y: 3 }, Spot { x: 1, y: 4 }]; all.sort_by_key { s => s.x }; "${all[0].y} ${all[1].y} ${all[2].y} ${all[3].y}" }
+
+pub fn find_structs() -> str {
+    let all: Vec<Spot> = [Spot { x: 1, y: 1 }, Spot { x: 1, y: 1 }, Spot { x: 2, y: 2 }]
+    let i = all.index_of(Spot { x: 2, y: 2 }) ?? 99
+    let c = all.contains(Spot { x: 1, y: 1 })
+    all.dedup()
+    "$i $c ${all.len()}"
+}
+
+pub fn values_are_copies() -> str {
+    let m: Map<str, Spot> = Map.new()
+    m.insert("a", Spot { x: 1, y: 1 })
+    let vs = m.values()
+    vs[0].x = 9
+    let es = m.entries()
+    es[0].1.x = 8
+    "${(m.lookup("a") ?? ZERO).x} ${vs[0].x} ${es[0].1.x}"
+}
+
+pub fn slice_is_copy() -> str {
+    let all: Vec<Spot> = [Spot { x: 1, y: 1 }, Spot { x: 2, y: 2 }]
+    let part = all.slice(0, 1)
+    part[0].x = 9
+    let more: Vec<Spot> = []
+    more.append_cloned(all)
+    more[1].x = 7
+    "${all[0].x} ${part[0].x} ${all[1].x} ${more[1].x}"
+}
+
+pub fn filter_is_copy() -> str {
+    let all: Vec<Spot> = [Spot { x: 1, y: 1 }, Spot { x: 2, y: 2 }]
+    let big = all.filter { s => s.x > 1 }
+    big[0].y = 50
+    let hit = all.find { s => s.x == 1 } ?? ZERO
+    hit.y = 60
+    "${all[1].y} ${big[0].y} ${all[0].y} ${hit.y}"
+}
+
+pub fn get_is_copy() -> str {
+    let all: Vec<Spot> = [Spot { x: 1, y: 1 }]
+    let a = all.get(0) ?? ZERO
+    a.x = 5
+    let b = all.get_cloned(0) ?? ZERO
+    b.x = 6
+    let m: Map<u32, Vec<u32>> = Map.new()
+    m.insert(1, [1, 2])
+    let c = m.get_cloned(1) ?? []
+    c.push(3)
+    let d = m.get_cloned(1) ?? []
+    "${all[0].x} ${a.x} ${b.x} ${c.len()} ${d.len()}"
+}
+
+pub fn insert_is_copy() -> str {
+    let m: Map<str, Spot> = Map.new()
+    let s = Spot { x: 1, y: 1 }
+    m.insert("a", s)
+    s.x = 9
+    m.insert("b", s)
+    s.x = 10
+    let all: Vec<Spot> = [s, s]
+    all[0].x = 20
+    "${(m.lookup("a") ?? ZERO).x} ${(m.lookup("b") ?? ZERO).x} ${all[1].x} ${s.x}"
+}
+
+pub fn update_in_map() -> str {
+    let m: Map<str, Spot> = Map.new()
+    m.insert("a", Spot { x: 1, y: 1 })
+    let _ = m.modify("a", { s => s.x += 4 })
+    m.for_each_mut { _, v => v.y += 1 }
+    let s = m.lookup("a") ?? ZERO
+    "${s.x} ${s.y}"
+}
+
+pub fn enum_keys() -> str {
+    let m: Map<Rank, u32> = Map.new()
+    m.insert(.Ace, 1)
+    m.insert(.Rookie, 2)
+    m.insert(.Ace, 3)
+    "${m.lookup(.Ace) ?? 0} ${m.lookup(.Rookie) ?? 0} ${m.lookup(.Expert) ?? 9} ${m.len()}"
+}
+
+pub fn text_struct_keys() -> str {
+    let m: Map<Tag, u32> = Map.new()
+    m.insert(Tag { name: "a", level: 11 }, 1)
+    m.insert(Tag { name: "a1", level: 1 }, 2)
+    let s: Set<(str, str)> = Set.new()
+    let _ = s.insert(("a", "bc"))
+    let _ = s.insert(("ab", "c"))
+    let _ = s.insert(("a,b", "c"))
+    let _ = s.insert(("a", "b,c"))
+    "${m.lookup(Tag { name: "a", level: 11 }) ?? 0} ${m.lookup(Tag { name: "a1", level: 1 }) ?? 0} ${m.len()} ${s.len()}"
+}
+
+pub fn number_keys() -> str {
+    let m: Map<i32, u32> = Map.new()
+    for i in -2i32..3 { m.insert(i * 1000000, (i + 5).to_u32()) }
+    let b: Map<bool, u32> = Map.new()
+    b.insert(false, 1)
+    b.insert(true, 2)
+    "${m.lookup(-2000000) ?? 0} ${m.lookup(0) ?? 0} ${m.len()} ${b.lookup(false) ?? 9} ${b.lookup(true) ?? 9}"
+}
+
+pub fn map_order() -> str {
+    let m: Map<str, u32> = Map.new()
+    for (i, k) in [(1u32, "d"), (2, "a"), (3, "c"), (4, "b")] { m.insert(k.clone(), i) }
+    let _ = m.remove("a")
+    m.insert("a", 9)
+    let _ = m.shift_remove("d")
+    let out = ""
+    m.for_each { k, v => out.push("$k$v ") }
+    out.push(std.text.join(m.keys(), ""))
+    out
+}
+
+pub fn replaces() -> str {
+    "${"a.b.c".replace(".", "%1")} ${"50% off".replace("%", "%%")} ${"a+b".replace("+", "-")} ${"xx".replace("x", "xx")} ${"[a]".contains("[")} ${"a.b".split(".").len()} ${"%d".find("d") ?? 9}"
+}
+
+pub fn splits() -> str { "${"".split(",").len()} ${"a::b::".split("::").len()} ${std.text.join("a,b,,".split(","), "|")} ${"a\r\nb\n".lines().len()} ${"\n\n".lines().len()}" }
+
+pub fn trims() -> str { "[${" \t\n x y \r\n".trim()}] [${"".trim()}] [${"   ".trim()}]" }
+
+pub fn strange_text() -> str {
+    let n = 3u32
+    "{n} {$n} `$n` \\n ${"\"q\""} 100% %d {{}} é☕ ${"a\tb".len()}"
+}
+
+fn numbers_from(s: str) -> str { "${std.num.parse_u32(s) ?? 7777}/${std.num.parse_i32(s) ?? 7777}/${std.num.parse_f64(s) ?? 7777.0}" }
+pub fn parses() -> str {
+    let out = ""
+    for s in ["5", "+5", "-5", " 5", "5 ", "1e3", "0x10", "", "-0", "1_000", "99999999999", ".5", "5.", "nan", "inf", "-1.25e-3", "0005"] { out.push(numbers_from(s)); out.push(" ") }
+    out
+}
+
+fn fixed_of(a: f64) -> str { "${std.text.fmt_f64_fixed(a, 2)} ${std.text.fmt_f64_fixed(-a, 0)} ${std.text.fmt_f64_fixed(a * 1000000.0, 1)}" }
+pub fn fixed() -> str { "${fixed_of(2.675)} ${fixed_of(0.5)} ${fixed_of(1.005)} ${fixed_of(0.0)}" }
+
+pub fn small_ints() -> str {
+    let a = 250u8
+    let b = a.wrapping_add(10)
+    let c = -100i8
+    let d = 40000u16
+    "$b ${a.saturating_add(10)} ${c / 3} ${c % 7} ${d.to_u8()} ${d.to_i16()} ${a.checked_add(10) ?? 1}"
+}
+
+fn small_floats_of(a: f32, b: f32) -> str { let c = a * b; let d = a / b; "$c $d ${c + d} ${a.to_f64()} ${(a + b).sqrt()}" }
+pub fn small_floats() -> str { small_floats_of(1.1, 2.3) }
+
+pub fn take_queue() -> str {
+    let queue: Vec<u32> = [1, 2]
+    let seen = 0u32
+    for turn in 0u32..3 {
+        let batch = std.mem.take(mut queue)
+        for b in batch { seen += b }
+        if turn == 0 { queue.push(10) }
+    }
+    "$seen ${queue.len()}"
+}
+
+pub fn option_take() -> str {
+    let o: Option<u32> = .Some(4)
+    let a = o.take()
+    let b = o.take()
+    let m = Mob { name: "x", at: ZERO, hp: 3 }
+    let old = std.mem.replace(mut m.name, "y")
+    let at = std.mem.replace(mut m.at, Spot { x: 5, y: 5 })
+    m.at.x += 1
+    "${a ?? 0} ${b ?? 0} $old ${m.name} ${at.x} ${m.at.x} ${ZERO.x}"
+}
+
+pub fn set_ops() -> str {
+    let a: Set<u32> = Set.new()
+    for i in 0u32..6 { let _ = a.insert(i * i) }
+    let _ = a.remove(4)
+    let keep = 0u32
+    a.for_each { x => keep += x }
+    a.retain { x => x % 2 == 1 }
+    let out = ""
+    for x in a.items() { out.push("$x ") }
+    "$keep $out${a.contains(4)} ${a.len()}"
+}
+
+pub fn map_of_lists() -> str {
+    let m: Map<str, Vec<u32>> = Map.new()
+    m.push_entry("a", 1)
+    m.push_entry("b", 2)
+    m.push_entry("a", 3)
+    let i = m.ensure("c", [7, 8])
+    let _ = i
+    let sum = 0u32
+    m.for_each { _, xs => for x in xs { sum += x } }
+    "$sum ${m.len()} ${(m.lookup("a") ?? []).len()}"
+}
+
+pub fn chars() -> str {
+    let up = 0u32
+    let s = "Hello World"
+    for i in 0..s.len() { let b = s.byte(i); if b >= 'A' && b <= 'Z' { up += 1 } }
+    let out = ""
+    let i = s.len()
+    while i > 0 { i -= 1; out.push(s[i..i + 1]) }
+    "$up $out"
+}
+
+pub fn reversed_loop() -> str { let out = ""; let xs: Vec<u32> = [1, 2, 3]; xs.reverse(); for x in xs { out.push("$x") }; let ys = xs.clone(); ys.reverse(); "$out ${ys[0]}" }
+
+pub fn insert_remove() -> str {
+    let xs: Vec<Spot> = [Spot { x: 1, y: 1 }, Spot { x: 2, y: 2 }]
+    let s = Spot { x: 9, y: 9 }
+    xs.insert(0, s) ?? ()
+    s.x = 100
+    let gone = xs.remove(1) ?? ZERO
+    gone.x = 50
+    let last = xs.pop() ?? ZERO
+    "${xs.len()} ${xs[0].x} ${gone.x} ${last.x}"
+}
+
+fn say(name: str, text: str) needs { std.sys.Stdio } { let _ = try std.sys.Stdio.write_out("$name: $text\n") }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        say("sort_enums", sort_enums())
+        say("max_enum", max_enum())
+        say("sort_structs", sort_structs())
+        say("sort_words", sort_words())
+        say("sort_key_words", sort_key_words())
+        say("find_structs", find_structs())
+        say("values_are_copies", values_are_copies())
+        say("slice_is_copy", slice_is_copy())
+        say("filter_is_copy", filter_is_copy())
+        say("get_is_copy", get_is_copy())
+        say("insert_is_copy", insert_is_copy())
+        say("update_in_map", update_in_map())
+        say("enum_keys", enum_keys())
+        say("text_struct_keys", text_struct_keys())
+        say("number_keys", number_keys())
+        say("map_order", map_order())
+        say("replaces", replaces())
+        say("splits", splits())
+        say("trims", trims())
+        say("strange_text", strange_text())
+        say("parses", parses())
+        say("fixed", fixed())
+        say("small_ints", small_ints())
+        say("small_floats", small_floats())
+        say("take_queue", take_queue())
+        say("option_take", option_take())
+        say("set_ops", set_ops())
+        say("map_of_lists", map_of_lists())
+        say("chars", chars())
+        say("reversed_loop", reversed_loop())
+        say("insert_remove", insert_remove())
+    }
+    0
+}

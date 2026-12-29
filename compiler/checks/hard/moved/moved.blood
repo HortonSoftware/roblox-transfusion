@@ -1,0 +1,27 @@
+/// Which ways of taking something out and changing it also change where it came from? None may.
+namespace moved
+
+pub struct Body { x: f64 = 0.0, speed: f64 = 5.0, hits: i32 = 0 }
+fn Body.step(mut b: Body, dt: f64) { b.x += b.speed * dt }
+pub struct Mech { id: u32 = 0, body: Body = Body {}, hp: i32 = 100 }
+pub struct World { mechs: Vec<Mech> = [], boss: Option<Mech> = .None, home: Body = Body {}, names: Vec<str> = [] }
+fn world() -> World { World { mechs: [Mech {}], boss: .Some(Mech {}), names: ["ann".clone()] } }
+
+fn scalar(m: Mech) -> i32 { let b = m.body; b.hits += 1; b.hits }
+pub fn d1_number_in_it() -> str { let w = world(); let a = scalar(w.mechs[0]); "$a ${w.mechs[0].body.hits}" }
+fn whole(m: Mech) -> i32 { let c = m; c.hp -= 5; c.hp }
+pub fn d3_whole_thing() -> str { let w = world(); let a = whole(w.mechs[0]); "$a ${w.mechs[0].hp}" }
+fn deep(m: Mech) -> f64 { let c = m; c.body.x += 3.0; c.body.x }
+pub fn d4_whole_thing_deep() -> str { let w = world(); let a = deep(w.mechs[0]); "$a ${w.mechs[0].body.x}" }
+fn row(w: World) -> f64 { let m = w.mechs[0]; m.body.x += 3.0; m.body.x }
+pub fn d5_row_deep() -> str { let w = world(); let a = row(w); "$a ${w.mechs[0].body.x}" }
+fn boss(w: World) -> i32 { if w.boss is .Some(b) { let c = b; c.hp -= 1; c.hp } else { 0 } }
+pub fn d6_option() -> str { let w = world(); let a = boss(w); let b = if w.boss is .Some(b) { b.hp } else { 0 }; "$a $b" }
+fn field(w: World) -> f64 { let h = w.home; h.x = 4.0; h.x }
+pub fn d7_field() -> str { let w = world(); let a = field(w); "$a ${w.home.x}" }
+fn chosen(w: World, first: bool) -> f64 { let b = if first { w.home } else { w.mechs[0].body }; b.x += 1.0; b.x }
+pub fn d8_chosen() -> str { let w = world(); let a = chosen(w, true); let b = chosen(w, false); "$a $b ${w.home.x} ${w.mechs[0].body.x}" }
+fn cloned(m: Mech) -> f64 { let b = m.body.clone(); b.step(1.0); b.x }
+pub fn d9_cloned() -> str { let w = world(); let a = cloned(w.mechs[0]); "$a ${w.mechs[0].body.x}" }
+
+test "all" { assert "${d1_number_in_it()}; ${d3_whole_thing()}; ${d4_whole_thing_deep()}; ${d5_row_deep()}; ${d6_option()}; ${d7_field()}; ${d8_chosen()}; ${d9_cloned()}" == "1 0; 95 100; 3.0 0.0; 3.0 0.0; 99 100; 4.0 0.0; 1.0 1.0 0.0 0.0; 5.0 0.0" }

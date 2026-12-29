@@ -1,0 +1,14 @@
+/// Four more forms that were reported wrong in printed Luau.
+namespace odd
+
+fn empty(t: str) -> bool { t.is_empty() }
+pub fn o1_empty() -> str { "${empty("")} ${empty("a")}" }
+pub fn o2_inf() -> str { match try std.num.parse_f64("inf") { .Ok(x) => "number ${x > 1.0}", .Err(_) => "refused" } }
+/// 399 angles, every bit of the answers folded into one number.
+fn fold(h: f64, x: f64) -> f64 { let a = x.abs() * 1048576.0; let hi = a.floor(); let lo = ((a - hi) * 4294967296.0).floor(); ((h * 31.0 + hi) % 1000003.0 * 31.0 + lo) % 1000003.0 }
+pub fn o3_atan2() -> str { let h = 7.0; for i in 1..400 { h = fold(h, std.f64.atan2(i.to_f64() * 0.37 - 70.0, 3.7)) }; "$h" }
+pub fn o5_sqrt() -> str { let h = 7.0; for i in 1..400 { h = fold(h, (i.to_f64() * 0.37).sqrt() % 3.0) }; "$h" }
+fn clean(x: f64) -> f64 { x.max(0.0) }
+pub fn o4_nan() -> str { let zero = 0.0; let nan = zero / zero; "${clean(nan) == 0.0}" }
+
+test "say" { assert "${o1_empty()}; ${o2_inf()}; ${o3_atan2()}; ${o4_nan()}; ${o5_sqrt()}" == "true false; number true; 735821.0; true; 183842.0" }

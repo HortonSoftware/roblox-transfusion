@@ -1,0 +1,53 @@
+/// Sixteen forms that three designers found wrong in printed Luau, each as small as it gets. What is right, Blood's VM says.
+namespace forms
+
+pub struct Bad { why: str }
+fn twice(n: i32) -> i32 fails { Bad } { if n > 5 { fail Bad { why: "big".clone() } }; n * 2 }
+
+// --- from trust
+pub struct Bag { items: Vec<i32>, n: i32 = 0 }
+pub fn t1_take() -> str { let b = Bag { items: [1, 2, 3] }; let got = std.mem.take(mut b.items); "${got.len()} ${b.items.len()}" }
+fn drain(mut xs: Vec<i32>) -> u64 { let old = std.mem.replace(mut xs, []); old.len() }
+pub fn t2_replace() -> str { let a: Vec<i32> = [1, 2, 3]; let n = drain(mut a); "$n ${a.len()}" }
+pub fn t3_and() -> str { let a: Option<i32> = .Some(4); if a is .Some(x) && (try twice(x)) is .Ok(y) { return "got $y" }; "none" }
+pub enum Shape { Dot, Many(Vec<i32>) }
+pub struct Holder { shape: Shape = .Many([]), k: i32 = 1 }
+pub fn t4_default() -> str { let h = Holder { k: 2 }; match h.shape { .Dot => "dot", .Many(xs) => "many ${xs.len()}" } }
+pub fn t6_try_else() -> str { let .Ok(x) = try { let a = twice(9)?; a + 1 } else { return "else" }; "x $x" }
+
+// --- from page
+@derive(Copy) pub struct V { x: f64 = 0.0, y: f64 = 0.0 }
+@derive(Copy) pub struct Body { at: V = V {}, going: V = V {} }
+pub struct Mech { body: Body = Body {}, hp: i32 = 100 }
+pub struct World { mechs: Vec<Mech> = [] }
+fn nested(w: World) -> f64 { let b = w.mechs[0].body; b.at = V { x: 9.0 }; b.at.x }
+pub fn p1_row() -> str { let w = World { mechs: [Mech {}] }; let d = nested(w); "$d ${w.mechs[0].body.at.x}" }
+fn part(mut w: World) { for m in w.mechs { let b = m.body; b.at = V {} } }
+pub fn p2_loop() -> str { let w = World { mechs: [Mech { body: Body { at: V { x: 7.0 } } }] }; part(mut w); "${w.mechs[0].body.at.x}" }
+
+// --- from loop
+pub type Who = u32 where self <= 4200000000
+pub const NOBODY: Who = Who(0)
+impl std.Eq for Who { fn eq(a: Self, b: Self) -> bool { let x: u32 = a; let y: u32 = b; x == y } }
+fn who_of(kind: u32, n: u32) -> Who { Who(kind * 100 + n) }
+fn number(w: u32) -> u32 { w }
+pub fn l1_const() -> str { "${number(NOBODY)}" }
+pub fn l2_make() -> str { "${number(who_of(3, 7))}" }
+fn checked(n: u32) -> Who fails { Bad } { if n > 100 { fail Bad { why: "far".clone() } }; who_of(1, n) }
+pub fn l3_fails() -> str { let a = match try checked(500) { .Ok(w) => "ok ${number(w)}", .Err(e) => "err ${e.why}" }; let b = match try checked(5) { .Ok(w) => "ok ${number(w)}", .Err(e) => "err ${e.why}" }; "$a, $b" }
+@derive(Eq) pub struct Told { kind: u32, who: Who, hp: i32 }
+pub fn l4_eq() -> str { let a = Told { kind: 1, who: who_of(1, 1), hp: 5 }; let b = Told { kind: 1, who: who_of(1, 2), hp: 5 }; let c = Told { kind: 1, who: who_of(1, 1), hp: 5 }; "${a == b} ${a == c}" }
+pub struct Shelf { rows: Vec<Mech>, blank: Mech }
+fn Shelf.of(s: Shelf, i: u64) -> view Mech from { s } { if i < s.rows.len() { return s.rows[i] }; return s.blank }
+pub fn l5_view() -> str { let s = Shelf { rows: [Mech { hp: 1 }], blank: Mech { hp: 50 } }; "${s.of(0).hp} ${s.of(7).hp}" }
+pub fn l6_byte() -> str { let t = "A b"; "${std.text.byte(t, 0)} ${std.text.byte(t, 1) == 32}" }
+@derive(Eq) pub enum Value { Nothing, Number(f64), List(Vec<Value>) }
+pub fn l7_nested_eq() -> str { let a = Value.List([.Number(1.0), .List([.Nothing])]); let b = Value.List([.Number(1.0), .List([.Nothing])]); let c = Value.List([.Number(1.0), .List([.Number(2.0)])]); "${a == b} ${a == c}" }
+pub fn l8_split() -> str { let parts = "mech#2".split("#"); let two = "play 7 a b".splitn(" ", 2); "${parts.len()} ${parts[1]} ${two.len()} ${two[1]}" }
+
+test "say" {
+    let said = [("t1_take", t1_take()), ("t2_replace", t2_replace()), ("t3_and", t3_and()), ("t4_default", t4_default()), ("t6_try_else", t6_try_else()), ("p1_row", p1_row()), ("p2_loop", p2_loop()), ("l1_const", l1_const()), ("l2_make", l2_make()), ("l3_fails", l3_fails()), ("l4_eq", l4_eq()), ("l5_view", l5_view()), ("l6_byte", l6_byte()), ("l7_nested_eq", l7_nested_eq()), ("l8_split", l8_split())]
+    let line = ""
+    for (name, text) in said { line.push("$name: $text; ") }
+    assert line == "t1_take: 3 0; t2_replace: 3 0; t3_and: got 8; t4_default: many 0; t6_try_else: else; p1_row: 9.0 0.0; p2_loop: 7.0; l1_const: 0; l2_make: 307; l3_fails: err far, ok 105; l4_eq: false true; l5_view: 1 50; l6_byte: 65 true; l7_nested_eq: true false; l8_split: 2 2 2 7 a b; "
+}
