@@ -58,8 +58,8 @@ local KINDS: { [string]: { [string]: any } } = {
 		Size = from_to(0, 3, 1, 20), Transparency = from_to(0, 0, 1, 1),
 	},
 	Breath = {
-		Texture = SMOKE, Color = ColorSequence.new(COLD), LightEmission = 0.4, LightInfluence = 0.5, Lifetime = range(0.5, 1), Speed = range(18, 34), Drag = 2,
-		EmissionDirection = Enum.NormalId.Front, SpreadAngle = Vector2.new(16, 24), Size = from_to(0, 1, 1, 7), Transparency = from_to(0, 0.5, 1, 1),
+		Texture = SMOKE, Color = ColorSequence.new(COLD), LightEmission = 0.4, LightInfluence = 0.5, Lifetime = range(0.5, 1), Speed = range(18, 34),
+		Drag = 2, EmissionDirection = Enum.NormalId.Front, SpreadAngle = Vector2.new(16, 24), Size = from_to(0, 1, 1, 7), Transparency = from_to(0, 0.5, 1, 1),
 		Rotation = range(0, 360), Rate = 60,
 	},
 }
@@ -213,10 +213,26 @@ local function ring(middle: Vector3)
 		Debris:AddItem(beam, FAR / RUNS)
 	end
 end
+-- The floor cracks around the fists, and after a while it is whole again.
+local function cracks(middle: Vector3)
+	local many = 9
+	for i = 1, many do
+		local long = math.random(5, 13)
+		local out = CFrame.new(middle) * CFrame.Angles(0, (i + math.random() * 0.7) * 2 * math.pi / many, 0)
+		local it = Instance.new("WedgePart")
+		it.Anchored, it.CanCollide, it.CanQuery, it.CanTouch, it.CastShadow = true, false, false, false, false
+		-- It lies on its side, so that it runs out to a point.
+		it.Size, it.CFrame = V(0.04, 0.9, long), out * CFrame.new(0, 0, -1.5 - long / 2) * CFrame.Angles(0, 0, math.rad(90))
+		it.Material, it.Color, it.Parent = Enum.Material.Slate, Color3.new(), workspace.CurrentCamera
+		task.delay(2.5, ease, it, 1, { Transparency = 1 })
+		Debris:AddItem(it, 3.5)
+	end
+end
 function Effects.stomped(kaiju: Model)
 	local middle = (kaiju.PrimaryPart :: BasePart).Position - V(0, 2.8, 0)
 	wait_for(kaiju, "Stomped", STRIKES)
 	ring(middle)
+	cracks(middle - V(0, 0.12, 0))
 	local at = spot(CFrame.new(middle + V(0, 0.8, 0)))
 	burst(at, { Around = 90, Splinters = 50, Dust = 16 })
 	flash(at, COLD, 16, 60, 0.6)
