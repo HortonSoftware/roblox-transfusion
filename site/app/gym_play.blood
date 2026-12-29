@@ -292,10 +292,10 @@ pub fn GymState.read(mut s: GymState) -> bool {
             }
         }
     }
-    // The prompt on the mech one sits in says that it is taken; everything else near by is of use.
+    // Whoever walks can use what is near by. Whoever sits in the mech fights, and can get out.
     let next_to: f64 = 1000.0
     for o in s.a.prompts(0) {
-        if o.why != "" || s.over > 0.0 || o.far >= next_to { continue }
+        if s.rides || o.why != "" || s.over > 0.0 || o.far >= next_to { continue }
         next_to = o.far; w.near = o.words.clone(); w.thing = o.id
     }
     if s.asked != "" { w.answer = s.a.why_not(0, s.asked) }
