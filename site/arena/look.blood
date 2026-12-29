@@ -24,6 +24,10 @@ namespace arena
     with: u64 = 0
     /// A mech: seconds since it boosted, swung, flared and was hurt. A stand: how far it reaches. A nest: how wide it is.
     a: f64 = 99.0, b: f64 = 99.0, c: f64 = 99.0, d: f64 = 99.0
+    /// A mech: which of its blows the last one was, counted from 0. Every third is the heavy one.
+    swing: u32 = 0
+    /// A kaiju: seconds since it began its last stomp, and from where the ring of it runs.
+    stomped: f64 = 99.0, crater: Vector3 = Vector3 {}
 }
 
 /// What a player sees.
@@ -74,9 +78,11 @@ priv fn shapes(server: World, device: World, now: f64, mut out: Vec<Shape>) {
     each_of(server.mechs, device.mechs, .Mech, mut out) { m, mut s =>
         s.full = m.health / 100.0; s.with = m.seat.who.user_id(); s.state = if m.lamp.enabled { 1 } else { 0 }
         s.a = since(m.boosted, now); s.b = since(m.swung, now); s.c = since(m.flared, now); s.d = since(m.hurt, now)
+        s.swing = m.swing
     }
     each_of(server.kaiju, device.kaiju, .Kaiju, mut out) { k, mut s =>
         s.full = k.health / k.full; s.state = k.mood.now.index(); s.age = aged(k.mood.since, now); s.a = k.spare / k.full
+        s.stomped = since(k.stomp.stomped, now); s.crater = k.stomp.crater
     }
     each_of(server.plates, device.plates, .Plate, mut out) { l, mut s => s.full = l.health / 60.0; s.a = since(l.broken, now) }
     let from = out.len()

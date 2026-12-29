@@ -50,7 +50,8 @@ pub fn luau_new(_init: str) -> LuauState {
     // The choice of the kaiju's mood, without the step in that the function gives it.
     let hunt: Vec<str> = []
     let all = luau_of("hunt")
-    for i in 14..std.num.min(34, all.len()) { hunt.push(if all[i].starts_with("    ") { all[i][4..all[i].len()].clone() } else { all[i].clone() }) }
+    let from = all.find_index({ l => l.contains("k.mood.now ==") }) ?? 0
+    for i in from..std.num.min(from + 20, all.len()) { hunt.push(if all[i].starts_with("    ") { all[i][4..all[i].len()].clone() } else { all[i].clone() }) }
     let mood = luau_lines(LUAU_HUNT)
     let _ = mood.pop() ?? ""
     LuauState {

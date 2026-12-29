@@ -7,7 +7,7 @@ pub fn why_rail(mut v: web.View<web.NoMsg>) {
         "a failed test tells how the wrong value came about, back to the press that began it."
         "this is the longer run, 19 seconds here. the quick one, 3 to 13 seconds, names the line and the two values and no more."
     ])
-    source(mut v, "games/gym/kaiju.blood", 10)
+    source(mut v, "games/gym/kaiju.blood", 18)
 }
 
 @derive(Copy, Eq, Show)
@@ -71,12 +71,12 @@ const WHY_DIFF: str = """
 priv struct WhyDid { file: str, line: u32, board: bool, part: str, stamp: str }
 priv fn why_did(link: u32) -> WhyDid {
     match link {
-        0 => WhyDid { file: "kaiju.blood", line: 25, board: false, part: "m.health - 25.0", stamp: "25.0" }
-        1 => WhyDid { file: "kaiju.blood", line: 24, board: false, part: "mechs.near(k.body.at, 8.0)", stamp: "8.0" }
-        2 => WhyDid { file: "kaiju.blood", line: 21, board: false, part: "k.mood.go(.Charging", stamp: ".Charging" }
-        3 => WhyDid { file: "kaiju.blood", line: 19, board: false, part: "k.mood.go(.Roaring", stamp: ".Roaring" }
+        0 => WhyDid { file: "kaiju.blood", line: 34, board: false, part: "m.health - 25.0", stamp: "25.0" }
+        1 => WhyDid { file: "kaiju.blood", line: 33, board: false, part: "mechs.near(k.body.at, 8.0)", stamp: "8.0" }
+        2 => WhyDid { file: "kaiju.blood", line: 30, board: false, part: "k.mood.go(.Charging", stamp: ".Charging" }
+        3 => WhyDid { file: "kaiju.blood", line: 28, board: false, part: "k.mood.go(.Roaring", stamp: ".Roaring" }
         4 => WhyDid { file: "mech.blood", line: 34, board: true, part: "mech.seat.who = by.who", stamp: "by.who" }
-        _ => WhyDid { file: "kaiju.blood", line: 21, board: false, part: "k.body.run(to, 70.0)", stamp: "70.0" }
+        _ => WhyDid { file: "kaiju.blood", line: 30, board: false, part: "k.body.run(to, 70.0)", stamp: "70.0" }
     }
 }
 
@@ -192,7 +192,7 @@ pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
                         v.class("by")
                         v.aria("live", "polite")
                         v.text(if s.link == 1 { "the engine moved it." } else { "games/gym/${did.file}:${did.line}" })
-                        v.span { v => v.class("near"); v.text(if s.link == 1 { " games/gym/kaiju.blood:24 asks how near it is." } else { "" }) }
+                        v.span { v => v.class("near"); v.text(if s.link == 1 { " games/gym/kaiju.blood:33 asks how near it is." } else { "" }) }
                     }
                 }
                 one_of(mut v, if did.board { 1 } else { 0 }, 2) { v, k =>

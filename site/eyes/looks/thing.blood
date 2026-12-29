@@ -5,10 +5,12 @@ namespace look.thing
 priv struct Tab { name: str, fields: Vec<str> }
 priv fn tabs() -> Vec<Tab> {
     let mech: Vec<str> = [
-        "Mech", "Mech.Seat", "Mech.HeadLamp.Lamp", "Mech.Engine.Motor", "Model  \"Scout\"", "Health", "Boosted", "Flared", "Lit", "Swung", "Hurt"
+        "Mech", "Mech.Seat", "Mech.HeadLamp.Lamp", "Mech.Engine.Motor", "Model  \"Scout\"", "Health", "Boosted", "Flared", "Lit", "Thrown", "Swung"
+        "Swing  2", "Hurt", "Ringed"
     ]
     [
-        Tab { name: "mech", fields: move mech }, Tab { name: "kaiju", fields: ["Kaiju", "Full  300", "Health", "Spare", "Mood"] }
+        Tab { name: "mech", fields: move mech }
+        Tab { name: "kaiju", fields: ["Kaiju", "Full  300", "Health", "Spare", "Mood", "Dazed  3", "Stomped", "Thrown"] }
         Tab { name: "door", fields: ["Door", "Door.Root.Hinge", "Leaf", "Stay"] }, Tab { name: "crawler", fields: ["Crawler", "Squashed", "Lit"] }
     ]
 }
