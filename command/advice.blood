@@ -1,0 +1,85 @@
+/// What to write instead of something that the compiler refuses, by the reason it gives. compiler/CANNOT.md says more.
+namespace advice
+
+/// Reasons, in which `*` stands for any words, and what to write then.
+priv struct Advice { reasons: Vec<str>, write: str }
+
+/// The first line that fits counts.
+priv fn all() -> Vec<Advice> {
+    [
+        Advice { reasons: ["the compiler does not trust its own reading*"], write: "this is a mistake in the compiler, not in your code. Keep this file and the message for whoever works on the compiler; the same thing written another way may well print" }
+        Advice { reasons: ["waiting while a lock is held*"], write: "wait outside of the block given to `with_mutex`" }
+        Advice { reasons: ["a lock around a function that is not written in place*"], write: "write the block in place: `with_mutex(at, { m => .. })`" }
+        Advice { reasons: ["*with a closure that can fail"], write: "write the loop yourself: a block given to this library function cannot fail" }
+        Advice { reasons: ["* of a type that writes its own *"], write: "write the loop out, and compare or show the values there" }
+        Advice { reasons: ["a map or set whose key says itself what is equal*"], write: "derive `Eq` and `Hash` for the key, and make the key what counts, such as `word.lower()`" }
+        Advice { reasons: ["a list of `()`*"], write: "count them: a number says as much as a list of `()`" }
+        Advice {
+            reasons: ["the answer of * also stands in a list", "*, with an `Option` of a type that also stands in a list"]
+            write: "write in Blood what you need of this library function"
+        }
+        Advice {
+            reasons: ["*also stands in a list*"]
+            write: "such an `Option` is a table here, and nobody outside knows that: hand over a struct or an enum of your own that holds it"
+        }
+        Advice { reasons: ["the outcome of a call"], write: "say what the outcome is to be: `let n: Option<u32> = try f()`" }
+        Advice { reasons: ["*can hold a float that is no number*"], write: "compare the number that counts, or write the `if`" }
+        Advice { reasons: ["*values that can be nil", "*value that can be nil"], write: "put the value in a struct" }
+        Advice { reasons: ["a part of a list lent to be changed*"], write: "lend the whole list and the two places" }
+        Advice {
+            reasons: ["a part of an engine value*"]
+            write: "take it out, change it and put it back: `let y = v.y; lower(mut y); v.y = y`. In a loop, name the whole item: `for v in mut all { v.y = 0.0 }`"
+        }
+        Advice { reasons: ["an enum taken apart to be changed*"], write: "give the item a new value: `for x in mut all { x = .. }`" }
+        Advice {
+            reasons: ["a whole number past 2^53*", "*past 2^53"]
+            write: "Luau's numbers are exact up to 9007199254740992: use u32, two u32 or f64, and an `Option` where a highest number means nothing. The bits of an f32 do print"
+        }
+        Advice { reasons: ["bit operations on i*"], write: "use u32 for sets of bits" }
+        Advice {
+            reasons: ["the standard function *"]
+            write: "this function of the library has no Luau yet: write in Blood what you need of it, or ask for it through a service of your own and name the Luau with `--host SERVICE.op=symbol`"
+        }
+        Advice {
+            reasons: ["nobody answers *", "the service *", "the layer *"]
+            write: "say who answers it: `provide { .. } { .. }` around the call, a `default` layer, or the Luau with `--host SERVICE.op=symbol`"
+        }
+        Advice { reasons: ["a guard that needs statements*"], write: "work it out before the `match`" }
+        Advice { reasons: ["a failure with a field called `tag`*"], write: "name the field something else" }
+        Advice { reasons: ["*a layer that can fail to be made*"], write: "make the value first and hand it to the layer" }
+        Advice { reasons: ["*a layer with `errdefer`*"], write: "use `defer`" }
+        Advice { reasons: ["* is given again*", "*keeps something and is given in a task*"], write: "give the layer once, outside, before the tasks start" }
+        Advice { reasons: ["*tasks of the program's own*"], write: "use the library's own `Tasks`" }
+        Advice { reasons: ["a `fork` outside of a scope*"], write: "put it in a `scope`" }
+        Advice {
+            reasons: ["an operation of the compiler that has no Luau yet*", "*: no function"]
+            write: "this part of the library works on raw memory: write in Blood what you need of it"
+        }
+    ]
+}
+/// The library's containers of which nothing prints, by how their names begin.
+const CONTAINERS: [str; 8] = ["BinaryHeap", "OrderedMap", "BTree", "BitSet", "BitMatrix", "IdSet", "Worklist", "Flags"]
+
+/// `library` is the name of the library's function that cannot be printed, and empty when it is the program's own code.
+pub fn instead(why: str, library: str) -> str {
+    for c in CONTAINERS {
+        if library.starts_with("std.$c") {
+            return "of the library's containers `Vec`, `VecDeque`, `Map` and `Set` print: use those (maps and sets keep the order things went in), `sort_by`, and a u32 for flags"
+        }
+    }
+    let found = ""
+    for a in all() { if found == "" && for r in a.reasons { if fits(why, r) { break true } } else { false } { found = a.write.clone() } }
+    if library != "" && (found == "" || why.contains("past 2^53")) { return "this function of the library has no Luau yet: write in Blood what you need of it" }
+    if found == "" { "look it up in compiler/CANNOT.md" } else { found }
+}
+
+/// Whether a text is what `pattern` says, in which every `*` stands for any words or none.
+priv fn fits(text: str, pattern: str) -> bool {
+    let parts = pattern.split("*")
+    let last = parts.len() - 1
+    if last == 0 { return text == pattern }
+    if !text.starts_with(parts[0]) { return false }
+    let at = parts[0].len()
+    for p in parts[1..last] { at = (text.find_from(p, at) ?? return false) + p.len() }
+    text.len() >= at + parts[last].len() && text.ends_with(parts[last])
+}

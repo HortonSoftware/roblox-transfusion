@@ -1,0 +1,205 @@
+/// The compiler from Blood to Luau, as programs. `blood run compiler.main -- [OUT]` builds it into the folder OUT (compiler/bin): front.exe, which reads
+/// checked Blood, print.exe, which writes Luau, and beside them the runtime (rt.luau) and the names of the library functions that the runtime answers
+/// (kept.txt). The first build fetches the tools and compiles the parts of Blood's own compiler that front.exe uses; later ones only what changed.
+/// A finished build is kept for the other checkouts on this computer, and whoever needs the compiler builds it by himself when there is none.
+namespace compiler
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let root = parts.where_we_are()?.root
+            let words = std.os.args()
+            build(root, if words.is_empty() { tools.bin(root) } else { sys.full(words[0])? }, { line => sys.say(line) })?
+            0
+        } catch {
+            sys.Stop { why } => {
+                std.sys.Stdio.eprintln(why)
+                1
+            }
+        }
+    }
+}
+
+/// One of the two programs: the function it begins with, its name, and how Blood builds it.
+@derive(std.Json) priv struct Program { what: str, name: str, flags: Vec<str> }
+priv fn programs() -> Vec<Program> {
+    [
+        Program { what: "luau.main", name: "print", flags: ["--dev"] }
+        Program { what: "front.main", name: "front", flags: ["--dev", "--opt", "2"] }
+    ]
+}
+/// Blood's own sources at the tag v0.0.25, and the packages in them that front.exe is made of.
+const BLOOD_SOURCES: str = "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+priv fn blood_parts() -> Vec<str> { ["std", "compiler", "pkg/core", "pkg/binfmt", "pkg/diff", "pkg/verify"] }
+
+/// Everything a build is made of, as one number: our sources, the version of Blood, and how it is built. Line ends do not count.
+pub fn sources_say(root: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    let h = std.crypto.Sha256.new()
+    h.update("[\"${tools.BLOOD_SHA}\",\"$BLOOD_SOURCES\",${std.json.encode(blood_parts())},${std.json.encode(programs())}]")
+    for d in ["front", "luau", "tree", "runtime", "shim"] {
+        for f in sys.names("$root/compiler/$d") {
+            h.update("$d/$f\n")
+            h.update(sys.read("$root/compiler/$d/$f")?)
+        }
+    }
+    std.enc.hex_32(h.finish())[0..16].clone()
+}
+
+/// The files of a finished build. built.txt, the number of its sources, comes last: where it stands, the others are whole.
+priv const FILES: [str; 5] = ["print.exe", "front.exe", "kept.txt", "rt.luau", "built.txt"]
+priv fn is_built(dir: str, say: str) -> bool needs { std.sys.Fs } {
+    for f in FILES { if !sys.is_there("$dir/$f") { return false } }
+    (sys.read("$dir/built.txt") ?? "").trim() == say
+}
+/// The finished builds of this computer, each in a folder with the number of its sources as the name.
+priv fn builds() -> str needs { std.sys.Env } { "${tools.shared()}/compiler" }
+
+/// Sees to it that compiler/bin is the build of the sources beside it: as it is, else one of this computer's finished builds, else built now.
+pub fn need(root: str) needs { sys.Here } fails { sys.Stop } {
+    let bin = tools.bin(root)
+    let say = sources_say(root)?
+    if is_built(bin, say) { return }
+    let kept = "${builds()}/$say"
+    if is_built(kept, say) {
+        bring(kept, bin)?
+        // used today, so not the next one to go
+        let _ = try std.sys.Fs.set_times("$kept/built.txt", .Now, .Now)
+        return
+    }
+    std.sys.Stdio.eprintln(NOW)
+    let made = try build(root, bin, { line => std.sys.Stdio.eprintln(line) })
+    if made is .Err(stop) { std.sys.Stdio.eprintln(stop.why) }
+    if made.is_err() || !is_built(bin, say) { fail sys.Stop { why: "the compiler does not build" } }
+}
+const NOW: str = "The compiler from Blood to Luau is built now, out of its sources. The first time on a computer that takes about a quarter of an hour, later ones well under a minute."
+
+/// Builds the compiler into `out`, which changes only when everything is built. `tell` gets a line whenever a part of it is done.
+pub fn build(root: str, out: str, tell: str -> ()) needs { sys.Here } fails { sys.Stop } {
+    let from = std.sync.wait_clock_ns()
+    let cache = "$root/.cache"
+    sys.folder(cache)?
+    let (lock, waited) = turn("$cache/building", tell) catch { _ => fail sys.Stop { why: "cannot lock $cache/building" } }
+    defer std.sys.Fs.Lock.release(move lock)
+    if waited && is_built(out, sources_say(root)?) { return }
+    let free = free_gb(root)?
+    if free > 0.0 && free < 5.0 { fail sys.Stop { why: "only ${std.text.fmt_f64_fixed(free, 1)} GB are free, and a first build may need 5" } }
+
+    let making = "$cache/built"
+    sys.remove(making)?
+    sys.folder(making)?
+    defer { let _ = try sys.remove(making) }
+    let say = sources_say(root)?
+    tools.need_tools(root)?
+    let env = tools.env_for(cache)?
+    for v in tools.need_linker(root, [])? { env.push(v.clone()) }
+    let ws = blood_sources(root)?
+    for p in programs() {
+        build_one(p, if p.name == "front" { ws.clone() } else { "$root/compiler" }, making, env)?
+        tell("${p.name}.exe (${took(from)})")
+    }
+    let kept = sys.run(sys.Call { words: ["$making/print.exe", "--kept"], at: making.clone(), env: [] })?
+    if !kept.ok || !kept.out.contains("std.") { fail sys.Stop { why: "print.exe --kept says: ${tools.beginning(kept.out, 500)}" } }
+    let _ = sys.write("$making/kept.txt", "${kept.out.trim_end()}\n")?
+    tools.copy("$root/compiler/runtime/rt.luau", "$making/rt.luau")?
+    if sources_say(root)? != say { fail sys.Stop { why: "the sources changed while they were built; build again" } }
+    let _ = sys.write("$making/built.txt", say)?
+    keep(making, say)?
+    bring(making, out)?
+    tell("the compiler is in $out (${took(from)})")
+}
+priv fn build_one(p: Program, at: str, making: str, env: Vec<sys.Var>) needs { sys.Here } fails { sys.Stop } {
+    let words: Vec<str> = [tools.blood(), "build", p.what.clone()]
+    for f in p.flags { words.push(f.clone()) }
+    words.push("-o")
+    words.push(sys.win("$making/${p.name}.exe"))
+    let r = sys.run(sys.Call { words, at: at.clone(), env: env.clone() })?
+    if !r.ok { fail sys.Stop { why: "${p.what} does not build:\n${tools.beginning(r.out, 6000)}" } }
+}
+priv fn took(from: u64) -> str { "${std.text.fmt_f64_fixed((std.sync.wait_clock_ns() - from).to_f64() / 1000000000.0, 0)} s" }
+
+/// One build at a time in this checkout: whoever comes second waits, and mostly finds its work done. Answers also whether it had to wait.
+priv fn turn(path: str, tell: str -> ()) -> (std.sys.Fs.Lock, bool) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let free = std.sys.Fs.try_lock_path(path)?
+    match move free {
+        .Some(lock) => (lock, false)
+        .None => {
+            tell("another build is running; waiting for it")
+            (std.sys.Fs.lock_path(path)?, true)
+        }
+    }
+}
+
+/// The room on the disk of this checkout, from the last line that `dir` says: `63 Dir(s)  27107926016 bytes free`. 0 when it says no number.
+priv fn free_gb(root: str) -> f64 needs { sys.Here } fails { sys.Stop } {
+    let r = sys.run(sys.Call { words: ["C:/Windows/System32/cmd.exe", "/d", "/c", "dir", "/-c", "/ad", sys.win(root)], at: root.clone(), env: [] })?
+    let lines = r.out.trim().split("\n")
+    let most = 0u64
+    for word in lines[lines.len() - 1].split(" ") { most = std.num.max(most, std.num.parse_u64(word) ?? 0) }
+    most.to_f64() / 1073741824.0
+}
+
+/// The workspace that front.exe is built in: Blood's own compiler and library, unchanged, with our `tree` and `front` beside them.
+priv fn blood_sources(root: str) -> str needs { sys.Here } fails { sys.Stop } {
+    let ws = "$root/.cache/ws"
+    // a file named after the version stands in it when all of it is there
+    if !sys.is_there("$ws/$BLOOD_SOURCES") {
+        let making = "$ws.new"
+        let top = "blood-$BLOOD_SOURCES"
+        for old in [making.clone(), ws.clone()] { sys.remove(old)? }
+        tools.unpack("https://codeload.github.com/anomalyco/blood/tar.gz/$BLOOD_SOURCES", "", making, ["$top/$p" for p in blood_parts()])?
+        if !tools.moved("$making/$top", ws) { fail sys.Stop { why: "cannot put Blood's sources into $ws" } }
+        sys.remove(making)?
+        let members = blood_parts()
+        members.push("tree")
+        members.push("front")
+        let _ = sys.write("$ws/workspace.blood", "Workspace {\n    members: [${std.text.join(["\"$m\"" for m in members], ", ")}]\n}\n")?
+        let _ = sys.write("$ws/$BLOOD_SOURCES", "")?
+    }
+    for own in ["tree", "front"] {
+        sys.remove("$ws/$own")?
+        sys.folder("$ws/$own")?
+        for f in sys.names("$root/compiler/$own") { tools.copy("$root/compiler/$own/$f", "$ws/$own/$f")? }
+    }
+    ws
+}
+
+/// Keeps a finished build for every checkout of this computer. The three that were used last stay.
+priv fn keep(from: str, say: str) needs { sys.Here } fails { sys.Stop } {
+    let at = "${builds()}/$say"
+    let making = "$at.${std.sys.Process.pid()}.new"
+    if !is_built(at, say) {
+        sys.remove(at)?
+        sys.folder(making)?
+        for f in FILES { tools.copy("$from/$f", "$making/$f")? }
+        // another process may have been quicker
+        if !tools.moved(making, at) { sys.remove(making)? }
+    }
+    let others: Vec<(str, i64)> = []
+    for d in sys.names(builds()) {
+        if d == say || d.len() != 16 { continue }
+        let used = std.sys.Fs.stat("${builds()}/$d/built.txt") ?? continue
+        others.push((d.clone(), used.modified.ns))
+    }
+    others.sort_by { a, b => b.1.cmp(a.1) }
+    // one that is in use right now stays until the next time
+    for i in 2..others.len() { let _ = try sys.remove("${builds()}/${others[i].0}") }
+}
+
+/// Puts a finished build into the folder `to`, which has no built.txt while that goes on. Two may do this at once.
+priv fn bring(from: str, to: str) needs { sys.Here } fails { sys.Stop } {
+    sys.folder(to)?
+    sys.remove("$to/built.txt")?
+    for f in sys.names(to) { if f.ends_with(".old") { let _ = try sys.remove("$to/$f") } }
+    for f in FILES {
+        if tools.same("$from/$f", "$to/$f") { continue }
+        let made = "$to/$f.${std.sys.Process.pid()}.new"
+        tools.copy("$from/$f", made)?
+        if put(made, "$to/$f") { continue }
+        if !tools.same("$from/$f", "$to/$f") { fail sys.Stop { why: "cannot write $to/$f" } }
+        sys.remove(made)?
+    }
+}
+/// Puts a new file where an old one may be in use: Windows does not write over a program that runs, but lets it be renamed.
+priv fn put(made: str, at: str) -> bool needs { std.sys.Fs } {
+    tools.moved(made, at) || tools.moved(at, "$at.${std.sync.wait_clock_ns()}.old") && tools.moved(made, at)
+}

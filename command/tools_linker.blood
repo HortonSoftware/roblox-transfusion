@@ -1,0 +1,63 @@
+/// What Blood needs besides itself to build a program for Windows: a C compiler, a linker, and Microsoft's own part of every program.
+namespace tools
+
+/// `env` with what Blood needs to build a program. Nothing when this computer has none; then Blood's own machine plays the tests, and nobody has to
+/// install anything.
+pub fn env_to_build(root: str, env: [sys.Var]) -> Option<Vec<sys.Var>> needs { sys.Here } fails { sys.Stop } {
+    let all = [v.clone() for v in env]
+    let linker = need_linker(root, []) catch { _ => return .None }
+    for v in linker { all.push(v.clone()) }
+    .Some(all)
+}
+
+/// What the environment has to have for a C compiler and a linker: nothing when there is a clang, else those of zig, under the names that Blood looks
+/// for. `more` names further tools of zig's; the website wants `wasm-ld`.
+pub fn need_linker(root: str, more: Vec<str>) -> Vec<sys.Var> needs { sys.Here } fails { sys.Stop } {
+    let own = std.sys.Env.var_non_empty("BLOOD_CC").is_some() || std.sys.which("clang", .BinaryOnly).is_some()
+    if own && more.is_empty() { return [] }
+    let cache = "$root/.cache"
+    let shims = "$cache/shim"
+    sys.folder(shims)?
+    let zig = std.sys.which("zig", .BinaryOnly) ?? ""
+    let vc = visual_c(cache)?
+    let lacks: Vec<str> = []
+    if zig == "" { lacks.push(NO_ZIG.clone()) }
+    if vc == "" { lacks.push(NO_VISUAL_C.clone()) }
+    if !lacks.is_empty() {
+        let all = std.text.join(["  $l" for l in lacks], "\n")
+        fail sys.Stop { why: "the compiler from Blood to Luau is built on your computer, once, and this is missing for it:\n$all\nThen open a new terminal and run the same command again." }
+    }
+    let env: Vec<sys.Var> = [sys.var("ZIG_GLOBAL_CACHE_DIR", sys.win("$cache/zig")), sys.var("ZIG_LOCAL_CACHE_DIR", sys.win("$cache/zig"))]
+    let tools: Vec<str> = ["clang", "lld-link"]
+    for m in more { tools.push(m.clone()) }
+    let wanted = [t.clone() for t in tools if !sys.is_there("$shims/$t.exe")]
+    if !wanted.is_empty() { std.sys.Stdio.eprintln("zig gets ready for this checkout, once: that takes a minute or more") }
+    for t in wanted { make_shim(root, zig, t, env)? }
+    env.push(sys.var("BLOOD_CC", sys.win("$shims/clang.exe")))
+    if more.contains("wasm-ld") { env.push(sys.var("BLOOD_WASM_LD", sys.win("$shims/wasm-ld.exe"))) }
+    env.push(sys.var("VCToolsInstallDir", vc))
+    env.push(sys.var("PATH", "${sys.win(shims)};${std.sys.Env.var("PATH") ?? ""}"))
+    env
+}
+const NO_ZIG: str = "zig 0.17, on the PATH:\n    winget install zig.zig --version 0.17.0\n    or https://ziglang.org/download"
+const NO_VISUAL_C: str = "Microsoft's C++ build tools with the Windows SDK:\n    winget install Microsoft.VisualStudio.2022.BuildTools --override \"--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended\"\n    or https://visualstudio.microsoft.com/visual-cpp-build-tools, workload \"Desktop development with C++\""
+
+/// A small program with the name of a tool of zig's. It hands the call on (compiler/shim/forward.c).
+priv fn make_shim(root: str, zig: str, tool: str, env: [sys.Var]) needs { sys.Here } fails { sys.Stop } {
+    let names: Vec<str> = ["-DTOOL=L\"$tool\"", "-DZIG_EXE=L\"${sys.win(zig).replace("\\", "\\\\")}\""]
+    let words: Vec<str> = [zig.clone(), "cc", "-O2", "-s", names[0].clone(), names[1].clone(), "$root/compiler/shim/forward.c", "-o", "$root/.cache/shim/$tool.exe"]
+    let r = sys.run(sys.Call { words, at: "$root/.cache", env: [v.clone() for v in env] })?
+    if !r.ok { fail sys.Stop { why: "cannot build the shim for $tool with $zig (zig 0.17 is what it is made for): ${beginning(r.out, 1500)}" } }
+}
+
+/// Microsoft's own part of a program for Windows: the folder of the C++ build tools, when there is one and a Windows SDK beside it.
+priv fn visual_c(at: str) -> str needs { sys.Here } fails { sys.Stop } {
+    if std.sys.Env.var_non_empty("WindowsSdkDir").is_none() && !sys.is_there("C:/Program Files (x86)/Windows Kits/10/Lib") { return "" }
+    if std.sys.Env.var_non_empty("VCToolsInstallDir") is .Some(dir) { return dir }
+    let vswhere = "C:/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe"
+    if !sys.is_there(vswhere) { return "" }
+    let words: Vec<str> = [vswhere.clone(), "-products", "*", "-latest", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"]
+    let all = "${sys.slash(sys.run(sys.Call { words, at: at.clone(), env: [] })?.out.trim())}/VC/Tools/MSVC"
+    let versions = sys.names(all)
+    if versions.is_empty() { "" } else { "${sys.win("$all/${versions[versions.len() - 1]}")}\\" }
+}

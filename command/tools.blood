@@ -1,4 +1,5 @@
-/// Where the tools from outside are, and how they get here. Nothing is installed: what every checkout can use is kept once on this computer.
+/// Where the tools from outside are, and how they get here. Nothing is installed: what every checkout of this repo can use is kept once on this
+/// computer, Blood and Luau as they were released, and the last finished builds of the compiler (compiler.blood).
 namespace tools
 
 pub fn shared() -> str needs { std.sys.Env } { sys.slash(std.sys.Env.var("ROBLOX_BLOOD_SHARED") ?? "${std.sys.Env.var("USERPROFILE") ?? "."}/.cache/roblox-blood") }
@@ -9,23 +10,100 @@ pub fn luau_compile() -> str needs { std.sys.Env } { "${shared()}/tools/luau-0.7
 /// The finished compiler of this checkout.
 pub fn bin(root: str) -> str { "$root/compiler/bin" }
 
-/// Blood and Luau themselves, as they were released, once for this computer.
-pub fn need_tools(root: str) needs { sys.Here } fails { sys.Stop } { let _ = old(root, "await t.need_tools()")? }
-/// Sees to it that compiler/bin is the build of the sources beside it: as it is, else one of this computer's finished builds, else built now.
-pub fn need_compiler(root: str) needs { sys.Here } fails { sys.Stop } { let _ = old(root, "await t.need_compiler()")? }
-/// `env` with what Blood needs to build a program: a C compiler and a linker, those on the PATH or zig's. Nothing when this computer has none; then
-/// Blood's own machine plays the tests, and nobody has to install anything.
-pub fn env_to_build(root: str, env: [sys.Var]) -> Option<Vec<sys.Var>> needs { sys.Here } fails { sys.Stop } {
-    if std.sys.Env.var("BLOOD_CC").is_some() { return .Some([v.clone() for v in env]) }
-    let said = try { old(root, "for (const [k, v] of Object.entries(await t.need_linker())) console.log('@@' + k + '=' + v)")? } catch { _ => return .None }
-    let all = [v.clone() for v in env]
-    for l in said.split("\n") {
-        if !l.starts_with("@@") { continue }
-        let at = l.find("=") ?? continue
-        all.push(sys.var(l[2..at].clone(), l[at + 1..l.len()].clone()))
+/// Something as it was released: its folder here, where it is fetched from, the sha256 of that file, and a program that is in it.
+priv struct Release { name: str, url: str, sha: str, has: str }
+/// The sha256 of Blood's release: it is part of the number of every compiler that is built with it.
+pub const BLOOD_SHA: str = "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914"
+const RELEASES: [Release; 2] = [
+    Release {
+        name: "blood-0.0.25"
+        url: "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip"
+        sha: BLOOD_SHA
+        has: "bin/blood.exe"
     }
-    .Some(all)
+    Release {
+        name: "luau-0.751"
+        url: "https://github.com/luau-lang/luau/releases/download/0.751/luau-windows.zip"
+        sha: "07381c4c45006cbf4e26082729163ad89a7dea41430430c5dbb1322ab99e1752"
+        has: "luau.exe"
+    }
+]
+/// Windows has curl and tar of its own; this tar opens zip too.
+const SYSTEM: str = "C:/Windows/System32"
+
+/// Blood and Luau themselves, as they were released, once for this computer.
+pub fn need_tools(root: str) needs { sys.Here } fails { sys.Stop } {
+    if !(std.os.target() is .Windows) {
+        fail sys.Stop { why: "this runs on Windows only so far: Blood and Luau are fetched for Windows, and the compiler is built for it" }
+    }
+    for r in RELEASES { need_release(r)? }
+    // both ask for the runtime of Microsoft's C++, and without it they stop and say nothing
+    let lacks = !sys.is_there("$SYSTEM/vcruntime140.dll") || !sys.is_there("$SYSTEM/vcruntime140_1.dll") || !sys.is_there("$SYSTEM/msvcp140.dll")
+    if lacks && !sys.run(sys.Call { words: [luau(), "--help"], at: root.clone(), env: [] })?.ok { fail sys.Stop { why: NO_RUNTIME } }
 }
+const NO_RUNTIME: str = """
+    Blood and Luau need the runtime of Microsoft's C++, and this Windows does not have it:
+        winget install Microsoft.VCRedist.2015+.x64
+        or https://aka.ms/vc14/vc_redist.x64.exe
+    """
+
+/// It is made whole in a folder of its own, and moved to its place then.
+priv fn need_release(r: Release) needs { sys.Here } fails { sys.Stop } {
+    let at = "${shared()}/tools/${r.name}"
+    if sys.is_there("$at/${r.has}") { return }
+    let making = "$at.${std.sys.Process.pid()}.new"
+    sys.remove(making)?
+    unpack(r.url, r.sha, making, [])?
+    // a release may hold everything in one folder of its own
+    let inside = if sys.is_there("$making/${r.has}") { making.clone() } else { "$making/${std.text.join(sys.names(making), "")}" }
+    if !sys.is_there("$inside/${r.has}") { fail sys.Stop { why: "${r.name} has no ${r.has}" } }
+    // another process may have been quicker
+    if !moved(inside, at) && !sys.is_there("$at/${r.has}") { fail sys.Stop { why: "cannot put ${r.name} into $at" } }
+    sys.remove(making)?
+}
+
+/// Gives a file or a folder another name, also over a file that is there, and answers whether that went.
+pub fn moved(from: str, to: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.rename(from, to)).is_ok() }
+pub fn copy(from: str, to: str) needs { std.sys.Fs } fails { sys.Stop } {
+    try { let _ = std.sys.Fs.copy_file(from, to)? } catch { _ => fail sys.Stop { why: "cannot copy $from to $to" } }
+}
+/// Whether both files are there and say the same, byte for byte.
+pub fn same(one: str, other: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.read(one) ?? return false) == (std.sys.Fs.read(other) ?? return false) }
+/// Fetches an archive, holds it against its sha256 if there is one, and opens it in the folder `to`: the parts that `only` names, or all of it.
+pub fn unpack(url: str, sha: str, to: str, only: [str]) needs { sys.Here } fails { sys.Stop } {
+    sys.say("fetching $url")
+    sys.folder(to)?
+    let packed = "$to${if url.ends_with(".zip") { ".zip" } else { ".tar.gz" }}"
+    defer { let _ = try sys.remove(packed) }
+    fetch(url, packed, to)?
+    if sha != "" {
+        let is = std.enc.hex_32(std.crypto.sha256(std.sys.Fs.read(packed) ?? fail sys.Stop { why: "cannot read $packed" }))
+        if is != sha { fail sys.Stop { why: "$url is not the file it was: sha256 $is" } }
+    }
+    let words: Vec<str> = ["$SYSTEM/tar.exe", "-xf", sys.win(packed), "-C", sys.win(to)]
+    for part in only { words.push(part.clone()) }
+    let r = sys.run(sys.Call { words, at: to.clone(), env: [] })?
+    if !r.ok { fail sys.Stop { why: "cannot unpack $url: ${beginning(r.out, 500)}" } }
+}
+priv fn fetch(url: str, file: str, at: str) needs { sys.Here } fails { sys.Stop } {
+    // the first line is the server's number, or 000; after it stands what went wrong on the way
+    let r = sys.run(sys.Call { words: ["$SYSTEM/curl.exe", "-sSL", "-w", "%{http_code}\n", "-o", sys.win(file), url.clone()], at: at.clone(), env: [] })?
+    let status = r.out.split("\n")[0].clone()
+    if !r.ok {
+        let why = r.out[status.len()..].trim()
+        fail sys.Stop { why: "cannot fetch $url: $why\nIt is fetched once and then kept, so only a first run needs the internet." }
+    }
+    if !status.starts_with("2") { fail sys.Stop { why: "$url answers $status" } }
+}
+/// The first `n` bytes of a text, or a little less where a letter would be cut in two.
+pub fn beginning(text: str, n: u64) -> str { if text.len() <= n { text.clone() } else { text[0..text.floor_char_boundary(n)].clone() } }
+
+/// Sees to it that compiler/bin is the build of the sources beside it: as it is, else one of this computer's finished builds, else built now.
+pub fn need_compiler(root: str) needs { sys.Here } fails { sys.Stop } {
+    need_tools(root)?
+    compiler.need(root)?
+}
+
 /// The place in Blood that a line of printed Luau came from, `game/door.blood:12`, by the .map beside the Luau file.
 pub fn blood_line(map: str, line: u32) -> Option<str> needs { std.sys.Fs } fails { sys.Stop } {
     let file = ""
@@ -41,7 +119,10 @@ pub fn blood_line(map: str, line: u32) -> Option<str> needs { std.sys.Fs } fails
     }
     if at == "" { .None } else { .Some(at) }
 }
-priv fn old(root: str, code: str) -> str needs { sys.Here } fails { sys.Stop } {
-    let r = sys.run(sys.Call { words: ["bun", "-e", "const t = await import('$root/compiler/tools.ts'); try { $code } catch (e) { console.log(e.message); process.exit(1) }"], at: root.clone(), env: [] })?
-    if r.ok { r.out } else { sys.stop<str>(r.out.trim())? }
+
+/// What Blood needs to know when it works on the compiler: the same as for a game, with room for the compiler's own cache.
+pub fn env_for(cache: str) -> Vec<sys.Var> needs { std.sys.Fs, std.sys.Env } fails { sys.Stop } {
+    let env = parts.env_for(cache)?
+    env.push(sys.var("BLOOD_CACHE_MAX_GB", "4"))
+    env
 }

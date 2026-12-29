@@ -1,5 +1,58 @@
-/// Blood to Luau: has Blood check a project, writes what the roots reach as Luau, and says what cannot be printed and what to write instead.
+/// `blood run printer.main -- PROJECT OUT ROOT..` turns the Blood that each ROOT reaches into Luau.
+///   PROJECT  the folder with workspace.blood (or one package.blood)
+///   OUT      gets one .luau for each Blood file, a .map beside it (rows of Luau line and Blood line under `# FILE`) and rt.luau. Files of an
+///            earlier run that are no longer part of it go.
+///   ROOT     the full name of a function, such as market.pick_up. Only what the roots reach is checked for Luau and printed.
+/// Flags, anywhere:
+///   --allow-gaps          print what can be printed: a function that cannot stops the program when it is called, and says why
+///   --fast                leave out the checks of whole numbers and of places in a list
+///   --native TYPE=LUAU    a Blood struct that is a value of the engine, by its Luau type
+///   --host SERVICE.op=X   the Luau that answers an operation of a service that no layer answers
+///   --names               also write names.luau: every printed function by its full Blood name, for tools (compiler/README.md)
+///   --tools DIR           another build than compiler/bin
+///   --tree FILE           keep the typed tree
+/// The compiler itself comes from compiler/bin, from this computer's finished builds, or is built first when its sources have changed.
+/// Exit code: 0, all of it is written. 1, the Blood code is refused, and nothing is written. 2, the compiler was called wrong or failed itself.
 namespace printer
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let r = try { called(std.os.args())? } catch { sys.Stop { why } => Printed { code: 2, said: "$why\n" } }
+        if r.code == 0 { let _ = try std.sys.Stdio.write_out(r.said) } else { std.sys.Stdio.eprintln(r.said.trim_end()) }
+        r.code.to_u8()
+    }
+}
+priv fn called(words: [str]) -> Printed needs { sys.Here } fails { sys.Stop } {
+    let plain: Vec<str> = []
+    let j = Job { project: "", out: "", roots: [] }
+    let i = 0u64
+    while i < words.len() {
+        let next = if i + 1 < words.len() { words[i + 1].clone() } else { "" }
+        let takes_next = true
+        match words[i] {
+            "--native" => j.native.push(next)
+            "--host" => j.host.push(next)
+            "--tools" => { j.tools = sys.full(next)? }
+            "--tree" => { j.tree = sys.full(next)? }
+            w => {
+                takes_next = false
+                match w {
+                    "--allow-gaps" => { j.allow_gaps = true }
+                    "--fast" => { j.fast = true }
+                    "--names" => { j.names = true }
+                    "--careful" | "--unchecked" => j.more.push(w.clone())
+                    _ => if w.starts_with("--") { fail sys.Stop { why: "I do not know $w" } } else { plain.push(w.clone()) }
+                }
+            }
+        }
+        i += if takes_next { 2 } else { 1 }
+    }
+    if plain.len() < 3 { fail sys.Stop { why: "blood run printer.main -- PROJECT OUT ROOT..   (the first lines of the file say more)" } }
+    j.project = plain[0].clone()
+    j.out = plain[1].clone()
+    j.roots = plain.slice(2, plain.len())
+    to_luau(parts.where_we_are()?.root, j)?
+}
 
 /// `project` is a folder with workspace.blood or package.blood, `out` gets one .luau for each Blood file, `roots` are full names of functions.
 pub struct Job {
@@ -13,20 +66,173 @@ pub struct Job {
     allow_gaps: bool = false
     fast: bool = false
     tools: str = ""            // another build than compiler/bin
+    more: Vec<str> = []        // flags of print.exe's own: compiler/luau/main.blood
 }
 /// 0: all of it is written. 1: the Blood is refused, and nothing is written. 2: called wrong, or it failed itself.
 pub struct Printed { code: u32, said: str }
+priv fn refused(said: str) -> Printed { Printed { code: 1, said: "$said\n" } }
+priv fn failed(said: str) -> Printed { Printed { code: 2, said: "$said\n" } }
 
 pub fn to_luau(root: str, j: Job) -> Printed needs { sys.Here } fails { sys.Stop } {
-    let words: Vec<str> = ["bun", "$root/compiler/blood2luau.ts", j.project.clone(), j.out.clone()]
+    let project = sys.full(j.project)?
+    if !sys.is_there("$project/workspace.blood") && !sys.is_there("$project/package.blood") {
+        return failed("$project has no workspace.blood and no package.blood")
+    }
+    let from = if j.tools == "" { tools.bin(root) } else { sys.full(j.tools)? }
+    let ready = if from == tools.bin(root) { try tools.need_compiler(root) } else { try tools.need_tools(root) }
+    if ready is .Err(stop) { return failed(stop.why) }
+    if !sys.is_there("$from/front.exe") || !sys.is_there("$from/print.exe") { return failed("there is no compiler in $from") }
+
+    // everything is made in a folder of its own, and moved to `out` when it is whole
+    let making = own_folder("$root/.cache/making")?
+    defer { let _ = try sys.remove(making) }
+    let r = join(root, j, project, from, making)?
+    if r.code != 0 { return r }
+    let r = print(root, j, project, from, making)?
+    if r.code != 0 { return r }
+    let gaps = gaps_in(r.said)
+    if !gaps.is_empty() && !j.allow_gaps {
+        return refused("${std.text.join(gaps, "\n")}\n${gaps.len()} ${if gaps.len() == 1 { "thing" } else { "things" }} cannot be printed, so nothing is written to ${j.out}.")
+    }
+    let made = [f.clone() for f in sys.names(making) if f.ends_with(".luau")]
+    let r = load(root, j, making, made)?
+    if r.code != 0 { return r }
+    put_in_place(making, sys.full(j.out)?)?
+    let said = if gaps.is_empty() { "" } else { "${std.text.join(gaps, "\n")}\n${gaps.len()} not printed: whoever calls one of them stops there.\n" }
+    Printed { code: 0, said: "$said${made.len()} files in ${j.out}\n" }
+}
+/// A new folder in `at` that nobody else has.
+priv fn own_folder(at: str) -> str needs { sys.Here } fails { sys.Stop } {
+    sys.folder(at)?
+    let n = 0u64
+    loop {
+        let one = "$at/p${std.sys.Process.pid()}_$n"
+        if (try std.sys.Fs.create_dir(one)).is_ok() { return one }
+        if !sys.is_there(one) { fail sys.Stop { why: "cannot make the folder $one" } }
+        n += 1
+    }
+}
+
+/// Blood checks the project, and the join writes down what the roots reach.
+priv fn join(root: str, j: Job, project: str, from: str, making: str) -> Printed needs { sys.Here } fails { sys.Stop } {
+    let cache = "$root/.cache"
+    let tree = "$making/program.tree"
+    sys.folder("$cache/front")?
+    let words: Vec<str> = ["$from/front.exe"]
+    for path in [project.clone(), "$cache/front", tools.std_store(), tools.blood(), "$from/kept.txt", tree.clone()] { words.push(sys.win(path)) }
+    for r in j.roots { words.push(r.clone()) }
+    let r = sys.run(sys.Call { words, at: project.clone(), env: tools.env_for(cache)? })?
+    if r.ok && sys.is_there(tree) {
+        if j.tree != "" { tools.copy(tree, sys.full(j.tree)?)? }
+        return Printed { code: 0, said: r.out }
+    }
+    let said = r.out.trim()
+    if said == "" { return failed("front.exe stopped with exit code ${r.code}") }
+    let low = std.text.ascii_lower_str(said)
+    let is_about_the_code = low.contains("rejected") || low.contains("error") || low.contains("no definition") || low.contains("not find")
+    if is_about_the_code { refused(said) } else { failed(said) }
+}
+priv fn print(root: str, j: Job, project: str, from: str, making: str) -> Printed needs { sys.Here } fails { sys.Stop } {
+    let words: Vec<str> = ["$from/print.exe", sys.win("$making/program.tree"), sys.win(making)]
     if j.names { words.push("--names") }
-    if j.allow_gaps { words.push("--allow-gaps") }
     if j.fast { words.push("--fast") }
-    if j.tree != "" { words.push("--tree"); words.push(j.tree.clone()) }
-    if j.tools != "" { words.push("--tools"); words.push(j.tools.clone()) }
+    for m in j.more { words.push(m.clone()) }
     for n in j.native { words.push("--native"); words.push(n.clone()) }
     for h in j.host { words.push("--host"); words.push(h.clone()) }
-    for r in j.roots { words.push(r.clone()) }
-    let r = sys.run(sys.Call { words, at: root.clone(), env: [] })?
-    Printed { code: r.code, said: r.out }
+    let r = sys.run(sys.Call { words, at: project.clone(), env: tools.env_for("$root/.cache")? })?
+    if !r.ok { return failed("print.exe stopped with exit code ${r.code}: ${tools.beginning(r.out, 2000)}") }
+    tools.copy("$from/rt.luau", "$making/rt.luau")?
+    Printed { code: 0, said: r.out }
 }
+
+/// What could not be printed, each at its line, with what to write instead. Paths are those that Blood itself says: from the project on.
+priv fn gaps_in(printed: str) -> Vec<str> {
+    let all: Vec<str> = []
+    for line in printed.split("\n") {
+        if !line.starts_with("not printed: ") { continue }
+        let gap = gap_of(line["not printed: ".len()..])
+        if !all.contains(gap) { all.push(gap) }
+    }
+    all
+}
+/// `NAME (FILE:LINE): WHY`, or with ` [asked for by NAME (FILE:LINE)]` at its end when it is a function of the library.
+priv fn gap_of(line: str) -> str {
+    // whoever uses a constant that is not printed stops with it: what counts is why the constant is not
+    let own = (std.text.rsplit_once(line, "): a constant that is not printed: ") ?? std.text.Pair { before: "", after: line.clone() }).after
+    let what = placed(own, "): ") ?? return "not printed: $own"
+    let two = std.text.split_once(what.rest, " [asked for by ") ?? std.text.Pair { before: what.rest.clone(), after: "" }
+    let says = if placed(two.after, ")]") is .Some(by) {
+        "${by.at}: ${what.name}, which ${by.name} asks for, cannot be printed: ${two.before}\n    Instead: ${advice.instead(two.before, what.name)}."
+    } else {
+        "${what.at}: ${what.name} cannot be printed: ${what.rest}\n    Instead: ${advice.instead(what.rest, "")}."
+    }
+    says
+}
+/// A name with its place, `NAME (FILE:LINE)`, and what stands after `close`, with which the place ends. A name may have brackets of its own.
+priv struct Placed { name: str, at: str, rest: str }
+priv fn placed(text: str, close: str) -> Option<Placed> {
+    let from = 0u64
+    loop {
+        let open = text.find_from(" (", from) ?? return .None
+        let end = text.find_from(close, open) ?? return .None
+        let at = text[open + 2..end]
+        if is_place(at) { return .Some(Placed { name: text[0..open].clone(), at: at.clone(), rest: text[end + close.len()..].clone() }) }
+        from = open + 2
+    }
+}
+priv fn is_place(text: str) -> bool {
+    if text.contains("(") || text.contains(")") { return false }
+    let two = std.text.rsplit_once(text, ":") ?? return false
+    let _ = std.num.parse_u64(two.after) ?? return false
+    true
+}
+
+/// Luau must be able to load every file: here that is an error, in Studio it would be a surprise.
+priv fn load(root: str, j: Job, making: str, made: Vec<str>) -> Printed needs { sys.Here } fails { sys.Stop } {
+    let words: Vec<str> = [tools.luau_compile(), "--null", "-O2"]
+    for f in made { words.push(f.clone()) }
+    let r = sys.run(sys.Call { words, at: making.clone(), env: [] })?
+    if r.ok { return Printed { code: 0, said: "" } }
+    let said: Vec<str> = []
+    let limits = 0u64
+    for line in r.out.split("\n") {
+        let u = unloaded(line) ?? continue
+        let at = tools.blood_line("$making/${u.file}.map", u.line)? ?? "${u.file}.luau:${u.line}"
+        let full = u.why.contains("Out of registers") || u.why.contains("Out of local registers") || u.why.contains("Out of upvalue registers")
+        if full { limits += 1 }
+        let instead = if full { "\n    Instead: Luau allows a function 200 names at a time, so cut this one in two." } else { "" }
+        said.push("$at: Luau cannot load what this becomes, ${u.file}.luau:${u.line}: ${u.why}$instead")
+    }
+    let aside = "$root/.cache/unloaded"
+    sys.remove(aside)?
+    sys.folder(aside)?
+    for f in made { tools.copy("$making/$f", "$aside/$f")? }
+    let whose = if limits > 0 && limits == said.len() { "" } else { "That is a mistake in the compiler. " }
+    if said.is_empty() { said.push(tools.beginning(r.out, 2000)) }
+    refused("${std.text.join(said, "\n")}\nNothing is written to ${j.out}. ${whose}What it made is in $aside.")
+}
+/// `door.luau(12,5): CompileError: ..`, as luau-compile says it.
+priv struct Unloaded { file: str, line: u32, why: str }
+priv fn unloaded(line: str) -> Option<Unloaded> {
+    let file = std.text.split_once(line.trim(), ".luau(") ?? return .None
+    let place = std.text.split_once(file.after, "): ") ?? return .None
+    let at = std.num.parse_u64(place.before.split(",")[0]) ?? return .None
+    .Some(Unloaded { file: file.before.replace(".\\", "").replace("./", ""), line: at.to_u32(), why: place.after.clone() })
+}
+
+/// Takes away what an earlier run left in `out` and this one no longer has, and puts the rest in place.
+priv fn put_in_place(making: str, out: str) needs { sys.Here } fails { sys.Stop } {
+    sys.folder(out)?
+    let now = [f.clone() for f in sys.names(making) if f.ends_with(".luau") || f.ends_with(".map")]
+    for f in sys.names(out) {
+        if !f.ends_with(".luau") || now.contains(f) || !is_ours("$out/$f") { continue }
+        sys.remove("$out/$f")?
+        sys.remove("$out/${f[0..f.len() - 5]}.map")?
+    }
+    for f in now {
+        // a file that stays as it was keeps its time, so that nothing which watches the folder moves for it
+        if tools.same("$making/$f", "$out/$f") { continue }
+        if !tools.moved("$making/$f", "$out/$f") { fail sys.Stop { why: "cannot write $out/$f" } }
+    }
+}
+priv fn is_ours(file: str) -> bool needs { std.sys.Fs } { tools.beginning(sys.read(file) ?? "", 200).contains("-- Written by the Blood back end") }
