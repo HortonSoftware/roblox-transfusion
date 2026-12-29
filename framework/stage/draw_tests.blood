@@ -1,0 +1,93 @@
+//! Pictures between the steps, on a small place: a buoy drifts, and what a device draws of it is written down.
+
+@derive(Thing) @Thing(tag: "Player") pub struct Swimmer { @Thing(at: ":UserId") who: Who, body: Body }
+@derive(Thing) pub struct Float { body: Body, cracked: bool }
+@derive(Place) pub struct Pool {
+    swimmers: Things<Swimmer>, floats: Things<Float>
+    joints: Memory<Joints> = Memory {}, albums: Memory<Album> = Memory {}
+}
+/// Where a float stood in each picture, and when that was.
+pub struct Album { at: Vec<f64> = [], now: Vec<f64> = [] }
+
+const POOL: str = """
+Workspace :AuthorityMode="Server"
+  Spawn SpawnLocation @0,3,0
+  Near Part #Float @0,3,-20
+  Next Part #Float @9,3,-20
+  Far Part #Float @0,3,-900
+"""
+
+impl Game for Pool {
+    fn rules() -> Vec<str> { ["pool.drift"] }
+    fn run(mut b: Self, _rule: u32, step: Step) { b.floats.run_each { mut f => f.body.at = f.body.at.add(Vector3 { x: (6.0 * step.dt).to_f32() }) } }
+    fn draws() -> Vec<str> { ["pool.bob"] }
+    fn draw(mut b: Self, _rule: u32, frame: Frame) {
+        b.joints.keep(b.floats, { => Joints.new() })
+        b.albums.keep(b.floats, { => Album {} })
+        for i in 0..b.floats.all().len() {
+            if !b.floats.draws(i, frame) { continue }
+            assert !b.floats.all()[i].cracked
+            b.albums.its[i].at.push(b.floats.all()[i].body.at.x.to_f64())
+            b.albums.its[i].now.push(frame.step.now)
+            b.joints.its[i].set("Mast", Joint { lean: b.albums.its[i].at.len().to_f64() })
+        }
+    }
+    fn joints(b: Self, id: u64) -> Vec<Bent> { let out: Vec<Bent> = []; joints_of(b.joints, id, mut out); out }
+    fn ask(mut _b: Self, _hand: Hand, _ask: str, _: Step) {}
+    fn why(_b: Self, _hand: Hand, _ask: str, _: Step) -> str { "" }
+    fn broken(_b: Self, _: Step) -> Vec<str> { [] }
+    fn screen(_b: Self, _which: u32, _me: Who, _: Step, mut _out: Vec<Rec>) {}
+    fn screen_kinds() -> Vec<Kind> { [] }
+    fn asks() -> Vec<str> { [] }
+    fn about(_ask: str) -> str { "" }
+    fn upgrade(_from: u32, mut _old: Saved) {}
+    fn grow(_model: Rec, mut _out: Vec<Rec>) {}
+}
+
+/// All steps between two numbers of a row are as large as this.
+fn evenly(row: Vec<f64>, by: f64) -> bool {
+    for i in 1..row.len() { if (row[i] - row[i - 1] - by).abs() > 0.0001 { return false } }
+    true
+}
+
+test "between two steps a device draws three pictures, and time and what moves go on evenly in them" {
+    let s = Stage.open<Pool>(POOL, Net.good(), 1)
+    let (ada, ben) = (s.join("Ada"), s.join("Ben"))
+    s.run(1.0)
+    assert s.devices[ada].place.albums.its.is_empty()
+    let before = s.now()
+    s.draw(ada, 1.0)
+    assert (s.now() - before - 1.0).abs() < 0.0001 && s.joint(ada, "Near", "Mast").lean == 60.0
+    let near = s.devices[ada].place.albums.its[0].same()
+    assert evenly(near.now, 1.0 / 60.0) && evenly(near.at, 6.0 / 60.0)
+    // Nobody draws what is far from their camera, and nobody else hears of what somebody draws.
+    assert s.devices[ada].place.albums.its[2].at.is_empty()
+    assert s.devices[ben].place.albums.its.is_empty() && s.server.albums.its.is_empty()
+}
+fn Album.same(a: Album) -> Album { Album { at: a.at.clone(), now: a.now.clone() } }
+
+test "a rule that stops at one thing draws the others, and is tried again five seconds later" {
+    if !catches() { return }
+    let s = Stage.open<Pool>(POOL, Net.good(), 1)
+    let ada = s.join("Ada")
+    s.may_stop = true
+    s.set("Near", "Cracked", .Flag(true))
+    s.run(1.0); s.draw(ada, 1.0)
+    let stopped = s.devices[ada].stopped
+    assert stopped.len() == 1 && stopped[0].what == "pool.bob" && s.stopped.is_empty()
+    assert s.joint(ada, "Next", "Mast").lean > 50.0 && s.devices[ada].place.albums.its[0].at.is_empty()
+    s.set("Near", "Cracked", .Flag(false)); s.draw(ada, 5.0)
+    assert s.joint(ada, "Near", "Mast").lean > 50.0
+}
+
+test "people who play as they like find a mistake in what is drawn" {
+    if !catches() { return }
+    let s = Stage.open<Pool>(POOL, Net.good(), 1)
+    let ada = s.join("Ada")
+    s.may_stop = true
+    s.set("Near", "Cracked", .Flag(true))
+    s.run(1.0)
+    assert s.devices[ada].stopped.is_empty()
+    s.wild(1.0)
+    assert s.devices[ada].stopped.len() == 1
+}

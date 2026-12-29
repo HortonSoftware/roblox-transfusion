@@ -27,6 +27,14 @@ fn Type.empty_fields(t: Type) -> Vec<str> {
 
 fn check_draws(g: Game, mut wrong: Wrong) {
     let k = g.kinds
+    for t in k.types {
+        let .Some(f) = t.fields.find({ f => f.ty == "Frame" }) else { continue }
+        let box = pascal(f.name)
+        wrong.add(t.place(), [
+            "`${f.name}: Frame` would be what a rule that draws takes, not the class of Roblox; write `${f.name}: $box`, and above it"
+            "`@derive(Cell) @Cell(class: \"Frame\") pub struct $box { visible: bool }`"
+        ])
+    }
     for f in g.of(.Draw) {
         let me = "`${f.full()}`"
         if f.ret != "" || !f.fails.is_empty() {
@@ -119,7 +127,7 @@ fn write_draw(f: Func, g: Game) -> str {
         runs.push("    drawn.${k.field(kind)}.keep($all, { => Joints.new() })")
         for p in f.params { if p.is_memory(k) { runs.push("    drawn.${memory_of(f, p, kind, k)}.keep($all, { => ${begun(p.ty, g)} })") } }
         let gets = commas([drawn_with(f, i, kind, k) for i in 0..f.params.len()])
-        runs.push("    for i in 0..$all.all().len() { if $all.draws(i, frame) { ${f.full()}($gets) } }")
+        runs.append_move(["    for i in 0..$all.all().len() {", "        if $all.draws(i, frame) { ${f.full()}($gets) }", "    }"])
     }
     takes.append_move(["mut drawn: Drawn", "frame: Frame"])
     """

@@ -1,0 +1,59 @@
+namespace weave
+
+/// The bulb hangs on a chain.
+const CHAIN: str = """
+pub struct Chain { by: f64 = 0.0, lit: Vec<f64> = [] }
+pub fn hang(lamp: Lamp, mut joints: Joints, mut chain: Chain, frame: Frame) {
+    chain.by += frame.dt
+    joints.set("Bulb", Joint { nod: chain.by })
+}
+"""
+/// It takes parts, so it draws lamps and people, and it says itself how its memory begins.
+const BREATH: str = """
+pub struct Breath { deep: f64 }
+fn Breath.new() -> Breath { Breath { deep: 1.0 } }
+pub fn breathe(body: Body, all: Things<Person>, mut its: Breath, mut joints: Joints, frame: Frame) {}
+"""
+
+test "weave: a rule with a frame draws each thing with its joints and its memory, and stands in no order" {
+    provide { std.sys.MemFs } {
+        folder("$CHAIN$BREATH")?
+        let g = weave("root", "game", [])?
+        let code = sys.read("game/build.blood")?
+        assert code.contains("fn draw_lamp_hang(mut all_lamps: Things<Lamp>, mut drawn: Drawn, frame: Frame) {")
+        assert code.contains("    drawn.lamp_hang_chain_lamps.keep(all_lamps, { => lamp.Chain {} })\n")
+        assert code.contains("lamp.hang(all_lamps.all()[i], mut drawn.lamps.its[i], mut drawn.lamp_hang_chain_lamps.its[i], frame)")
+        assert code.contains("    drawn.lamp_breathe_its_persons.keep(all_persons, { => lamp.Breath.new() })\n")
+        assert code.contains("lamp.breathe(all_lamps.all()[i].body, all_persons, mut drawn.lamp_breathe_its_lamps.its[i], mut drawn.lamps.its[i],")
+        // the joints of a thing are the same ones for every rule
+        assert code.contains("    lamps: Memory<Joints> = Memory {}\n    persons: Memory<Joints> = Memory {}\n    lamp_hang_chain_lamps: ")
+        assert code.contains("    fn draws() -> Vec<str> { [\"lamp.hang\", \"lamp.breathe\"] }")
+        assert !sys.read("game/order.txt")?.contains("lamp.hang")
+        assert write_list(g)?.contains("for each lamp; bends its joints, and remembers a `Chain`\n")
+        // and a game without one hears nothing of it
+        folder("")?
+        assert !write_list(weave("root", "game", [])?)?.contains("draw") && !sys.read("game/build.blood")?.contains("Drawn")
+    }
+}
+test "weave: what a rule that draws may not take is said with what to write" {
+    let rows: [(str, str, str)] = [
+        ("(lamp: Lamp", "(mut lamp: Lamp", "lamp.blood:17: `lamp.hang` only draws, and a rule that draws changes nothing of the game: take")
+        ("frame: Frame", "frame: Frame, step: Step", "the step is in its frame: leave out `step: Step` and write `frame.step`")
+        ("Frame) {", "Frame) fails { No } {", "nobody takes what it gives back or refuses")
+        ("by: f64 = 0.0", "by: f64", "nothing says with which `by`; give each a value, `x: f64 = 0.0`, or write `fn Chain.new() -> Chain`")
+        ("mut chain", "chain", "it would never change: take `mut chain: lamp.Chain`")
+        ("mut joints: Joints, ", "", "a rule that draws bends the joints of a thing, so take `mut joints: Joints`")
+        ("lamp: Lamp, ", "", "nothing says whose joints `lamp.hang` bends")
+        ("lamp: Lamp, ", "lamp: Lamp, far: u32, ", "there is no `u32` to give it (`far`)")
+        ("frame: Frame", "step: Step", "by a rule with `frame: Frame` that only draws")
+        (", frame: Frame", "", "`lamp.hang` bends joints, and nothing says when; a rule that draws takes `frame: Frame`")
+        ("pub fn", "@derive(Cell) pub struct Desk { panel: Frame }\npub fn", "write `panel: Panel`, and above it")
+    ]
+    provide { std.sys.MemFs } {
+        assert refused(CHAIN)? == ""
+        for (was, now, says) in rows {
+            let why = refused(CHAIN.replace(was, now))?
+            if !why.contains(says) { std.test.fail_msg("with `$now` it says \"$why\"") }
+        }
+    }
+}
