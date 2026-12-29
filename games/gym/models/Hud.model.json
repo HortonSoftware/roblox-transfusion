@@ -7,26 +7,21 @@
       "className": "TextLabel",
       "properties": {
         "AnchorPoint": [0.5, 0],
-        "Position": [[0.5, 0], [0.015, 0]],
-        "Size": [[0.4, 0], [0.075, 0]],
+        "Position": [[0.5, 0], [0.012, 0]],
+        "Size": [[0.3, 0], [0.055, 0]],
         "BackgroundTransparency": 1,
         "FontFace": { "family": "rbxasset://fonts/families/Oswald.json", "weight": "Bold", "style": "Normal" },
         "Text": "",
-        "TextColor3": [0.51, 0.941, 1],
+        "TextColor3": [0.91, 0.894, 0.855],
         "TextScaled": true,
         "TextWrapped": true
       },
       "children": [
-        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [0, 30] } },
+        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [0, 26] } },
         {
           "name": "Rim",
           "className": "UIStroke",
-          "properties": {
-            "Color": [0.024, 0.035, 0.047],
-            "Transparency": 0.15,
-            "Thickness": 0.045,
-            "StrokeSizingMode": "ScaledSize"
-          }
+          "properties": { "Color": [0.063, 0.063, 0.071], "Transparency": 0.1, "Thickness": 0.05, "StrokeSizingMode": "ScaledSize" }
         }
       ]
     },
@@ -35,26 +30,21 @@
       "className": "TextLabel",
       "properties": {
         "AnchorPoint": [0.5, 1],
-        "Position": [[0.5, 0], [0.97, 0]],
-        "Size": [[0.16, 0], [0.11, 0]],
+        "Position": [[0.5, 0], [0.985, 0]],
+        "Size": [[0.12, 0], [0.08, 0]],
         "BackgroundTransparency": 1,
         "FontFace": { "family": "rbxasset://fonts/families/Oswald.json", "weight": "Bold", "style": "Normal" },
         "Text": "",
-        "TextColor3": [1, 0.573, 0.188],
+        "TextColor3": [0.886, 0.094, 0.149],
         "TextScaled": true,
         "TextWrapped": true
       },
       "children": [
-        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [0, 40] } },
+        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [0, 34] } },
         {
           "name": "Rim",
           "className": "UIStroke",
-          "properties": {
-            "Color": [0.024, 0.035, 0.047],
-            "Transparency": 0.15,
-            "Thickness": 0.045,
-            "StrokeSizingMode": "ScaledSize"
-          }
+          "properties": { "Color": [0.063, 0.063, 0.071], "Transparency": 0.1, "Thickness": 0.05, "StrokeSizingMode": "ScaledSize" }
         }
       ]
     },
@@ -63,27 +53,22 @@
       "className": "TextLabel",
       "properties": {
         "AnchorPoint": [0.5, 1],
-        "Position": [[0.5, 0], [0.76, 0]],
-        "Size": [[0.6, 0], [0.12, 0]],
+        "Position": [[0.5, 0], [0.885, 0]],
+        "Size": [[0.56, 0], [0.085, 0]],
         "BackgroundTransparency": 1,
         "FontFace": { "family": "rbxasset://fonts/families/BuilderSans.json", "weight": "Bold", "style": "Normal" },
         "Text": "",
-        "TextColor3": [0.941, 0.933, 0.902],
+        "TextColor3": [0.91, 0.894, 0.855],
         "TextScaled": true,
         "TextWrapped": true,
         "TextYAlignment": "Bottom"
       },
       "children": [
-        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [0, 64] } },
+        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [0, 38] } },
         {
           "name": "Rim",
           "className": "UIStroke",
-          "properties": {
-            "Color": [0.024, 0.035, 0.047],
-            "Transparency": 0.15,
-            "Thickness": 0.045,
-            "StrokeSizingMode": "ScaledSize"
-          }
+          "properties": { "Color": [0.063, 0.063, 0.071], "Transparency": 0.1, "Thickness": 0.05, "StrokeSizingMode": "ScaledSize" }
         }
       ]
     },
@@ -97,20 +82,16 @@
         "BackgroundTransparency": 1,
         "FontFace": { "family": "rbxasset://fonts/families/Oswald.json", "weight": "Bold", "style": "Normal" },
         "Text": "",
-        "TextColor3": [0.941, 0.933, 0.902],
+        "TextColor3": [0.91, 0.894, 0.855],
         "TextScaled": true,
         "TextWrapped": true
       },
       "children": [
+        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [0, 80] } },
         {
           "name": "Rim",
           "className": "UIStroke",
-          "properties": {
-            "Color": [0.024, 0.035, 0.047],
-            "Transparency": 0.15,
-            "Thickness": 0.045,
-            "StrokeSizingMode": "ScaledSize"
-          }
+          "properties": { "Color": [0.063, 0.063, 0.071], "Transparency": 0.1, "Thickness": 0.05, "StrokeSizingMode": "ScaledSize" }
         }
       ]
     },
@@ -131,37 +112,31 @@
           "properties": {
             "AnchorPoint": [1, 1],
             "Position": [[1, 0], [1, 0]],
-            "Size": [[0.13, 0], [0.13, 0]],
+            "Size": [[0.105, 0], [0.105, 0]],
+            "SizeConstraint": "RelativeYY",
+            "LayoutOrder": 0,
             "AutoButtonColor": true,
-            "BackgroundColor3": [0.039, 0.063, 0.078],
-            "BackgroundTransparency": 0.25,
+            "BackgroundColor3": [0.063, 0.063, 0.071],
+            "BackgroundTransparency": 0.3,
             "BorderSizePixel": 0,
             "FontFace": { "family": "rbxasset://fonts/families/Oswald.json", "weight": "Bold", "style": "Normal" },
             "Text": "Punch",
-            "TextColor3": [0.941, 0.933, 0.902],
+            "TextColor3": [0.91, 0.894, 0.855],
             "TextScaled": true,
-            "TextWrapped": true,
-            "LayoutOrder": 0,
-            "SizeConstraint": "RelativeYY"
+            "TextWrapped": true
           },
           "attributes": { "Asks": "Punch" },
           "children": [
-            { "name": "Corner", "className": "UICorner", "properties": { "CornerRadius": [0.16, 0] } },
             {
               "name": "Edge",
               "className": "UIStroke",
-              "properties": { "ApplyStrokeMode": "Border", "Color": [0.275, 0.745, 0.706], "Transparency": 0.45, "Thickness": 2 }
+              "properties": { "ApplyStrokeMode": "Border", "Color": [0.886, 0.094, 0.149], "Thickness": 2 }
             },
-            { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [62, 62] } },
+            { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [58, 58] } },
             {
               "name": "Inside",
               "className": "UIPadding",
-              "properties": {
-                "PaddingLeft": [0.1, 0],
-                "PaddingRight": [0.1, 0],
-                "PaddingTop": [0.24, 0],
-                "PaddingBottom": [0.24, 0]
-              }
+              "properties": { "PaddingLeft": [0.1, 0], "PaddingRight": [0.1, 0], "PaddingTop": [0.25, 0], "PaddingBottom": [0.25, 0] }
             }
           ]
         },
@@ -171,37 +146,31 @@
           "properties": {
             "AnchorPoint": [1, 1],
             "Position": [[1, 0], [1, 0]],
-            "Size": [[0.13, 0], [0.13, 0]],
+            "Size": [[0.105, 0], [0.105, 0]],
+            "SizeConstraint": "RelativeYY",
+            "LayoutOrder": -1,
             "AutoButtonColor": true,
-            "BackgroundColor3": [0.039, 0.063, 0.078],
-            "BackgroundTransparency": 0.25,
+            "BackgroundColor3": [0.063, 0.063, 0.071],
+            "BackgroundTransparency": 0.3,
             "BorderSizePixel": 0,
             "FontFace": { "family": "rbxasset://fonts/families/Oswald.json", "weight": "Bold", "style": "Normal" },
             "Text": "Boost",
-            "TextColor3": [0.941, 0.933, 0.902],
+            "TextColor3": [0.91, 0.894, 0.855],
             "TextScaled": true,
-            "TextWrapped": true,
-            "LayoutOrder": -1,
-            "SizeConstraint": "RelativeYY"
+            "TextWrapped": true
           },
           "attributes": { "Asks": "Boost" },
           "children": [
-            { "name": "Corner", "className": "UICorner", "properties": { "CornerRadius": [0.16, 0] } },
             {
               "name": "Edge",
               "className": "UIStroke",
-              "properties": { "ApplyStrokeMode": "Border", "Color": [0.275, 0.745, 0.706], "Transparency": 0.45, "Thickness": 2 }
+              "properties": { "ApplyStrokeMode": "Border", "Color": [0.886, 0.094, 0.149], "Thickness": 2 }
             },
-            { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [62, 62] } },
+            { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [58, 58] } },
             {
               "name": "Inside",
               "className": "UIPadding",
-              "properties": {
-                "PaddingLeft": [0.1, 0],
-                "PaddingRight": [0.1, 0],
-                "PaddingTop": [0.24, 0],
-                "PaddingBottom": [0.24, 0]
-              }
+              "properties": { "PaddingLeft": [0.1, 0], "PaddingRight": [0.1, 0], "PaddingTop": [0.25, 0], "PaddingBottom": [0.25, 0] }
             }
           ]
         },
@@ -211,37 +180,31 @@
           "properties": {
             "AnchorPoint": [1, 1],
             "Position": [[1, 0], [1, 0]],
-            "Size": [[0.13, 0], [0.13, 0]],
+            "Size": [[0.105, 0], [0.105, 0]],
+            "SizeConstraint": "RelativeYY",
+            "LayoutOrder": -2,
             "AutoButtonColor": true,
-            "BackgroundColor3": [0.039, 0.063, 0.078],
-            "BackgroundTransparency": 0.25,
+            "BackgroundColor3": [0.063, 0.063, 0.071],
+            "BackgroundTransparency": 0.3,
             "BorderSizePixel": 0,
             "FontFace": { "family": "rbxasset://fonts/families/Oswald.json", "weight": "Bold", "style": "Normal" },
             "Text": "Flare",
-            "TextColor3": [0.941, 0.933, 0.902],
+            "TextColor3": [0.91, 0.894, 0.855],
             "TextScaled": true,
-            "TextWrapped": true,
-            "LayoutOrder": -2,
-            "SizeConstraint": "RelativeYY"
+            "TextWrapped": true
           },
           "attributes": { "Asks": "Flare" },
           "children": [
-            { "name": "Corner", "className": "UICorner", "properties": { "CornerRadius": [0.16, 0] } },
             {
               "name": "Edge",
               "className": "UIStroke",
-              "properties": { "ApplyStrokeMode": "Border", "Color": [0.275, 0.745, 0.706], "Transparency": 0.45, "Thickness": 2 }
+              "properties": { "ApplyStrokeMode": "Border", "Color": [0.886, 0.094, 0.149], "Thickness": 2 }
             },
-            { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [62, 62] } },
+            { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [58, 58] } },
             {
               "name": "Inside",
               "className": "UIPadding",
-              "properties": {
-                "PaddingLeft": [0.1, 0],
-                "PaddingRight": [0.1, 0],
-                "PaddingTop": [0.24, 0],
-                "PaddingBottom": [0.24, 0]
-              }
+              "properties": { "PaddingLeft": [0.1, 0], "PaddingRight": [0.1, 0], "PaddingTop": [0.25, 0], "PaddingBottom": [0.25, 0] }
             }
           ]
         },
@@ -263,32 +226,26 @@
       "name": "Skip",
       "className": "TextButton",
       "properties": {
-        "AnchorPoint": [0.5, 1],
-        "Position": [[0.5, 0], [0.66, 0]],
-        "Size": [[0.17, 0], [0.09, 0]],
+        "AnchorPoint": [1, 0],
+        "Position": [[0.975, 0], [0.1, 0]],
+        "Size": [[0.11, 0], [0.06, 0]],
         "AutoButtonColor": true,
-        "BackgroundColor3": [0.039, 0.063, 0.078],
-        "BackgroundTransparency": 0.25,
+        "BackgroundColor3": [0.91, 0.894, 0.855],
+        "BackgroundTransparency": 0,
         "BorderSizePixel": 0,
         "FontFace": { "family": "rbxasset://fonts/families/Oswald.json", "weight": "Bold", "style": "Normal" },
         "Text": "Skip",
-        "TextColor3": [0.941, 0.933, 0.902],
+        "TextColor3": [0.063, 0.063, 0.071],
         "TextScaled": true,
         "TextWrapped": true
       },
       "attributes": { "Asks": "Skip" },
       "children": [
-        { "name": "Corner", "className": "UICorner", "properties": { "CornerRadius": [0.16, 0] } },
-        {
-          "name": "Edge",
-          "className": "UIStroke",
-          "properties": { "ApplyStrokeMode": "Border", "Color": [0.275, 0.745, 0.706], "Transparency": 0.45, "Thickness": 2 }
-        },
-        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [150, 60] } },
+        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [96, 44] } },
         {
           "name": "Inside",
           "className": "UIPadding",
-          "properties": { "PaddingLeft": [0.08, 0], "PaddingRight": [0.08, 0], "PaddingTop": [0.2, 0], "PaddingBottom": [0.2, 0] }
+          "properties": { "PaddingLeft": [0.12, 0], "PaddingRight": [0.12, 0], "PaddingTop": [0.16, 0], "PaddingBottom": [0.16, 0] }
         }
       ]
     },
@@ -297,31 +254,25 @@
       "className": "TextButton",
       "properties": {
         "AnchorPoint": [1, 1],
-        "Position": [[0.495, 0], [0.66, 0]],
-        "Size": [[0.17, 0], [0.09, 0]],
+        "Position": [[0.492, 0], [0.72, 0]],
+        "Size": [[0.17, 0], [0.085, 0]],
         "AutoButtonColor": true,
-        "BackgroundColor3": [0.039, 0.063, 0.078],
-        "BackgroundTransparency": 0.25,
+        "BackgroundColor3": [0.91, 0.894, 0.855],
+        "BackgroundTransparency": 0,
         "BorderSizePixel": 0,
         "FontFace": { "family": "rbxasset://fonts/families/Oswald.json", "weight": "Bold", "style": "Normal" },
         "Text": "Bridge",
-        "TextColor3": [0.941, 0.933, 0.902],
+        "TextColor3": [0.063, 0.063, 0.071],
         "TextScaled": true,
         "TextWrapped": true
       },
       "attributes": { "Asks": "StandBridge" },
       "children": [
-        { "name": "Corner", "className": "UICorner", "properties": { "CornerRadius": [0.16, 0] } },
-        {
-          "name": "Edge",
-          "className": "UIStroke",
-          "properties": { "ApplyStrokeMode": "Border", "Color": [0.275, 0.745, 0.706], "Transparency": 0.45, "Thickness": 2 }
-        },
-        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [150, 60] } },
+        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [140, 48] } },
         {
           "name": "Inside",
           "className": "UIPadding",
-          "properties": { "PaddingLeft": [0.08, 0], "PaddingRight": [0.08, 0], "PaddingTop": [0.2, 0], "PaddingBottom": [0.2, 0] }
+          "properties": { "PaddingLeft": [0.1, 0], "PaddingRight": [0.1, 0], "PaddingTop": [0.16, 0], "PaddingBottom": [0.16, 0] }
         }
       ]
     },
@@ -330,33 +281,34 @@
       "className": "TextButton",
       "properties": {
         "AnchorPoint": [0, 1],
-        "Position": [[0.505, 0], [0.66, 0]],
-        "Size": [[0.17, 0], [0.09, 0]],
+        "Position": [[0.508, 0], [0.72, 0]],
+        "Size": [[0.17, 0], [0.085, 0]],
         "AutoButtonColor": true,
-        "BackgroundColor3": [0.039, 0.063, 0.078],
-        "BackgroundTransparency": 0.25,
+        "BackgroundColor3": [0.91, 0.894, 0.855],
+        "BackgroundTransparency": 0,
         "BorderSizePixel": 0,
         "FontFace": { "family": "rbxasset://fonts/families/Oswald.json", "weight": "Bold", "style": "Normal" },
         "Text": "Docks",
-        "TextColor3": [0.941, 0.933, 0.902],
+        "TextColor3": [0.063, 0.063, 0.071],
         "TextScaled": true,
         "TextWrapped": true
       },
       "attributes": { "Asks": "StandDocks" },
       "children": [
-        { "name": "Corner", "className": "UICorner", "properties": { "CornerRadius": [0.16, 0] } },
-        {
-          "name": "Edge",
-          "className": "UIStroke",
-          "properties": { "ApplyStrokeMode": "Border", "Color": [0.275, 0.745, 0.706], "Transparency": 0.45, "Thickness": 2 }
-        },
-        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [150, 60] } },
+        { "name": "AtLeast", "className": "UISizeConstraint", "properties": { "MinSize": [140, 48] } },
         {
           "name": "Inside",
           "className": "UIPadding",
-          "properties": { "PaddingLeft": [0.08, 0], "PaddingRight": [0.08, 0], "PaddingTop": [0.2, 0], "PaddingBottom": [0.2, 0] }
+          "properties": { "PaddingLeft": [0.1, 0], "PaddingRight": [0.1, 0], "PaddingTop": [0.16, 0], "PaddingBottom": [0.16, 0] }
         }
       ]
+    },
+    {
+      "name": "Effects",
+      "className": "LocalScript",
+      "properties": {
+        "Source": "-- The dust under the feet and the camera of who drives go on all the time, not only when a cue is played.\nrequire(game:GetService(\"ReplicatedStorage\"):WaitForChild(\"Effects\"))\n"
+      }
     }
   ]
 }
