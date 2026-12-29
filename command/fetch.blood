@@ -106,7 +106,10 @@ pub fn have_from(f: From, address: str) -> str needs { sys.Here } fails { sys.St
 
 /// `blood run -- WORDS` in a game's repo: the command of the version that lib/from.txt names does it.
 pub fn run(words: [str]) -> u8 needs { sys.Here } {
-    try { start(framework(".")?, words, ".")? } catch {
+    try {
+        let home = sys.upwards(["lib/from.txt"])? ?? sys.stop<str>("no folder from here upwards has a lib/from.txt")?
+        start(framework(home)?, words, ".")?
+    } catch {
         sys.Stop { why } => {
             std.sys.Stdio.eprintln(why)
             1

@@ -47,7 +47,9 @@ priv fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
         _ => ()
     }
     let itself = name == "framework" && w.root == w.home && (what == "check" || what == "quick")
-    if w.games().len() == 1 && !itself && !w.games().contains(name) {
+    // where there is one game only, its name may be left out: `check`, `quick "lamp"`
+    let goes_on = name == "" || what == "quick" || what == "test" || what == "diff" || (what == "build" && name == "checks")
+    if w.games().len() == 1 && !itself && !w.games().contains(name) && goes_on {
         more = name
         name = w.games()[0].clone()
     }
