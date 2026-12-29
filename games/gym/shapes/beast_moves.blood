@@ -198,7 +198,7 @@ priv fn beast_hold(now: BeastSeen, clock: f32) -> BeastHold {
         // It gathers itself, then it stands up and roars.
         .Roaring => {
             if t < 0.22 {
-                return BeastHold { hips: at(0.0, -1.0, 0.5), turn: At { x: -0.05 }, chest: At { x: -0.24 }, head: At { x: -0.4 }, jaw: 0.0, quick: 3.4 }
+                return BeastHold { hips: at(0.0, -1.0, 0.5), chest: At { x: -0.28 }, head: At { x: -0.4 }, jaw: 0.0, quick: 3.4 }
             }
             BeastHold {
                 hips: at(0.0, 0.7, 0.7), turn: At { x: 0.5 }, chest: At { x: 0.42 }, head: At { x: 0.6 }, jaw: 0.85, quick: 2.1
@@ -282,9 +282,10 @@ priv fn BeastMoves.steps(mut m: BeastMoves, now: BeastSeen, hold: BeastHold, tur
             m.legs[i] = l
             continue
         }
-        l.held = std.f32.max(0.0, l.held - 8.0 * dt)
         if l.air > 0.0 {
             l.air += std.f32.max(on / swing, l.pace * dt)
+            // A fist is a flat hand again before it lands.
+            l.held = std.f32.clamp(1.0 - l.air, 0.0, l.held)
             let to = homes[i].add(ahead.mul(round * ((1.0 - swing) * 0.5 + swing * std.f32.max(0.0, 1.0 - l.air))))
             if l.air < 1.0 {
                 let falls = l.from.y > to.y + 3.0

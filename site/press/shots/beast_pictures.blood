@@ -4,7 +4,7 @@ namespace shots
 fn beast_names() -> Vec<str> {
     [
         "beast", "beast-front", "beast-side", "beast-back", "beast-head", "beast-low", "beast-player", "beast-bare", "beast-around"
-        "beast-roaring", "beast-striking", "beast-running", "beast-sitting", "beast-fallen"
+        "beast-walking", "beast-roaring", "beast-striking", "beast-running", "beast-sitting", "beast-fallen"
         "beast-walk", "beast-roar", "beast-charge", "beast-stomp", "beast-stunned", "beast-hurt", "beast-dies"
     ]
 }
@@ -24,6 +24,7 @@ fn beast_picture(mut p: press.Print, name: str) {
         "beast-player" => (press.v3(5.0, 14.0, -42.0), press.v3(0.0, 7.0, 0.0), 46.0, "", 0.0)
         // All its crags are broken off.
         "beast-bare" => (press.v3(-22.0, 17.0, 38.0), press.v3(0.0, 7.4, 1.0), 34.0, "beast-bare", 0.0)
+        "beast-walking" => (press.v3(-34.0, 7.0, -24.0), press.v3(0.0, 7.4, 2.0), 38.0, "beast-walk", 2.35)
         "beast-roaring" => (press.v3(-17.0, 4.0, -38.0), press.v3(0.0, 11.4, 0.0), 40.0, "beast-roar", 1.0)
         "beast-striking" => (press.v3(-17.0, 4.0, -42.0), press.v3(0.0, 13.0, 0.0), 44.0, "beast-stomp", 0.46)
         "beast-running" => (press.v3(-30.0, 6.0, -26.0), press.v3(0.0, 7.0, 1.0), 38.0, "beast-charge", 0.84)
