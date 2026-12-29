@@ -51,7 +51,14 @@ fn Fight.follows(mut f: Fight, dt: f32, new: bool) {
     let look = if f.now.seat == .Waits { wants.look } else { between(at, m, k, f.sees(wants.fov), ahead, wants.look.y) }
     // A head turns faster than somebody walks, when something runs by.
     let turns = if f.now.kaiju.temper == .Charging { std.f32.max(part, 1.0 - std.f32.exp(-24.0 * dt)) } else { part }
-    f.eye = Eye { at, look: turned_to(e, at, look, turns), fov: std.f32.lerp(e.fov, wants.fov, part), ..wants }
+    let (see, fov) = (turned_to(e, at, look, turns).sub(at), std.f32.lerp(e.fov, wants.fov, part))
+    f.eye = Eye { at, look: at.add(if f.now.seat == .Waits { see } else { f.holds(see, k.sub(at), fov) }), fov, ..wants }
+}
+/// However fast the kaiju runs by, the way that one looks turns with it before it is out of the picture.
+priv fn Fight.holds(f: Fight, see: V3, kaiju: V3, fov: f32) -> V3 {
+    let off = turned_part(0.0, std.f32.atan2(-kaiju.x, -kaiju.z) - std.f32.atan2(-see.x, -see.z), 1.0)
+    let most = f.sees(fov) * 0.42
+    Turn.spin(off - std.f32.clamp(off, -most, most)).of(see)
 }
 /// What the eye looks at after a `part` of its turn to `look`, when it has come to `at`. It turns like a head: it does not look at its feet on
 /// the way.
