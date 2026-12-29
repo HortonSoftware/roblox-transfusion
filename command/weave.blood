@@ -3,8 +3,8 @@
 /// are read like files of the game.
 ///
 /// Beside this file stand `weave_heads` (what the files say), `weave_game` (what follows from it), `weave_scenes`, `weave_refuse` (what the build
-/// refuses), `weave_kept`, `weave_order`, `weave_classes`, `weave_code` (what it writes), `weave_list`, `weave_open` and `weave_words` (words and
-/// brackets).
+/// refuses), `weave_draw`, `weave_kept`, `weave_order`, `weave_classes`, `weave_code` (what it writes), `weave_list`, `weave_open` and `weave_words`
+/// (words and brackets).
 namespace weave
 
 /// What it says at the end, or what the build refuses.
@@ -23,6 +23,7 @@ pub fn write(root: str, game: str, tools: Vec<str>) -> Woven needs { sys.Here } 
     let g = try { weave(root, game, tools)? } catch { sys.Stop { why } => return Woven { ok: false, said: why } }
     let roles: [(Role, str)] = [(.Ask, "ask"), (.Rule, "rule"), (.Scene, "scene"), (.Screen, "screen"), (.Law, "law")]
     let each = [many(g.of(r.0).len(), r.1) for r in roles]
+    if !g.of(.Draw).is_empty() { each.push(many(g.of(.Draw).len(), "drawing rule")) }
     Woven { ok: true, said: with_hints(g, "${many(g.fns.len(), "function")}: ${std.text.join(each, ", ")}") }
 }
 /// What every function of a game is, and what it changes. The code is written as well, so that it fits what the list says.

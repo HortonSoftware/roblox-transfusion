@@ -17,6 +17,8 @@ priv fn plan_place(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let (homes, people): (Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [])
     let (own_too, without, stopped): (Vec<std.meta.Expr>, Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [], [])
     for f in fields {
+        // What a device draws with is no thing: it begins by itself.
+        if !(f.default is .Required) { continue }
         let (field, ty) = (f.name.clone(), f.ty)
         if field.ends_with("_at") && fields.any({ one => "${one.name}_at" == field }) {
             empty.push(std.meta.FieldInit { name: field.clone(), value: quote { Placed.nowhere() } })

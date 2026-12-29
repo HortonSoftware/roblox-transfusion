@@ -260,6 +260,7 @@ pub fn Stage.wild<G: Place + Game>(mut s: Stage<G>, seconds: f64, cheats: bool =
             if s.dice.roll(8) == 0 { s.devices[last].wish.push = if s.dice.roll(2) == 0 { Vector3.new(40.0, 0.0, 0.0) } else { Vector3.new(0.0 / 0.0, 0.0, 0.0) } }
         }
         s.tick()
+        s.glance()
     }
 }
 /// One thing that a player just feels like.

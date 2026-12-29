@@ -4,6 +4,7 @@
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local RunService = game:GetService("RunService")
+local Draw = require(script.Parent.Draw)
 local Hands = require(script.Parent.Hands)
 local Key = require(script.Parent.Key)
 local Look = require(script.Parent.Look)
@@ -15,11 +16,11 @@ local Device = {}
 Device.__index = Device
 
 function Device.new(side: any): any
-	local device: any = setmetatable({ side = side, look = nil, stale = true, turn = 0 }, Device)
+	local device: any = setmetatable({ side = side, draw = Draw.new(side), look = nil, stale = true, turn = 0 }, Device)
 	device.look = Look.new(side, function(name) Hands.ask(side.me, name) end)
 	return device
 end
-function Device.learn(device: any) device.look:learn() end
+function Device.learn(device: any) device.look:learn(); device.draw:learn() end
 
 --- A player is in the game when the server says so, and the one of this device when what they keep is here too. Until then there
 --- is nothing about them in the tables.
@@ -92,6 +93,7 @@ function Device.frame(device: any)
 	if side.guesses then device:modes() end
 	Hands.push(side.me)
 	device.look:frame(side.step)
+	device.draw:frame()
 end
 
 return Device
