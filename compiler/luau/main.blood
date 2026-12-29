@@ -1,0 +1,61 @@
+/// `luau TREE OUT_DIR [--fast] [--careful] [--unchecked] [--native BLOOD_TYPE=LUAU_TYPE].. [--host OP=LUAU].. [--root NAME]..`: prints
+/// a typed tree as Luau modules. `luau --kept` lists the standard functions it answers itself.
+namespace luau
+
+struct Trouble { why: str }
+
+fn print_all(a: Vec<str>) -> str needs { std.sys.Fs } fails { Trouble } {
+    if a.len() == 1 && a[0] == "--kept" { return kept_names() }
+    if a.len() < 2 { fail Trouble { why: "luau TREE OUT_DIR [--fast] [--native TYPE=NAME].." } }
+    let bytes = std.sys.Fs.read(a[0]) ?? fail Trouble { why: "cannot read ${a[0]}" }
+    let program = tree.Program.load(bytes) ?? fail Trouble { why: "${a[0]} is not a typed tree of this version" }
+    if a.len() > 2 && a[1] == "--tree" { return program.dump(a[2]) }
+    if a[1] == "--doubts" { return all_doubts(program) }
+    if a.len() == 4 && a[1] == "--break" { return measured(program, std.num.parse_u64(a[2]) ?? 1, (std.num.parse_u64(a[3]) ?? 100).to_u32()) }
+    // A broken tree on purpose: `--broken KIND NAME NODE SEED`, after TREE and OUT_DIR.
+    if a.len() > 6 && a[2] == "--broken" { program = put_in(move program, std.num.parse_u64(a[3]) ?? 0, a[4], (std.num.parse_u64(a[5]) ?? 0).to_u32(), std.num.parse_u64(a[6]) ?? 0) }
+    let shop = Shop { types: tree.Types.from_rows(program.types.clone()) }
+    let roots: Vec<u32> = []
+    let i = 2u64
+    while i < a.len() {
+        if a[i] == "--fast" { shop.checked = false; shop.careful = false }
+        if a[i] == "--careful" { shop.careful = true }
+        if a[i] == "--unchecked" { shop.trusting = true }
+        if a[i] == "--root" && i + 1 < a.len() {
+            for k in 0..program.defs.len() { if program.defs[k].name == a[i + 1] { roots.push(k.to_u32()) } }
+            i += 1
+        }
+        if a[i] == "--host" && i + 1 < a.len() {
+            let halves = a[i + 1].split("=")
+            if halves.len() == 2 { shop.hosts.insert(halves[0].clone(), halves[1].clone()) }
+            i += 1
+        }
+        if a[i] == "--native" && i + 1 < a.len() {
+            let halves = a[i + 1].split("=")
+            for k in 0..program.defs.len() { if program.defs[k].name == halves[0] && halves.len() == 2 { shop.natives.insert(k.to_u32(), halves[1].clone()) } }
+            i += 1
+        }
+        i += 1
+    }
+    shop.survey(program)
+    let files = shop.files(program, if roots.len() > 0 { roots } else { program.roots.clone() })
+    let size = 0u64
+    std.sys.Fs.make_dir_all(a[1]) ?? fail Trouble { why: "cannot make ${a[1]}" }
+    for f in files {
+        size += f.text.len()
+        std.sys.write_text("${a[1]}/${f.path}.luau", f.text) ?? fail Trouble { why: "cannot write ${f.path}" }
+        std.sys.write_text("${a[1]}/${f.path}.map", f.map) ?? fail Trouble { why: "cannot write ${f.path}.map" }
+    }
+    let out = "${files.len()} files, ${shop.jobs.len()} things printed, $size bytes, ${shop.copies} copies kept apart"
+    for g in shop.gaps { out.push("\nnot printed: $g") }
+    out
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        match try print_all(std.os.args()) {
+            .Ok(said) => { std.sys.Stdio.write_out("$said\n") ?? (); 0 }
+            .Err(t) => { std.sys.Stdio.eprintln(t.why); 1 }
+        }
+    }
+}

@@ -1,0 +1,184 @@
+/// `try .. catch` and `provide`.
+namespace luau
+
+/// A `try` body that begins with its one call that can fail: the usual kind, and one that needs
+/// no way out of the middle.
+struct Head {
+    call: u32
+    slot: Option<u32> = .None
+    rest: Vec<u32> = []
+    tail: Option<u32> = .None
+    /// The call's value is the value of the whole body.
+    whole: bool = false
+}
+
+fn failing_call(d: tree.Def, e: u32) -> Option<u32> {
+    match d.exprs[e.to_u64()].node {
+        .All { .. } | .Race { .. } => return if can_leave(d, e) { .Some(e) } else { .None }
+        .Within { limit, .. } => return if can_leave(d, limit) { .None } else { .Some(e) }
+        _ => {}
+    }
+    let .Pass { value } = d.exprs[e.to_u64()].node else { return .None }
+    if d.exprs[value.to_u64()].node is .Call { .. } { for a in parts(d.exprs[value.to_u64()].node) { if can_leave(d, a) { return .None } }; .Some(value) } else { .None }
+}
+
+fn head_of(d: tree.Def, e: u32) -> Option<Head> {
+    if failing_call(d, e) is .Some(call) { return .Some(Head { call, whole: true }) }
+    match d.exprs[e.to_u64()].node {
+        .Block { stmts, tail } => {
+            if stmts.len() == 0 { return if tail is .Some(t) { head_of(d, t) } else { .None } }
+            let call = failing_call(d, stmts[0]) ?? return .None
+            .Some(Head { call, rest: stmts.slice(1, stmts.len()), tail })
+        }
+        .Let { slot, value, body } => { let call = failing_call(d, value) ?? return .None; .Some(Head { call, slot: .Some(slot), tail: .Some(body) }) }
+        .LetPat { pat, value, body, .. } if d.pats[pat.to_u64()].node is .Any => { let call = failing_call(d, value) ?? return .None; .Some(Head { call, tail: .Some(body) }) }
+        _ => .None
+    }
+}
+
+/// Whether something under `e` can send a failure out of it.
+fn can_leave(d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node {
+        .Pass { .. } | .Fail { .. } | .Unwrap { raise: true, .. } => true
+        .Closure { .. } | .Fork { .. } => false
+        .Within { .. } => true
+        .Race { arms, ok_only: true } => { for a in arms { if !can_leave(d, a) { return false } }; true }
+        .Try { body, arms, pass_on } => { if pass_on && can_leave(d, body) { return true }; for a in arms { if can_leave(d, a.body) { return true } }; false }
+        _ => { for i in parts(d.exprs[e.to_u64()].node) { if can_leave(d, i) { return true } }; false }
+    }
+}
+
+pub fn Page.attempt(mut o: Page, p: tree.Program, mut s: Shop, body: u32, arms: Vec<tree.Arm>, pass_on: bool, ty: u32, dest: Dest) {
+    let d = p.defs[o.frame.def.to_u64()]
+    let to = o.ready_for(ty, dest)
+    if head_of(d, body) is .Some(h) {
+        let tidy = for r in h.rest { if can_leave(d, r) { break false } } else { if h.tail is .Some(t) { !can_leave(d, t) } else { true } }
+        if tidy { o.attempt_one(p, mut s, h, arms, pass_on, to); return }
+    }
+    let err = o.guarded(p, mut s, body, to)
+    let failed = s.types.id(.Other { what: "failure" })
+    o.say("if $err then")
+    let kept = o.open()
+    o.handlers(p, mut s, arms, Text { text: err, tight: ATOM, fixed: true }, failed, .None, false, pass_on, to)
+    o.close(move kept)
+    o.say("end")
+}
+
+/// Whether a `try` without a `catch` stands around a block that a failure can leave from the middle, and not only
+/// around one call. `try f(g()?)` is one call: what `g` fails with goes past the `try`. In `try { f(g()?)? }` it does not.
+pub fn leaves_inside(d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node { .Call { .. } | .All { .. } | .Race { .. } | .Within { .. } => false, _ => leaves_early(d, e) }
+}
+
+/// The one call that a `try` without a `catch` stands around: in `try { f(x)? }` it is the same call as in `try f(x)`.
+pub fn tried_call(d: tree.Def, e: u32) -> u32 {
+    match d.exprs[e.to_u64()].node {
+        .Block { stmts, tail: .Some(t) } if stmts.len() == 0 => tried_call(d, t)
+        .Pass { value } => tried_call(d, value)
+        _ => e
+    }
+}
+
+fn leaves_early(d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node {
+        .Block { stmts, tail: .Some(t) } if stmts.len() == 0 => leaves_early(d, t)
+        .Pass { value } => match d.exprs[value.to_u64()].node {
+            .All { .. } | .Race { .. } => false
+            .Within { limit, .. } => can_leave(d, limit)
+            _ => { for a in parts(d.exprs[value.to_u64()].node) { if can_leave(d, a) { return true } }; false }
+        }
+        _ => can_leave(d, e)
+    }
+}
+
+/// `try { .. }` without a `catch`: what the whole block comes to, its value or the failure that left it.
+pub fn Page.outcome_of_block(mut o: Page, p: tree.Program, mut s: Shop, value: u32, ty: u32, dest: Dest) {
+    let inner = o.ty_of(p, mut s, value)
+    let gives = !(s.kind(p, inner) is .Unit)
+    let got = if gives { o.fresh("value") } else { "" }
+    let to = if gives { o.ready_for(inner, .New { name: got.clone(), ty: inner }) } else { Dest.Drop }
+    let err = o.guarded(p, mut s, value, to)
+    if dest is .Drop { return }
+    if s.kind(p, ty) is .Maybe { boxed, .. } {
+        o.put(if boxed { Text { text: "if $err then nil else { value = ${if gives { got } else { "nil" }} }", tight: LOOSEST } } else { atom(got) }, dest)
+        return
+    }
+    let row = s.types.get(ty)
+    let .Named { def, .. } = row else { s.gap("the outcome of a block"); return }
+    let good = s.make(p, def, ty, 0, ["value"], [if gives { got } else { "nil" }], o)
+    let bad = s.make(p, def, ty, 1, ["error"], [err.clone()], o)
+    o.put(Text { text: "if $err then ${bad.text} else ${good.text}", tight: LOOSEST, record: true }, dest)
+}
+
+/// Runs a block that more than one failure can leave: each puts itself in one local, whose name this answers.
+fn Page.guarded(mut o: Page, p: tree.Program, mut s: Shop, body: u32, to: Dest) -> str {
+    let err = o.fresh("err")
+    let leave = o.fresh("leave")
+    o.say("local $err")
+    let before = o.lines.len()
+    let old = o.left
+    o.left = false
+    o.say("repeat")
+    let kept = o.open()
+    o.catches.push(.Here { name: err.clone(), leave: leave.clone(), loops: o.loops.len(), fell: 0 })
+    o.run(p, mut s, body, to)
+    let _ = o.catches.pop() ?? Catch.Caller
+    o.close(move kept)
+    o.say("until true")
+    // Passing it on below may tell the block around this one that it has something to pass on too.
+    let mine = o.left
+    o.left = old
+    if mine {
+        let head = Line { depth: o.depth, text: "local $leave: string?", from: o.line }
+        try { o.lines.insert(before, head)? } catch { std.NotFound { .. } => {} }
+        o.say("if $leave == \"break\" then")
+        o.depth += 1
+        o.unwind(.Turn)
+        o.leave("break")
+        o.depth -= 1
+        o.say("elseif $leave == \"continue\" then")
+        o.depth += 1
+        o.unwind(.Turn)
+        o.leave("continue")
+        o.depth -= 1
+        o.say("end")
+    }
+    err
+}
+
+fn Page.attempt_one(mut o: Page, p: tree.Program, mut s: Shop, h: Head, arms: Vec<tree.Arm>, pass_on: bool, to: Dest) {
+    let d = p.defs[o.frame.def.to_u64()]
+    let r = o.ready(p, mut s, h.call)
+    let wanted = if h.slot is .Some(slot) && r.gives { o.local_name(p, slot) } else if h.whole && r.gives && !(to is .Drop) { o.fresh("value") } else { "" }
+    let (got, err) = o.caught(r, wanted)
+    if h.slot is .Some(slot) { o.call_it(slot, got) }
+    let failed = if r.errors.len() == 1 { r.errors[0] } else { s.types.id(.Other { what: "failure" }) }
+    let path = Text { text: err.clone(), tight: ATOM, fixed: true }
+    let idle = h.rest.len() == 0 && (if h.tail is .Some(t) { is_empty(d, t) } else { to is .Drop || !r.gives })
+    if idle && to is .Drop {
+        o.say("if $err then")
+        let kept = o.open()
+        o.handlers(p, mut s, arms, path, failed, .None, false, pass_on, to)
+        o.close(move kept)
+        o.say("end")
+        return
+    }
+    o.say("if $err == nil then")
+    let kept = o.open()
+    // What is still somebody else's gets a table of its own, as in Blood.
+    let copier = if r.gives && got.len() > 0 && got != "_" && (h.slot is .Some || h.whole && o.keeps(to)) { o.copier(p, mut s, h.call, h.slot) } else { "" }
+    if copier.len() > 0 { o.say("$got = $copier($got)") }
+    for t in h.rest { o.run(p, mut s, t, .Drop) }
+    if h.tail is .Some(t) { o.run(p, mut s, t, to) } else if r.gives { o.put(atom(got), to) } else { o.finish(to) }
+    o.close(move kept)
+    o.handlers(p, mut s, arms, path, failed, .None, true, pass_on, to)
+    o.say("end")
+}
+
+/// The arms of a handler.
+fn Page.handlers(mut o: Page, p: tree.Program, mut s: Shop, arms: [tree.Arm], path: Text, ty: u32, root: Option<u32>, opened: bool, rest: bool, dest: Dest) {
+    let old = o.catching
+    o.catching = true
+    o.arms(p, mut s, arms, path, ty, root, opened, rest, dest)
+    o.catching = old
+}

@@ -1,0 +1,742 @@
+/// Calls: who answers, how the arguments cross, and what comes back.
+///
+/// A Luau function hands back, in this order: the new value of every `mut` argument that Luau
+/// cannot change in place, the answer, and the failure (nil when there is none).
+namespace luau
+
+/// A call with its arguments worked out.
+pub struct Ready {
+    text: Text
+    /// The places that take changed arguments back.
+    outs: Vec<str> = []
+    gives: bool = true
+    fails: bool = false
+    /// `text` is a whole statement.
+    stmt: bool = false
+    /// `text` is what `outs[0]` is changed by, with this operator: `..` makes `place ..= text`.
+    sets: Option<str> = .None
+    /// The error types a failure can have.
+    errors: Vec<u32> = []
+    /// Words to add to `outs[0]`, when that is all the call does.
+    words: Option<str> = .None
+    /// The call hands back more than its value, so it may not stand where every value counts.
+    more: bool = false
+    /// Blood answers here and the Luau does not: the name of the function.
+    lost: str = ""
+}
+
+/// Whether the call is nothing but an expression.
+pub fn Ready.is_plain(r: Ready) -> bool { r.outs.len() == 0 && r.gives && !r.fails && !r.stmt && !r.more }
+
+fn plain(text: Text) -> Ready { Ready { text: text.clone() } }
+
+fn call_text(name: str, args: [Text]) -> Text { Text { text: "$name(${std.text.join(texts(args), ", ")})", tight: ATOM, call: true } }
+
+pub fn Page.ready(mut o: Page, p: tree.Program, mut s: Shop, e: u32) -> Ready {
+    let d = p.defs[o.frame.def.to_u64()]
+    if d.exprs[e.to_u64()].node is .All { .. } | .Race { .. } | .Within { .. } { return o.together(p, mut s, e) }
+    let .Call { callee, types, proofs, args } = d.exprs[e.to_u64()].node else { return plain(o.value(p, mut s, e)) }
+    let ret = o.ty_of(p, mut s, e)
+    let gives = !(s.types.at(ret) is .Unit | .Never)
+    match callee {
+        .Builtin { name, row } => o.builtin_call(p, mut s, ret, name, row, args)
+        .Def { def } => {
+            let named = p.defs[def.to_u64()]
+            if named.name == "std.mem.replace" || named.name == "std.mem.swap" { return o.traded(p, mut s, named.name, args) }
+            if named.name == "std.Map.new" || named.name == "std.Map.with_capacity" {
+                let raw = o.raw(mut s, d.exprs[e.to_u64()].ty)
+                return plain(Text { text: "rt.map() :: ⟦T$raw⟧", tight: LITERAL })
+            }
+            if named.name == "std.tasks.scope_token" {
+                if o.scopes.len() > 0 { return plain(atom(o.scopes[o.scopes.len() - 1].name)) }
+                s.gap("`scope_token()` outside of a scope")
+                return plain(atom("nil"))
+            }
+            if named.name == "std.Result.ok" && d.exprs[args[0].value.to_u64()].node is .Outcome { value } && !leaves_inside(d, value) { return o.outcome_or_nil(p, mut s, tried_call(d, value), ret) }
+            let ts: Vec<u32> = []
+            // `contains_str` and its kind are `contains` and its kind, with the type of the key left out.
+            let by_text = named.name.starts_with("std.Map.") && named.name.ends_with("_str") && args.len() > 1
+            if by_text { ts.push(o.ty_of(p, mut s, args[1].value)) }
+            for t in types { ts.push(o.ty(mut s, t)) }
+            // The bounds of its type parameters come first, then who answers each service it needs.
+            let bounds = if named.item is .Fn { func } { let n = 0u64; for g in func.generics { n += g.bounds.len() }; std.num.min(n, proofs.len()) } else { proofs.len() }
+            let hs: Vec<u32> = []
+            for q in proofs.slice(0, bounds) { hs.push(o.proof(p, mut s, q)) }
+            if named.item is .Fn { func } { o.expect(p, s, func, args) }
+            if named.item is .Refined { .. } && args.len() == 1 {
+                let t = o.value(p, mut s, args[0].value)
+                return plain(call_text(mark(s.job(Job { def, op: 2 })), [t]))
+            }
+            if refused(named.name) is .Some(why) { s.gap(why); return plain(atom("nil")) }
+            if named.name == "std.dbg_site" { let me = p.defs[o.frame.def.to_u64()]; return plain(atom("(${quoted("${me.path}:${d.exprs[e.to_u64()].line}")} :: any)")) }
+            let outer = std.mem.replace(mut o.called, ts.clone())
+            let r = if swap(named.name) is .Some(w) {
+                o.hold_outside(p, mut s, named.name, proofs)
+                if !(w.how is .Open) {
+                    for a in args {
+                        if hands_on(p, s, d, a.value) { s.gap("${named.name} with a closure that can fail") }
+                        else if d.exprs[a.value.to_u64()].node is .Closure { .. } { let _ = o.calm.insert((o.frame.def, a.value)) }
+                    }
+                }
+                if named.name.starts_with("std.Map.") || named.name.starts_with("std.Set.") { for h in hs { if s.is_own_equal(p, h) { s.gap("a map or set whose key says itself what is equal") } } }
+                let fit = if is_nearest(named.name) { o.nearest(p, mut s, named.name, if ts.len() > 0 { ts[0] } else { ret }, hs, args) } else { s.fitted(p, if by_text { named.name[0..named.name.len() - 4] } else { named.name }, ts, hs, ret, w) }
+                let r = o.swapped(p, mut s, fit, args)
+                if named.item is .Fn { func } && func.fails.len() > 0 { r.fails = true; r.gives = gives; r.errors = func.fails.clone() }
+                if w.fails { r.fails = true; r.gives = gives }
+                if gives && !r.gives { r.lost = named.name.clone() }
+                r
+            } else {
+                if named.item is .Fn { func } { o.hold_wires(p, mut s, named.name, func.needs, o.frame.wires, proofs, bounds) }
+                o.invoke(p, mut s, def, NOWHERE, ts, hs, args, gives)
+            }
+            o.called = move outer
+            r
+        }
+        .Service { service, op } => { o.hold_wires(p, mut s, "a call of ${p.defs[service.to_u64()].name}", [service], o.frame.wires, proofs, 0); o.ask(p, mut s, service, op, args, gives) }
+        .Method { of, op, proof } => o.method(p, mut s, of, op, proof, args, gives)
+        .Local { slot } => {
+            let all = o.given(p, mut s, args)
+            let name = o.frame.names.lookup(slot) ?? atom("nil")
+            let ty = o.ty(mut s, d.locals[slot.to_u64()].ty)
+            let row = s.types.get(ty)
+            let outs: Vec<str> = []
+            if row is .Fn { params, muts, .. } { for i in 0..params.len() { if muts[i] && s.comes_back(p, params[i]) { outs.push(all[i].place()) } } }
+            Ready { text: call_text(name.text, all), outs, gives, fails: row is .Fn { fails: true, .. } }
+        }
+    }
+}
+
+/// Notes what each closure among the arguments is lent, from the parameter it is given to.
+fn Page.expect(mut o: Page, p: tree.Program, s: Shop, func: tree.Func, args: [tree.Arg]) {
+    let def = o.frame.def
+    for i in 0..args.len() {
+        if i >= func.params.len() { break }
+        if !(p.defs[def.to_u64()].exprs[args[i].value.to_u64()].node is .Closure { .. }) { continue }
+        if s.types.at(func.params[i].ty) is .Fn { muts, fails, .. } {
+            o.lent.insert((def, args[i].value), muts.clone())
+            if fails { let _ = o.risky.insert((def, args[i].value)) }
+        }
+    }
+}
+
+fn is_nearest(name: str) -> bool { name == "std.num.min" || name == "std.num.max" || name == "std.f64.min" || name == "std.f64.max" }
+
+/// The same swap, for the type it is used with. Luau compares tables by who they are, so structs
+/// bring their own `eq` or `cmp` along, and a struct that is a map's key goes in as text.
+fn Shop.fitted(mut s: Shop, p: tree.Program, name: str, types: [u32], proofs: [u32], ret: u32, w: Swap) -> Swap {
+    let text = w.text.clone()
+    let bare = types.len() == 0 || s.is_bare(p, types[0])
+    let path = if bare { Option<str>.Some("") } else { s.key_path(p, types[0]) }
+    let key = if path is .Some(way) { "$1$way" } else { "rt.key($1)" }
+    let place = if path is .Some(way) { "function(k) return k$way end" } else { "rt.key" }
+    match name {
+        "std.buf.filled" | "std.Vec.filled" => if s.types.get(ret) is .List { item } {
+            if s.may_be_nil(p, item) { s.gap("a list of values that can be nil: Luau's lists end at the first one") }
+            // What cannot change in place needs no table of its own in every place.
+            if s.is_fixed(p, item) { text = "table.create($0, $1)" }
+        }
+        // The compiler's own growing list stops at its end like any other.
+        "std.buf.pop" => if s.careful { text = "rt.sure(table.remove($0))" }
+        "std.buf.get" => if s.careful { text = "rt.sure($0[$1 + 1])" }
+        "std.buf.set" => if s.careful { text = "rt.set_at($0, $1 + 1, @2)" }
+        "std.Vec.contains" => if !bare { text = "rt.has($0, $1, ${s.answers(p, proofs, "eq")})" }
+        "std.Vec.index_of" => if !bare { text = "rt.index_of($0, $1, ${s.answers(p, proofs, "eq")})" }
+        "std.slice.eq" => if !bare { text = "rt.same($0, $1, ${s.answers(p, proofs, "eq")})" }
+        "std.Vec.dedup" => if !bare { text = "rt.dedup($0, ${s.answers(p, proofs, "eq")})" }
+        "std.Vec.sort" | "std.slice.sort" => if s.order_of(p, types[0], proofs) is .Some(order) { text = "rt.sort_by($0, $order)" }
+        "std.num.clamp" => if s.order_of(p, types[0], proofs) is .Some(order) { if order != "rt.compare" { let seen: Set<u32> = Set.new(); if s.may_be_odd(p, types[0], mut seen) { s.gap("std.num.clamp of values that can hold a float that is no number") }; text = "rt.clamp($0, $1, $2, $order)" } } else if s.types.at(types[0]) is .Str { text = "rt.clamp($0, $1, $2)" }
+        "std.Vec.append_copy" | "std.Vec.append_cloned" => if !s.is_fixed(p, types[0]) { text = "rt.append($0, rt.copy($1))" }
+        "std.slice.cmp" => if s.order_of(p, types[0], proofs) is .Some(order) { text = "rt.compare_lists($0, $1, $order)" }
+        "std.Map.index_of" | "std.Map.index_of_opt" => if !bare { text = text.replace("$1", key) }
+        "std.Map.ensure" => if !bare { text = "rt.ensure($0, @1, @2, $key)" }
+        "std.Map.put" => if !bare { text = "rt.put_in($0, @1, @2, $key)" }
+        "std.Map.with_value_mut" => if s.comes_back(p, types[1]) { text = "rt.change_at($0, $1, $2, true)" }
+        "std.Map.get_or_insert_with" => {
+            if !bare { text = "rt.make_in($0, @1, $2, $key)" }
+            if !s.is_fixed(p, types[1]) { text = "rt.copy($text)" }
+        }
+        "std.Map.filter" => if !bare { text = "rt.sift($0, $1, $place)" }
+        "std.Set.retain" => if !bare { text = "rt.keep_in($0, $1, $place)" }
+        "std.Set.shift_remove" => if !bare { text = "rt.shift_out($0, $key, $place)" }
+        "std.Set.append" => if !bare { text = "rt.union($0, $1, $place)" }
+        "std.Set.symmetric_difference" => if !bare { text = "rt.either($0, $1, $place)" }
+        "std.Vec.sort_by_key" | "std.slice.sort_by_key" => if types.len() > 1 && s.order_of(p, types[1], proofs) is .Some(order) { if order != "rt.compare" { text = "rt.sort_by_key($0, $1, $order)" } }
+        "std.Map.insert" => if !bare { text = "rt.set($0, @1, @2, $key)" }
+        "std.Map.remove" => if !bare { text = "rt.remove($0, $key, $place)" }
+        "std.Map.contains" => if !bare { text = "$0.at[$key] ~= nil" }
+        "std.Map.lookup" | "std.Map.get_cloned" | "std.Map.get_view" | "std.Map.get" | "std.Map.modify" => {
+            if !bare { text = text.replace("$1", key) }
+            if name == "std.Map.modify" && types.len() > 1 && s.comes_back(p, types[1]) { text = text.replace("$2)", "$2, true)") }
+        }
+        "std.Map.for_each_mut" => if types.len() > 1 && s.comes_back(p, types[1]) { text = "rt.each_mut($0, $1, true)" }
+        "std.Map.shift_remove" => if !bare { text = "rt.shift_remove($0, $key, $place)" }
+        "std.Map.replace" => if !bare { text = "rt.swap_in($0, @1, @2, $key)" }
+        "std.Map.update_or_insert" => {
+            if !bare { text = "rt.update($0, @1, $2, $3, $key)" }
+            // A closure hands back the new value of what Luau cannot change in place, even when that is nil.
+            if types.len() > 1 && s.comes_back(p, types[1]) { text = if bare { "rt.update($0, $1, $2, $3, nil, true)" } else { "rt.update($0, @1, $2, $3, $key, true)" } }
+        }
+        "std.Map.push_entry" => if !bare { text = "rt.push_entry($0, @1, @2, $key)" }
+        "std.Map.retain" => if !bare { text = "rt.keep($0, $1, $place)" }
+        "std.Set.union" => if !bare { text = "rt.union($0, $1, $place)" }
+        "std.Vec.slice" => if !s.is_fixed(p, types[0]) { text = "rt.copy(rt.slice($0, $1, $2))" }
+        "std.Map.keys" => if !s.is_fixed(p, types[0]) { text = "rt.copy($0.keys)" }
+        "std.Map.values" => if !s.is_fixed(p, types[1]) { text = "rt.copy($0.values)" }
+        "std.Map.entries" => if !s.is_fixed(p, types[0]) || !s.is_fixed(p, types[1]) { text = "rt.copy(rt.entries($0))" }
+        _ => {}
+    }
+    // `nil` cannot say both "nothing there" and "there, and empty".
+    if s.kind(p, ret) is .Maybe { boxed: true, .. } { text = text.replace("rt.get(", "rt.get_boxed(").replace("rt.remove(", "rt.remove_boxed("); if text.starts_with("rt.shift_remove(") || text.starts_with("rt.swap_in(") { s.gap("$name of values that can be nil") } }
+    Swap { how: w.how, text, fails: w.fails, waits: w.waits }
+}
+
+/// How a value stands as a map's key: the way from it to the one plain value it holds, or nothing
+/// when only a text of all its parts will do.
+fn Shop.key_path(mut s: Shop, p: tree.Program, ty: u32) -> Option<str> {
+    match s.kind(p, ty) {
+        .Plain | .Word { .. } => .Some("")
+        .Record { def, args } => {
+            let .Struct { fields, .. } = p.defs[def.to_u64()].item else { return .None }
+            if fields.len() != 1 { return .None }
+            let inner = s.types.fill(fields[0].ty, args)
+            let rest = s.key_path(p, inner)?
+            .Some(".${field_name(fields[0].name)}$rest")
+        }
+        _ => .None
+    }
+}
+
+/// How often a swap's text names argument `n`.
+fn uses(text: str, n: u64) -> u32 {
+    let found = 0u32
+    for i in 0..text.len() { if (text.byte(i) == '$' || text.byte(i) == '@') && i + 1 < text.len() && text.byte(i + 1) == '0' + n.to_u8() { found += 1 } }
+    found
+}
+
+/// Whether two equal values of this type are the same to Luau.
+/// What puts two values of a type in order as Blood does. Nothing when Luau's own `<` says the same, which
+/// it does for whole numbers and texts only: an enum goes by the order it was written in, not by its letters.
+fn Shop.order_of(mut s: Shop, p: tree.Program, ty: u32, proofs: [u32]) -> Option<str> {
+    let on = ty
+    while s.types.at(on) is .Named { def, .. } { if p.defs[def.to_u64()].item is .Refined { base, .. } { on = base } else { break } }
+    match s.types.at(on) {
+        .Str | .Int { .. } => .None
+        .Float { .. } => .Some("rt.compare")
+        .Bool => .Some("rt.compare_flags")
+        _ => .Some(s.answers(p, proofs, "cmp"))
+    }
+}
+
+fn Shop.is_bare(mut s: Shop, p: tree.Program, ty: u32) -> bool { s.kind(p, ty) is .Plain | .Word { .. } }
+
+/// The function that an impl gives for one of its trait's operations.
+fn Shop.answers(mut s: Shop, p: tree.Program, proofs: [u32], op: str) -> str {
+    for held in proofs {
+        let found = s.held[held.to_u64()].clone()
+        let .Impl { def, types, inner } = move found else { continue }
+        let .Impl { ops, .. } = p.defs[def.to_u64()].item else { continue }
+        for i in 0..ops.len() { if ops[i].name == op { return mark(s.job(Job { def, op: i.to_u32(), types, proofs: inner })) } }
+    }
+    s.gap("`$op` of a type with no impl of it")
+    "nil"
+}
+
+/// Writes a standard function as the Luau it is swapped for.
+fn Page.swapped(mut o: Page, p: tree.Program, mut s: Shop, w: Swap, args: [tree.Arg]) -> Ready {
+    // `with_mutex(at, { m => .. })`: one thread runs a Roblox script, so the closure's body can
+    // stand where the call was, with `m` read straight from the box.
+    if w.how is .Open {
+        let on = o.value(p, mut s, args[0].value)
+        let d = p.defs[o.frame.def.to_u64()]
+        if d.exprs[args[1].value.to_u64()].node is .Closure { slots, body, .. } {
+            if o.can_wait(p, s, d, body) { s.gap("waiting while a lock is held: Luau has no lock, and others would see the half of it") }
+            let field = fill(w.text, [on])
+            o.frame.names.insert(slots[0], atom(field))
+            let ty = o.ty_of(p, mut s, body)
+            if s.types.at(ty) is .Unit | .Never { o.run(p, mut s, body, .Drop); return Ready { text: Text { text: "", tight: ATOM }, gives: false, stmt: true } }
+            return plain(o.value(p, mut s, body))
+        }
+        s.gap("a lock around a function that is not written in place")
+    }
+    let all = o.given(p, mut s, args)
+    for i in 0..args.len() { if args[i].mode is .Move { let own = o.own(p, mut s, args[i].value, all[i], .None); all[i] = own } }
+    for i in stored(w.text) { if i < all.len() && !(args[i].mode is .Move) { let own = o.own(p, mut s, args[i].value, all[i], .None); all[i] = own } }
+    // `table.insert` and its kind take any item, so a word in a table there needs its type.
+    for i in stored(w.text) {
+        if i >= all.len() || !all[i].record || !all[i].text.contains("tag = ") { continue }
+        let ty = o.raw(mut s, p.defs[o.frame.def.to_u64()].exprs[args[i].value.to_u64()].ty)
+        all[i] = Text { text: "${without_casts(all[i].text)} :: ⟦T$ty⟧", tight: OR }
+    }
+    // What the text says twice must not be worked out twice.
+    let until = 0u64
+    for i in 0..all.len() { if !all[i].fixed && uses(w.text, i) > 1 && (all[i].text.contains("(") || all[i].text.contains("{")) { until = i + 1 } }
+    for i in 0..until {
+        if all[i].fixed { continue }
+        let name = o.fresh("held")
+        o.say("local $name = ${all[i].text}")
+        all[i] = Text { text: name, tight: ATOM, fixed: true }
+    }
+    let text = fill(w.text, all)
+    match w.how {
+        .Value { tight } => plain(Text { text, tight, call: tight == ATOM && w.text.ends_with(")") })
+        .Update { tight } => Ready { text: Text { text, tight }, outs: [all[0].place()], gives: false, sets: .Some("") }
+        .Do | .Open => Ready { text: Text { text, tight: ATOM }, gives: false, stmt: true }
+    }
+}
+
+/// A std function that is only a name for an operation of the compiler: conversions, `.clone()`,
+/// text and the few numeric ones that have a Luau name.
+fn Page.builtin_call(mut o: Page, p: tree.Program, mut s: Shop, ret: u32, name: str, row: str, args: [tree.Arg]) -> Ready {
+    if name == "std.Vec.slice" && args.len() == 3 {
+        // A view of the whole list is the list.
+        let all = o.given(p, mut s, args)
+        if all[1].text == "0" && all[2].text == "#${all[0].text}" { return plain(all[0]) }
+        return plain(call_text("rt.slice", all))
+    }
+    if (name == "std.Vec.slice_mut" || name == "std.buf.slice_mut") && args.len() == 3 {
+        // All of a list, lent to be changed, is the list. A part of it would need its own length.
+        let all = o.given(p, mut s, args)
+        if all[1].text == "0" && all[2].text == "#${all[0].text}" { return plain(all[0]) }
+        s.gap("a part of a list lent to be changed")
+        return plain(atom("nil"))
+    }
+    if name == "std.str.byte" && s.careful {
+        let both = o.given(p, mut s, args)
+        let plain_text = "string.byte(${both[0].text}, ${one_more(both[1])})"
+        let d = p.defs[o.frame.def.to_u64()]
+        return plain(if o.is_inside(d, args[0].value, args[1].value) { atom("($plain_text :: number)") } else { Text { text: "$plain_text or rt.past()", tight: OR } })
+    }
+    // The compiler's own list, and the inside of a `Vec`, stop at their end like any other.
+    if s.careful && (name == "std.buf.pop" || name == "std.Vec.pop") { return o.swapped(p, mut s, Swap { how: .Value { tight: ATOM }, text: "rt.sure(table.remove($0))" }, args) }
+    if s.careful && args.len() >= 2 && !o.is_inside(p.defs[o.frame.def.to_u64()], args[0].value, args[1].value) {
+        match name {
+            "std.buf.get" | "std.Vec.get" => return o.swapped(p, mut s, Swap { how: .Value { tight: ATOM }, text: "rt.sure($0[$1 + 1])" }, args)
+            "std.buf.set" | "std.Vec.set" => return o.swapped(p, mut s, Swap { how: .Do, text: "rt.set_at($0, $1 + 1, @2)" }, args)
+            _ => {}
+        }
+    }
+    if raw(name) is .Some(w) { return o.swapped(p, mut s, w, args) }
+    if swap(name) is .Some(w) { return o.swapped(p, mut s, w, args) }
+    if builtin(row) is .Some(w) { return o.swapped(p, mut s, w, args) }
+    let word = tail(name)
+    if name == "std.str.push" {
+        let both = o.given(p, mut s, args)
+        let words = if p.defs[o.frame.def.to_u64()].exprs[args[1].value.to_u64()].node is .Lit { lit: .Str { value } } { Option<str>.Some(value.clone()) } else { Option<str>.None }
+        return Ready { text: both[1].clone(), outs: [both[0].place()], gives: false, sets: .Some(".."), words }
+    }
+    if args.len() == 0 { s.gap("the standard function ${if name.len() > 0 { name } else { row }}"); return plain(atom("nil")) }
+    if word == "clone" || word == "to_owned" { return plain(o.copy_of(p, mut s, args[0].value)) }
+    if row == "bitcast" && args.len() == 1 {
+        let from = o.ty_of(p, mut s, args[0].value)
+        let t = o.value(p, mut s, args[0].value)
+        match (s.types.get(from), s.types.get(ret)) {
+            (.Float { bits: 32 }, .Int { .. }) => return plain(atom("rt.f32_bits(${t.text})"))
+            (.Int { .. }, .Float { bits: 32 }) => return plain(atom("rt.f32_from(${t.text})"))
+            (.Float { .. }, _) | (_, .Float { .. }) => { s.gap("$name: the bits of an f64 as one number are past 2^53"); return plain(atom("nil")) }
+            _ => return plain(s.convert(from, ret, t))
+        }
+    }
+    if word.starts_with("to_") {
+        let from = o.ty_of(p, mut s, args[0].value)
+        let t = o.value(p, mut s, args[0].value)
+        return plain(s.convert(from, ret, t))
+    }
+    s.gap("the standard function ${if name.len() > 0 { name } else { row }}")
+    plain(atom("nil"))
+}
+
+/// `.clone()`: nothing for a value that cannot change, else a table of its own.
+fn Page.copy_of(mut o: Page, p: tree.Program, mut s: Shop, e: u32) -> Text {
+    let t = o.value(p, mut s, e)
+    let ty = o.ty_of(p, mut s, e)
+    if s.is_fixed(p, ty) { return t }
+    if s.is_flat(p, ty) { call_text("table.clone", [t]) } else { call_text("rt.copy", [t]) }
+}
+
+/// Numbers are all doubles here, so only a conversion that can lose something does anything.
+fn Shop.convert(mut s: Shop, from: u32, to: u32, t: Text) -> Text {
+    let a = s.types.get(from)
+    let b = s.types.get(to)
+    match b {
+        .Float { bits: 32 } if !(a is .Float { bits: 32 }) => atom("rt.f32(${t.text})")
+        .Float { .. } => t.clone()
+        .Int { signed: out, bits: size } => match a {
+            .Int { signed: has, bits: held } => {
+                if held < size && (!has || out) || held == size && has == out { return t.clone() }
+                if !has && out && held < size { return t.clone() }
+                if out { return atom("rt.wrap_i$size(${t.text})") }
+                if size <= 32 { return Text { text: "${t.at_least(TIMES)} % ${1u64 << size.to_u32()}", tight: TIMES } }
+                // A negative number would become one near 2^64.
+                if has && !is_digits(t.text) { atom("rt.wide(${t.text})") } else { t.clone() }
+            }
+            _ => atom("rt.whole(${t.text}, ${if out { "-${power(size - 1)}" } else { "0" }}, ${power(if out { size - 1 } else { size })})")
+        }
+        _ => t.clone()
+    }
+}
+
+/// The place in the answer of each `mut` parameter that must come back.
+fn Shop.backs(mut s: Shop, p: tree.Program, func: tree.Func, types: [u32]) -> Vec<bool> {
+    let out: Vec<bool> = []
+    for a in func.params {
+        let ty = s.types.fill(a.ty, types)
+        out.push(a.mode is .Mut && s.comes_back(p, ty))
+    }
+    out
+}
+
+/// Calls a function that is printed as one: a definition, or an operation of an impl.
+fn Page.invoke(mut o: Page, p: tree.Program, mut s: Shop, def: u32, op: u32, types: Vec<u32>, proofs: Vec<u32>, args: [tree.Arg], gives: bool) -> Ready {
+    o.invoke_with(p, mut s, def, op, types, proofs, o.frame.wires.clone(), 0, args, gives)
+}
+
+/// The same, where `wires` answer what it asks. `place`: which copy of its layer's state it uses.
+fn Page.invoke_with(mut o: Page, p: tree.Program, mut s: Shop, def: u32, op: u32, types: Vec<u32>, proofs: Vec<u32>, wires: Vec<u32>, place: u32, args: [tree.Arg], gives: bool) -> Ready {
+    let .Some(func) = func_of(p, def, op) else {
+        let named = p.defs[def.to_u64()]
+        s.gap(if named.item is .Opaque { why } { if why == "kept" { "the standard function ${named.name}" } else { "${named.name}: $why" } } else { "${named.name}: no function" })
+        return plain(atom("nil"))
+    }
+    if args.len() > func.params.len() {
+        s.gap("${args.len()} arguments for ${p.defs[def.to_u64()].name}, which takes ${func.params.len()}")
+        return plain(atom("nil"))
+    }
+    let spelled = o.spell
+    o.spell = types.len() > 0
+    let all = o.given(p, mut s, args)
+    o.spell = spelled
+    for i in 0..args.len() { if args[i].mode is .Move { let own = o.own(p, mut s, args[i].value, all[i], .None); all[i] = own } }
+    // Luau works out a type parameter from what it is given, and would take a word for any text.
+    if types.len() > 0 && !(func.forwards) {
+        for i in 0..args.len() {
+            if i >= func.params.len() || !s.names_letter(func.params[i].ty) || !spelled_text(all[i].text) { continue }
+            let ty = o.raw(mut s, p.defs[o.frame.def.to_u64()].exprs[args[i].value.to_u64()].ty)
+            if s.is_word_like(p, ty) { all[i] = Text { text: "${all[i].at_least(CONCAT)} :: ⟦T$ty⟧", tight: OR } }
+        }
+    }
+    // Where the answer of the call in there would need a copy on its way out, the function stays.
+    if forwards(p, def, func) is .Some(inner) && !o.is_lent(p, s, p.defs[def.to_u64()], inner) {
+        let names: Map<u32, Text> = Map.new()
+        for i in 0..all.len() { names.insert(func.params[i].slot, all[i].clone()) }
+        let bases = bases_of(generics_of(p, def, func))
+        let kept = std.mem.replace(mut o.frame, Frame { def, op, types: types.clone(), proofs: proofs.clone(), bases, wires: wires.clone(), given: wires.clone(), names, guest: true, wraps: func.wraps })
+        let r = o.ready(p, mut s, inner)
+        o.frame = move kept
+        return r
+    }
+    let needs = func.needs.clone()
+    if p.defs[def.to_u64()].item is .Layer { needs: more, .. } { for m in more { needs.push(m) } }
+    if p.defs[def.to_u64()].item is .Service { .. } { needs.push(def) }
+    let back = s.backs(p, func, types)
+    let asked = s.wires_for(p, wires, needs)
+    let n = s.job(Job { def, op, types: types.clone(), proofs: proofs.clone(), wires: asked, place })
+    let outs = [all[i].place() for i in 0..all.len() if back[i]]
+    let text = call_text(mark(n), all)
+    if !func.forwards { return Ready { text, outs, gives, fails: func.fails.len() > 0, errors: func.fails.clone() } }
+    // It answers one result more than this call has a use for, unless a closure given here can fail.
+    let d = p.defs[o.frame.def.to_u64()]
+    let hot = for a in args { if hands_on(p, s, d, a.value) { break true } } else { func.fails.len() > 0 }
+    if !hot && gives && outs.len() == 0 { text = Text { text: "(${text.text})", tight: ATOM } }
+    Ready { text, outs, gives, fails: hot, errors: func.fails.clone() }
+}
+
+/// Whether a type is a type parameter, or an `Option` of one.
+fn Shop.names_letter(s: Shop, ty: u32) -> bool {
+    match s.types.get(ty) { .Param { .. } => true, .Named { args, .. } if args.len() == 1 => s.types.at(args[0]) is .Param { .. }, _ => false }
+}
+
+/// Whether an argument is a closure that can fail in the caller's name.
+fn hands_on(p: tree.Program, s: Shop, d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node {
+        .Closure { body, .. } => leaves(d, body)
+        .Local { .. } => s.types.at(d.exprs[e.to_u64()].ty) is .Fn { fails: true, .. }
+        _ => false
+    }
+}
+
+/// Whether a failure can leave `e`.
+fn leaves(d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node {
+        .Pass { .. } | .Fail { .. } | .Unwrap { raise: true, .. } => true
+        .Closure { .. } | .Fork { .. } => false
+        .Within { .. } => true
+        .Race { arms, ok_only: true } => { for a in arms { if !leaves(d, a) { return false } }; true }
+        .Try { body, arms, pass_on } => { if pass_on && leaves(d, body) { return true }; for a in arms { if leaves(d, a.body) { return true } }; false }
+        .Or { value, other } => { let _ = value; leaves(d, other) }
+        _ => { for i in parts(d.exprs[e.to_u64()].node) { if leaves(d, i) { return true } }; false }
+    }
+}
+
+/// The call that a function's body is, when the function does nothing but pass its arguments on.
+fn forwards(p: tree.Program, def: u32, func: tree.Func) -> Option<u32> {
+    if func.fails.len() > 0 || func.forwards { return .None }
+    for a in func.params { if a.mode is .Mut { return .None } }
+    let d = p.defs[def.to_u64()]
+    let at = func.root ?? return .None
+    loop {
+        match d.exprs[at.to_u64()].node {
+            .Block { stmts, tail: .Some(t) } if stmts.len() == 0 => { at = t; continue }
+            _ => break
+        }
+    }
+    let .Call { callee, args, .. } = d.exprs[at.to_u64()].node else { return .None }
+    match callee { .Service { .. } => {}, .Def { def: to } if to != def => {}, _ => return .None }
+    let seen: Vec<u32> = []
+    for a in args {
+        match d.exprs[a.value.to_u64()].node {
+            .Local { slot } => {
+                // What a layer keeps can only be read in its own file.
+                let mine = for q in func.params { if q.slot == slot { break true } } else { false }
+                if a.mode is .Mut || seen.contains(slot) || !mine { return .None }
+                seen.push(slot)
+            }
+            .Lit { .. } => {}
+            _ => return .None
+        }
+    }
+    .Some(at)
+}
+
+/// Asks a service. Which layer answers is known here, so the call goes straight to it.
+fn Page.ask(mut o: Page, p: tree.Program, mut s: Shop, service: u32, op: u32, args: [tree.Arg], gives: bool) -> Ready {
+    if s.answers_for(o.frame.wires, service) is .Some(w) { return o.answer(p, mut s, w, op, args, gives) }
+    o.outside(p, mut s, "", service, op, args, gives)
+}
+
+/// The layer of `wire` answers operation `op` of its service, or hands it on to the one under it.
+fn Page.answer(mut o: Page, p: tree.Program, mut s: Shop, wire: u32, op: u32, args: [tree.Arg], gives: bool) -> Ready {
+    let row = s.wires[wire.to_u64()].clone()
+    let named = p.defs[row.service.to_u64()]
+    let layer = p.defs[row.layer.to_u64()]
+    let .Service { ops: known, .. } = named.item else { s.gap("the service ${named.name}"); return plain(atom("nil")) }
+    if layer.item is .Host { .. } { return o.outside(p, mut s, layer.name, row.service, op, args, gives) }
+    let .Layer { ops, rest, .. } = layer.item else { s.gap("the layer ${layer.name}"); return plain(atom("nil")) }
+    let func = known[op.to_u64()].clone()
+    o.expect(p, s, func, args)
+    for i in 0..ops.len() { if ops[i].name == func.name { return o.invoke_with(p, mut s, row.layer, i.to_u32(), [], [], row.inner, row.place, args, gives) } }
+    if rest { return if s.answers_for(row.inner, row.service) is .Some(under) { o.answer(p, mut s, under, op, args, gives) } else { o.outside(p, mut s, "", row.service, op, args, gives) } }
+    // The layer leaves this one to the service, which asks the same layer for the others.
+    if func.root is .Some { return o.invoke_with(p, mut s, row.service, op, [], [], [wire], 0, args, gives) }
+    s.gap("${layer.name} does not answer ${named.name}.${func.name}")
+    plain(atom("nil"))
+}
+
+/// A service that no layer of the program answers here: the runtime does, or the engine. `by`: the layer of
+/// the library that was given for it, if one was.
+fn Page.outside(mut o: Page, p: tree.Program, mut s: Shop, by: str, service: u32, op: u32, args: [tree.Arg], gives: bool) -> Ready {
+    let named = p.defs[service.to_u64()]
+    let known = if named.item is .Service { ops, .. } && op.to_u64() < ops.len() { Option<tree.Func>.Some(ops[op.to_u64()].clone()) } else { Option<tree.Func>.None }
+    if known is .Some(f) && named.name == "std.tasks.Tasks" && f.name == "token" && o.scopes.len() > 0 { return plain(atom(o.scopes[o.scopes.len() - 1].name)) }
+    if known is .Some(f) && by.len() > 0 && swap("$by.${f.name}") is .Some(w) { return o.swapped(p, mut s, w, args) }
+    if known is .Some(f) && swap("${named.name}.${f.name}") is .Some(w) {
+        // Text that goes out as bytes goes out as the text it is.
+        if w.text == "rt.write($0)" && args.len() == 1 && p.defs[o.frame.def.to_u64()].exprs[args[0].value.to_u64()].node is .Call { callee: .Builtin { name: "std.bytes.of_str", .. }, args: inner, .. } { return o.swapped(p, mut s, w, inner) }
+        return o.swapped(p, mut s, w, args)
+    }
+    let .Some(func) = known else { s.gap("the service ${named.name}"); return plain(atom("nil")) }
+    o.expect(p, s, func, args)
+    if func.symbol is .Some(symbol) { return o.foreign(p, mut s, func, symbol, args, gives) }
+    // What no layer answers is asked of the host: the engine and Luau's own library.
+    if s.hosts.lookup("${named.name}.${func.name}") is .Some(symbol) { return o.foreign(p, mut s, func, symbol, args, gives) }
+    s.gap("nobody answers ${named.name}.${func.name}")
+    plain(atom("nil"))
+}
+
+/// An operation of the engine, by its symbol. `Part.Position` on a `Part` is `part.Position`,
+/// `Part.Position.set` assigns it, `Part.Destroy.call` is `part:Destroy()`; anything else is a
+/// global function such as `task.wait`.
+fn Page.foreign(mut o: Page, p: tree.Program, mut s: Shop, func: tree.Func, symbol: str, args: [tree.Arg], gives: bool) -> Ready {
+    let all = o.given(p, mut s, args)
+    let words = symbol.split(".")
+    let owner = if func.params.len() > 0 && s.types.get(func.params[0].ty) is .Named { def, .. } { tail(p.defs[def.to_u64()].label) } else { "" }
+    if words.len() < 2 || owner != words[0] || all.len() == 0 { return Ready { text: call_text(symbol, all), gives } }
+    let on = "${all[0].base()}"
+    let how = if words.len() > 2 { words[2].clone() } else { "get" }
+    match how {
+        "set" => Ready { text: atom("$on.${words[1]} = ${all[1].text}"), gives: false, stmt: true }
+        "call" => Ready { text: call_text("$on:${words[1]}", all.slice(1, all.len())), gives }
+        _ => plain(atom("$on.${words[1]}"))
+    }
+}
+
+/// An operation of a trait. The bound's proof says which impl answers.
+fn Page.method(mut o: Page, p: tree.Program, mut s: Shop, of: u32, op: u32, proof: u32, args: [tree.Arg], gives: bool) -> Ready {
+    let asked = p.defs[of.to_u64()].name.clone()
+    let on = if args.len() > 0 { o.ty_of(p, mut s, args[0].value) } else { NOWHERE }
+    let row = if on == NOWHERE { tree.Ty.Unit } else { s.types.get(on) }
+    if asked == "std.Show" {
+        let onto = o.value(p, mut s, args[1].value)
+        let text = o.shown(p, mut s, args[0].value, proof)
+        if row is .Bool { text = call_text("tostring", [text]) }
+        let words = if p.defs[o.frame.def.to_u64()].exprs[args[0].value.to_u64()].node is .Lit { lit: .Str { value } } { Option<str>.Some(value.clone()) } else { Option<str>.None }
+        return Ready { text, outs: [onto.place()], gives: false, sets: .Some(".."), words }
+    }
+    if asked == "std.Clone" { return plain(o.copy_of(p, mut s, args[0].value)) }
+    if asked == "std.Eq" {
+        let simple = row is .Str | .Int { .. } | .Float { .. } | .Bool || s.kind(p, on) is .Word { .. }
+        if s.kind(p, on) is .List { item } {
+            let pair = o.values(p, mut s, [args[0].value, args[1].value])
+            if s.is_bare(p, item) { return plain(call_text("rt.same_list", pair)) }
+            let whole = o.proof(p, mut s, proof)
+            let inner: Vec<u32> = if s.held[whole.to_u64()] is .Impl { inner: rows, .. } { rows.clone() } else { [] }
+            pair.push(atom(s.answers(p, inner, "eq")))
+            return plain(call_text("rt.same_list", pair))
+        }
+        if simple { let pair = o.values(p, mut s, [args[0].value, args[1].value]); return plain(infix(pair[0], "==", pair[1], COMPARE)) }
+    }
+    let does = if p.defs[of.to_u64()].item is .Trait { ops, .. } && op.to_u64() < ops.len() { ops[op.to_u64()].clone() } else { "" }
+    if asked == "std.Ord" && does == "cmp" && args.len() == 2 && s.is_bare(p, on) && !(row is .Named { .. }) { return plain(call_text(if row is .Bool { "rt.compare_flags" } else { "rt.compare" }, o.values(p, mut s, [args[0].value, args[1].value]))) }
+    let held = o.proof(p, mut s, proof)
+    let found = s.held[held.to_u64()].clone()
+    let .Impl { def, types, inner } = move found else { s.gap("$asked for a type with no impl of it"); return plain(atom("nil")) }
+    let .Impl { ops, self_ty, .. } = p.defs[def.to_u64()].item else { s.gap("$asked answered by ${p.defs[def.to_u64()].name}"); return plain(atom("nil")) }
+    for i in 0..ops.len() { if ops[i].name == does { return o.invoke(p, mut s, def, i.to_u32(), types, inner, args, gives) } }
+    // The impl leaves this one out: the trait answers it itself, for the type that asks.
+    if func_of(p, of, op) is .None { s.gap("$asked.$does, which ${p.defs[def.to_u64()].name} does not give"); return plain(atom("nil")) }
+    let me = s.types.fill(self_ty, types)
+    o.invoke(p, mut s, of, op, [me], [held], args, gives)
+}
+
+/// 2 to the power of a number's bits, in digits.
+fn power(bits: u8) -> str {
+    match bits { 7 => "128", 8 => "256", 15 => "32768", 16 => "65536", 31 => "2147483648", 32 => "4294967296", 63 => "9223372036854775808", _ => "18446744073709551616" }
+}
+
+/// `(try f()).ok()`: a call that failed left nil where its value would be, and nil is `.None`.
+fn Page.outcome_or_nil(mut o: Page, p: tree.Program, mut s: Shop, value: u32, ret: u32) -> Ready {
+    let r = o.ready(p, mut s, value)
+    let boxed = if s.kind(p, ret) is .Maybe { boxed: b, .. } { b } else { false }
+    if !r.fails { return if r.is_plain() && !boxed { r.clone() } else { s.gap("the outcome of a call that cannot fail"); plain(atom("nil")) } }
+    if !boxed {
+        let same = r.clone()
+        same.fails = false
+        same.more = true
+        return same
+    }
+    let wanted = o.fresh("value")
+    let (got, err) = o.caught(r, wanted)
+    plain(Text { text: "if $err then nil else { value = $got }", tight: LOOSEST })
+}
+
+/// A place without its check, to be written to.
+fn Text.place(t: Text) -> str {
+    let n = t.text.len()
+    if t.text.ends_with(" or rt.past()") { t.text[..n - 13].clone() }
+    else if t.text.starts_with("rt.sure(") && t.text.ends_with("])") { t.text[8..n - 1].clone() }
+    else { t.text.clone() }
+}
+
+/// `std.mem.replace(mut place, value)` and `std.mem.swap(mut a, mut b)`.
+fn Page.traded(mut o: Page, p: tree.Program, mut s: Shop, name: str, args: [tree.Arg]) -> Ready {
+    let all = o.values(p, mut s, [args[0].value, args[1].value])
+    let first = o.is_lent_whole(p, mut s, args[0].value)
+    if name == "std.mem.swap" {
+        let second = o.is_lent_whole(p, mut s, args[1].value)
+        if !first && !second { return Ready { text: atom("${all[0].place()}, ${all[1].place()} = ${all[1].text}, ${all[0].text}"), gives: false, stmt: true } }
+        // A table that the caller holds stays where it is and takes on the other's contents.
+        let (lent, other) = if first { (all[0].text.clone(), all[1].place()) } else { (all[1].text.clone(), all[0].place()) }
+        let old = o.fresh("old")
+        o.say("local $old = table.clone($lent)")
+        o.say("rt.become($lent, $other)")
+        return Ready { text: atom(if first && second { "rt.become($other, $old)" } else { "$other = $old" }), gives: false, stmt: true }
+    }
+    let old = o.fresh("old")
+    let own = o.own(p, mut s, args[1].value, all[1], .None)
+    o.say("local $old = ${if first { "table.clone(${all[0].text})" } else { all[0].text }}")
+    o.say(if first { "rt.become(${all[0].text}, ${own.text})" } else { "${all[0].place()} = ${own.text}" })
+    plain(Text { text: old, tight: ATOM, fixed: true })
+}
+
+/// Whether this place is a whole table that the caller lent to be changed, and so must stay.
+fn Page.is_lent_whole(mut o: Page, p: tree.Program, mut s: Shop, place: u32) -> bool {
+    let d = p.defs[o.frame.def.to_u64()]
+    let .Local { slot } = d.exprs[place.to_u64()].node else { return false }
+    let name = o.frame.names.lookup(slot) ?? return false
+    if name.fixed || !o.is_params(d, slot) { return false }
+    let held = o.ty_of(p, mut s, place)
+    !s.comes_back(p, held)
+}
+
+/// `min` and `max`. Luau's own keep a NaN that comes first, so a plain number goes first; without
+/// one the runtime asks in Blood's order. `std.num.min` answers the first of two that are equal.
+fn Page.nearest(o: Page, p: tree.Program, mut s: Shop, name: str, on: u32, proofs: [u32], args: [tree.Arg]) -> Swap {
+    let low = name.ends_with("min")
+    let word = if low { "min" } else { "max" }
+    let how = How.Value { tight: ATOM }
+    if s.types.at(on) is .Int { .. } { return Swap { how, text: "math.$word($0, $1)" } }
+    if s.types.at(on) is .Float { .. } {
+        let bits = name.starts_with("std.f64.")
+        for i in 0..2u64 {
+            let x = number_of(p, p.defs[o.frame.def.to_u64()], args[i].value) ?? continue
+            // Beside a zero, the sign of the other one's zero counts.
+            if x.is_nan() || x == 0.0 && (!bits || low || x.to_bits() != 0) { continue }
+            return Swap { how, text: if i == 0 { "math.$word($0, $1)" } else { "math.$word($1, $0)" } }
+        }
+        return Swap { how, text: if bits { "rt.$word($0, $1)" } else { "rt.first_$word($0, $1)" } }
+    }
+    let seen: Set<u32> = Set.new()
+    if s.may_be_odd(p, on, mut seen) { s.gap("$name of values that can hold a float that is no number") }
+    Swap { how, text: if s.order_of(p, on, proofs) is .Some(order) { "rt.first_$word($0, $1, $order)" } else { "rt.first_$word($0, $1)" } }
+}
+
+/// The number this is, when that can be read from the program.
+fn number_of(p: tree.Program, d: tree.Def, e: u32) -> Option<f64> {
+    match d.exprs[e.to_u64()].node {
+        .Lit { lit: .Float { value } } => .Some(value)
+        .Unary { op: .Neg, value } => if number_of(p, d, value) is .Some(x) { .Some(-x) } else { .None }
+        .Ref { def } => if p.defs[def.to_u64()].item is .Const { root, .. } { number_of(p, p.defs[def.to_u64()], root) } else { .None }
+        _ => .None
+    }
+}
+
+/// About how large the whole number is that a constant works out, when that can be read from the program.
+fn about(p: tree.Program, d: tree.Def, e: u32) -> Option<f64> {
+    match d.exprs[e.to_u64()].node {
+        .Lit { lit: .Uint { value } } => .Some(value.to_f64())
+        .Lit { lit: .Int { value } } => .Some(value.to_f64())
+        .Unary { op: .Neg, value } => if about(p, d, value) is .Some(x) { .Some(-x) } else { .None }
+        .Ref { def } => if p.defs[def.to_u64()].item is .Const { root, .. } { about(p, p.defs[def.to_u64()], root) } else { .None }
+        .Block { stmts, tail: .Some(t) } if stmts.len() == 0 => about(p, d, t)
+        .Call { callee: .Builtin { row: "cast", .. }, args, .. } if args.len() == 1 => about(p, d, args[0].value)
+        .Binary { op, lhs, rhs, .. } => {
+            let a = about(p, d, lhs) ?? return .None
+            let b = about(p, d, rhs) ?? return .None
+            match op {
+                .Add | .BitOr | .BitXor => .Some(a + b)
+                .Sub => .Some(a - b)
+                .Mul => .Some(a * b)
+                .Shl => .Some(a * std.f64.exp2(b))
+                _ => .None
+            }
+        }
+        _ => .None
+    }
+}
+
+/// Whether a constant works out a whole number that Luau cannot hold. It would stop its whole file.
+pub fn is_past(p: tree.Program, d: tree.Def) -> bool {
+    for i in 0..d.exprs.len() {
+        if !(p.types[d.exprs[i].ty.to_u64()] is .Int { bits: 64, .. }) || !(d.exprs[i].node is .Binary { .. }) { continue }
+        if about(p, d, i.to_u32()) is .Some(n) && (n > 9007199254740992.0 || n < -9007199254740992.0) { return true }
+    }
+    false
+}
+
+/// Whether a type says itself when two of it are equal. Luau's tables go by the contents.
+fn Shop.is_own_equal(s: Shop, p: tree.Program, held: u32) -> bool {
+    let .Impl { def, inner, .. } = s.held[held.to_u64()] else { return false }
+    for i in inner { if s.is_own_equal(p, i) { return true } }
+    let seen: Set<u32> = Set.new()
+    writes_equal(p, def, mut seen)
+}
+
+fn writes_equal(p: tree.Program, def: u32, mut seen: Set<u32>) -> bool {
+    if !seen.insert(def) { return false }
+    let d = p.defs[def.to_u64()]
+    let .Impl { of, ops, .. } = d.item else { return false }
+    if p.defs[of.to_u64()].name != "std.Eq" || d.name.starts_with("std.") { return false }
+    // What `@derive` writes stands on no line of the file.
+    for f in ops { if f.root is .Some(e) && d.exprs[e.to_u64()].line != 0 { return true } }
+    for q in d.proofs { if q is .Impl { def: next, .. } && writes_equal(p, next, mut seen) { return true } }
+    false
+}

@@ -1,0 +1,13 @@
+/// Reads checked Blood out of the compiler and hands it on as a `tree.Program`. The only package
+/// of the back end that depends on the compiler.
+Package {
+    name: "front"
+    entry: "front.main"
+    caps: [.Env, .Fs, .Stdio, .Net, .Process, .Clock]
+    ffi: Ffi { symbols: [] }
+    deps: [
+        Dep { name: "blood", caps: [.Net] }
+        Dep { name: "blood_core" }
+        Dep { name: "tree" }
+    ]
+}

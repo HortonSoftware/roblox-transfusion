@@ -1,0 +1,49 @@
+/// `front PROJECT DB STD_STORE BLOOD_EXE KEPT OUT [--own] [--plant=A,B] ROOT..`: checks the project, joins every
+/// definition the roots reach, and writes the typed tree to OUT. KEPT is a text file that names,
+/// one to a line, the standard functions the printer answers itself. `--plant` puts old mistakes of
+/// the join back, by name, to see whether the printer's check finds them.
+namespace front
+
+fn read_all(a: Vec<str>) -> str
+    needs { std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Trouble }
+{
+    if a.len() < 7 { fail Trouble { why: "front PROJECT DB STD_STORE BLOOD_EXE KEPT OUT ROOT.." } }
+    let kept: Set<str> = Set.new()
+    let words = std.sys.Fs.read_text(a[4]) ?? fail Trouble { why: "cannot read ${a[4]}" }
+    for w in words.lines() { let _ = kept.insert(w.clone()) }
+    let session = Session.open(a[0], a[1], a[2], a[3])?
+    let own = false
+    let plant: Set<str> = Set.new()
+    let first: u64 = 6
+    while first < a.len() && a[first].starts_with("--") {
+        if a[first] == "--own" { own = true }
+        if a[first].starts_with("--plant=") {
+            let words = a[first][8..a[first].len()].clone()
+            for w in words.split(",") { let _ = plant.insert(w.clone()) }
+        }
+        first += 1
+    }
+    let (program, b) = read_program(move session, a.slice(first, a.len()), move kept, own, move plant)?
+    let bytes = program.save()
+    let size = bytes.len()
+    std.sys.Fs.write(a[5], bytes) ?? fail Trouble { why: "cannot write ${a[5]}" }
+    if own { for n in b.notes { std.sys.Stdio.write_out("$n\n") ?? () } }
+    for d in program.defs { std.sys.Stdio.write_out("${word_of(d.item)} ${d.name}\n") ?? () }
+    "${program.defs.len()} definitions, ${program.types.len()} types, $size bytes; nodes typed by the graph ${b.counts.graph}, by their parts ${b.counts.parts}, not at all ${b.counts.none}${if own { "; read where they stand and not Copy: ${b.counts.taken} taken, ${b.counts.kept} kept, ${b.counts.unsaid} not answered; ${b.counts.held} hold their place still" } else { "" }}"
+}
+
+fn word_of(item: tree.Item) -> str {
+    match item {
+        .Fn { .. } => "fn", .Struct { .. } => "struct", .Enum { .. } => "enum", .Const { .. } => "const", .Service { .. } => "service"
+        .Layer { .. } => "layer", .Trait { .. } => "trait", .Impl { .. } => "impl", .Refined { .. } => "type", .Bundle { .. } => "bundle", .Host { .. } => "layer", .Opaque { why } => "($why)"
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc } {
+        match try read_all(std.os.args()) {
+            .Ok(said) => { std.sys.Stdio.write_out("$said\n") ?? (); 0 }
+            .Err(t) => { std.sys.Stdio.eprintln(t.why); 1 }
+        }
+    }
+}

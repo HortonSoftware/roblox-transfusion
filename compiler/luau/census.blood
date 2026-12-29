@@ -1,0 +1,322 @@
+/// Who reads and changes each local of a body, in the order the body runs. This is what decides
+/// whether a pattern's binding can stay a path into the value it came from.
+namespace luau
+
+/// When something happens to a local: its place in the running order, and how many loops deep.
+@derive(Copy)
+pub struct Mark { when: u32, loops: u32 }
+
+/// An assignment or a call, and when it runs.
+@derive(Copy)
+pub struct Act { mark: Mark, node: u32 }
+
+/// Where a name comes from that no `let` made: a part of a value taken apart, an element of a list,
+/// or what a closure is given.
+@derive(Copy)
+pub enum Origin { Part { of: u32 }, Element { mode: tree.Mode }, Given { closure: u32, at: u32 } }
+
+pub struct Census {
+    /// When each node ran, and how many loops deep it was.
+    times: Map<u32, u32> = Map.new()
+    depths: Map<u32, u32> = Map.new()
+    acts: Vec<Act> = []
+    /// Locals made by a `let`, which start with a value of their own.
+    made: Set<u32> = Set.new()
+    /// Locals whose whole value goes somewhere else.
+    escapes: Set<u32> = Set.new()
+    born: Map<u32, Mark> = Map.new()
+    origins: Map<u32, Origin> = Map.new()
+    reads: Map<u32, Vec<Mark>> = Map.new()
+    writes: Map<u32, Vec<Mark>> = Map.new()
+    clock: u32 = 0
+    /// Locals that a task reads, at a time nobody knows.
+    late: Vec<u32> = []
+    /// Every part of an expression that may give the value which Blood then takes a copy of.
+    copied: Set<u32> = Set.new()
+}
+
+/// The local a place starts from: `a` in `a.b[i].c`.
+pub fn root_of(d: tree.Def, e: u32) -> Option<u32> {
+    let at = e
+    loop {
+        match d.exprs[at.to_u64()].node {
+            .Local { slot } => return .Some(slot)
+            .Field { base, .. } => { at = base; continue }
+            .Item { base, .. } => { at = base; continue }
+            .Slice { base, .. } => { at = base; continue }
+            .Move { value } => { at = value; continue }
+            _ => return .None
+        }
+    }
+}
+
+/// The expressions directly under a node, in the order they run.
+pub fn parts(n: tree.Node) -> Vec<u32> {
+    match n {
+        .Lit { .. } | .Local { .. } | .Ref { .. } | .Unknown { .. } => []
+        .Unary { value, .. } => [value]
+        .Binary { lhs, rhs, .. } => [lhs, rhs]
+        .Let { value, body, .. } => [value, body]
+        .LetPat { value, other, body, .. } => if other is .Some(o) { [value, o, body] } else { [value, body] }
+        .Assign { place, value } => [value, place]
+        .Block { stmts, tail } => {
+            let out = stmts.clone()
+            if tail is .Some(t) { out.push(t) }
+            out
+        }
+        .If { cond, yes, no } => [cond, yes, no]
+        .Match { on, arms } => arm_parts(on, arms)
+        .Try { body, arms, .. } => arm_parts(body, arms)
+        .Loop { inits, body, .. } => {
+            let out = inits.clone()
+            out.push(body)
+            out
+        }
+        .Continue { args } => args.clone()
+        .Break { value } => [value]
+        .Return { value } => [value]
+        .Call { args, .. } => [a.value for a in args]
+        .Struct { fields, base, .. } => {
+            let out = [f.value for f in fields]
+            if base is .Some(b) { out.push(b) }
+            out
+        }
+        .Enum { fields, .. } => [f.value for f in fields]
+        .Tuple { items } => items.clone()
+        .List { items } => items.clone()
+        .Repeat { value, .. } => [value]
+        .Field { base, .. } => [base]
+        .Item { base, index } => [base, index]
+        .Slice { base, start, end } => [base, start, end]
+        .For { source, body, other, .. } => {
+            let out: Vec<u32> = match source { .Range { start, end } => [start, end], .Each { list, .. } => [list], .Pull { next, .. } => [next] }
+            out.push(body)
+            if other is .Some(o) { out.push(o) }
+            out
+        }
+        .Is { value, .. } => [value]
+        .Fail { value } => [value]
+        .Pass { value } => [value]
+        .Or { value, other } => [value, other]
+        .IfNone { value, other } => [value, other]
+        .Outcome { value } => [value]
+        .Provide { layers, body } => {
+            let out = [g.layer for g in layers]
+            out.push(body)
+            out
+        }
+        .Closure { body, .. } => [body]
+        .Defer { action, body, .. } => [body, action]
+        .Assert { cond } => [cond]
+        .Move { value } => [value]
+        .Refine { value, .. } | .Unwrap { value, .. } => [value]
+        .Default { .. } => []
+        .Fork { body } | .Scope { body, .. } => [body]
+        .All { arms } | .Race { arms, .. } => arms.clone()
+        .Within { limit, body } => [limit, body]
+    }
+}
+
+fn arm_parts(on: u32, arms: [tree.Arm]) -> Vec<u32> {
+    let out: Vec<u32> = [on]
+    for a in arms { if a.guard is .Some(g) { out.push(g) }; out.push(a.body) }
+    out
+}
+
+/// Every local a pattern gives a name to.
+pub fn bound_by(d: tree.Def, pat: u32, mut out: Vec<u32>) {
+    match d.pats[pat.to_u64()].node {
+        .Bind { slot } => { out.push(slot) }
+        .Variant { fields, .. } => { for f in fields { bound_by(d, f.pat, mut out) } }
+        .Struct { fields, .. } => { for f in fields { bound_by(d, f.pat, mut out) } }
+        .Tuple { items } => { for i in items { bound_by(d, i, mut out) } }
+        .Or { alts } => { for i in alts { bound_by(d, i, mut out) } }
+        _ => {}
+    }
+}
+
+fn Census.tick(mut c: Census, loops: u32) -> Mark { c.clock += 1; Mark { when: c.clock, loops } }
+
+/// The parts of an expression that its value can come from, itself not included.
+pub fn givers(n: tree.Node) -> Vec<u32> {
+    match n {
+        .If { yes, no, .. } => [yes, no]
+        .Match { arms, .. } => [a.body for a in arms]
+        .Let { body, .. } | .LetPat { body, .. } => [body]
+        .Block { tail: .Some(t), .. } => [t]
+        .IfNone { value, other } | .Or { value, other } => [value, other]
+        .Pass { value } | .Unwrap { value, .. } | .Outcome { value } | .Move { value } => [value]
+        _ => []
+    }
+}
+
+fn Census.copy_of(mut c: Census, d: tree.Def, e: u32) {
+    let _ = c.copied.insert(e)
+    for i in givers(d.exprs[e.to_u64()].node) { c.copy_of(d, i) }
+}
+
+fn Census.birth(mut c: Census, d: tree.Def, pat: u32, loops: u32) {
+    let slots: Vec<u32> = []
+    bound_by(d, pat, mut slots)
+    let now = c.tick(loops)
+    for s in slots { c.born.insert(s, now) }
+}
+
+/// Notes where the names of a pattern come from.
+fn Census.trace(mut c: Census, d: tree.Def, pat: u32, from: Origin) {
+    let slots: Vec<u32> = []
+    bound_by(d, pat, mut slots)
+    for s in slots { c.origins.insert(s, from) }
+}
+
+fn Census.write(mut c: Census, d: tree.Def, place: u32, loops: u32) {
+    let now = c.tick(loops)
+    if root_of(d, place) is .Some(slot) { c.writes.push_entry<u32, Mark>(slot, now) }
+}
+
+pub fn Census.walk(mut c: Census, d: tree.Def, e: u32, loops: u32) {
+    if d.exprs[e.to_u64()].how is .Copy { c.copy_of(d, e) }
+    c.look(d, e, loops)
+    let now = c.tick(loops)
+    c.times.insert(e, now.when)
+    c.depths.insert(e, loops)
+    if d.exprs[e.to_u64()].node is .Assign { .. } | .Call { .. } | .Fork { .. } | .Scope { .. } | .All { .. } | .Race { .. } | .Within { .. } { c.acts.push(Act { mark: now, node: e }) }
+}
+
+/// Counts what tasks read as read once more after everything else.
+pub fn Census.settle(mut c: Census) {
+    let now = c.tick(1)
+    for slot in c.late.clone() { c.reads.push_entry<u32, Mark>(slot, now) }
+}
+
+/// Something is only looked at: a part of it is read, or it is lent for one call.
+fn Census.glance(mut c: Census, d: tree.Def, e: u32, loops: u32) {
+    if d.exprs[e.to_u64()].node is .Local { slot } {
+        let now = c.tick(loops)
+        c.reads.push_entry<u32, Mark>(slot, now)
+        c.times.insert(e, now.when)
+        c.depths.insert(e, loops)
+    } else { c.walk(d, e, loops) }
+}
+
+fn Census.look(mut c: Census, d: tree.Def, e: u32, loops: u32) {
+    let x = d.exprs[e.to_u64()]
+    match x.node {
+        .Local { slot } => { let now = c.tick(loops); c.reads.push_entry<u32, Mark>(slot, now); let _ = c.escapes.insert(slot) }
+        .Field { base, .. } => c.glance(d, base, loops)
+        .Item { base, index } => { c.glance(d, base, loops); c.walk(d, index, loops) }
+        .Assign { place, value } => {
+            c.walk(d, value, loops)
+            // Assigning a whole local does not read it; assigning into one does.
+            if d.exprs[place.to_u64()].node is .Local { .. } {} else { c.walk(d, place, loops) }
+            c.write(d, place, loops)
+        }
+        .Call { args, .. } => {
+            for a in args { if a.mode is .View { c.glance(d, a.value, loops) } else { c.walk(d, a.value, loops) } }
+            for a in args { if a.mode is .Mut { c.write(d, a.value, loops) } }
+        }
+        .Let { slot, value, body } => {
+            c.walk(d, value, loops)
+            let now = c.tick(loops)
+            c.born.insert(slot, now)
+            let _ = c.made.insert(slot)
+            c.walk(d, body, loops)
+        }
+        .LetPat { pat, value, other, body } => {
+            c.walk(d, value, loops)
+            c.birth(d, pat, loops)
+            c.trace(d, pat, .Part { of: value })
+            if other is .Some(o) { c.walk(d, o, loops) }
+            c.walk(d, body, loops)
+        }
+        .Is { value, pat } => { c.walk(d, value, loops); c.birth(d, pat, loops); c.trace(d, pat, .Part { of: value }) }
+        .Match { on, arms } => { c.walk(d, on, loops); for a in arms { c.trace(d, a.pat, .Part { of: on }) }; c.arms(d, arms, loops) }
+        .Try { body, arms, .. } => { c.walk(d, body, loops); c.arms(d, arms, loops) }
+        .For { source, pat, body, other } => {
+            match source { .Range { start, end } => { c.walk(d, start, loops); c.walk(d, end, loops) }, .Each { list, .. } => { c.glance(d, list, loops) }, .Pull { next, .. } => { c.walk(d, next, loops) } }
+            c.birth(d, pat, loops + 1)
+            match source { .Each { mode, .. } => c.trace(d, pat, .Element { mode }), .Pull { next, .. } => c.trace(d, pat, .Part { of: next }), .Range { .. } => {} }
+            c.walk(d, body, loops + 1)
+            if source is .Each { mode: .Mut, list } { c.write(d, list, loops + 1) }
+            if other is .Some(o) { c.walk(d, o, loops) }
+        }
+        .Loop { slots, inits, body } => {
+            for i in inits { c.walk(d, i, loops) }
+            for s in slots { let now = c.tick(loops); c.born.insert(s, now); c.writes.push_entry<u32, Mark>(s, now) }
+            c.walk(d, body, loops + 1)
+        }
+        .Closure { slots, body, .. } => {
+            // Whoever is given a closure may call it any number of times, like the body of a loop.
+            for i in 0..slots.len() { let now = c.tick(loops + 1); c.born.insert(slots[i], now); c.origins.insert(slots[i], .Given { closure: e, at: i.to_u32() }) }
+            c.walk(d, body, loops + 1)
+        }
+        // A task's body runs on its own, between any two steps of the others.
+        .Fork { body } => {
+            c.walk(d, body, loops + 1)
+            let mine: Set<u32> = Set.new()
+            own_slots(d, body, mut mine)
+            let seen: Set<u32> = Set.new()
+            read_slots(d, body, mut seen)
+            for slot in seen.items_view() { if !mine.contains(slot) { c.late.push(slot) } }
+        }
+        .All { arms } | .Race { arms, .. } => { for a in arms { c.walk(d, a, loops + 1) } }
+        _ => { for i in parts(x.node) { c.walk(d, i, loops) } }
+    }
+}
+
+fn Census.arms(mut c: Census, d: tree.Def, arms: [tree.Arm], loops: u32) {
+    for a in arms {
+        c.birth(d, a.pat, loops)
+        if a.guard is .Some(g) { c.walk(d, g, loops) }
+        c.walk(d, a.body, loops)
+    }
+}
+
+/// The locals that working out `e` may give another value or change in place, its own included.
+pub fn written_slots(d: tree.Def, e: u32, mut out: Set<u32>) {
+    let node = d.exprs[e.to_u64()].node
+    match node {
+        .Assign { place, .. } => if root_of(d, place) is .Some(slot) { let _ = out.insert(slot) }
+        .Call { args, .. } => { for a in args { if a.mode is .Mut && root_of(d, a.value) is .Some(slot) { let _ = out.insert(slot) } } }
+        .For { source: .Each { mode: .Mut, list }, .. } => if root_of(d, list) is .Some(slot) { let _ = out.insert(slot) }
+        _ => {}
+    }
+    for i in parts(node) { written_slots(d, i, mut out) }
+}
+
+/// Whether working out `value` may change something that `e` reads.
+pub fn disturbs(d: tree.Def, value: u32, e: u32) -> bool {
+    let written: Set<u32> = Set.new()
+    written_slots(d, value, mut written)
+    if written.len() == 0 { return false }
+    let seen: Set<u32> = Set.new()
+    read_slots(d, e, mut seen)
+    for slot in seen.items_view() { if written.contains(slot) { return true } }
+    false
+}
+
+pub fn Census.read_count(c: Census, slot: u32) -> u64 { if c.reads.get_view(slot) is .Some(rows) { rows.len() } else { 0 } }
+
+pub fn Census.is_written(c: Census, slot: u32) -> bool { c.writes.contains(slot) }
+
+/// Whether `slot`, born as a path into `root`, still means the same at each of its reads.
+pub fn Census.holds(c: Census, slot: u32, root: Option<u32>) -> bool {
+    if c.is_written(slot) { return false }
+    let .Some(from) = root else { return true }
+    let .Some(changes) = c.writes.lookup(from) else { return true }
+    let .Some(born) = c.born.lookup(slot) else { return false }
+    let reads = c.reads.lookup(slot) ?? []
+    for w in changes {
+        if w.when < born.when { continue }
+        if w.loops != born.loops { return false }
+        for r in reads { if r.when > w.when { return false } }
+    }
+    true
+}
+
+/// Whether anything reads or changes `slot` after `when`.
+pub fn Census.used_after(c: Census, slot: u32, when: u32) -> bool {
+    if c.reads.get_view(slot) is .Some(rows) { for r in rows { if r.when > when { return true } } }
+    if c.writes.get_view(slot) is .Some(rows) { for r in rows { if r.when > when { return true } } }
+    false
+}

@@ -1,0 +1,501 @@
+/// Reads types, definitions and typed graphs into the tables of a `tree.Program`.
+namespace front
+
+/// Everything the graphs of one definition say, by tree node and by local.
+struct Facts { rows: Map<u32, Vec<tree.Row>> = Map.new(), locals: Map<u32, u32> = Map.new(), views: Set<u32> = Set.new(), proofs: Vec<tree.Proof> = [] }
+
+/// What the ownership solver needs to know about a definition besides its graph.
+struct Asked { id: blood_core.DefId, slots: Vec<Option<blood.ingest.Lineage>>, hashes: Vec<blood.Hash> }
+
+/// Where the slots of a type or graph lead.
+struct Scope { own: blood_core.DefId, slots: Vec<Option<blood_core.DefId>> }
+
+/// A declaration, as far as names, fields and answers go.
+enum Shape {
+    Struct { fields: Vec<tree.Field>, copy: bool }
+    Enum { variants: Vec<tree.Variant>, copy: bool }
+    Service { foreign: bool, ops: Vec<str>, fails: Vec<bool> }
+    Trait { ops: Vec<str>, fails: Vec<bool> }
+    Fn { fails: bool, forwards: bool, params: u64 }
+    Layer
+    Refined
+    Other
+}
+
+/// Tree nodes typed by a graph operation, by their parts, and not at all.
+/// Then the plain reads of values that are not Copy: handed over, kept by their owner, not answered.
+struct Counts { taken: u64 = 0, kept: u64 = 0, held: u64 = 0, unsaid: u64 = 0, graph: u64 = 0, parts: u64 = 0, none: u64 = 0 }
+
+pub struct Build {
+    session: Session
+    types: tree.Types = tree.Types {}
+    defs: Vec<tree.Def> = []
+    ids: Vec<blood_core.DefId> = []
+    names: Vec<str> = []
+    numbers: Map<blood_core.DefId, u32> = Map.new()
+    shapes: Map<u32, Shape> = Map.new()
+    edges: Map<blood_core.DefId, Vec<Option<blood_core.DefId>>> = Map.new()
+    /// Standard functions the printer answers itself. They are named, never followed.
+    kept: Set<str> = Set.new()
+    /// Whether to say what the ownership solver answered, line by line.
+    own: bool = false
+    /// Old mistakes put back by name, to see whether the check finds them.
+    plant: Set<str> = Set.new()
+    /// The type under each refined type. None for every other definition.
+    bases: Map<u32, Option<u32>> = Map.new()
+    /// What could not be read, one line each.
+    gaps: Vec<str> = []
+    /// What the ownership solver answered, a node and a word each.
+    notes: Vec<str> = []
+    /// How the tree nodes got their types.
+    counts: Counts = Counts {}
+}
+
+/// The number of a definition, given on first sight.
+fn Build.number(mut b: Build, id: blood_core.DefId) -> u32 needs { std.sys.Fs } {
+    if b.numbers.lookup(id) is .Some(n) { return n }
+    let n = b.ids.len().to_u32()
+    b.numbers.insert(id, n)
+    let name = b.session.name_of(id)
+    b.names.push(move name)
+    b.ids.push(id)
+    n
+}
+
+/// The definition a slot path names: its first step in `scope`, each later one in the signature
+/// of the definition before it.
+fn Build.hop(mut b: Build, path: blood.SlotPath, scope: Scope) -> Option<blood_core.DefId> needs { std.sys.Fs } {
+    if path.forwarded { return .None }
+    if path.slots.len() == 0 { return .Some(scope.own) }
+    let first = path.slots[0].to_u64()
+    if first >= scope.slots.len() { return .None }
+    let at = scope.slots[first] ?? return .None
+    for i in 1..path.slots.len() {
+        let step = path.slots[i].to_u64()
+        if !b.edges.contains(at) {
+            let row = b.session.edges(at)
+            b.edges.insert(at, move row)
+        }
+        let row = b.edges.get_view(at) ?? return .None
+        if step >= row.len() { return .None }
+        at = row[step] ?? return .None
+    }
+    .Some(at)
+}
+
+/// What a refined type refines: its values are the values of that type, so the tree never names it.
+fn Build.base_of(mut b: Build, def: u32) -> Option<u32> needs { std.sys.Fs } {
+    if b.bases.lookup(def) is .Some(known) { return known }
+    let id = b.ids[def.to_u64()]
+    let made: Option<u32> = .None
+    if b.session.contract(id) is .Some(row) && row.sig.node is .Refined { base, .. } {
+        made = .Some(b.ty(row.sig.types, base, Scope { own: id, slots: ids(row.edges) }))
+    }
+    b.bases.insert(def, made)
+    made
+}
+
+fn Build.tys(mut b: Build, types: blood.Types, ids: Vec<blood.TyId>, scope: Scope) -> Vec<u32> needs { std.sys.Fs } {
+    let out: Vec<u32> = []
+    for i in ids { out.push(b.ty(types, i, scope)) }
+    out
+}
+
+/// A compiler type as a row of the shared table.
+fn Build.ty(mut b: Build, types: blood.Types, id: blood.TyId, scope: Scope) -> u32 needs { std.sys.Fs } {
+    let i = blood.Ordinal.index(id)
+    if i >= types.nodes.len() { return b.types.id(.Other { what: "missing" }) }
+    let made = match types.nodes[i] {
+        .Unit => tree.Ty.Unit
+        .Never => tree.Ty.Never
+        .Bool => tree.Ty.Bool
+        .Str => tree.Ty.Str
+        .Int { signed, bits } => tree.Ty.Int { signed, bits }
+        .Float { bits } => tree.Ty.Float { bits }
+        .Param { index } => tree.Ty.Param { index }
+        .Named { slot, args } => {
+            let filled = b.tys(types, args, scope)
+            match b.hop(slot, scope) {
+                .Some(target) => {
+                    let def = b.number(target)
+                    if b.base_of(def) is .Some(base) { return base }
+                    if b.names[def.to_u64()] == "std.Vec" && filled.len() == 1 { tree.Ty.List { item: filled[0] } }
+                    else { tree.Ty.Named { def, args: move filled } }
+                }
+                .None => tree.Ty.Other { what: "unnamed" }
+            }
+        }
+        .Slice { elem } => tree.Ty.List { item: b.ty(types, elem, scope) }
+        .Array { elem, .. } => tree.Ty.List { item: b.ty(types, elem, scope) }
+        .Buf { elem } => tree.Ty.List { item: b.ty(types, elem, scope) }
+        .Tuple { items } => tree.Ty.Tuple { items: b.tys(types, items, scope) }
+        .View { elem } => return b.ty(types, elem, scope)
+        .Mut { elem } => return b.ty(types, elem, scope)
+        .Fn { params, ret } => b.fn_ty(types, params, ret, false, scope)
+        .Closure { params, ret, forwards_fails } => b.fn_ty(types, params, ret, forwards_fails, scope)
+        .Simd { .. } => tree.Ty.Other { what: "simd" }
+        .Variant { .. } => tree.Ty.Other { what: "variant" }
+        .Infer { .. } => tree.Ty.Other { what: "open" }
+    }
+    b.types.id(move made)
+}
+
+fn Build.fn_ty(mut b: Build, types: blood.Types, params: Vec<blood.SigParam>, ret: blood.TyId, fails: bool, scope: Scope) -> tree.Ty needs { std.sys.Fs } {
+    let ps: Vec<u32> = []
+    for p in params { ps.push(b.ty(types, p.ty, scope)) }
+    tree.Ty.Fn { params: ps, muts: [p.binder is .Mut for p in params], ret: b.ty(types, ret, scope), fails: fails && !b.plant.contains("closure_fails") }
+}
+
+fn Build.fields(mut b: Build, types: blood.Types, rows: Vec<blood.SigField>, scope: Scope) -> Vec<tree.Field> needs { std.sys.Fs } {
+    let out: Vec<tree.Field> = []
+    for f in rows { out.push(tree.Field { name: f.name.clone(), ty: b.ty(types, f.ty, scope) }) }
+    out
+}
+
+/// The names and types inside a declaration, read from its signature once.
+fn Build.shape(mut b: Build, def: u32) -> Shape needs { std.sys.Fs } {
+    if b.shapes.lookup(def) is .Some(known) { return known }
+    let id = b.ids[def.to_u64()]
+    let made = match b.session.contract(id) {
+        .Some(row) => {
+            let scope = Scope { own: id, slots: ids(row.edges) }
+            match row.sig.node {
+                .Struct { fields, ownership, .. } => Shape.Struct { fields: b.fields(row.sig.types, fields, scope), copy: ownership is .Copy }
+                .Enum { variants, ownership, .. } => {
+                    let out: Vec<tree.Variant> = []
+                    for v in variants { out.push(tree.Variant { name: v.name.clone(), fields: b.fields(row.sig.types, v.fields, scope) }) }
+                    Shape.Enum { variants: out, copy: ownership is .Copy }
+                }
+                .Service { ops, foreign, .. } => Shape.Service { foreign, ops: [o.name.clone() for o in ops], fails: [o.fails.len() > 0 for o in ops] }
+                .Trait { ops, .. } => Shape.Trait { ops: [o.name.clone() for o in ops], fails: [o.fails.len() > 0 for o in ops] }
+                .Fn { params, fails, forwards_fails, .. } => Shape.Fn { fails: fails.len() > 0, forwards: forwards_fails, params: params.len() }
+                .Layer { .. } => Shape.Layer
+                .Refined { .. } => Shape.Refined
+                _ => Shape.Other
+            }
+        }
+        .None => Shape.Other
+    }
+    b.shapes.insert(def, made.clone())
+    made
+}
+
+/// Whether a plain read of a value of this type leaves the value where it was. The graph leaves the
+/// question open ("the checker chooses"), and the type settles it. An open type may be either.
+fn Build.copies(mut b: Build, types: blood.Types, id: blood.TyId, scope: Scope) -> bool needs { std.sys.Fs } {
+    let i = blood.Ordinal.index(id)
+    if i >= types.nodes.len() { return true }
+    match types.nodes[i] {
+        .Named { slot, args } => {
+            let target = b.hop(slot, scope) ?? return true
+            let def = b.number(target)
+            let copy = match b.shape(def) { .Struct { copy, .. } => copy, .Enum { copy, .. } => copy, _ => true }
+            if !copy { return false }
+            for a in args { if !b.copies(types, a, scope) { return false } }
+            true
+        }
+        .Tuple { items } => { for a in items { if !b.copies(types, a, scope) { return false } }; true }
+        .Array { elem, .. } => b.copies(types, elem, scope)
+        .Buf { .. } => false
+        _ => true
+    }
+}
+
+fn use_of(u: blood.cfg.Use) -> tree.Use {
+    match u { .View => .View, .Mut => .Mut, .Move => .Move, .Value => .Value, .Copy => .Copy }
+}
+
+fn mode_of(b: blood.Binder) -> tree.Mode {
+    match b { .View => .View, .Mut => .Mut, .Move => .Move }
+}
+
+/// How a bound is met, with the proofs it rests on written before it.
+fn Build.proof(mut b: Build, types: blood.Types, rows: Vec<blood.Evidence>, id: blood.EvidenceId, scope: Scope, mut out: Vec<tree.Proof>) -> u32
+    needs { std.sys.Fs }
+{
+    let i = blood.Ordinal.index(id)
+    let made = if i >= rows.len() { tree.Proof.Shape } else {
+        match rows[i] {
+            .Bound { param, bound } => tree.Proof.Bound { param, bound }
+            .Impl { slot, args, inner } => match b.hop(slot, scope) {
+                .Some(target) => {
+                    let def = b.number(target)
+                    // A structural trait answers for itself: there is no impl to call.
+                    if b.shape(def) is .Trait { .. } { tree.Proof.Shape } else {
+                        let held: Vec<u32> = []
+                        for e in inner { held.push(b.proof(types, rows, e, scope, mut out)) }
+                        tree.Proof.Impl { def, args: b.tys(types, args, scope), inner: held }
+                    }
+                }
+                .None => tree.Proof.Shape
+            }
+        }
+    }
+    out.push(move made)
+    out.len().to_u32() - 1
+}
+
+/// Who a graph call reaches.
+fn Build.callee(mut b: Build, c: blood.Callee, proofs: Vec<u32>, scope: Scope, locals: Vec<Option<u32>>) -> tree.Callee needs { std.sys.Fs } {
+    match c {
+        .Slot { slot } => match b.hop(blood.SlotPath { slots: [slot] }, scope) {
+            .Some(id) => .Def { def: b.number(id) }
+            .None => .Builtin { name: "?", row: "unnamed slot" }
+        }
+        .SelfRef => .Def { def: b.number(scope.own) }
+        .Member { index } => .Builtin { name: "?", row: "group member $index" }
+        .Op { slot, op } => match b.hop(blood.SlotPath { slots: [slot] }, scope) {
+            .Some(id) => {
+                let of = b.number(id)
+                if b.shape(of) is .Trait { .. } { .Method { of, op, proof: if proofs.len() > 0 { proofs[0] } else { std.u32.MAX } } }
+                else { .Service { service: of, op } }
+            }
+            .None => .Builtin { name: "?", row: "unnamed slot" }
+        }
+        .Local { local } => .Local { slot: if local.to_u64() < locals.len() { locals[local.to_u64()] ?? std.u32.MAX } else { std.u32.MAX } }
+    }
+}
+
+/// A place as the tree would write it, when it starts from a local the tree knows.
+fn spot_of(places: Vec<blood.cfg.Place>, id: blood.cfg.PlaceId, slots: Vec<Option<u32>>) -> Option<tree.Spot> {
+    let i = blood.Ordinal.index(id)
+    if i >= places.len() { return .None }
+    let known: Option<u32> = if places[i].root is .Local { local } && blood.Ordinal.index(local) < slots.len() { slots[blood.Ordinal.index(local)] } else { .None }
+    if known is .None && places[i].steps.len() == 0 { return .None }
+    let slot = known ?? NOWHERE
+    let steps: Vec<tree.Step> = []
+    for s in places[i].steps {
+        steps.push(match s {
+            .Field { index } => .Field { index }
+            .VariantField { variant, index } => .Part { variant, index }
+            .Element { .. } => .Element
+            .Deref => .Through
+            .UnionField { index } => .Field { index }
+        })
+    }
+    .Some(tree.Spot { slot, steps })
+}
+
+/// The node behind each argument: where its value was made, or where its place was named.
+fn made_by(args: Vec<blood.cfg.Arg>, uses: Vec<blood.cfg.UseSite>, spans: Vec<Option<u32>>, born: Vec<u32>) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for a in args {
+        out.push(match a {
+            .Site { site } => { let op = blood.Ordinal.index(uses[blood.Ordinal.index(site)].op); if op < spans.len() { spans[op] ?? NOWHERE } else { NOWHERE } }
+            .Temp { temp } => born[blood.Ordinal.index(temp)]
+        })
+    }
+    out
+}
+
+/// The first tree node, other than `own`, that a block, or the one it goes on to, works for.
+fn first_node(blocks: Vec<blood.cfg.Block>, spans: Vec<Option<u32>>, start: blood.cfg.BlockId, own: Option<u32>) -> u32 {
+    let at = start
+    for _ in 0..8 {
+        let i = blood.Ordinal.index(at)
+        if i >= blocks.len() { return NOWHERE }
+        for op in blocks[i].ops { let k = blood.Ordinal.index(op); if k < spans.len() && spans[k] is .Some(node) && spans[k] != own { return node } }
+        if blocks[i].term_span is .Some(node) && blocks[i].term_span != own { return node }
+        let .Goto { to } = blocks[i].term else { return NOWHERE }
+        at = to
+    }
+    NOWHERE
+}
+
+fn spots_of(args: Vec<blood.cfg.Arg>, uses: Vec<blood.cfg.UseSite>, places: Vec<blood.cfg.Place>, slots: Vec<Option<u32>>) -> Vec<Option<tree.Spot>> {
+    let out: Vec<Option<tree.Spot>> = []
+    for a in args { out.push(if a is .Site { site } { spot_of(places, uses[blood.Ordinal.index(site)].place, slots) } else { .None }) }
+    out
+}
+
+/// A graph with its locals under other numbers: `to` holds the new number of each.
+fn renumbered(g: blood.cfg.Cfg, to: Vec<blood.LocalId>) -> blood.cfg.Cfg fails { blood.Unsupported } {
+    let names = blood.cfg.Renames {
+        blocks: .Same, temps: .Same, sites: .Same, places: .Same, locals: .Prefix { rows: to.view_of() }
+        closures: .Same, types: .Same, evidence: .Same, ops: .Same, scopes: .MapAll, callees: .Keep
+    }
+    let out = g.clone()
+    let locals = blood.Column.take_rows(mut out.locals)
+    let moved = locals.clone()
+    for i in 0..locals.len() { if i < to.len() && blood.Ordinal.index(to[i]) < moved.len() { moved[blood.Ordinal.index(to[i])] = locals[i].clone() } }
+    out.locals = blood.Column.from_rows(move moved)
+    let paths = blood.Column.take_rows(mut out.paths)
+    for p in mut paths { p.root = blood.cfg.MapIds.map_ids(p.root, names)? }
+    out.paths = blood.Column.from_rows(move paths)
+    let places = blood.Column.take_rows(mut out.places)
+    for p in mut places { p.root = blood.cfg.MapIds.map_ids(p.root, names)? }
+    out.places = blood.Column.from_rows(move places)
+    let ops: Vec<blood.cfg.Op> = []
+    for op in blood.Column.take_rows(mut out.ops) { ops.push(blood.cfg.MapIds.map_ids(op, names)?) }
+    out.ops = blood.Column.from_rows(move ops)
+    for call in mut out.spliced_calls { call.callee = blood.cfg.MapIds.map_ids(call.callee, names)? }
+    let inner: Vec<blood.cfg.CfgClosure> = []
+    for c in blood.Column.take_rows(mut out.closures) {
+        let made = c.clone()
+        made.params = blood.cfg.MapIds.map_ids(c.params, names)?
+        made.captures = blood.cfg.MapIds.map_ids(c.captures, names)?
+        made.body = renumbered(c.body, to)?
+        inner.push(move made)
+    }
+    out.closures = blood.Column.from_rows(move inner)
+    out
+}
+
+/// A closure's body as a body of its own: what it catches comes first, then its parameters. The
+/// uses keep their numbers.
+fn standing_alone(c: blood.cfg.CfgClosure, formals: Vec<blood.TyId>, group: Option<blood.GroupMember>) -> Option<blood.cfg.Cfg> {
+    let order = c.captures.clone()
+    for id in c.params { if !order.contains(id) { order.push(id) } }
+    let first = order.len().to_u32()
+    let table = c.body.locals.clone()
+    let count = blood.Column.take_rows(mut table).len()
+    for i in 0..count { let id: blood.LocalId = blood.Ordinal.of(i); if !order.contains(id) { order.push(id) } }
+    let to: Vec<blood.LocalId> = Vec.filled(order.len(), blood.Ordinal.of(0))
+    for i in 0..order.len() {
+        let was = blood.Ordinal.index(order[i])
+        if was >= to.len() { return .None }
+        to[was] = blood.Ordinal.of(i)
+    }
+    let out = (try renumbered(c.body, to)).ok() ?? return .None
+    let locals = blood.Column.take_rows(mut out.locals)
+    for i in 0..c.captures.len() { if i < locals.len() { locals[i].binder = if i < c.capture_modes.len() { c.capture_modes[i] } else { .View } } }
+    out.locals = blood.Column.from_rows(move locals)
+    out.header.param_count = first
+    out.header.self_formals = .Some(formals.clone())
+    if group is .Some(g) { out.header.group = .Some(g) }
+    .Some(out)
+}
+
+/// Files every operation of a graph, and of the closures inside it, under its tree node. `alone` is
+/// the graph as the ownership solver wants it.
+fn Build.read_graph(mut b: Build, move g: blood.cfg.Cfg, move alone: blood.cfg.Cfg, asked: Asked, scope: Scope, mut f: Facts) needs { std.sys.Fs } {
+    let decided: Option<Option<Owned>> = .None
+    let locals = blood.Column.take_rows(mut g.locals)
+    let slot_of = [l.pres_local for l in locals]
+    for l in locals {
+        let .Some(p) = l.pres_local else { continue }
+        f.locals.insert(p, b.ty(g.types, l.ty, scope))
+        if is_lent(g.types, l.ty) { let _ = f.views.insert(p) }
+    }
+    let spans = blood.Column.take_rows(mut g.spans)
+    let temps = blood.Column.take_rows(mut g.temps)
+    let uses = blood.Column.take_rows(mut g.uses)
+    let ops = blood.Column.take_rows(mut g.ops)
+    let places = blood.Column.take_rows(mut g.places)
+    let inner = blood.Column.take_rows(mut g.closures)
+    let blocks = blood.Column.take_rows(mut g.blocks)
+    // The node each value was made at.
+    let born = [NOWHERE for _ in 0..temps.len()]
+    for i in 0..ops.len() {
+        let dst = match ops[i] { .Read { dst, .. } | .Make { dst, .. } | .Call { dst, .. } | .Intrinsic { dst, .. } | .Pure { dst, .. } | .Closure { dst, .. } => dst, _ => continue }
+        if i < spans.len() { born[blood.Ordinal.index(dst)] = spans[i] ?? NOWHERE }
+    }
+    // How each block ends is filed like an operation: a switch or a trap is part of what a node means.
+    for k in blocks {
+        let row = match k.term {
+            .Branch { yes, no, .. } => tree.Row.Branch { yes: first_node(blocks, spans, yes, k.term_span), no: first_node(blocks, spans, no, k.term_span) }
+            .Switch { on, arms, default } => {
+                let to = [first_node(blocks, spans, a.to, k.term_span) for a in arms]
+                if default is .Some(other) { to.push(first_node(blocks, spans, other, k.term_span)) }
+                tree.Row.Switch { ty: b.ty(g.types, temps[blood.Ordinal.index(on)], scope), ways: arms.len().to_u32(), tags: [a.tag.to_u32() for a in arms], rest: default is .Some, to }
+            }
+            .Fallible { failures, .. } => tree.Row.Fallible { ways: failures.len().to_u32() }
+            .Raise { .. } => tree.Row.Raise
+            .Return { .. } => tree.Row.Return
+            .Trap { .. } => tree.Row.Trap
+            .Unreachable => tree.Row.Dead
+            .Nonlocal { kind, .. } => tree.Row.Jump { kind: match kind { .Return => "return", .Break => "break", .Continue => "continue", _ => "failure" } }
+            .Goto { .. } | .Open | .Interrupt => continue
+        }
+        f.rows.push_entry<u32, tree.Row>(k.term_span ?? NOWHERE, move row)
+    }
+    if g.header.overflow is .Wrap {
+        let first = for s in spans { if s is .Some(node) { break node } } else { NOWHERE }
+        f.rows.push_entry<u32, tree.Row>(first, .Wraps)
+    }
+    for i in 0..ops.len() {
+        if i >= spans.len() { break }
+        let node = spans[i] ?? NOWHERE
+        let fact = match ops[i] {
+            .Fill { dst, src } => tree.Row.Write { to: spot_of(places, dst, slot_of), of: born[blood.Ordinal.index(src)] }
+            .Assert { .. } => tree.Row.Assert
+            .Read { dst, site } => {
+                let how = use_of(uses[blood.Ordinal.index(site)].how)
+                if how is .Value | .Move && !b.plant.contains("views") && is_lent(g.types, temps[blood.Ordinal.index(dst)]) { how = .Lent }
+                // A value that is not Copy is handed over only where the solver says so. Everywhere else
+                // the place keeps it, and the new owner has one of its own.
+                if how is .Value && !b.copies(g.types, temps[blood.Ordinal.index(dst)], scope) {
+                    if decided is .None { decided = .Some(b.session.decided(asked.id, alone, asked.slots, asked.hashes)) }
+                    let said: Option<blood.Release> = if decided is .Some(.Some(o)) && blood.Ordinal.index(site) < o.release.len() { .Some(o.release[blood.Ordinal.index(site)]) } else { .None }
+                    let frees = decided is .Some(.Some(o)) && o.frees[blood.Ordinal.index(temps[blood.Ordinal.index(dst)])]
+                    match said {
+                        .Some(.Take) => { how = .Move; b.counts.taken += 1 }
+                        .Some(r) => { if r is .Read && frees { how = .Kept; b.counts.held += 1 }; b.counts.kept += 1 }
+                        .None => { b.counts.unsaid += 1 }
+                    }
+                    if b.own {
+                        let own_number = b.number(asked.id)
+                        let word = match said { .Some(.Take) => "taken", .Some(.Copy) => "copied", .Some(.Read) => "looked at", .Some(.DropAfter) => "dropped after", .None => "not answered: ${b.session.why}" }
+                        let note = "own ${b.names[own_number.to_u64()]} $node $word"
+                        b.notes.push(move note)
+                    }
+                    if b.plant.contains("handed_over") { how = .Move }
+                }
+                tree.Row.Read { ty: b.ty(g.types, temps[blood.Ordinal.index(dst)], scope), how, from: spot_of(places, uses[blood.Ordinal.index(site)].place, slot_of) }
+            }
+            .Make { dst, shape, parts } => tree.Row.Make {
+                ty: b.ty(g.types, temps[blood.Ordinal.index(dst)], scope)
+                variant: if shape is .Enum { variant } { .Some(variant) } else { .None }
+                of: [born[blood.Ordinal.index(t)] for t in parts]
+            }
+            .Pure { dst, scalar, traps, args } => {
+                let ty = b.ty(g.types, temps[blood.Ordinal.index(dst)], scope)
+                match scalar {
+                    .Binary { op } => tree.Row.Compute { ty, traps, op: "${infix(op)}", of: made_by(args, uses, spans, born) }
+                    .Unary { op } => tree.Row.Compute { ty, traps, op: "${prefix(op)}", of: made_by(args, uses, spans, born) }
+                    .Lit { bits } => tree.Row.Lit { ty, bits }
+                    .Text { value } => tree.Row.Lit { ty, text: .Some(value.clone()) }
+                    .Const { target } => tree.Row.Lit { ty, def: if b.callee(target, [], scope, slot_of) is .Def { def } { .Some(def) } else { .None } }
+                    .QuoteDef { .. } => tree.Row.Lit { ty }
+                }
+            }
+            .Closure { dst, .. } => tree.Row.Closure { ty: b.ty(g.types, temps[blood.Ordinal.index(dst)], scope) }
+            .Call { dst, callee, args, type_args, evidence, conventions } => {
+                let proofs: Vec<u32> = []
+                for e in evidence { proofs.push(b.proof(g.types, g.evidence, e, scope, mut f.proofs)) }
+                let modes: Vec<tree.Mode> = []
+                for k in 0..args.len() {
+                    let lent = if args[k] is .Site { site } { uses[blood.Ordinal.index(site)].how is .Mut } else { false }
+                    modes.push(if lent { .Mut } else if k < conventions.len() { mode_of(conventions[k]) } else { .View })
+                }
+                tree.Row.Call {
+                    ty: b.ty(g.types, temps[blood.Ordinal.index(dst)], scope), callee: b.callee(callee, proofs, scope, slot_of)
+                    types: b.tys(g.types, type_args, scope), proofs: proofs.clone(), modes, spots: spots_of(args, uses, places, slot_of), of: made_by(args, uses, spans, born)
+                    lends: is_lent(g.types, temps[blood.Ordinal.index(dst)])
+                }
+            }
+            .Intrinsic { dst, row, args, type_args } => {
+                let modes: Vec<tree.Mode> = []
+                for a in args { modes.push(if a is .Site { site } && uses[blood.Ordinal.index(site)].how is .Mut { .Mut } else { .View }) }
+                let word = blood.Name.name(row)
+                // An element that has something of its own to free: a name for it holds the list still.
+                if word == "buf_get" && !b.copies(g.types, temps[blood.Ordinal.index(dst)], scope) {
+                    if decided is .None { decided = .Some(b.session.decided(asked.id, alone, asked.slots, asked.hashes)) }
+                    if decided is .Some(.Some(o)) && o.frees[blood.Ordinal.index(temps[blood.Ordinal.index(dst)])] { word = "buf_look"; b.counts.held += 1 }
+                }
+                tree.Row.Call {
+                    ty: b.ty(g.types, temps[blood.Ordinal.index(dst)], scope), callee: .Builtin { name: "", row: move word }
+                    types: b.tys(g.types, type_args, scope), proofs: [], modes, spots: spots_of(args, uses, places, slot_of), of: made_by(args, uses, spans, born)
+                    lends: is_lent(g.types, temps[blood.Ordinal.index(dst)])
+                }
+            }
+            _ => continue
+        }
+        f.rows.push_entry<u32, tree.Row>(node, move fact)
+    }
+    let formals = alone.header.self_formals ?? { let n = alone.header.param_count.to_u64(); [locals[i].ty for i in 0..n if i < locals.len()] }
+    for c in move inner {
+        let own = standing_alone(c, formals, alone.header.group) ?? c.body.clone()
+        b.read_graph(move c.body, move own, asked, scope, mut f)
+    }
+}

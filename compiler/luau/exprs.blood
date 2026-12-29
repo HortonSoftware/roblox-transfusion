@@ -1,0 +1,887 @@
+/// Expressions. `value` answers the Luau text for a node; what cannot be one Luau expression is
+/// first written out as statements, and the text is then the name that holds the result.
+namespace luau
+
+fn atom(text: str) -> Text { Text { text: text.clone(), tight: ATOM } }
+
+fn texts(all: [Text]) -> Vec<str> { [t.text.clone() for t in all] }
+
+/// What a local is called: its Blood name, or a plain one for a local the compiler made.
+pub fn Page.local_name(mut o: Page, p: tree.Program, slot: u32) -> str {
+    let d = p.defs[o.frame.def.to_u64()]
+    let raw = if slot.to_u64() < d.locals.len() { d.locals[slot.to_u64()].name.clone() } else { "value" }
+    // Derived code names nothing; the text it writes to is `out`.
+    if raw.len() == 0 { return o.fresh("value") }
+    let name = if raw.starts_with("list_") { "list" } else if raw.starts_with("__fmt") { "text" } else if raw.starts_with("_") && !(raw.len() > 1 && raw.byte(1) >= 'a' && raw.byte(1) <= 'z') { "value" } else if raw.byte(0) >= 'A' && raw.byte(0) <= 'Z' { "${raw}_" } else { raw }
+    o.fresh(name)
+}
+
+/// Gives a slot a Luau local's name, and says so to everything that reads the slot.
+pub fn Page.new_local(mut o: Page, p: tree.Program, slot: u32) -> str {
+    let name = o.local_name(p, slot)
+    o.call_it(slot, name)
+    name
+}
+
+fn Page.call_it(mut o: Page, slot: u32, name: str) {
+    let fixed = !o.frame.census.is_written(slot)
+    o.frame.names.insert(slot, Text { text: name.clone(), tight: ATOM, fixed })
+}
+
+fn Page.ty_of(o: Page, p: tree.Program, mut s: Shop, e: u32) -> u32 {
+    let ty = p.defs[o.frame.def.to_u64()].exprs[e.to_u64()].ty
+    o.ty(mut s, ty)
+}
+
+fn Page.never(o: Page, p: tree.Program, mut s: Shop, e: u32) -> bool {
+    let ty = o.ty_of(p, mut s, e)
+    s.types.at(ty) is .Never
+}
+
+/// The Luau text for one node.
+pub fn Page.value(mut o: Page, p: tree.Program, mut s: Shop, e: u32) -> Text {
+    let d = p.defs[o.frame.def.to_u64()]
+    if o.frame.known.lookup(e) is .Some(t) { return t }
+    match d.exprs[e.to_u64()].node {
+        .Lit { lit } => {
+            if !is_exact(lit) { s.gap("a whole number past 2^53") }
+            // A small float is written as the double it is equal to.
+            if lit is .Float { value } && s.types.at(d.exprs[e.to_u64()].ty) is .Float { bits: 32 } { lit_text(.Float { value: value.to_f32().to_f64() }) } else { lit_text(lit) }
+        }
+        .Local { slot } => match o.frame.names.lookup(slot) {
+            .Some(t) => t
+            .None => { s.gap("a local with no name in ${d.name}"); atom("nil") }
+        }
+        .Ref { def } => {
+            if constant(p.defs[def.to_u64()].name) is .Some(word) { return Text { text: word, tight: if word.starts_with("-") { UNARY } else { LITERAL }, fixed: true } }
+            let needs: Vec<u32> = if p.defs[def.to_u64()].item is .Fn { func } { func.needs.clone() } else { [] }
+            let wires = s.wires_for(p, o.frame.wires, needs)
+            Text { text: mark(s.job(Job { def, wires })), tight: ATOM, fixed: true }
+        }
+        .Unary { op, value } => o.unary(p, mut s, op, value)
+        .Binary { op, lhs, rhs, traps } => o.binary(p, mut s, op, lhs, rhs, traps)
+        .Field { base, name } => o.field(p, mut s, base, name)
+        .Item { base, index } => {
+            let _ = o.frame.loud.insert(base)
+            if !(p.types[d.exprs[index.to_u64()].ty.to_u64()] is .Int { .. }) { s.gap("an index that is no whole number") }
+            let both = o.into_list(p, mut s, base, [index])
+            let at = if o.is_shifted(d, index) { both[1].text.clone() } else { one_more(both[1]) }
+            let plain = "${both[0].base()}[$at]"
+            let held = o.ty_of(p, mut s, e)
+            if !s.careful || o.frame.loud.contains(e) || o.is_inside(d, base, index) { atom(plain) }
+            else if s.types.at(held) is .Bool { atom("rt.sure($plain)") }
+            else { Text { text: "$plain or rt.past()", tight: OR } }
+        }
+        .Slice { base, start, end } => {
+            let open = d.exprs[end.to_u64()].node is .Lit { lit: .Unit }
+            let behind: Vec<u32> = if open { [start] } else { [start, end] }
+            let three = o.into_list(p, mut s, base, behind)
+            let whole = o.ty_of(p, mut s, base)
+            let text = s.types.at(whole) is .Str
+            if d.exprs[e.to_u64()].how is .Mut { s.gap("a part of a list lent to be changed") }
+            let to = if open { "#${three[0].at_least(ATOM)}" } else { three[2].text.clone() }
+            if !s.careful { if text { atom("string.sub(${three[0].text}, ${one_more(three[1])}${if open { "" } else { ", $to" }})") } else { atom("table.move(${three[0].text}, ${one_more(three[1])}, $to, 1, {})") } }
+            else { atom("${if text { "rt.cut" } else { "rt.slice" }}(${three[0].text}, ${three[1].text}, $to)") }
+        }
+        .Struct { def, fields, base } => o.record(p, mut s, e, def, fields, base)
+        .Enum { def, variant, fields } => o.variant(p, mut s, e, def, variant, fields)
+        .Tuple { items } => { let all = o.kept(p, mut s, items); atom(o.boxed(texts(all))) }
+        .List { items } => { let all = o.kept(p, mut s, items); atom(o.boxed(texts(all))) }
+        .Repeat { len, value } => {
+            let one = o.kept(p, mut s, [value])
+            // Every place gets a table of its own.
+            let each = o.ty_of(p, mut s, value)
+            atom("${if s.is_fixed(p, each) { "table.create" } else { "rt.fill" }}($len, ${one[0].text})")
+        }
+        .Move { value } => o.value(p, mut s, value)
+        .Is { value, pat } => o.holds(p, mut s, value, pat, true)
+        .Closure { slots, body, .. } => o.closure(p, mut s, e, slots, body)
+        .Fork { body } => o.fork(p, mut s, e, body)
+        .Refine { def, value, check } => {
+            let t = o.value(p, mut s, value)
+            call_text(mark(s.job(Job { def, op: if check { 1 } else { 0 } })), [t])
+        }
+        .Default { def, param } => {
+            let row: Option<tree.Param> = if func_of(p, def, NOWHERE) is .Some(f) && param.to_u64() < f.params.len() { .Some(f.params[param.to_u64()].clone()) } else { .None }
+            if row is .Some(a) && a.default is .Some(x) { let ts = o.called.clone(); return o.default_of(p, mut s, def, ts, x) }
+            s.gap("what ${p.defs[def.to_u64()].name} takes when argument ${param + 1} is left out")
+            atom("nil")
+        }
+        .IfNone { value, other } => o.if_none(p, mut s, e, value, other)
+        .Block { stmts, tail: .Some(t) } if stmts.len() == 0 => o.value(p, mut s, t)
+        .Let { .. } => match o.template(p, mut s, e) { .Some(t) => t, .None => o.spelled_out(p, mut s, e) }
+        .If { cond, yes, no } => match o.choice(p, mut s, cond, yes, no, false, .None) { .Some(t) => t, .None => o.spelled_out(p, mut s, e) }
+        .Call { .. } => {
+            let r = o.ready(p, mut s, e)
+            if r.is_plain() { if o.stirs(p, mut s, e) { o.set_down(r.text) } else { r.text.clone() } } else {
+                let ty = o.raw(mut s, d.exprs[e.to_u64()].ty)
+                if r.lost.len() > 0 { s.gap("the answer of ${r.lost}") }
+                if r.fails {
+                    // The `?` stands further out: `f(g())?` covers both calls.
+                    let name = if r.gives { o.fresh("value") } else { "" }
+                    o.passed(r, if r.gives { .New { name: name.clone(), ty } } else { .Drop }, "")
+                    return if r.gives { Text { text: name, tight: ATOM, fixed: true } } else { Text { text: "nil", tight: LITERAL, fixed: true } }
+                }
+                if !r.gives { o.deliver(r, .Drop); return Text { text: "nil", tight: LITERAL, fixed: true } }
+                let name = o.fresh("value")
+                o.deliver(r, .New { name: name.clone(), ty })
+                Text { text: name, tight: ATOM, fixed: true }
+            }
+        }
+        _ => o.spelled_out(p, mut s, e)
+    }
+}
+
+/// A list and the indexes into it, in Blood's order.
+pub fn Page.into_list(mut o: Page, p: tree.Program, mut s: Shop, base: u32, behind: [u32]) -> Vec<Text> {
+    let ids: Vec<u32> = [base]
+    for i in behind { ids.push(i) }
+    if !o.steady(p, mut s, base, behind) { return o.values(p, mut s, ids) }
+    let out: Vec<Text> = []
+    for i in ids { out.push(o.value(p, mut s, i)) }
+    out
+}
+
+/// A list is named, not read, until the indexes behind it are known. Where one of them changes what the
+/// list is found by, all are worked out first.
+fn Page.steady(mut o: Page, p: tree.Program, mut s: Shop, base: u32, behind: [u32]) -> bool {
+    let d = p.defs[o.frame.def.to_u64()]
+    if root_of(d, base) is .None { return false }
+    let late = for i in behind { if disturbs(d, i, base) { break true } } else { false }
+    if !late { return false }
+    for i in behind { o.point(p, mut s, base, i) }
+    for i in behind { o.look_up(p, mut s, i) }
+    true
+}
+
+/// Gives a value a local of its own at once.
+pub fn Page.set_down(mut o: Page, t: Text) -> Text {
+    let name = o.fresh("value")
+    o.say("local $name = ${t.text}")
+    Text { text: name, tight: ATOM, fixed: true }
+}
+
+/// Whether a block given to this call hands new values to names from outside of it. Luau reads a name
+/// when it needs it: what the same expression read before must be put aside, and what it reads after
+/// must wait.
+pub fn Page.stirs(o: Page, p: tree.Program, mut s: Shop, e: u32) -> bool {
+    let d = p.defs[o.frame.def.to_u64()]
+    let .Call { args, .. } = d.exprs[e.to_u64()].node else { return false }
+    for a in args {
+        let .Closure { slots, body, .. } = d.exprs[a.value.to_u64()].node else { continue }
+        let named: Set<u32> = Set.new()
+        o.renamed(p, mut s, d, body, mut named)
+        if named.len() == 0 { continue }
+        let mine: Set<u32> = Set.new()
+        own_slots(d, body, mut mine)
+        for slot in named.items_view() { if !mine.contains(slot) && !slots.contains(slot) { return true } }
+    }
+    false
+}
+
+/// The locals that `e` gives a new value to, and not only new contents.
+fn Page.renamed(o: Page, p: tree.Program, mut s: Shop, d: tree.Def, e: u32, mut out: Set<u32>) {
+    let node = d.exprs[e.to_u64()].node
+    match node {
+        .Assign { place, .. } => if d.exprs[place.to_u64()].node is .Local { slot } { let _ = out.insert(slot) }
+        .Call { args, .. } => for a in args {
+            if !(a.mode is .Mut) { continue }
+            let .Local { slot } = d.exprs[a.value.to_u64()].node else { continue }
+            let ty = o.ty_of(p, mut s, a.value)
+            if s.comes_back(p, ty) { let _ = out.insert(slot) }
+        }
+        _ => {}
+    }
+    for i in parts(node) { o.renamed(p, mut s, d, i, mut out) }
+}
+
+/// Writes a node out as statements and answers the local that holds its value.
+fn Page.spelled_out(mut o: Page, p: tree.Program, mut s: Shop, e: u32) -> Text {
+    let ty = o.ty_of(p, mut s, e)
+    if s.types.at(ty) is .Unit | .Never {
+        o.run(p, mut s, e, .Drop)
+        return Text { text: "nil", tight: LITERAL, fixed: true }
+    }
+    let name = o.fresh("value")
+    let raw = o.raw(mut s, p.defs[o.frame.def.to_u64()].exprs[e.to_u64()].ty)
+    o.run(p, mut s, e, .New { name: name.clone(), ty: raw })
+    Text { text: name, tight: ATOM, fixed: true }
+}
+
+/// The text for a node if it takes no statements. Otherwise nothing, and the page is as it was.
+fn Page.trial(mut o: Page, p: tree.Program, mut s: Shop, e: u32) -> Option<Text> {
+    if o.never(p, mut s, e) { return .None }
+    let start = o.here(s)
+    // Nothing tried may join a line from before the trial, and nothing after may join a tried one.
+    let adding = std.mem.replace(mut o.adding, Option<Adding>.None)
+    let t = o.value(p, mut s, e)
+    o.adding = move adding
+    if o.lines.len() == start.lines { return .Some(t) }
+    o.back_to(mut s, move start)
+    .None
+}
+
+/// How far a page has come, to go back to when what follows has to be written another way.
+struct Point { lines: u64, used: Map<str, u32>, binds: u64, known: Map<u32, Text>, trouble: u64, adding: Option<Adding> }
+
+/// Nothing written from here on may join a line from before, or going back would leave it there.
+pub fn Page.here(mut o: Page, s: Shop) -> Point {
+    let adding = std.mem.replace(mut o.adding, Option<Adding>.None)
+    Point { lines: o.lines.len(), used: o.used.clone(), binds: o.binds.len(), known: o.frame.known.clone(), trouble: s.trouble.len(), adding }
+}
+
+/// What was tried stays.
+pub fn Page.go_on(mut o: Page, move start: Point) {
+    let Point { lines, adding, .. } = move start
+    if o.lines.len() == lines { o.adding = move adding }
+}
+
+pub fn Page.back_to(mut o: Page, mut s: Shop, move start: Point) {
+    let Point { lines, used, binds, known, trouble, adding } = move start
+    while o.lines.len() > lines { let _ = o.lines.pop() ?? break }
+    while o.binds.len() > binds { let _ = o.binds.pop() ?? break }
+    o.used = move used
+    o.frame.known = move known
+    o.adding = move adding
+    s.trouble.truncate(trouble)
+}
+
+/// Several values, in order. When a later one needs statements of its own, the earlier ones are
+/// put in locals before them, so nothing is read later than Blood reads it.
+pub fn Page.values(mut o: Page, p: tree.Program, mut s: Shop, items: [u32]) -> Vec<Text> {
+    let out: Vec<Text> = []
+    for k in 0..items.len() {
+        let before = o.lines.len()
+        let t = o.value(p, mut s, items[k])
+        for j in 0..k { o.save(p, mut s, items[j], items[k], mut out[j]) }
+        if o.lines.len() > before { o.spill(mut out, before) }
+        out.push(t)
+    }
+    out
+}
+
+/// The arguments of a call, in order. A place that is lent to be changed is no value to put aside.
+pub fn Page.given(mut o: Page, p: tree.Program, mut s: Shop, args: [tree.Arg]) -> Vec<Text> {
+    let out: Vec<Text> = []
+    let d = p.defs[o.frame.def.to_u64()]
+    let named: Vec<bool> = []
+    for k in 0..args.len() {
+        let a = args[k]
+        // A struct that is only lent is looked at when the call is made, with what later arguments did to it.
+        let open = d.exprs[a.value.to_u64()].how is .View && root_of(d, a.value) is .Some && for j in k + 1..args.len() { if disturbs(d, args[j].value, a.value) { break true } } else { false }
+        if open { for j in k + 1..args.len() { o.point(p, mut s, a.value, args[j].value) } }
+        let before = o.lines.len()
+        let t = o.value(p, mut s, a.value)
+        if !t.fixed && (for j in 0..k { if named[j] && disturbs(d, a.value, args[j].value) { break true } } else { false }) { t = o.set_down(t) }
+        named.push(open)
+        // Blood copies what a lock hands out, and the called function may open the same lock.
+        if !(a.mode is .Mut | .Move) && from_lock(p, p.defs[o.frame.def.to_u64()], a.value) { t = o.own(p, mut s, a.value, t, .None) }
+        for j in 0..out.len() { o.save(p, mut s, args[j].value, a.value, mut out[j]) }
+        if o.lines.len() > before { o.spill(mut out, before) }
+        if a.mode is .Mut || open { t.fixed = true }
+        out.push(t)
+    }
+    out
+}
+
+/// A table that Blood has read, and that a later part changes before anybody looks at it, is copied.
+fn Page.save(mut o: Page, p: tree.Program, mut s: Shop, early: u32, late: u32, mut t: Text) {
+    if t.fixed || t.call || !disturbs(p.defs[o.frame.def.to_u64()], late, early) { return }
+    let own = o.own(p, mut s, early, t, .None)
+    t = own
+}
+
+fn Page.spill(mut o: Page, mut done: Vec<Text>, before: u64) {
+    let extra: Vec<Line> = []
+    for i in 0..done.len() {
+        if done[i].fixed { continue }
+        let name = o.fresh("held")
+        extra.push(Line { depth: o.depth, text: "local $name = ${done[i].text}", from: o.line })
+        done[i] = Text { text: name, tight: ATOM, fixed: true }
+    }
+    if extra.len() == 0 { return }
+    let tail = o.lines.slice(before, o.lines.len())
+    while o.lines.len() > before { let _ = o.lines.pop() ?? break }
+    for l in move extra { o.lines.push(move l) }
+    for l in move tail { o.lines.push(move l) }
+}
+
+/// Several values that are about to be stored. Each is copied at its turn: a later one may change
+/// what an earlier one was read from.
+fn Page.kept(mut o: Page, p: tree.Program, mut s: Shop, items: [u32]) -> Vec<Text> {
+    let out: Vec<Text> = []
+    for e in items {
+        let before = o.lines.len()
+        let t = o.value(p, mut s, e)
+        let own = o.own(p, mut s, e, t, .None)
+        if o.lines.len() > before { o.spill(mut out, before) }
+        out.push(own)
+    }
+    out
+}
+
+fn Page.unary(mut o: Page, p: tree.Program, mut s: Shop, op: tree.UnOp, value: u32) -> Text {
+    if op is .Not && p.defs[o.frame.def.to_u64()].exprs[value.to_u64()].node is .Is { value: on, pat } { return o.holds(p, mut s, on, pat, false) }
+    let t = o.value(p, mut s, value)
+    let ty = o.ty_of(p, mut s, value)
+    let row = s.types.get(ty)
+    match op {
+        .Neg => {
+            if row is .Int { .. } && t.text == "0" { return t }
+            let minus = Text { text: if t.text.starts_with("-") { "-(${t.text})" } else { "-${t.at_least(UNARY)}" }, tight: UNARY, fixed: t.fixed }
+            // Whole numbers have no -0, and the lowest one has no opposite.
+            if row is .Int { bits, .. } && !is_digits(t.text) { if o.frame.wraps { atom("rt.wrap_i$bits(${minus.text})") } else if s.checked { atom("rt.i$bits(${minus.text})") } else { Text { text: "0 - ${t.at_least(TIMES)}", tight: ADD } } } else { minus }
+        }
+        .Not => Text { text: "not ${t.at_least(UNARY)}", tight: UNARY, fixed: t.fixed }
+        .BitNot => match row {
+            .Int { signed: true, .. } => Text { text: "-1 - ${t.at_least(TIMES)}", tight: ADD }
+            .Int { bits: 32, .. } => atom("bit32.bnot(${t.text})")
+            .Int { bits: 8, .. } => Text { text: "255 - ${t.at_least(TIMES)}", tight: ADD }
+            .Int { bits: 16, .. } => Text { text: "65535 - ${t.at_least(TIMES)}", tight: ADD }
+            _ => { s.gap("`~` of a u64: the answer is past 2^53"); atom("nil") }
+        }
+    }
+}
+
+/// `value is PATTERN`. The names it gives stay paths until a branch takes them.
+fn Page.holds(mut o: Page, p: tree.Program, mut s: Shop, value: u32, pat: u32, met: bool) -> Text {
+    let d = p.defs[o.frame.def.to_u64()]
+    let on = o.path_of(p, mut s, value, pat)
+    let ty = o.ty_of(p, mut s, value)
+    let f = Fit {}
+    o.fit(p, mut s, pat, on, ty, root_of(d, value), mut f)
+    let text = f.text(met)
+    for b in f.binds { o.lend([b.clone()]); o.binds.push(b.clone()) }
+    text
+}
+
+/// A name or path for a value that a pattern looks into, so that it is worked out once.
+fn Page.path_of(mut o: Page, p: tree.Program, mut s: Shop, value: u32, pat: u32) -> Text {
+    let d = p.defs[o.frame.def.to_u64()]
+    let t = o.value(p, mut s, value)
+    // An element is looked up once: where several arms ask about it, and where the index may change meanwhile.
+    if t.fixed || root_of(d, value) is .Some && !(pat == NOWHERE && is_element(d, value)) && !o.wanders(d, value) { return t }
+    // `.Some(x)` looks at one thing under one name: the local can have it.
+    let sole = if pat == NOWHERE { Option<u32>.None } else { sole_name(d, pat) }
+    let name = if sole is .Some(slot) { o.local_name(p, slot) } else { o.fresh("found") }
+    o.say("local $name = ${t.text}")
+    Text { text: name, tight: ATOM, fixed: true }
+}
+
+/// Whether a place goes through an element of a list.
+fn is_element(d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node { .Item { .. } => true, .Field { base, .. } => is_element(d, base), .Move { value } => is_element(d, value), _ => false }
+}
+
+/// Whether an index in a place is changed after the place was worked out.
+fn Page.wanders(o: Page, d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node {
+        .Item { base, index } => {
+            let seen: Set<u32> = Set.new()
+            read_slots(d, index, mut seen)
+            let now = o.frame.census.times.lookup(index) ?? 0
+            for slot in seen.items_view() { for w in o.frame.census.writes.lookup(slot) ?? [] { if w.when > now { return true } } }
+            o.wanders(d, base)
+        }
+        .Field { base, .. } => o.wanders(d, base)
+        .Move { value } => o.wanders(d, value)
+        _ => false
+    }
+}
+
+fn sole_name(d: tree.Def, pat: u32) -> Option<u32> {
+    match d.pats[pat.to_u64()].node {
+        .Bind { slot } => .Some(slot)
+        .Variant { fields, .. } if fields.len() == 1 => sole_name(d, fields[0].pat)
+        _ => .None
+    }
+}
+
+fn infix(a: Text, word: str, b: Text, tight: u8) -> Text {
+    // Comparisons do not chain; the rest group to the left.
+    let left = if tight == COMPARE { tight + 1 } else { tight }
+    Text { text: "${a.at_least(left)} $word ${b.at_least(tight + 1)}", tight, fixed: a.fixed && b.fixed }
+}
+
+/// `a < b` by the order of a type. For whole numbers, texts and floats that is Luau's own, and so is
+/// `cmp(a, b) == .Less` for the first two. A float that is no number comes last to `cmp`, and before nothing to `<`;
+/// a value that holds one is the same, so there both sides are asked first.
+fn Page.ordered(mut o: Page, p: tree.Program, mut s: Shop, op: tree.BinOp, lhs: u32, rhs: u32) -> Option<Text> {
+    let d = p.defs[o.frame.def.to_u64()]
+    let .Call { callee: .Method { of, proof, .. }, args, .. } = d.exprs[lhs.to_u64()].node else { return .None }
+    let .Enum { def, variant, .. } = d.exprs[rhs.to_u64()].node else { return .None }
+    if p.defs[of.to_u64()].name != "std.Ord" || args.len() != 2 || def == NOWHERE { return .None }
+    let .Enum { variants, .. } = p.defs[def.to_u64()].item else { return .None }
+    let on = o.ty_of(p, mut s, args[0].value)
+    // Where the program says `<`, the join made this call: the graph has nothing at it.
+    let operator = for f in d.facts { if f.node == lhs { break false } } else { true }
+    let bare = s.types.at(on) is .Str | .Int { .. } || operator && s.types.at(on) is .Float { .. }
+    if !bare { let seen: Set<u32> = Set.new(); if !operator || !s.may_be_odd(p, on, mut seen) { return .None } }
+    let word = match (variants[variant.to_u64()].name, op is .Eq) { ("Less", true) => "<", ("Greater", true) => ">", ("Greater", false) => "<=", ("Less", false) => ">=", _ => return .None }
+    let pair = o.values(p, mut s, [args[0].value, args[1].value])
+    if bare { return .Some(infix(pair[0], word, pair[1], COMPARE)) }
+    let held = o.proof(p, mut s, proof)
+    pair.push(atom(quoted(word)))
+    pair.push(atom(s.answers(p, [held], "cmp")))
+    pair.push(atom(s.answers(p, [held], "unordered")))
+    .Some(call_text("rt.holds", pair))
+}
+
+/// Whether a value of this type can hold what has no place in an order: a float that is no number,
+/// or what a type of the program says so of.
+fn Shop.may_be_odd(mut s: Shop, p: tree.Program, ty: u32, mut seen: Set<u32>) -> bool {
+    if !seen.insert(ty) { return false }
+    let row = s.types.get(ty)
+    let parts: Vec<u32> = []
+    match move row {
+        .Float { .. } => return true
+        .List { item } => parts.push(item)
+        .Tuple { items } => { for i in items { parts.push(i) } }
+        .Named { def, args } => {
+            if has_own_unordered(p, def) { return true }
+            for a in args { parts.push(a) }
+            match p.defs[def.to_u64()].item {
+                .Struct { fields, .. } => { for f in fields { parts.push(s.types.fill(f.ty, args)) } }
+                .Enum { variants, .. } => { for v in variants { for f in v.fields { parts.push(s.types.fill(f.ty, args)) } } }
+                .Refined { base, .. } => parts.push(base)
+                _ => {}
+            }
+        }
+        _ => {}
+    }
+    for t in parts { if s.may_be_odd(p, t, mut seen) { return true } }
+    false
+}
+
+/// Whether a type of the program answers `unordered` itself, with more than `false` and more than asking its parts.
+fn has_own_unordered(p: tree.Program, def: u32) -> bool {
+    for d in p.defs {
+        let .Impl { of, self_ty, ops, .. } = d.item else { continue }
+        if d.name.starts_with("std.") || p.defs[of.to_u64()].name != "std.Ord" { continue }
+        let .Named { def: on, .. } = p.types[self_ty.to_u64()] else { continue }
+        if on != def { continue }
+        for op in ops { if op.name == "unordered" && op.root is .Some(root) && !only_asks(d, root) { return true } }
+    }
+    false
+}
+
+fn only_asks(d: tree.Def, e: u32) -> bool {
+    let x = d.exprs[e.to_u64()]
+    match x.node {
+        .Lit { lit: .Bool { value } } => !value
+        .Block { stmts, tail: .Some(t) } if stmts.len() == 0 => only_asks(d, t)
+        // What a deriver wrote has no line.
+        _ => x.line == 0
+    }
+}
+
+fn Page.binary(mut o: Page, p: tree.Program, mut s: Shop, op: tree.BinOp, lhs: u32, rhs: u32, traps: bool) -> Text {
+    if op is .And | .Or { return o.both(p, mut s, op is .And, lhs, rhs) }
+    if o.ordered(p, mut s, op, lhs, rhs) is .Some(t) { return t }
+    // Luau itself stops on a sum with nil. Only `==` takes it.
+    if !(op is .Eq | .Ne) { for x in [lhs, rhs] { let _ = o.frame.loud.insert(x) } }
+    let pair = o.values(p, mut s, [lhs, rhs])
+    let ty = o.ty_of(p, mut s, lhs)
+    let row = s.types.get(ty)
+    if row is .Bool && op is .Lt | .Le | .Gt | .Ge { s.gap("one flag before another"); return atom("nil") }
+    match op {
+        .Eq => return infix(pair[0], "==", pair[1], COMPARE)
+        .Ne => return infix(pair[0], "~=", pair[1], COMPARE)
+        .Lt => return infix(pair[0], "<", pair[1], COMPARE)
+        .Le => return infix(pair[0], "<=", pair[1], COMPARE)
+        .Gt => return infix(pair[0], ">", pair[1], COMPARE)
+        .Ge => return infix(pair[0], ">=", pair[1], COMPARE)
+        _ => {}
+    }
+    let .Int { signed, bits } = row else {
+        let whole = match op {
+            .Add => infix(pair[0], "+", pair[1], ADD)
+            .Sub => infix(pair[0], "-", pair[1], ADD)
+            .Mul => infix(pair[0], "*", pair[1], TIMES)
+            .Div => infix(pair[0], "/", pair[1], TIMES)
+            _ => atom("math.fmod(${pair[0].text}, ${pair[1].text})")
+        }
+        // Worked out as a double and then cut to a small float gives what a small float gives.
+        return if row is .Float { bits: 32 } { atom("rt.f32(${whole.text})") } else { whole }
+    }
+    let word = if signed { "i$bits" } else { "u$bits" }
+    let check = traps && s.checked
+    if op is .BitAnd | .BitOr | .BitXor | .Shl | .Shr { return s.bits(op, pair[0], pair[1], signed, bits, o.frame.wraps) }
+    // What goes round at 2^64 is past what Luau holds: there the check stays, and stops the program.
+    if o.frame.wraps && !traps && op is .Add | .Sub | .Mul { if bits > 32 { check = true } else { return round(op, pair[0], pair[1], signed, bits) } }
+    match op {
+        // Without signs, a sum is out of range as a whole if any part of it is, so one check at the
+        // outside will do. A product hides a bad part only behind a zero.
+        .Add => fits(infix(pair[0].unchecked(), "+", pair[1].unchecked(), ADD), word, check, !signed)
+        .Mul if signed && !check => infix(infix(pair[0], "*", pair[1], TIMES), "+", atom("0"), ADD)
+        .Mul => {
+            let left = if is_positive(pair[1]) { pair[0].unchecked() } else { pair[0].clone() }
+            let right = if is_positive(pair[0]) { pair[1].unchecked() } else { pair[1].clone() }
+            fits(infix(left, "*", right, TIMES), word, check, !signed)
+        }
+        .Sub => fits(infix(pair[0], "-", pair[1], ADD), word, check, false)
+        // A zero below the line gives NaN or infinity, which no whole number type holds.
+        .Div => fits(if signed { atom("rt.div(${pair[0].text}, ${pair[1].text})") } else { infix(pair[0], "//", pair[1], TIMES) }, word, check && !is_positive(pair[1]), false)
+        // Adding 0 turns the -0 of an exact division into 0.
+        _ => fits(if signed { Text { text: "math.fmod(${pair[0].text}, ${pair[1].text}) + 0", tight: ADD } } else { infix(pair[0], "%", pair[1], TIMES) }, word, check && !is_positive(pair[1]), false)
+    }
+}
+
+/// A sum whose answer goes round instead of stopping the program.
+fn round(op: tree.BinOp, a: Text, b: Text, signed: bool, bits: u8) -> Text {
+    let size = 1u64 << bits.to_u32()
+    let raw = match op {
+        .Add => infix(a, "+", b, ADD)
+        .Sub => infix(a, "-", b, ADD)
+        _ => if bits < 32 { infix(a, "*", b, TIMES) } else if signed { atom("rt.mul_u32(${a.at_least(TIMES)} % $size, ${b.at_least(TIMES)} % $size)") } else { atom("rt.mul_u32(${a.text}, ${b.text})") }
+    }
+    if signed { atom("rt.wrap_i$bits(${raw.text})") } else if op is .Mul && bits == 32 { raw } else { Text { text: "${raw.at_least(TIMES)} % $size", tight: TIMES } }
+}
+
+/// Operations on bits. Luau's work on 32 bits without a sign, so other sizes are cut or put together.
+fn Shop.bits(mut s: Shop, op: tree.BinOp, a: Text, b: Text, signed: bool, bits: u8, wraps: bool) -> Text {
+    let word = match op { .BitAnd => "band", .BitOr => "bor", .BitXor => "bxor", .Shl => "lshift", _ => if signed { "arshift" } else { "rshift" } }
+    // A shift by the whole width or more stops the program.
+    let by = if op is .Shl | .Shr {
+        let known = (try std.num.parse_u64(b.text)).ok()
+        if known is .Some(n) && n < bits.to_u64() { b.clone() } else if wraps { Text { text: "${b.at_least(TIMES)} % $bits", tight: TIMES } } else if s.checked { atom("rt.shift(${b.text}, $bits)") } else { b.clone() }
+    } else { b.clone() }
+    if bits > 32 {
+        if signed { s.gap("bit operations on i$bits") }
+        return match op {
+            .Shl => atom("rt.u64(${a.at_least(TIMES)} * 2 ^ ${by.at_least(LITERAL)})")
+            .Shr => Text { text: "${a.at_least(TIMES)} // 2 ^ ${by.at_least(LITERAL)}", tight: TIMES }
+            _ => atom("rt.${word}64(${a.text}, ${b.text})")
+        }
+    }
+    let raw = atom("bit32.$word(${a.text}, ${by.text})")
+    if signed { return atom("rt.wrap_i$bits(${raw.text})") }
+    if op is .Shl && bits < 32 { return Text { text: "${raw.text} % ${1u64 << bits.to_u32()}", tight: TIMES } }
+    raw
+}
+
+/// Whether a text is a plain whole number.
+fn is_digits(text: str) -> bool { for i in 0..text.len() { if text.byte(i) < '0' || text.byte(i) > '9' { break false } } else { text.len() > 0 } }
+
+fn fits(t: Text, word: str, check: bool, grows: bool) -> Text {
+    if !check { return t.clone() }
+    Text { text: "rt.$word(${t.text})", tight: ATOM, bare: if grows { t.text.clone() } else { "" }, loose: t.tight }
+}
+
+/// A checked sum without its check, for a place where a later check catches the same mistakes.
+fn Text.unchecked(t: Text) -> Text { if t.bare.len() > 0 { Text { text: t.bare.clone(), tight: t.loose } } else { t.clone() } }
+
+fn is_positive(t: Text) -> bool { if (try std.num.parse_u64(t.text)).ok() is .Some(n) { n > 0 } else { false } }
+
+/// `&&` and `||`. When the right side needs statements, they run only if the left side lets them.
+fn Page.both(mut o: Page, p: tree.Program, mut s: Shop, and: bool, lhs: u32, rhs: u32) -> Text {
+    let a = o.value(p, mut s, lhs)
+    if o.trial(p, mut s, rhs) is .Some(b) { return if and { infix(a, "and", b, AND) } else { infix(a, "or", b, OR) } }
+    let name = o.fresh("ok")
+    o.say("local $name = ${a.text}")
+    let head = o.lines.len()
+    let first = o.binds.len()
+    o.say(if and { "if $name then" } else { "if not $name then" })
+    let kept = o.open()
+    let b = o.value(p, mut s, rhs)
+    o.say("$name = ${b.text}")
+    o.close(move kept)
+    o.say("end")
+    o.lift(head, first)
+    atom(name)
+}
+
+/// The names that the right side of an `&&` gives are read after its block. What they lie in is
+/// declared before it. `head`: the line that opens the block. `first`: the first of those names.
+fn Page.lift(mut o: Page, head: u64, first: u64) {
+    let deep = o.lines[head].depth + 1
+    let before: Vec<Line> = []
+    let inside: Vec<Line> = []
+    for i in head..o.lines.len() {
+        let l = o.lines[i].clone()
+        let named = if l.depth == deep && l.text.starts_with("local ") && !l.text.starts_with("local function ") { declared(l.text) } else { [] }
+        let wanted = for n in named { if (for b in o.binds[first..o.binds.len()] { if has_word(b.path.text, n) { break true } } else { false }) { break true } } else { false }
+        if !wanted { inside.push(move l); continue }
+        for n in named { o.used.insert(n.clone(), 1); before.push(Line { depth: deep - 1, text: "local $n: any", from: l.from }) }
+        // A name that only gets its value later is not written twice.
+        if l.text.contains(" = ") { inside.push(Line { depth: deep, text: "${std.text.join([n.clone() for n in named], ", ")} = ${after(l.text, " = ")}", from: l.from }) }
+    }
+    if before.len() == 0 { return }
+    o.lines.truncate(head)
+    for l in move before { o.lines.push(move l) }
+    for l in move inside { o.lines.push(move l) }
+}
+
+/// The names that a `local` line declares. Only a line with one name has a type on it.
+fn declared(line: str) -> Vec<str> {
+    let rest = line[6..line.len()].clone()
+    let names = rest.split(" = ")[0].clone()
+    if names.contains(": ") { return [names.split(": ")[0].clone()] }
+    [n.clone() for n in names.split(", ")]
+}
+
+/// What follows the first `mark` in `text`.
+fn after(text: str, mark: str) -> str {
+    if (try std.text.find(text, mark)).ok() is .Some(at) { text[at + mark.len()..text.len()].clone() } else { "" }
+}
+
+fn Page.field(mut o: Page, p: tree.Program, mut s: Shop, base: u32, name: str) -> Text {
+    let _ = o.frame.loud.insert(base)
+    let t = o.value(p, mut s, base)
+    let ty = o.ty_of(p, mut s, base)
+    let row = s.types.get(ty)
+    match row {
+        .List { .. } if name == "items" => t
+        .List { .. } | .Str if name == "len" => Text { text: "#${t.at_least(ATOM)}", tight: UNARY }
+        .Tuple { .. } => atom("${t.base()}[${one_more(lit_text(.Str { value: name.clone() }).bare())}]")
+        .Named { def, .. } => {
+            if stands_for(p, def) is .Some { return t }
+            if s.natives.get_view(def) is .Some { return atom("${t.base()}.${pascal(name)}") }
+            // A map has its keys and its values as two lists on both sides, and in the same order.
+            let known = p.defs[def.to_u64()].name == "std.Map" && (name == "keys" || name == "values")
+            if !known && (is_closed(p.defs[def.to_u64()].name) || p.defs[def.to_u64()].item is .Opaque { .. }) { s.gap("the inside of a `${p.defs[def.to_u64()].name}`") }
+            atom("${t.base()}.${field_name(name)}")
+        }
+        _ => { s.gap("the field `$name` of something that is no struct"); atom("nil") }
+    }
+}
+
+/// Library types that are something else in Luau, so that nobody may look inside.
+pub fn is_closed(name: str) -> bool { name == "std.Map" || name == "std.OrderedMap" || name == "std.Vec" || name == "std.bytes.Bytes" || name == "std.Box" }
+
+fn Text.bare(t: Text) -> Text { Text { text: t.text[1..t.text.len() - 1].clone(), tight: LITERAL, fixed: true } }
+
+pub fn Page.is_shifted(o: Page, d: tree.Def, index: u32) -> bool { d.exprs[index.to_u64()].node is .Local { slot } && o.frame.shifted.contains(slot) }
+
+/// Whether a loop keeps this index below the length of this very list.
+pub fn Page.is_inside(o: Page, d: tree.Def, base: u32, index: u32) -> bool {
+    let .Local { slot } = d.exprs[index.to_u64()].node else { return false }
+    for (at, list) in o.frame.inside { if at == slot && same_place(d, list, base) { return true } }
+    false
+}
+
+/// Text for an index: Blood counts from 0 and Luau from 1.
+pub fn one_more(t: Text) -> str {
+    if (try std.num.parse_u64(t.text)).ok() is .Some(n) { return "${n + 1}" }
+    "${t.at_least(ADD)} + 1"
+}
+
+/// A struct literal, with every field in one table constructor.
+fn Page.record(mut o: Page, p: tree.Program, mut s: Shop, e: u32, def: u32, fields: Vec<tree.Init>, base: Option<u32>) -> Text {
+    let given = o.kept(p, mut s, [f.value for f in fields])
+    let .Struct { fields: wanted, transparent, .. } = p.defs[def.to_u64()].item else { s.gap("a literal of ${p.defs[def.to_u64()].name}"); return atom("nil") }
+    if transparent && given.len() == 1 { return given[0].clone() }
+    if is_closed(p.defs[def.to_u64()].name) { s.gap("a `${p.defs[def.to_u64()].name}` put together by hand"); return atom("nil") }
+    // The runtime knows these two by who they are.
+    match p.defs[def.to_u64()].name { "std.tasks.Cancelled" => return atom("rt.CANCELLED"), "std.tasks.Timeout" => return atom("rt.TIMEOUT"), _ => {} }
+    let whole = o.ty_of(p, mut s, e)
+    let args: Vec<u32> = if s.types.get(whole) is .Named { args: rows, .. } { rows } else { [] }
+    let from: Option<Text> = if base is .Some(b) { .Some(o.path_of(p, mut s, b, NOWHERE)) } else { .None }
+    // The order of the declaration reads best, and nobody can tell unless a field's value acts.
+    let acts = for t in given { if t.text.contains("(") { break true } } else { false }
+    let rows: Vec<str> = []
+    if s.mixed.contains(def) {
+        rows.push("tag = ${quoted(s.word(p, def, .None))}")
+        if for w in wanted { if w.name == "tag" { break true } } else { false } { s.gap("a failure with a field called `tag`, next to failures of other types") }
+    }
+    if acts { for i in 0..fields.len() { rows.push("${field_name(fields[i].name)} = ${o.told(p, mut s, fields[i].value, given[i].text)}") } }
+    let plain: Vec<str> = []
+    for w in wanted {
+        let at = for i in 0..fields.len() { if fields[i].name == w.name { break Option<u64>.Some(i) } } else { Option<u64>.None }
+        let text = if at is .Some(i) { if acts { continue }; o.told(p, mut s, fields[i].value, given[i].text) }
+        else if from is .Some(b) {
+            let part = "${b.at_least(ATOM)}.${if s.natives.contains(def) { pascal(w.name) } else { field_name(w.name) }}"
+            let inner = s.types.fill(w.ty, args)
+            // The base keeps its own parts, unless it is given away as a whole.
+            if base is .Some(from_e) && o.is_lent(p, s, p.defs[o.frame.def.to_u64()], from_e) && !s.is_fixed(p, inner) { s.copies += 1; "${if s.is_flat(p, inner) { "table.clone" } else { "rt.copy" }}($part)" } else { part }
+        }
+        else if w.default is .Some(d) { o.default_of(p, mut s, def, args, d).text }
+        else { "nil" }
+        plain.push(text.clone())
+        rows.push("${field_name(w.name)} = $text")
+    }
+    if s.natives.lookup(def) is .Some(name) { return atom("$name.new(${std.text.join(if acts { texts(given) } else { plain }, ", ")})") }
+    Text { text: o.boxed(rows), tight: ATOM, record: true }
+}
+
+/// A field's default, read in the body of its own struct.
+fn Page.default_of(mut o: Page, p: tree.Program, mut s: Shop, def: u32, args: Vec<u32>, e: u32) -> Text {
+    let kept = std.mem.replace(mut o.frame, Frame { def, types: args.clone(), guest: true })
+    let t = o.value(p, mut s, e)
+    o.frame = move kept
+    t
+}
+
+/// A bare `nil` in a table would give its field the type `nil`.
+fn Page.told(o: Page, p: tree.Program, mut s: Shop, e: u32, text: str) -> str {
+    if text != "nil" && text != "{}" { return text.clone() }
+    let ty = o.raw(mut s, p.defs[o.frame.def.to_u64()].exprs[e.to_u64()].ty)
+    "$text :: ⟦T$ty⟧"
+}
+
+fn Page.variant(mut o: Page, p: tree.Program, mut s: Shop, e: u32, def: u32, variant: u32, fields: Vec<tree.Init>) -> Text {
+    if def == NOWHERE { s.gap("a variant of no known type"); return atom("nil") }
+    let given = texts(o.kept(p, mut s, [f.value for f in fields]))
+    for i in 0..given.len() { given[i] = o.told(p, mut s, fields[i].value, given[i]) }
+    let ty = o.ty_of(p, mut s, e)
+    let names = [f.name.clone() for f in fields]
+    if p.defs[def.to_u64()].item is .Enum { variants, .. } {
+        // What the literal leaves out has a default in the declaration.
+        let args: Vec<u32> = if s.types.get(ty) is .Named { args: rows, .. } { rows } else { [] }
+        for f in variants[variant.to_u64()].fields {
+            if names.contains(f.name) { continue }
+            names.push(f.name.clone())
+            if f.default is .Some(x) { let t = o.default_of(p, mut s, def, args, x); given.push(t.text.clone()) } else {
+                s.gap("${p.defs[def.to_u64()].name}.${variants[variant.to_u64()].name} without its ${f.name}")
+                given.push("nil")
+            }
+        }
+    }
+    s.make(p, def, ty, variant, names, given, o)
+}
+
+/// The table, word or bare value that stands for one variant.
+fn Shop.make(mut s: Shop, p: tree.Program, def: u32, ty: u32, variant: u32, names: Vec<str>, given: Vec<str>, o: Page) -> Text {
+    let named = p.defs[def.to_u64()]
+    let .Enum { variants, .. } = named.item else { s.gap("a variant of ${named.name}"); return atom("nil") }
+    let word = s.word(p, def, .Some(variant))
+    let _ = variants
+    let kind = if named.name == "std.Option" { s.kind(p, ty) } else { s.enum_kind(p, def) }
+    match kind {
+        .Maybe { boxed, .. } => if word == "None" { Text { text: "nil", tight: LITERAL, fixed: true } } else if boxed { atom("{ value = ${given[0]} }") } else { atom(given[0]) }
+        .Word { .. } => Text { text: quoted(word), tight: LITERAL, fixed: true, record: true }
+        _ => {
+            let rows: Vec<str> = ["tag = ${quoted(word)}"]
+            for i in 0..names.len() { rows.push("${payload_name(names[i])} = ${given[i]}") }
+            Text { text: o.boxed(rows), tight: ATOM, record: true }
+        }
+    }
+}
+
+/// `option ?? other` as one expression, or as an `if` when `other` leaves or takes statements.
+fn Page.if_none(mut o: Page, p: tree.Program, mut s: Shop, e: u32, value: u32, other: u32) -> Text {
+    let ty = o.ty_of(p, mut s, value)
+    let .Maybe { inner, boxed } = s.kind(p, ty) else { s.gap("`??` on a value that is no Option"); return atom("nil") }
+    let truth = s.types.at(inner) is .Bool
+    let t = o.value(p, mut s, value)
+    let u = o.trial(p, mut s, other)
+    if !boxed && !truth && u is .Some(x) { return Text { text: "${t.at_least(OR)} or ${x.at_least(AND)}", tight: OR, fixed: t.fixed && x.fixed } }
+    let named = t.fixed || root_of(p.defs[o.frame.def.to_u64()], value) is .Some
+    if named && u is .Some(x) { return Text { text: "if ${t.at_least(CONCAT)} == nil then ${x.text} else ${t.at_least(ATOM)}${if boxed { ".value" } else { "" }}", tight: LOOSEST } }
+    let name = o.fresh("value")
+    o.say("local $name = ${t.text}")
+    o.say("if $name == nil then")
+    let kept = o.open()
+    o.run(p, mut s, other, .Into { name: name.clone() })
+    o.close(move kept)
+    if boxed { o.say("else"); let kept = o.open(); o.say("$name = $name.value"); o.close(move kept) }
+    o.say("end")
+    let _ = e
+    atom(name)
+}
+
+/// An `if` with a value, when both sides are expressions.
+fn Page.choice(mut o: Page, p: tree.Program, mut s: Shop, cond: u32, yes: u32, no: u32, keep: bool, into: Option<u32>) -> Option<Text> {
+    let start = o.here(s)
+    let c = o.value(p, mut s, cond)
+    let a = o.trial(p, mut s, yes)
+    let b = if a is .Some { o.trial(p, mut s, no) } else { Option<Text>.None }
+    if a is .Some(x) && b is .Some(y) {
+        if keep { x = o.own(p, mut s, yes, x, into); y = o.own(p, mut s, no, y, into) }
+        while o.binds.len() > start.binds { let _ = o.binds.pop() ?? break }
+        o.go_on(move start)
+        return .Some(Text { text: "if ${c.text} then ${x.text} else ${y.text}", tight: LOOSEST, record: x.record || y.record })
+    }
+    o.back_to(mut s, move start)
+    .None
+}
+
+/// A closure as a function expression, on one line when its body is one short line.
+fn Page.closure(mut o: Page, p: tree.Program, mut s: Shop, e: u32, slots: Vec<u32>, body: u32) -> Text {
+    let ty = o.raw(mut s, p.defs[o.frame.def.to_u64()].exprs[e.to_u64()].ty)
+    let row = s.types.get(ty)
+    let fails = (row is .Fn { fails: true, .. } || o.risky.contains((o.frame.def, e))) && !o.calm.contains((o.frame.def, e))
+    let (params, muts, ret): (Vec<u32>, Vec<bool>, u32) = if row is .Fn { params: a, muts: m, ret: r, .. } { (a, m, r) } else { ([], [], ty) }
+    if o.lent.lookup((o.frame.def, e)) is .Some(known) { muts = known }
+    let answer = o.ty(mut s, ret)
+    let gives = !(s.types.at(answer) is .Unit | .Never)
+    let kept = o.step_aside()
+    let names: Vec<str> = []
+    let outs: Vec<str> = []
+    for i in 0..slots.len() {
+        let name = if slots[i] == NOWHERE { o.fresh("_") } else { o.new_local(p, slots[i]) }
+        if i < muts.len() && muts[i] { let whole = o.ty(mut s, params[i]); if s.comes_back(p, whole) { outs.push(name.clone()) } }
+        names.push(if o.spell && i < params.len() { let raw = params[i]; "$name: ⟦T$raw⟧" } else { name })
+    }
+    let plain_answer = outs.len() == 0
+    let spelled = o.spell
+    o.outs = move outs
+    o.gives = gives
+    o.fails = fails
+    if gives && !s.may_be_nil(p, answer) { o.nothing = "nil :: any" }
+    o.run(p, mut s, body, .Return { last: true })
+    let made = o.step_back(move kept)
+    let says = spelled && gives && !fails && plain_answer && s.is_word_like(p, answer) && for l in made { if l.text.contains("\"") { break true } } else { false }
+    o.function_text(names, if says { ": ⟦T$ret⟧" } else { "" }, made)
+}
+
+/// `"a $b c"` is stored as a text that pieces are pushed onto. This gives the pieces back as one
+/// template string, or nothing if the node is something else.
+fn Page.template(mut o: Page, p: tree.Program, mut s: Shop, e: u32) -> Option<Text> {
+    let d = p.defs[o.frame.def.to_u64()]
+    let .Let { slot, value, body } = d.exprs[e.to_u64()].node else { return .None }
+    if !d.locals[slot.to_u64()].name.starts_with("__fmt") { return .None }
+    let .Lit { lit: .Str { value: head } } = d.exprs[value.to_u64()].node else { return .None }
+    let .Block { stmts, .. } = d.exprs[body.to_u64()].node else { return .None }
+    // Pieces first, so that one that needs statements comes after those before it.
+    let pieces: Vec<Text> = []
+    let quiet: Vec<bool> = []
+    for t in stmts {
+        let .Call { callee, args, .. } = d.exprs[t.to_u64()].node else { return .None }
+        let onto_first = d.exprs[args[0].value.to_u64()].node is .Local { slot: at } && at == slot
+        let piece = if onto_first { args[1].value } else { args[0].value }
+        let before = o.lines.len()
+        if onto_first && d.exprs[piece.to_u64()].node is .Lit { lit: .Str { value: words } } {
+            pieces.push(Text { text: escaped(words, '`'), tight: ATOM, fixed: true })
+            quiet.push(true)
+            continue
+        }
+        let proof = if callee is .Method { proof: i, .. } { i } else { NOWHERE }
+        let shown = if onto_first { o.value(p, mut s, piece) } else { o.shown(p, mut s, piece, proof) }
+        if o.lines.len() > before { o.spill(mut pieces, before) }
+        pieces.push(shown)
+        quiet.push(false)
+    }
+    if pieces.len() == 1 && !quiet[0] && head.len() == 0 { if o.is_text(p, mut s, stmts[0]) { return .Some(pieces[0].clone()) } }
+    let text = escaped(head, '`')
+    for i in 0..pieces.len() { text.push(if quiet[i] { pieces[i].text.clone() } else { "{${pieces[i].text}}" }) }
+    .Some(atom("`$text`"))
+}
+
+/// Whether the thing a `show` call writes is text already.
+fn Page.is_text(o: Page, p: tree.Program, mut s: Shop, call: u32) -> bool {
+    let .Call { args, .. } = p.defs[o.frame.def.to_u64()].exprs[call.to_u64()].node else { return false }
+    let ty = o.ty_of(p, mut s, args[0].value)
+    s.types.at(ty) is .Str
+}
+
+/// The Luau value whose text is what Blood's `Show` writes for `x`.
+fn Page.shown(mut o: Page, p: tree.Program, mut s: Shop, x: u32, proof: u32) -> Text {
+    let ty = o.ty_of(p, mut s, x)
+    let row = s.types.get(ty)
+    match row {
+        .Str | .Int { .. } | .Bool => o.value(p, mut s, x)
+        .Float { bits } => { let t = o.value(p, mut s, x); atom(if bits == 32 { "rt.text32(${t.text})" } else { "rt.f64(${t.text})" }) }
+        _ => {
+            let held = o.proof(p, mut s, proof)
+            let found = s.held[held.to_u64()].clone()
+            if move found is .Impl { def, types, inner } {
+                let t = o.value(p, mut s, x)
+                let n = s.job(Job { def, op: 0, types, proofs: inner })
+                return atom("${mark(n)}(${t.text}, \"\")")
+            }
+            s.gap("showing a value whose Show is not known")
+            o.value(p, mut s, x)
+        }
+    }
+}

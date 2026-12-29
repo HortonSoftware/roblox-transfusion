@@ -1,0 +1,339 @@
+/// Turns whole definitions into rows of the program's table, from a root down to the last thing
+/// it reaches.
+namespace front
+
+/// The line of every tree node, and of the definition itself.
+fn lines_of(site: Option<blood.diag.StoreSpanContext>) -> (u32, Vec<u32>) {
+    let .Some(at) = site else { return (0, []) }
+    let skip = at.smap.prefix_bytes.to_u64()
+    if skip > at.item_text.len() { skip = 0 }
+    let first = if at.anchor is .Some(a) { a.start_line } else { 1u32 }
+    let ends: u8 = '\n'
+    let breaks: Vec<u64> = []
+    for i in skip..at.item_text.len() { if at.item_text.byte(i) == ends { breaks.push(i - skip) } }
+    let rows: Vec<u32> = []
+    for s in at.smap.expr_spans {
+        let line = first
+        for b in breaks { if b < s.rel_lo.to_u64() { line += 1 } else { break } }
+        rows.push(if s.rel_lo == 0 && s.len == 0 { 0 } else { line })
+    }
+    (first, rows)
+}
+
+/// The comments of an item that stand on lines of their own.
+fn notes_of(site: Option<blood.diag.StoreSpanContext>) -> Vec<tree.Note> {
+    let .Some(at) = site else { return [] }
+    let skip = at.smap.prefix_bytes.to_u64()
+    if skip > at.item_text.len() { skip = 0 }
+    let line = if at.anchor is .Some(a) { a.start_line } else { 1u32 }
+    let out: Vec<tree.Note> = []
+    let body = at.item_text[skip..at.item_text.len()].clone()
+    for row in body.split("\n") {
+        let text = row.trim()
+        if text.starts_with("//") && !text.starts_with("///") { out.push(tree.Note { line, text: text[2..text.len()].trim().clone() }) }
+        line += 1
+    }
+    out
+}
+
+fn Build.generics(mut b: Build, d: blood.Def, side: Side, rows: Vec<blood.TypeParam>, names: Vec<str>) -> Vec<tree.Generic> needs { std.sys.Fs } {
+    let out: Vec<tree.Generic> = []
+    for i in 0..rows.len() {
+        let bounds: Vec<u32> = []
+        for t in rows[i].bounds { bounds.push(b.target(d, side, t.target) ?? NOWHERE) }
+        out.push(tree.Generic { name: if i < names.len() { names[i].clone() } else { "T$i" }, bounds })
+    }
+    out
+}
+
+fn Build.refs(mut b: Build, d: blood.Def, side: Side, rows: Vec<std.meta.Def>) -> Vec<u32> needs { std.sys.Fs } {
+    let out: Vec<u32> = []
+    for r in rows { if b.target(d, side, r) is .Some(def) { out.push(def) } }
+    out
+}
+
+/// A function body, with its parameters in the slots from `base` on.
+fn Build.func(mut b: Build, d: blood.Def, side: Side, f: blood.DefFn, name: str, base: u32, locals: Vec<str>, generics: Vec<str>, ret: Option<u32>, mut out: Out) -> tree.Func
+    needs { std.sys.Fs }
+{
+    let params: Vec<tree.Param> = []
+    for i in 0..f.params.len() {
+        let slot = base + i.to_u32()
+        let mode: tree.Mode = match f.params[i].binder { .View { .. } => .View, .Mut { .. } => .Mut, .Move { .. } => .Move }
+        let ty = b.slot_ty(side, slot)
+        let default: Option<u32> = if f.params[i].default is .Some(e) { b.filled(d, side, e, ty, mut out); .Some(at(e)) } else { .None }
+        params.push(tree.Param { slot, mode, name: if slot.to_u64() < locals.len() { locals[slot.to_u64()].clone() } else { "a$i" }, ty, default })
+    }
+    if !b.plant.contains("requires") { for e in f.pre { let _ = b.expr(d, side, e, mut out) } }
+    let given = b.expr(d, side, f.body, mut out)
+    out.answer = locals.len().to_u32()
+    for e in f.post { let _ = b.expr(d, side, e, mut out) }
+    out.answer = NOWHERE
+    let fails: Vec<u32> = []
+    for def in b.refs(d, side, f.errors) { fails.push(b.types.id(.Named { def, args: [] })) }
+    tree.Func {
+        name: name.clone(), generics: b.generics(d, side, f.type_params, generics), params, ret: ret ?? given, fails
+        needs: b.refs(d, side, f.services), root: .Some(at(f.body)), pre: if b.plant.contains("requires") { [] } else { all(f.pre) }, post: all(f.post)
+        wraps: f.overflow is .Wrap && !b.plant.contains("wraps")
+    }
+}
+
+/// The bodies a trait or service gives its own operations.
+fn Build.bodies(mut b: Build, d: blood.Def, side: Side, ops: Vec<blood.DefOpSig>, given: Option<blood.ServiceDefaults>, locals: Vec<str>, mut out: Out) -> Vec<tree.Body> needs { std.sys.Fs } {
+    let rows: Vec<tree.Body> = []
+    let .Some(held) = given else { return rows }
+    for i in 0..ops.len() {
+        let body = held.body(i) ?? continue
+        let whole = blood.service_method(ops[i], body)
+        let func = b.func(d, side, whole.func, ops[i].name, side.pres.op_base_at(i) ?? 0, locals, [], .None, mut out)
+        rows.push(tree.Body { op: i.to_u32(), func })
+    }
+    rows
+}
+
+/// The operations of a service or trait, from its signature.
+fn Build.signed_ops(mut b: Build, row: blood.query.FrontSigRow, id: blood_core.DefId, ops: Vec<blood.SigOp>) -> Vec<tree.Func> needs { std.sys.Fs } {
+    let scope = Scope { own: id, slots: ids(row.edges) }
+    let out: Vec<tree.Func> = []
+    for o in ops {
+        let params: Vec<tree.Param> = []
+        for i in 0..o.params.len() { params.push(tree.Param { slot: i.to_u32(), mode: mode_of(o.params[i].binder), name: "", ty: b.ty(row.sig.types, o.params[i].ty, scope) }) }
+        let fails: Vec<u32> = []
+        for f in o.fails { if b.hop(f, scope) is .Some(t) { let def = b.number(t); fails.push(b.types.id(.Named { def, args: [] })) } }
+        out.push(tree.Func { name: o.name.clone(), params, ret: b.ty(row.sig.types, o.ret, scope), fails, lends: is_lent(row.sig.types, o.ret), symbol: o.symbol.clone() })
+    }
+    out
+}
+
+/// Whether a type is a view, or holds one.
+fn is_lent(types: blood.Types, id: blood.TyId) -> bool {
+    let i = blood.Ordinal.index(id)
+    if i >= types.nodes.len() { return false }
+    match types.nodes[i] {
+        .View { .. } => true
+        .Named { args, .. } => { for a in args { if is_lent(types, a) { return true } }; false }
+        .Tuple { items } => { for a in items { if is_lent(types, a) { return true } }; false }
+        _ => false
+    }
+}
+
+fn answers_view(sig: Option<blood.query.FrontSigRow>) -> bool {
+    let .Some(row) = sig else { return false }
+    if row.sig.node is .Fn { ret, .. } { is_lent(row.sig.types, ret) } else { false }
+}
+
+/// The services a signature asks for, with bundles opened, in the order in which a caller hands them over.
+fn Build.signed_needs(mut b: Build, id: blood_core.DefId, sig: Option<blood.query.FrontSigRow>) -> Option<Vec<u32>> needs { std.sys.Fs } {
+    let .Some(row) = sig else { return .None }
+    let paths: Vec<blood.SlotPath> = match row.sig.node { .Fn { needs, .. } | .Layer { needs, .. } => needs.clone(), _ => return .None }
+    let scope = Scope { own: id, slots: ids(row.edges) }
+    let out: Vec<u32> = []
+    for path in paths { if b.hop(path, scope) is .Some(to) { out.push(b.number(to)) } }
+    .Some(out)
+}
+
+/// The answer type a function's signature gives.
+fn Build.signed_ret(mut b: Build, id: blood_core.DefId, sig: Option<blood.query.FrontSigRow>) -> Option<u32> needs { std.sys.Fs } {
+    let .Some(row) = sig else { return .None }
+    let scope = Scope { own: id, slots: ids(row.edges) }
+    match row.sig.node {
+        .Fn { ret, .. } => .Some(b.ty(row.sig.types, ret, scope))
+        .Const { ty, .. } => .Some(b.ty(row.sig.types, ty, scope))
+        .Impl { self_ty, .. } => .Some(b.ty(row.sig.types, self_ty, scope))
+        _ => .None
+    }
+}
+
+/// Reads one definition into a row.
+fn Build.def(mut b: Build, n: u32) -> tree.Def needs { std.sys.Fs } fails { Trouble } {
+    let id = b.ids[n.to_u64()]
+    let name = b.names[n.to_u64()].clone()
+    if b.kept.contains(name) && b.shape(n) is .Service { ops, fails, foreign } {
+        // Its operations are swapped by name, so their types are not followed.
+        let nothing = b.types.id(.Unit)
+        return tree.Def { name: name.clone(), label: name, path: "", item: .Service { ops: [tree.Func { name: o.clone(), ret: nothing } for o in ops], foreign, default: .None } }
+    }
+    if b.kept.contains(name) && b.shape(n) is .Layer {
+        let services: Vec<u32> = []
+        if b.session.contract(id) is .Some(row) && row.sig.node is .Layer { services: rows, .. } {
+            let scope = Scope { own: id, slots: ids(row.edges) }
+            for path in rows { if b.hop(path, scope) is .Some(to) { services.push(b.number(to)) } }
+        }
+        return tree.Def { name: name.clone(), label: name, path: "", item: .Host { services } }
+    }
+    if b.kept.contains(name) { return tree.Def { name: name.clone(), label: name, path: "", item: .Opaque { why: "kept" } } }
+    let found = b.session.item(id)? ?? return tree.Def { name: name.clone(), label: name, path: "", item: .Opaque { why: "no body here" } }
+    let (item, core) = split(move found)
+    let facts = Facts {}
+    if move core is .Some(c) {
+        if move c.types is .Checked { cfg, ops, slot_lineages, slot_hashes, step_cfg, .. } {
+            let scope = Scope { own: id, slots: ids(slot_lineages) }
+            let asked = Asked { id, slots: slot_lineages.clone(), hashes: slot_hashes.clone() }
+            { let same = cfg.clone(); b.read_graph(move cfg, move same, asked, scope, mut facts) }
+            for g in move ops { let same = g.clone(); b.read_graph(move g, move same, asked, scope, mut facts) }
+            if move step_cfg is .Some(g) { let same = g.clone(); b.read_graph(move g, move same, asked, scope, mut facts) }
+        }
+    }
+    let d = item.draft.def
+    let pres = blood.scoped_pres_locals(d, 512, 1000000) ?? return tree.Def { name: name.clone(), label: name, path: item.path.clone(), item: .Opaque { why: "too deep" } }
+    let (line, lines) = lines_of(item.site)
+    let notes = notes_of(item.site)
+    let side = Side { open: item.draft.open.clone(), pres, facts, scope: Scope { own: id, slots: item.slots.clone() }, lines }
+    let blank = b.other("not reached")
+    let out = Out {
+        exprs: [tree.Expr { node: .Unknown { what: "not reached" }, ty: blank } for _ in 0..d.exprs.len()]
+        pats: [tree.Pat { node: .Any, ty: blank } for _ in 0..d.pats.len()]
+    }
+    let kind = b.kind(d, side, item, mut out)
+    let listed: Vec<tree.Fact> = []
+    let nodes: Vec<u32> = [k for k in side.facts.rows.keys_view()]
+    nodes.sort()
+    for node in nodes { for row in side.facts.rows.lookup(node) ?? [] { listed.push(tree.Fact { node, row: row.clone() }) } }
+    let locals: Vec<tree.Local> = []
+    // Derived code has no names for its locals.
+    let count = item.locals.len()
+    for slot in side.facts.locals.keys_view() { if slot != NOWHERE && slot.to_u64() >= count { count = slot.to_u64() + 1 } }
+    for i in 0..count { locals.push(tree.Local { name: if i < item.locals.len() { item.locals[i].clone() } else { "v$i" }, ty: b.slot_ty(side, i.to_u32()), view: side.facts.views.contains(i.to_u32()) }) }
+    tree.Def {
+        label: item.name.label.clone(), path: item.path.clone(), docs: item.docs.clone(), line, item: move kind, locals, notes, facts: listed
+        exprs: move out.exprs, pats: move out.pats, proofs: side.facts.proofs.clone(), name
+    }
+}
+
+fn split(move item: Item) -> (Item, Option<blood.query.CheckCore>) {
+    let core = std.mem.replace(mut item.core, Option<blood.query.CheckCore>.None)
+    (move item, move core)
+}
+
+fn Build.kind(mut b: Build, d: blood.Def, side: Side, item: Item, mut out: Out) -> tree.Item needs { std.sys.Fs } {
+    let me = b.number(item.id)
+    match d.kind {
+        .Fn { func } => {
+            let ret = b.signed_ret(item.id, item.sig)
+            let made = b.func(d, side, func, item.name.label, 0, item.locals, item.type_params, ret, mut out)
+            made.lends = answers_view(item.sig)
+            made.forwards = item.sig is .Some(row) && row.sig.node is .Fn { forwards_fails: true, .. }
+            if b.signed_needs(item.id, item.sig) is .Some(rows) { made.needs = rows }
+            .Fn { func: made }
+        }
+        .Const { value, .. } => {
+            let given = b.expr(d, side, value, mut out)
+            .Const { ty: b.signed_ret(item.id, item.sig) ?? given, root: at(value) }
+        }
+        .Struct { fields, ownership, repr, .. } => {
+            let rows: Vec<tree.Field> = if b.shape(me) is .Struct { fields: held } { held } else { [] }
+            for i in 0..fields.len() {
+                let given = fields[i].default ?? continue
+                if i >= rows.len() { continue }
+                b.filled(d, side, given, rows[i].ty, mut out)
+                rows[i].default = .Some(at(given))
+            }
+            .Struct { fields: rows, copy: ownership is .Copy, transparent: repr is .Transparent }
+        }
+        .Enum { ownership, variants: written, .. } => {
+            let rows: Vec<tree.Variant> = if b.shape(me) is .Enum { variants } { variants } else { [] }
+            for v in 0..rows.len() {
+                if v >= written.len() || b.plant.contains("enum_defaults") { break }
+                for i in 0..rows[v].fields.len() {
+                    if i >= written[v].fields.len() { break }
+                    let given = written[v].fields[i].default ?? continue
+                    b.filled(d, side, given, rows[v].fields[i].ty, mut out)
+                    rows[v].fields[i].default = .Some(at(given))
+                }
+            }
+            .Enum { variants: rows, copy: ownership is .Copy }
+        }
+        .Service { ops: written, defaults, default_layer, .. } => {
+            let .Some(row) = item.sig else { return .Opaque { why: "no signature" } }
+            let .Service { ops, foreign, .. } = row.sig.node else { return .Opaque { why: "no signature" } }
+            let rows = b.signed_ops(row, item.id, ops)
+            for own in b.bodies(d, side, written, defaults, item.locals, mut out) {
+                rows[own.op.to_u64()].params = own.func.params.clone()
+                rows[own.op.to_u64()].root = own.func.root
+            }
+            // The library's own defaults are the machine itself.
+            let own = !item.name.label.starts_with("std.") && !b.names[me.to_u64()].starts_with("std.")
+            .Service { ops: rows, foreign, default: if own && default_layer is .Some(l) { b.target(d, side, l) } else { .None } }
+        }
+        .Trait { ops: written, defaults, .. } => {
+            let .Some(row) = item.sig else { return .Opaque { why: "no signature" } }
+            let .Trait { ops, .. } = row.sig.node else { return .Opaque { why: "no signature" } }
+            let bodies = if b.plant.contains("trait_bodies") { [] } else { b.bodies(d, side, written, defaults, item.locals, mut out) }
+            .Trait { ops: [o.name.clone() for o in ops], bodies }
+        }
+        .Refined { rule, .. } if !b.plant.contains("refined") => {
+            let _ = b.expr(d, side, rule, mut out)
+            .Refined { base: b.base_of(me) ?? b.other("base"), rule: at(rule) }
+        }
+        .Layer { targets, params: given, steps, services, ops, fails, rest, .. } => {
+            let params: Vec<tree.Param> = []
+            for i in 0..given.len() {
+                let mode: tree.Mode = match given[i].binder { .View { .. } => .View, .Mut { .. } => .Mut, .Move { .. } => .Move }
+                let ty = b.slot_ty(side, i.to_u32())
+                let default: Option<u32> = if given[i].default is .Some(e) { b.filled(d, side, e, ty, mut out); .Some(at(e)) } else { .None }
+                params.push(tree.Param { slot: i.to_u32(), mode, name: if i < item.locals.len() { item.locals[i].clone() } else { "a$i" }, ty, default })
+            }
+            let after: Vec<tree.After> = []
+            let made_yet = 0u32
+            for s in steps {
+                match s {
+                    .Cleanup { kind, action } => {
+                        let _ = b.expr(d, side, action, mut out)
+                        after.push(tree.After { action: at(action), on_fail: kind is .OnFail, made: made_yet })
+                    }
+                    .Let { .. } => { made_yet += 1 }
+                }
+            }
+            let failing: Vec<u32> = []
+            for def in b.refs(d, side, fails) { failing.push(b.types.id(.Named { def, args: [] })) }
+            let state: Vec<tree.State> = []
+            for s in steps {
+                if s is .Let { state: made } {
+                    let _ = b.expr(d, side, made.value, mut out)
+                    let slot = side.pres.layer_let_at(state.len()) ?? NOWHERE
+                    out.exprs[made.value.id].ty = b.slot_ty(side, slot)
+                    state.push(tree.State { slot, init: at(made.value) })
+                }
+            }
+            let funcs: Vec<tree.Func> = []
+            for i in 0..ops.len() { funcs.push(b.func(d, side, ops[i].func, ops[i].name, side.pres.op_base_at(i) ?? 0, item.locals, [], .None, mut out)) }
+            .Layer { params, services: b.refs(d, side, targets), needs: b.signed_needs(item.id, item.sig) ?? b.refs(d, side, services), state, ops: funcs, after, fails: failing, rest: rest is .Forward && !b.plant.contains("rest") }
+        }
+        .Bundle { items } => {
+            let rows: Vec<tree.Part> = []
+            for i in items {
+                let (layer, only): (std.meta.Expr, Option<u32>) = match i { .Wiring { item } => (item.value, .None), .Service { service, layer } => (layer, b.target(d, side, service)) }
+                match d.exprs[layer.id] {
+                    .Def { target, .. } => { if b.target(d, side, target) is .Some(to) { rows.push(tree.Part { def: to, only }) } }
+                    _ => return .Opaque { why: "a bundle with more than names in it" }
+                }
+            }
+            .Bundle { items: rows }
+        }
+        .Impl { target, ops, type_params, .. } => {
+            let funcs: Vec<tree.Func> = []
+            for i in 0..ops.len() { funcs.push(b.func(d, side, ops[i].func, ops[i].name, side.pres.op_base_at(i) ?? 0, item.locals, [], .None, mut out)) }
+            .Impl {
+                of: b.target(d, side, target) ?? NOWHERE, self_ty: b.signed_ret(item.id, item.sig) ?? b.other("Self")
+                generics: b.generics(d, side, type_params, item.type_params), ops: funcs
+            }
+        }
+        _ => .Opaque { why: "a kind of definition this back end does not read" }
+    }
+}
+
+/// Everything `roots` reach, in the order it was first named.
+pub fn read_program(move session: Session, roots: Vec<str>, move kept: Set<str>, own: bool, move plant: Set<str>) -> (tree.Program, Build) needs { std.sys.Fs } fails { Trouble } {
+    let b = Build { session: move session, kept: move kept, own, plant: move plant }
+    let starts: Vec<u32> = []
+    for name in roots {
+        let id = b.session.find(name) ?? fail Trouble { why: "there is no $name in this project" }
+        starts.push(b.number(id))
+    }
+    let defs: Vec<tree.Def> = []
+    while defs.len() < b.ids.len() {
+        let row = b.def(defs.len().to_u32())?
+        defs.push(move row)
+    }
+    (tree.Program { types: b.types.rows.clone(), defs, roots: starts }, b)
+}

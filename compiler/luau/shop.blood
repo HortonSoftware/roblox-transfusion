@@ -1,0 +1,291 @@
+/// The print run: which functions are wanted and for which types, and every question about how a
+/// Blood type is held in Luau.
+namespace luau
+
+pub const NOWHERE: u32 = 4294967295
+
+/// One thing at the top level of a module: a function closed over its type arguments and over who
+/// answers its bounds and services, a constant, or the state of a layer. `place`: which copy of that state.
+@derive(Eq, Hash)
+pub struct Job { def: u32, op: u32 = NOWHERE, types: Vec<u32> = [], proofs: Vec<u32> = [], wires: Vec<u32> = [], place: u32 = 0 }
+
+/// A trait bound with nothing left open: the impl that meets it, or the shape of the type alone.
+@derive(Eq, Hash)
+pub enum Held { Impl { def: u32, types: Vec<u32>, inner: Vec<u32> }, Shape }
+
+/// One line of Luau, and the Blood line it came from.
+pub struct Line { depth: u32, text: str, from: u32 }
+
+pub struct Shop {
+    types: tree.Types
+    /// Whether whole numbers are checked for overflow, as a native build does.
+    checked: bool = true
+    jobs: Vec<Job> = []
+    numbers: Map<Job, u32> = Map.new()
+    held: Vec<Held> = []
+    held_ids: Map<Held, u32> = Map.new()
+    wires: Vec<Wire> = []
+    wire_ids: Map<Wire, u32> = Map.new()
+    places: Places = Places {}
+    /// Whether some block of the program waits when it is called.
+    slow_blocks: bool = false
+    /// Structs that some code changes in place. A copy of any other struct may share its table.
+    changed: Set<u32> = Set.new()
+    /// The types that `is_fixed` is looking into right now.
+    asking: Vec<u32> = []
+    /// The structs each function changes in place, itself or through what it calls.
+    writes: Map<u32, Set<u32>> = Map.new()
+    /// Errors that can meet errors of another type in one handler, and so carry their name.
+    mixed: Set<u32> = Set.new()
+    /// What stands before the word of a failure that shares it with a failure of another type.
+    before: Map<u32, str> = Map.new()
+    /// Whether list reads are checked against the length, as a native build does.
+    careful: bool = true
+    /// How many copies got a table of their own.
+    copies: u32 = 0
+    /// Structs that are values of the engine, by the name of the Luau type they become.
+    natives: Map<u32, str> = Map.new()
+    /// Operations the host answers, `game.Globals.print` by the Luau they become, `print`.
+    hosts: Map<str, str> = Map.new()
+    /// Types that some module writes by name.
+    named: Set<u32> = Set.new()
+    /// The jobs of the roots.
+    first: Vec<u32> = []
+    /// Files that became part of another one.
+    joined: Map<str, str> = Map.new()
+    /// The file of each definition, before any are joined.
+    homes: Vec<str> = []
+    /// By job, what other modules call it.
+    keys: Vec<str> = []
+    /// What could not be printed, each with the definition that wants it.
+    gaps: Vec<str> = []
+    /// The same, for the definition being printed.
+    trouble: Vec<str> = []
+    now: str = ""
+    /// What the check found in each definition it was asked about.
+    asked: Map<u32, Vec<Doubt>> = Map.new()
+    /// Whether to print without that check.
+    trusting: bool = false
+}
+
+/// How a type is held in Luau.
+pub enum Kind {
+    /// Numbers, text, truth values, functions, handles.
+    Plain
+    /// Nothing: `nil` where Luau wants a value.
+    Unit
+    /// The value or `nil`. Boxed in `{ value = x }` when the value itself can be `nil`.
+    Maybe { inner: u32, boxed: bool }
+    /// An enum with no payload: its name as a string.
+    Word { def: u32 }
+    /// An enum with payloads: `{ tag = "Name", .. }`. Nothing changes one in place.
+    Tagged { def: u32, args: Vec<u32> }
+    /// A struct: a table with its fields.
+    Record { def: u32, args: Vec<u32> }
+    List { item: u32 }
+    Map { key: u32, value: u32 }
+    Tuple { items: Vec<u32> }
+}
+
+pub fn Shop.gap(mut s: Shop, what: str) {
+    if s.now.len() == 0 { if !s.gaps.contains(what) { s.gaps.push(what.clone()) }; return }
+    let whole = "${s.now}: $what"
+    if !s.trouble.contains(whole) { s.trouble.push(whole) }
+}
+
+pub fn Shop.job(mut s: Shop, move job: Job) -> u32 {
+    if s.numbers.lookup(job) is .Some(n) { return n }
+    let n = s.jobs.len().to_u32()
+    s.jobs.push(job.clone())
+    s.numbers.insert(move job, n)
+    n
+}
+
+pub fn Shop.hold(mut s: Shop, move held: Held) -> u32 {
+    if s.held_ids.lookup(held) is .Some(n) { return n }
+    let n = s.held.len().to_u32()
+    s.held.push(held.clone())
+    s.held_ids.insert(move held, n)
+    n
+}
+
+/// The one field of a transparent struct, whose type stands for the struct.
+fn stands_for(p: tree.Program, def: u32) -> Option<u32> {
+    if p.defs[def.to_u64()].item is .Struct { transparent: true, fields, .. } && fields.len() == 1 { .Some(fields[0].ty) } else { .None }
+}
+
+pub fn Shop.kind(mut s: Shop, p: tree.Program, ty: u32) -> Kind {
+    let row = s.types.get(ty)
+    match move row {
+        .Unit | .Never => .Unit
+        .List { item } => .List { item }
+        .Tuple { items } => .Tuple { items }
+        .Named { def, args } => {
+            let named = p.defs[def.to_u64()]
+            match named.name {
+                "std.Box" => return s.kind(p, args[0])
+                "std.Option" => return .Maybe { inner: args[0], boxed: s.may_be_nil(p, args[0]) }
+                "std.Map" | "std.OrderedMap" => return .Map { key: args[0], value: args[1] }
+                "std.bytes.Bytes" => return .List { item: s.types.id(.Int { signed: false, bits: 8 }) }
+                _ => {}
+            }
+            if s.natives.contains(def) { return .Plain }
+            if stands_for(p, def) is .Some(field) {
+                let inner = s.types.fill(field, args)
+                return s.kind(p, inner)
+            }
+            match named.item {
+                .Struct { .. } => .Record { def, args }
+                .Enum { variants, .. } => {
+                    let bare = for v in variants { if v.fields.len() > 0 { break false } } else { true }
+                    if bare { .Word { def } } else { .Tagged { def, args } }
+                }
+                _ => .Plain
+            }
+        }
+        _ => .Plain
+    }
+}
+
+/// Whether a value of this type can be `nil`, which decides how an `Option` of it is held.
+pub fn Shop.may_be_nil(mut s: Shop, p: tree.Program, ty: u32) -> bool {
+    match s.kind(p, ty) { .Unit | .Maybe { boxed: false, .. } => true, _ => false }
+}
+
+/// Whether a function that is lent one `mut` must hand the new value back: everything except the
+/// tables that Luau lets it change in place.
+pub fn Shop.comes_back(mut s: Shop, p: tree.Program, ty: u32) -> bool {
+    match s.kind(p, ty) { .Record { .. } | .List { .. } | .Map { .. } | .Tuple { .. } => false, _ => true }
+}
+
+/// Whether nothing can change a value of this type in place, so that two owners may share it.
+pub fn Shop.is_fixed(mut s: Shop, p: tree.Program, ty: u32) -> bool {
+    // A type that holds itself, through a `Box` or a list, says nothing new the second time.
+    if s.asking.contains(ty) { return true }
+    s.asking.push(ty)
+    let answer = s.fixed_inside(p, ty)
+    let _ = s.asking.pop() ?? ty
+    answer
+}
+
+fn Shop.fixed_inside(mut s: Shop, p: tree.Program, ty: u32) -> bool {
+    match s.kind(p, ty) {
+        .Plain | .Unit | .Word { .. } => true
+        .Maybe { inner, .. } => s.is_fixed(p, inner)
+        .List { .. } | .Map { .. } => false
+        .Tuple { items } => { if s.changed.contains(TUPLES) { return false }; for t in items { if !s.is_fixed(p, t) { return false } }; true }
+        .Record { def, args } => {
+            if s.changed.contains(def) { return false }
+            let .Struct { fields, .. } = p.defs[def.to_u64()].item else { return false }
+            for f in fields {
+                let inner = s.types.fill(f.ty, args)
+                if !s.is_fixed(p, inner) { return false }
+            }
+            true
+        }
+        .Tagged { def, args } => {
+            let .Enum { variants, .. } = p.defs[def.to_u64()].item else { return false }
+            for v in variants {
+                for f in v.fields {
+                    let inner = s.types.fill(f.ty, args)
+                    if !s.is_fixed(p, inner) { return false }
+                }
+            }
+            true
+        }
+    }
+}
+
+/// The function a job prints: a definition of its own, or operation `op` of an impl or layer.
+pub fn func_of(p: tree.Program, def: u32, op: u32) -> Option<tree.Func> {
+    match p.defs[def.to_u64()].item {
+        .Fn { func } => .Some(func.clone())
+        .Impl { ops, .. } => if op.to_u64() < ops.len() { .Some(ops[op.to_u64()].clone()) } else { .None }
+        .Layer { ops, .. } => if op.to_u64() < ops.len() { .Some(ops[op.to_u64()].clone()) } else { .None }
+        // An operation that a service or a trait answers itself.
+        .Service { ops, .. } => if op.to_u64() < ops.len() && ops[op.to_u64()].root is .Some { .Some(ops[op.to_u64()].clone()) } else { .None }
+        .Trait { bodies, .. } => { for b in bodies { if b.op == op { return .Some(b.func.clone()) } }; .None }
+        _ => .None
+    }
+}
+
+/// The type parameters in reach of a job's body: those of its impl, then its own.
+pub fn generics_of(p: tree.Program, def: u32, func: tree.Func) -> Vec<tree.Generic> {
+    let out: Vec<tree.Generic> = match p.defs[def.to_u64()].item {
+        .Impl { generics, .. } => generics.clone()
+        .Trait { .. } => [tree.Generic { name: "Self", bounds: [def] }]
+        _ => []
+    }
+    for g in func.generics { out.push(g.clone()) }
+    out
+}
+
+
+/// The word that stands for a variant, or for a struct where failures of several types can meet.
+pub fn Shop.word(s: Shop, p: tree.Program, def: u32, variant: Option<u32>) -> str {
+    let word = match (p.defs[def.to_u64()].item, variant) {
+        (.Enum { variants, .. }, .Some(v)) => if v.to_u64() < variants.len() { variants[v.to_u64()].name.clone() } else { "?" }
+        _ => tail(p.defs[def.to_u64()].label)
+    }
+    if s.before.lookup(def) is .Some(b) { "$b$word" } else { word }
+}
+
+/// Two failures of different types may use the same word, `Cup.Full` and `Bowl.Full`, and one handler
+/// may meet both. Then the second type puts its name before its words. The library's own words stay,
+/// for the runtime writes them too.
+fn Shop.part_words(mut s: Shop, p: tree.Program) {
+    let failing: Set<u32> = Set.new()
+    for d in p.defs {
+        let sets: Vec<Vec<u32>> = [f.fails.clone() for f in funcs_in(d)]
+        if d.item is .Layer { fails, .. } { sets.push(fails.clone()) }
+        for all in sets { for t in all { if s.types.at(t) is .Named { def, .. } { let _ = failing.insert(def) } } }
+        for x in d.exprs {
+            match x.node {
+                .Fail { value } => { if p.types[d.exprs[value.to_u64()].ty.to_u64()] is .Named { def, .. } { let _ = failing.insert(def) } }
+                .Try { arms, .. } => { for a in arms { let known: Vec<u32> = []; failures_in(d, a.pat, mut known); for def in known { let _ = failing.insert(def) } } }
+                _ => {}
+            }
+        }
+    }
+    let order: Vec<u32> = []
+    for own in [false, true] { for i in 0..p.defs.len() { if failing.contains(i.to_u32()) && p.defs[i].name.starts_with("std.") != own { order.push(i.to_u32()) } } }
+    let taken: Map<str, u32> = Map.new()
+    for def in order {
+        let d = p.defs[def.to_u64()]
+        let words: Vec<str> = match d.item { .Enum { variants, .. } => [v.name.clone() for v in variants], .Struct { .. } => [tail(d.label)], _ => continue }
+        // A word by itself is never taken for one in a table.
+        let kind = if d.item is .Enum { .. } && s.enum_kind(p, def) is .Word { .. } { "word" } else { "table" }
+        let own = d.name[0..d.name.len() - tail(d.label).len()].clone()
+        for before in ["", if d.item is .Struct { .. } { own.clone() } else { "${tail(d.label)}." }, if d.item is .Struct { .. } { "$own/" } else { "${d.name}." }] {
+            if for w in words { if taken.contains("$kind $before$w") { break true } } else { false } { continue }
+            for w in words { taken.insert("$kind $before$w", def) }
+            if before.len() > 0 { s.before.insert(def, before.clone()) }
+            break
+        }
+    }
+}
+
+/// The types whose failures a pattern names.
+fn failures_in(d: tree.Def, pat: u32, mut out: Vec<u32>) {
+    match d.pats[pat.to_u64()].node {
+        .Variant { def, .. } | .Struct { def, .. } => { if def != NOWHERE { out.push(def) } }
+        .Or { alts } => { for a in alts { failures_in(d, a, mut out) } }
+        _ => {}
+    }
+}
+
+/// Finds the struct errors that a handler has to tell from errors of other types.
+fn Shop.errors(mut s: Shop, p: tree.Program) {
+    s.part_words(p)
+    // The runtime makes these itself, and always with their name.
+    for i in 0..p.defs.len() { if p.defs[i].name == "std.tasks.Cancelled" || p.defs[i].name == "std.tasks.Timeout" || p.defs[i].name == "std.sync.ChannelClosed" { let _ = s.mixed.insert(i.to_u32()) } }
+    for d in p.defs {
+        let funcs: Vec<tree.Func> = match d.item { .Fn { func } => [func.clone()], .Layer { ops, .. } => ops.clone(), .Impl { ops, .. } => ops.clone(), .Service { ops, .. } => ops.clone(), .Trait { bodies, .. } => [b.func.clone() for b in bodies], _ => [] }
+        for f in funcs { if f.fails.len() > 1 { for t in f.fails { if s.types.at(t) is .Named { def, .. } && p.defs[def.to_u64()].item is .Struct { .. } { let _ = s.mixed.insert(def) } } } }
+        for x in d.exprs {
+            let .Try { arms, pass_on, .. } = x.node else { continue }
+            if arms.len() < 2 && !pass_on { continue }
+            for a in arms { if d.pats[a.pat.to_u64()].node is .Struct { def, .. } { let _ = s.mixed.insert(def) } }
+        }
+    }
+}

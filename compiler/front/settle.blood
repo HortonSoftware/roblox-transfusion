@@ -1,0 +1,109 @@
+/// Values that no graph covers: what a parameter or field is when it is left out.
+namespace front
+
+/// A default takes its types from the place it fills, down through the values it is made of.
+fn Build.filled(mut b: Build, d: blood.Def, side: Side, e: std.meta.Expr, ty: u32, mut out: Out) needs { std.sys.Fs } {
+    let _ = b.expr(d, side, e, mut out)
+    b.settle(d, at(e), ty, mut out)
+}
+
+fn Build.settle(mut b: Build, d: blood.Def, e: u32, ty: u32, mut out: Out) needs { std.sys.Fs } {
+    let k = e.to_u64()
+    out.exprs[k].ty = ty
+    let node = out.exprs[k].node.clone()
+    let next: tree.Node = match move node {
+        .Struct { fields, base, .. } => {
+            for f in fields { b.settle(d, f.value, b.field_ty(ty, f.name), mut out) }
+            if base is .Some(whole) { b.settle(d, whole, ty, mut out) }
+            .Struct { def: b.def_of(ty), fields, base }
+        }
+        .Enum { fields, .. } => {
+            let name = if k < d.exprs.len() && d.exprs[k] is .EnumInit { variant, .. } { variant.clone() } else { "" }
+            b.settled_variant(d, ty, name, [f.value for f in fields], [f.name.clone() for f in fields], mut out)
+        }
+        .Call { callee: .Builtin { name, row }, types, proofs, args } => {
+            // `.Some(x)` is spelled as a call.
+            let last = name.split(".")
+            let word = last[last.len() - 1].clone()
+            if b.has_variant(ty, word) { b.settled_variant(d, ty, word, [a.value for a in args], [], mut out) }
+            else { .Call { callee: .Builtin { name, row }, types, proofs, args } }
+        }
+        .Call { callee: .Def { def }, proofs, args, .. } => {
+            let (types, wants) = b.settled_call(def, ty)
+            for i in 0..args.len() { if i < wants.len() { b.settle(d, args[i].value, wants[i], mut out) } }
+            .Call { callee: .Def { def }, types, proofs, args }
+        }
+        .List { items } => { let item = b.item_ty(ty); for i in items { b.settle(d, i, item, mut out) }; .List { items } }
+        .Repeat { len, value } => { b.settle(d, value, b.item_ty(ty), mut out); .Repeat { len, value } }
+        .Tuple { items } => {
+            let whole = b.types.get(ty)
+            let tys: Vec<u32> = if whole is .Tuple { items: rows } { rows } else { [] }
+            for i in 0..items.len() { b.settle(d, items[i], if i < tys.len() { tys[i] } else { b.other("tuple part") }, mut out) }
+            .Tuple { items }
+        }
+        .Unary { op, value } => { if !(op is .Not) { b.settle(d, value, ty, mut out) }; .Unary { op, value } }
+        .Binary { op, lhs, rhs, traps } => {
+            let sum = op is .Add | .Sub | .Mul | .Div | .Rem | .BitAnd | .BitOr | .BitXor
+            if sum { b.settle(d, lhs, ty, mut out); b.settle(d, rhs, ty, mut out) }
+            // Whole numbers stop where they do not fit, as they do everywhere else.
+            .Binary { op, lhs, rhs, traps: traps || sum && b.types.at(ty) is .Int { .. } }
+        }
+        .Move { value } => { b.settle(d, value, ty, mut out); .Move { value } }
+        .If { cond, yes, no } => { b.settle(d, yes, ty, mut out); b.settle(d, no, ty, mut out); .If { cond, yes, no } }
+        .Block { stmts, tail } => { if tail is .Some(t) { b.settle(d, t, ty, mut out) }; .Block { stmts, tail } }
+        other => other
+    }
+    out.exprs[k].node = move next
+}
+
+fn Build.has_variant(mut b: Build, ty: u32, name: str) -> bool needs { std.sys.Fs } {
+    let def = b.def_of(ty)
+    if def == NOWHERE { return false }
+    if b.shape(def) is .Enum { variants } { for v in variants { if v.name == name { return true } } }
+    false
+}
+
+/// Variant `name` of the enum `ty`. `names` is empty when the values were given by position.
+fn Build.settled_variant(mut b: Build, d: blood.Def, ty: u32, name: str, values: Vec<u32>, names: Vec<str>, mut out: Out) -> tree.Node needs { std.sys.Fs } {
+    let whole = b.types.get(ty)
+    let .Named { def, args } = whole else { return .Unknown { what: "a default of no known type" } }
+    let variant = b.variant_at(def, name)
+    let held: Vec<tree.Field> = if b.shape(def) is .Enum { variants } && variant.to_u64() < variants.len() { variants[variant.to_u64()].fields.clone() } else { [] }
+    let fields: Vec<tree.Init> = []
+    for i in 0..values.len() {
+        let k = if i < names.len() { for j in 0..held.len() { if held[j].name == names[i] { break j } } else { held.len() } } else { i }
+        if k >= held.len() { return .Unknown { what: "a default with a payload of no known name" } }
+        b.settle(d, values[i], b.types.fill(held[k].ty, args), mut out)
+        fields.push(tree.Init { name: held[k].name.clone(), value: values[i] })
+    }
+    .Enum { def, variant, fields }
+}
+
+/// For which types a call of `def` answers `ty`, and what its arguments then are.
+fn Build.settled_call(mut b: Build, def: u32, ty: u32) -> (Vec<u32>, Vec<u32>) needs { std.sys.Fs } {
+    let id = b.ids[def.to_u64()]
+    let .Some(row) = b.session.contract(id) else { return ([], []) }
+    let scope = Scope { own: id, slots: ids(row.edges) }
+    let .Fn { params, ret, .. } = row.sig.node else { return ([], []) }
+    let answers = b.ty(row.sig.types, ret, scope)
+    let found: Vec<Option<u32>> = [.None for _ in row.sig.generics]
+    b.matched(answers, ty, mut found)
+    let types: Vec<u32> = []
+    for f in found { types.push(f ?? b.other("a type nothing says")) }
+    let wants: Vec<u32> = []
+    for a in params { let open = b.ty(row.sig.types, a.ty, scope); wants.push(b.types.fill(open, types)) }
+    (types, wants)
+}
+
+/// Finds what each open type stands for, given what the whole is.
+fn Build.matched(mut b: Build, open: u32, full: u32, mut found: Vec<Option<u32>>) {
+    let one = b.types.get(open)
+    let two = b.types.get(full)
+    match (one, two) {
+        (.Param { index }, _) => { if index.to_u64() < found.len() { found[index.to_u64()] = .Some(full) } }
+        (.Named { args: x, .. }, .Named { args: y, .. }) => { for i in 0..x.len() { if i < y.len() { b.matched(x[i], y[i], mut found) } } }
+        (.List { item: x }, .List { item: y }) => b.matched(x, y, mut found)
+        (.Tuple { items: x }, .Tuple { items: y }) => { for i in 0..x.len() { if i < y.len() { b.matched(x[i], y[i], mut found) } } }
+        _ => {}
+    }
+}

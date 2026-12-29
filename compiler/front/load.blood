@@ -1,0 +1,212 @@
+/// Opens a project through the compiler's own read-only session and hands out each checked
+/// definition as one `Item`: the source tree, the typed graph, the source names and the spans.
+namespace front
+
+pub struct Trouble { why: str }
+
+/// One definition as the join reads it.
+pub struct Item {
+    id: blood_core.DefId
+    name: blood_core.DefName
+    path: str
+    /// The tree as written, names resolved, before the checker filled its holes.
+    draft: blood.Draft
+    /// The same body as a graph, with a type on every value. None for a plain type.
+    core: Option<blood.query.CheckCore>
+    /// The signature. None for a body that signs nothing.
+    sig: Option<blood.query.FrontSigRow>
+    /// The definition each slot of the tree names.
+    slots: Vec<Option<blood_core.DefId>>
+    /// Source names of locals, in binder order.
+    locals: Vec<str>
+    type_params: Vec<str>
+    docs: str
+    site: Option<blood.diag.StoreSpanContext>
+}
+
+/// A checked project, open for reading.
+pub struct Session {
+    read: blood.drive.Qv2Read
+    /// Why the ownership solver gave no answer last time.
+    why: str = ""
+    /// What each called function does with what it is lent, read once.
+    loans: Map<blood_core.DefId, Option<blood.FactsSig>> = Map.new()
+}
+
+/// `stock` is the released `blood.exe`. Its identity lets this tool mount the standard library that
+/// shipped with it and share its answers, which is sound because both are built from the same source.
+pub fn Session.open(root: str, db: str, std_store: str, stock: str) -> Session
+    needs { std.os.Libc, std.sys.Fs, std.sys.Process } fails { Trouble }
+{
+    let image = std.sys.Fs.read(stock) ?? fail Trouble { why: "cannot read $stock" }
+    let id = blood.emit.BinaryIdentity.from_bytes(move image, "") ?? fail Trouble { why: "cannot identify $stock" }
+    let disk = blood.drive_core.system_disk()
+    let lib = try { blood.drive.query_std(mut disk, std_store, id.image)? } catch {
+        blood.drive_core.IoFailed { path, code } => fail Trouble { why: "cannot read $path ($code)" }
+        blood.drive_core.BackingRefused { dir, .. } => fail Trouble { why: "the standard library at $dir does not belong to $stock" }
+    }
+    let inv = blood.drive.parse_args(["check"], db, .Compact) ?? fail Trouble { why: "cannot make a check request" }
+    let prof = blood.drive_core.RunProfile.off()
+    let attempt = try {
+        blood.drive.qv2_b2b_prepare_at(inv, root, mut lib, id, inv.cmd, blood.drive.Qv2Roots.Named([]), .None, [], mut prof)?
+    } catch { _ => fail Trouble { why: "the checkout or the standard library did not load" } }
+    let read = match attempt {
+        .Ok(value) => value
+        .Err(said) => fail Trouble { why: said.text }
+    }
+    if !read.cs.is_clean() {
+        let said = blood.drive.qv2_b2b_verdict(mut read, .Compact, "front")
+        fail Trouble { why: said.text }
+    }
+    Session { read: move read }
+}
+
+/// The definition with this full name.
+pub fn Session.find(s: Session, name: str) -> Option<blood_core.DefId> {
+    for e in s.read.entries { if blood.declared_join(e.name.ns, e.name.label) == name { return .Some(e.id) } }
+    .None
+}
+
+/// The full name of a definition, or "" for one this session cannot name.
+pub fn Session.name_of(mut s: Session, id: blood_core.DefId) -> str needs { std.sys.Fs } {
+    match s.read.cs.binding(id) {
+        .Some(name) => blood.declared_join(name.ns, name.label)
+        .None => ""
+    }
+}
+
+/// The definitions that the slots of `id`'s signature name.
+pub fn Session.edges(mut s: Session, id: blood_core.DefId) -> Vec<Option<blood_core.DefId>> needs { std.sys.Fs } {
+    let row = s.read.cs.contract_row(id) ?? .None
+    match row {
+        .Some(r) => ids(r.edges)
+        .None => []
+    }
+}
+
+pub fn Session.contract(mut s: Session, id: blood_core.DefId) -> Option<blood.query.FrontSigRow> needs { std.sys.Fs } {
+    s.read.cs.contract_row(id) ?? .None
+}
+
+pub fn ids(rows: Vec<Option<blood.ingest.Lineage>>) -> Vec<Option<blood_core.DefId>> {
+    [match r { .Some(lin) => Option<blood_core.DefId>.Some(blood.query.as_id(lin)), .None => .None } for r in rows]
+}
+
+fn target_id(t: blood.ingest.Target) -> Option<blood_core.DefId> {
+    match t {
+        .Follow { lineage } => .Some(blood.query.as_id(lineage))
+        .Pinned { .. } => .None
+    }
+}
+
+/// What `@derive` wrote for an impl that has no body of its own.
+fn Session.generated(mut s: Session, id: blood_core.DefId, name: blood_core.DefName) -> Option<blood.query.MemberInput> needs { std.sys.Fs } {
+    let raw = s.read.cs.output_nocache(blood.query.member_product(id, .Expand), .Generated) ?? .None
+    let bytes = raw ?? return .None
+    let content = blood.query.decode_answer<blood_core.DefContent>(bytes) ?? return .None
+    let parts = blood.query.decode_generated_contents(content) ?? return .None
+    for part in move parts {
+        let (index, body) = move part
+        if index is .None { return (try blood.query.decode_form(name.clone(), body)).ok() }
+    }
+    .None
+}
+
+fn is_derive_stub(d: blood.Def) -> bool {
+    if d.kind is .Impl { derive_site: .Some(_), ops, .. } { ops.len() == 0 } else { false }
+}
+
+/// Reads one definition, or none when the store has no body for it.
+pub fn Session.item(mut s: Session, id: blood_core.DefId) -> Option<Item> needs { std.sys.Fs } fails { Trouble } {
+    let row = try { s.read.cs.member_at(id)? } catch { _ => fail Trouble { why: "cannot read a definition" } }
+    let input = row ?? return .None
+    let draft = hydrate(input)? ?? return .None
+    if is_derive_stub(draft.def) {
+        let made = s.generated(id, input.name) ?? return .None
+        draft = hydrate(made)? ?? return .None
+        input = move made
+    }
+    let name = input.name.clone()
+    let raw = s.read.cs.output_nocache(blood.query.member_product(id, .Check), .TypedCore) ?? .None
+    let core = match raw {
+        .Some(bytes) => (try blood.query.decode_answer<blood.query.CheckCore>(bytes)).ok()
+        .None => Option<blood.query.CheckCore>.None
+    }
+    let site = s.read.sites.context(name)
+    let path = if site is .Some(at) { at.path.clone() } else { "" }
+    .Some(Item {
+        id, path, draft: move draft, core: move core, sig: s.contract(id), slots: [target_id(t) for t in input.targets]
+        locals: input.sidecar.locals.clone(), type_params: input.sidecar.type_params.clone(), docs: input.sidecar.docs.clone()
+        site: move site, name: move name
+    })
+}
+
+fn hydrate(input: blood.query.MemberInput) -> Option<blood.Draft> fails { Trouble } {
+    try { .Some(blood.ingest.hydrate_slot_draft(move input.form.clone(), input.targets)?) } catch {
+        blood.Unsupported { .. } => .None
+        blood.drive_core.Corrupt { .. } => fail Trouble { why: "a stored definition is damaged" }
+    }
+}
+
+/// What the compiler's own check found that a definition does with what it is lent.
+fn Session.loan(mut s: Session, id: blood_core.DefId) -> Option<blood.FactsSig> needs { std.sys.Fs } {
+    if s.loans.lookup(id) is .Some(known) { return known }
+    let raw = s.read.cs.output_nocache(blood.query.member_product(id, .Access), .ControlFlowLoan) ?? .None
+    let made: Option<blood.FactsSig> = match raw {
+        .Some(bytes) => match try blood.query.decode_answer<blood.query.BodyFactsSig>(bytes) { .Ok(row) => row.sig.clone(), .Err(_) => .None }
+        .None => .None
+    }
+    s.loans.insert(id, made.clone())
+    made
+}
+
+/// What the compiler says about owning in one checked graph.
+pub struct Owned {
+    /// For every use by its number: a copy, the last use, or only a look.
+    pub release: Vec<blood.Release>
+    /// For every type by its number: whether its values have something of their own to free.
+    pub frees: Vec<bool>
+}
+
+/// What the compiler's ownership solver decides in a checked graph. The published answers leave it open. None when it does not say.
+pub fn Session.decided(mut s: Session, id: blood_core.DefId, g: blood.cfg.Cfg, slots: Vec<Option<blood.ingest.Lineage>>, hashes: Vec<blood.Hash>) -> Option<Owned>
+    needs { std.sys.Fs }
+{
+    // A plain type has a graph with no blocks, and the solver stops the program at one.
+    let shape = g.clone()
+    if blood.Column.take_rows(mut shape.blocks).len() == 0 { return .None }
+    let asked = blood.Column.take_rows(mut shape.uses)
+    let hash = match s.contract(id) { .Some(r) => r.def_hash, .None => blood.zero_hash() }
+    let env = s.read.cs.rows_env(blood.query.as_lineage(id), hash, slots, hashes) ?? return .None
+    let ask = blood.own.TypeQuery.new()
+    let grants = blood.own.TypeGrants { def_hash: hash, copy_params: [], clone_params: [], linear_params: [] }
+    let frees: Vec<bool> = []
+    for i in 0..g.types.nodes.len() {
+        let facts = blood.own.TypeQuery.copy_facts(mut ask, grants, g.types, env, blood.Ordinal.of(i))
+        frees.push(facts is .Some(f) && f.kind is .Owner)
+    }
+    let callees: Vec<Option<blood.FactsSig>> = []
+    for i in 0..env.slot.len() {
+        let known: Option<blood.FactsSig> = if i < slots.len() && slots[i] is .Some(called) { s.loan(blood.query.as_id(called)) } else { .None }
+        callees.push(move known)
+    }
+    let solved = match move blood.query.body_solve_own_input(g.clone(), move env, move callees, .None) {
+        .Ok(done) => done
+        .Err(fault) => {
+            s.why = match fault {
+                .Rejected { diags, .. } => "rejected ${diags.len()}"
+                .Unsupported { gap, .. } => "unsupported at ${gap.rule}"
+                .Malformed { .. } => "malformed"
+                .Missing { what, .. } => "missing $what"
+            }
+            return .None
+        }
+    }
+    let uses = blood.Column.take_rows(mut solved.cfg.uses)
+    let release = blood.Column.take_rows(mut solved.facts.release)
+    // The answers go by the number of a use, so the solver must have kept the numbers.
+    s.why = "numbers: ${asked.len()} asked, ${uses.len()} uses, ${release.len()} answers"
+    if release.len() < asked.len() || uses.len() < asked.len() { return .None }
+    for i in 0..asked.len() { if uses[i] != asked[i] { s.why = "use $i is another"; return .None } }
+    .Some(Owned { release, frees })
+}

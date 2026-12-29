@@ -1,0 +1,324 @@
+/// Breaks a finished tree on purpose, one node at a time, and counts how many of the breaks the
+/// check in `account.blood` notices. This is how the check is measured, not part of printing.
+namespace luau
+
+struct Score { kind: str, tried: u32 = 0, seen: u32 = 0, missed: Vec<str> = [] }
+
+const KINDS: [str; 38] = [
+    "another function is called", "another operation is called", "two arguments change places", "an argument is lost", "a `?` is lost", "a `?` on a value becomes one on a failure"
+    "a `??` loses its other side", "a statement is lost", "a statement stands twice", "another variant is made", "a pattern looks for another variant", "another operator", "a checked sum becomes unchecked"
+    "another local", "another field", "another number or text", "another type", "another way to take a value", "the two sides of an `if` change places", "two arms change places"
+    "an iterator is walked like a list", "a loop ends one earlier", "a `requires` or `ensures` is lost", "a clean-up is lost", "wrapping and checking change places", "a left-out value is made up", "another proof"
+    "a pattern gives another name", "a pattern asks for another number or text", "a `let` gives another name", "a guard is lost"
+    "two tasks change places", "a race takes a failure for an answer, or no longer does", "another number of tasks at once", "one kind of waiting becomes another"
+    "a view is taken for a value, or the other way round", "a name for a view becomes a name for a value, or the other way round", "what is read through a view is taken for the owner's own, or the other way round"
+]
+
+/// One break of kind `kind` at node `n`, or none when there is nothing of that kind there.
+fn broken(p: tree.Program, whole: tree.Def, kind: u64, n: u32, mut rng: std.rand.Rng) -> Option<tree.Def> {
+    let d = whole.clone()
+    let i = n.to_u64()
+    let x = whole.exprs[i].clone()
+    let node = x.node.clone()
+    let item = whole.item.clone()
+    match kind {
+        0 => {
+            let .Call { callee: .Def { def }, types, proofs, args } = move node else { return .None }
+            let .Fn { func } = p.defs[def.to_u64()].item else { return .None }
+            let others: Vec<u32> = []
+            for k in 0..p.defs.len() { if k.to_u32() != def && p.defs[k].item is .Fn { func: f } && f.params.len() == func.params.len() { others.push(k.to_u32()) } }
+            if others.len() == 0 { return .None }
+            d.exprs[i].node = .Call { callee: .Def { def: others[rng.below(others.len())] }, types, proofs, args }
+        }
+        1 => {
+            let .Call { callee, types, proofs, args } = move node else { return .None }
+            let to: tree.Callee = match callee {
+                .Method { of, op, proof } => if p.defs[of.to_u64()].item is .Trait { ops, .. } && ops.len() > 1 { .Method { of, op: (op + 1) % ops.len().to_u32(), proof } } else { return .None }
+                .Service { service, op } => if p.defs[service.to_u64()].item is .Service { ops, .. } && ops.len() > 1 { .Service { service, op: (op + 1) % ops.len().to_u32() } } else { return .None }
+                _ => return .None
+            }
+            d.exprs[i].node = .Call { callee: to, types, proofs, args }
+        }
+        2 => {
+            let .Call { callee, types, proofs, args } = move node else { return .None }
+            if args.len() < 2 { return .None }
+            let k = rng.below(args.len() - 1)
+            if same_words(whole, args[k].value, args[k + 1].value) { return .None }
+            let one = args[k]
+            args[k] = args[k + 1]
+            args[k + 1] = one
+            d.exprs[i].node = .Call { callee, types, proofs, args }
+        }
+        3 => {
+            let .Call { callee, types, proofs, args } = move node else { return .None }
+            let _ = args.pop() ?? return .None
+            d.exprs[i].node = .Call { callee, types, proofs, args }
+        }
+        4 => { let .Pass { value } = move node else { return .None }; d.exprs[i].node = .Move { value } }
+        5 => { let .Unwrap { value, .. } = move node else { return .None }; d.exprs[i].node = .Pass { value } }
+        6 => match move node { .Or { value, .. } | .IfNone { value, .. } => { d.exprs[i].node = .Move { value } }, _ => return .None }
+        7 | 8 => {
+            let .Block { stmts, tail } = move node else { return .None }
+            if stmts.len() == 0 { return .None }
+            let k = rng.below(stmts.len())
+            if whole.exprs[stmts[k].to_u64()].node is .Lit { .. } | .Local { .. } { return .None }
+            let left: Vec<u32> = []
+            for j in 0..stmts.len() { if j != k || kind == 8 { left.push(stmts[j]) }; if j == k && kind == 8 { left.push(stmts[j]) } }
+            d.exprs[i].node = .Block { stmts: left, tail }
+        }
+        9 => {
+            let .Enum { def, variant, fields } = move node else { return .None }
+            if def == NOWHERE { return .None }
+            let .Enum { variants, .. } = p.defs[def.to_u64()].item else { return .None }
+            if variants.len() < 2 { return .None }
+            d.exprs[i].node = .Enum { def, variant: (variant + 1) % variants.len().to_u32(), fields }
+        }
+        10 => {
+            if whole.pats.len() == 0 { return .None }
+            let pats = pats_of(x.node)
+            if pats.len() == 0 { return .None }
+            let k = pats[rng.below(pats.len())].to_u64()
+            let .Variant { def, variant, fields } = whole.pats[k].node else { return .None }
+            if def == NOWHERE { return .None }
+            let .Enum { variants, .. } = p.defs[def.to_u64()].item else { return .None }
+            if variants.len() < 2 { return .None }
+            d.pats[k].node = .Variant { def, variant: (variant + 1) % variants.len().to_u32(), fields: fields.clone() }
+        }
+        11 => {
+            let .Binary { op, lhs, rhs, traps } = move node else { return .None }
+            let to: tree.BinOp = match op { .Add => .Sub, .Sub => .Add, .Mul => .Div, .Div => .Rem, .Rem => .Div, .BitAnd => .BitOr, .BitOr => .BitXor, .BitXor => .BitAnd, .Shl => .Shr, .Shr => .Shl, .And => .Or, .Or => .And, .Eq => .Ne, .Ne => .Eq, .Lt => .Le, .Le => .Lt, .Gt => .Ge, .Ge => .Gt }
+            d.exprs[i].node = .Binary { op: to, lhs, rhs, traps }
+        }
+        12 => { let .Binary { op, lhs, rhs, traps: true } = move node else { return .None }; d.exprs[i].node = .Binary { op, lhs, rhs, traps: false } }
+        13 => {
+            let .Local { slot } = move node else { return .None }
+            let others: Vec<u32> = []
+            if slot.to_u64() < whole.locals.len() { for k in 0..whole.locals.len() { if k.to_u32() != slot && whole.locals[k].ty == whole.locals[slot.to_u64()].ty { others.push(k.to_u32()) } } }
+            if others.len() == 0 { return .None }
+            d.exprs[i].node = .Local { slot: others[rng.below(others.len())] }
+        }
+        14 => {
+            let .Field { base, name } = move node else { return .None }
+            let def = def_of(p, whole.exprs[base.to_u64()].ty)
+            if def == NOWHERE { return .None }
+            let .Struct { fields, .. } = p.defs[def.to_u64()].item else { return .None }
+            let others = [f.name.clone() for f in fields if f.name != name]
+            if others.len() == 0 { return .None }
+            d.exprs[i].node = .Field { base, name: others[rng.below(others.len())].clone() }
+        }
+        15 => {
+            let .Lit { lit } = move node else { return .None }
+            let to: tree.Lit = match lit {
+                .Unit => return .None, .Bool { value } => .Bool { value: !value }, .Str { value } => .Str { value: "${value}x" }, .Float { value } => .Float { value: value + 1.0 }
+                .Int { value } => .Int { value: if value > 100 { 1 } else { value + 1 } }, .Uint { value } => .Uint { value: if value > 100 { 1 } else { value + 1 } }
+            }
+            d.exprs[i].node = .Lit { lit: move to }
+        }
+        16 => {
+            if p.types[x.ty.to_u64()] is .Unit | .Never | .Other { .. } { return .None }
+            let to = rng.below(p.types.len()).to_u32()
+            if to == x.ty { return .None }
+            d.exprs[i].ty = to
+        }
+        17 => {
+            if !(x.node is .Local { .. } | .Field { .. } | .Item { .. }) || x.how is .None { return .None }
+            d.exprs[i].how = match x.how { .Value => if rng.below(2) == 0 { .Move } else { .Kept }, .Move => .Value, .View => .Move, .Mut => .View, .Copy => .View, .Lent => .Value, .Kept => if rng.below(2) == 0 { .Value } else { .Move }, .None => .None }
+        }
+        18 => { let .If { cond, yes, no } = move node else { return .None }; d.exprs[i].node = .If { cond, yes: no, no: yes } }
+        19 => {
+            let .Match { on, arms } = move node else { return .None }
+            if arms.len() < 2 { return .None }
+            let body = arms[0].body
+            arms[0].body = arms[1].body
+            arms[1].body = body
+            d.exprs[i].node = .Match { on, arms }
+        }
+        20 => { let .For { source: .Pull { from, .. }, pat, body, other } = move node else { return .None }; d.exprs[i].node = .For { source: .Each { mode: .View, list: from }, pat, body, other } }
+        21 => {
+            let .For { source: .Range { start, end }, pat, body, other } = move node else { return .None }
+            let .Binary { op: .Add, lhs, rhs, .. } = whole.exprs[end.to_u64()].node else { return .None }
+            if whole.exprs[rhs.to_u64()].line != 0 { return .None }
+            d.exprs[i].node = .For { source: .Range { start, end: lhs }, pat, body, other }
+        }
+        22 => {
+            let .Fn { func } = move item else { return .None }
+            if func.pre.len() + func.post.len() == 0 { return .None }
+            func.pre = []
+            func.post = []
+            d.item = .Fn { func }
+        }
+        23 => {
+            let .Layer { params, services, needs, state, ops, after, fails, rest } = move item else { return .None }
+            if after.len() == 0 { return .None }
+            d.item = .Layer { params, services, needs, state, ops, after: [], fails, rest }
+        }
+        24 => { let .Fn { func } = move item else { return .None }; func.wraps = !func.wraps; d.item = .Fn { func } }
+        25 => {
+            let .Struct { def, fields, base: .None } = move node else { return .None }
+            let .Struct { fields: all, .. } = p.defs[def.to_u64()].item else { return .None }
+            if fields.len() == 0 { return .None }
+            let k = rng.below(fields.len())
+            for f in all { if f.name == fields[k].name && f.default is .None { return .None } }
+            let left: Vec<tree.Init> = []
+            for j in 0..fields.len() { if j != k { left.push(fields[j].clone()) } }
+            d.exprs[i].node = .Struct { def, fields: left, base: .None }
+        }
+        27 | 28 => {
+            let pats: Vec<u32> = []
+            for pat in pats_of(x.node) { inner_pats(whole, pat, mut pats) }
+            if pats.len() == 0 { return .None }
+            let k = pats[rng.below(pats.len())].to_u64()
+            let to: tree.PatNode = match whole.pats[k].node {
+                .Bind { slot } if kind == 27 && slot.to_u64() < whole.locals.len() => {
+                    let others: Vec<u32> = []
+                    for j in 0..whole.locals.len() { if j.to_u32() != slot && whole.locals[j].ty == whole.locals[slot.to_u64()].ty { others.push(j.to_u32()) } }
+                    if others.len() == 0 { return .None }
+                    .Bind { slot: others[rng.below(others.len())] }
+                }
+                .Lit { lit } if kind == 28 => .Lit { lit: match lit {
+                    .Unit | .Float { .. } => return .None, .Bool { value } => .Bool { value: !value }, .Str { value } => .Str { value: "${value}x" }
+                    .Int { value } => .Int { value: if value > 100 { 1 } else { value + 1 } }, .Uint { value } => .Uint { value: if value > 100 { 1 } else { value + 1 } }
+                } }
+                _ => return .None
+            }
+            d.pats[k].node = move to
+        }
+        29 => {
+            let .Let { slot, value, body } = move node else { return .None }
+            let others: Vec<u32> = []
+            if slot.to_u64() < whole.locals.len() { for k in 0..whole.locals.len() { if k.to_u32() != slot && whole.locals[k].ty == whole.locals[slot.to_u64()].ty { others.push(k.to_u32()) } } }
+            if others.len() == 0 { return .None }
+            d.exprs[i].node = .Let { slot: others[rng.below(others.len())], value, body }
+        }
+        30 => {
+            let .Match { on, arms } = move node else { return .None }
+            for k in 0..arms.len() { if arms[k].guard is .Some { arms[k].guard = .None; d.exprs[i].node = .Match { on, arms }; return .Some(d) } }
+            return .None
+        }
+        31 => match move node {
+            .All { arms } if arms.len() > 1 && !same_words(whole, arms[0], arms[1]) => { let a = arms[0]; arms[0] = arms[1]; arms[1] = a; d.exprs[i].node = .All { arms } }
+            .Race { arms, ok_only } if arms.len() > 1 && !same_words(whole, arms[0], arms[1]) => { let a = arms[0]; arms[0] = arms[1]; arms[1] = a; d.exprs[i].node = .Race { arms, ok_only } }
+            _ => return .None
+        }
+        32 => { let .Race { arms, ok_only } = move node else { return .None }; d.exprs[i].node = .Race { arms, ok_only: !ok_only } }
+        33 => { let .Scope { body, most } = move node else { return .None }; d.exprs[i].node = .Scope { body, most: match most { .None => .Some(1), .Some(k) => if rng.below(2) == 0 { .None } else { .Some(k + 1) } } } }
+        34 => match move node {
+            .All { arms } => { d.exprs[i].node = .Race { arms, ok_only: false } }
+            .Race { arms, .. } => { d.exprs[i].node = .All { arms } }
+            .Fork { body } | .Within { body, .. } => { d.exprs[i].node = .Scope { body, most: .None } }
+            .Scope { body, .. } => { d.exprs[i].node = .Fork { body } }
+            _ => return .None
+        }
+        35 => {
+            if x.how is .None && !(x.node is .Call { .. }) { return .None }
+            d.exprs[i].how = if x.how is .Lent { .Value } else if x.how is .Copy { if rng.below(2) == 0 { .Lent } else { .None } } else { .Lent }
+        }
+        37 => { d.exprs[i].through = !x.through }
+        36 => { let .Local { slot } = x.node else { return .None }; if slot.to_u64() >= d.locals.len() { return .None }; d.locals[slot.to_u64()].view = !d.locals[slot.to_u64()].view }
+        _ => {
+            let .Call { callee, types, proofs, args } = move node else { return .None }
+            if proofs.len() == 0 || whole.proofs.len() < 2 { return .None }
+            let to = rng.below(whole.proofs.len()).to_u32()
+            if "${whole.proofs[to.to_u64()]}" == "${whole.proofs[proofs[0].to_u64()]}" { return .None }
+            proofs[0] = to
+            d.exprs[i].node = .Call { callee, types, proofs, args }
+        }
+    }
+    .Some(d)
+}
+
+fn inner_pats(d: tree.Def, pat: u32, mut out: Vec<u32>) {
+    out.push(pat)
+    match d.pats[pat.to_u64()].node {
+        .Variant { fields, .. } | .Struct { fields, .. } => { for f in fields { inner_pats(d, f.pat, mut out) } }
+        .Tuple { items } => { for i in items { inner_pats(d, i, mut out) } }
+        .Or { alts } => { for i in alts { inner_pats(d, i, mut out) } }
+        _ => {}
+    }
+}
+
+/// The program with one of the breaks that `measured` lists put into it again.
+pub fn put_in(move p: tree.Program, kind: u64, name: str, n: u32, seed: u64) -> tree.Program {
+    let rng = std.rand.seeded(seed)
+    for i in 0..p.defs.len() {
+        if p.defs[i].name != name || p.defs[i].facts.len() == 0 { continue }
+        if broken(p, p.defs[i], kind, n, mut rng) is .Some(worse) { p.defs[i] = move worse; break }
+    }
+    p
+}
+
+/// Whether two nodes say the same thing, so that swapping them breaks nothing.
+fn same_words(d: tree.Def, a: u32, b: u32) -> bool {
+    let x = d.exprs[a.to_u64()]
+    let y = d.exprs[b.to_u64()]
+    let one = parts(x.node)
+    let two = parts(y.node)
+    if one.len() != two.len() { return false }
+    if one.len() == 0 { return "${x.node}" == "${y.node}" }
+    for k in 0..one.len() { if !same_words(d, one[k], two[k]) { return false } }
+    node_word(x.node) == node_word(y.node)
+}
+
+fn node_word(node: tree.Node) -> str { let all = "$node"; all.split(" ")[0].clone() }
+
+/// Breaks random nodes of the program's own definitions, `rounds` of each kind.
+pub fn measured(p: tree.Program, seed: u64, rounds: u32) -> str {
+    let rng = std.rand.seeded(seed)
+    let mine: Vec<u64> = []
+    // Only what is not in doubt already, or a break there would count as noticed.
+    for i in 0..p.defs.len() { if p.defs[i].facts.len() > 0 && p.defs[i].path.len() > 0 && doubts(p, p.defs[i]).len() == 0 { mine.push(i) } }
+    let out = ""
+    let all = 0u32
+    let seen = 0u32
+    for kind in 0..KINDS.len() {
+        let score = Score { kind: KINDS[kind].clone() }
+        // Every place where such a break is possible, in a random order.
+        let tries = 0u32
+        while score.tried < rounds && tries < 60000 {
+            tries += 1
+            let d = p.defs[mine[rng.below(mine.len())]]
+            let n = rng.below(d.exprs.len()).to_u32()
+            if !may_break(d.exprs[n.to_u64()].node, kind) { continue }
+            let b = Books {}
+            b.open(d)
+            if !b.reached[n.to_u64()] { continue }
+            let own = rng.next()
+            let small = std.rand.seeded(own)
+            let .Some(worse) = broken(p, d, kind, n, mut small) else { continue }
+            score.tried += 1
+            if doubts(p, worse).len() > 0 { score.seen += 1 } else { score.missed.push("$kind ${d.name} $n $own") }
+        }
+        all += score.tried
+        seen += score.seen
+        out.push("${score.seen} of ${score.tried}  ${score.kind}\n")
+        for m in score.missed { out.push("miss $m\n") }
+    }
+    out.push("$seen of $all breaks noticed")
+    out
+}
+
+/// A quick look before the costly part.
+fn may_break(node: tree.Node, kind: u64) -> bool {
+    match kind {
+        0 | 1 | 2 | 3 | 26 => node is .Call { .. }
+        4 => node is .Pass { .. }
+        5 => node is .Unwrap { .. }
+        6 => node is .Or { .. } | .IfNone { .. }
+        7 | 8 => node is .Block { .. }
+        9 => node is .Enum { .. }
+        10 => node is .Match { .. } | .Is { .. } | .LetPat { .. }
+        11 | 12 => node is .Binary { .. }
+        13 | 36 => node is .Local { .. }
+        14 => node is .Field { .. }
+        15 => node is .Lit { .. }
+        18 => node is .If { .. }
+        19 => node is .Match { .. }
+        20 | 21 => node is .For { .. }
+        27 | 28 => node is .Match { .. } | .Is { .. } | .LetPat { .. } | .For { .. }
+        29 => node is .Let { .. }
+        30 => node is .Match { .. }
+        25 => node is .Struct { .. }
+        31 | 32 | 33 | 34 => arms_of(node).len() > 0
+        _ => true
+    }
+}

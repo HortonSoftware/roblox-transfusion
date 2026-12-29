@@ -1,0 +1,7 @@
+/// Prints a typed tree as Luau. Knows nothing about the Blood compiler.
+Package {
+    name: "luau"
+    entry: "luau.main"
+    caps: [.Fs, .Stdio, .Env, .Process, .Clock]
+    deps: [Dep { name: "tree" }]
+}

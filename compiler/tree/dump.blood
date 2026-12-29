@@ -1,0 +1,57 @@
+/// The tree as text, for looking at.
+namespace tree
+
+/// Every node of the definitions whose name holds `word`.
+pub fn Program.dump(p: Program, word: str) -> str {
+    let out = ""
+    for i in 0..p.types.len() { if word == "types" { out.push("T$i ${p.types[i]}\n") } }
+    for n in 0..p.defs.len() {
+        let d = p.defs[n]
+        if !d.name.contains(word) { continue }
+        out.push("== D$n ${d.name} (${d.path}:${d.line})\n")
+        match d.item {
+            .Fn { func } => out.push(func.line("fn"))
+            .Impl { of, self_ty, generics, ops } => { out.push("  impl of D$of for T$self_ty, ${generics.len()} generics\n"); for f in ops { out.push(f.line("op")) } }
+            .Trait { ops, bodies } => { out.push("  trait ${std.text.join(ops, " ")}\n"); for b in bodies { out.push(b.func.line("body ${b.op}")) } }
+            .Service { ops, default, .. } => { if default is .Some(l) { out.push("  default D$l\n") }; for f in ops { out.push(f.line("op")) } }
+            .Layer { params, state, ops, after, services, rest, .. } => {
+                out.push("  layer of ${services.len()} services, ${after.len()} clean-ups${if rest { ", hands on the rest" } else { "" }}\n")
+                for a in params { out.push("  param L${a.slot}\n") }
+                for t in state { out.push("  state L${t.slot} = e${t.init}\n") }
+                for f in ops { out.push(f.line("op")) }
+            }
+            .Refined { base, rule } => out.push("  T$base where e$rule\n")
+            .Struct { fields, .. } => { for f in fields { out.push("  field ${f.name}: T${f.ty}${if f.default is .Some(e) { " = e$e" } else { "" }}\n") } }
+            .Const { root, .. } => out.push("  const e$root\n")
+            .Opaque { why } => out.push("  opaque: $why\n")
+            .Bundle { items } => { for i in items { out.push("  holds D${i.def}${if i.only is .Some(s) { " for D$s" } else { "" }}\n") } }
+            .Host { services } => { for i in services { out.push("  stands in for D$i\n") } }
+            .Enum { variants, .. } => { for v in variants { out.push("  variant ${v.name}\n"); for f in v.fields { out.push("    field ${f.name}: T${f.ty}${if f.default is .Some(e) { " = e$e" } else { "" }}\n") } } }
+        }
+        for i in 0..d.locals.len() { out.push("  L$i ${d.locals[i].name}: T${d.locals[i].ty}\n") }
+        for i in 0..d.proofs.len() { out.push("  Q$i ${d.proofs[i]}\n") }
+        for i in 0..d.pats.len() { out.push("  P$i ${d.pats[i].node}\n") }
+        for i in 0..d.exprs.len() {
+            out.push("  e$i :T${d.exprs[i].ty} ${d.exprs[i].how} @${d.exprs[i].line} ${d.exprs[i].node}\n")
+            for f in d.facts { if f.node.to_u64() == i { out.push("        < ${f.row}\n") } }
+        }
+        for f in d.facts { if f.node.to_u64() >= d.exprs.len() { out.push("  nowhere < ${f.row}\n") } }
+    }
+    out
+}
+
+fn Func.line(f: Func, what: str) -> str {
+    let out = "  $what ${f.name}("
+    for a in f.params { out.push("L${a.slot}${if a.default is .Some(e) { " = e$e" } else { "" }} ") }
+    out.push(") -> T${f.ret}")
+    for g in f.generics { out.push(" <${g.name}: ${g.bounds.len()} bounds>") }
+    if f.root is .Some(e) { out.push(" root e$e") }
+    for e in f.pre { out.push(" requires e$e") }
+    for e in f.post { out.push(" ensures e$e") }
+    if f.fails.len() > 0 { out.push(" fails ${f.fails.len()}") }
+    if f.forwards { out.push(" forwards") }
+    if f.wraps { out.push(" wraps") }
+    if f.lends { out.push(" lends") }
+    out.push("\n")
+    out
+}

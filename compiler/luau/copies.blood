@@ -1,0 +1,335 @@
+/// When a copy needs a table of its own.
+///
+/// Blood copies a `Copy` struct at every read and an array too; Luau hands the same table on. That
+/// is safe as long as nobody changes the table, so three questions decide: is the value somebody
+/// else's, does anything in the program change a table of this kind in place, and could it happen
+/// while this copy is in use.
+namespace luau
+
+/// Stand for lists and tuples among the structs a function changes.
+const LISTS: u32 = 4294967294
+const TUPLES: u32 = 4294967293
+
+/// What an assignment to `place` changes in place: a struct's table, a list or a tuple.
+fn changed_by(d: tree.Def, place: u32, s: Shop) -> Option<u32> {
+    match d.exprs[place.to_u64()].node {
+        .Field { base, .. } => match s.types.at(d.exprs[base.to_u64()].ty) {
+            .Named { def, .. } => .Some(def)
+            .Tuple { .. } => .Some(TUPLES)
+            _ => .None
+        }
+        .Item { .. } => .Some(LISTS)
+        // A whole new value for something the caller lent goes into the caller's own table.
+        .Local { slot } if lent_to_change(d).contains(slot) => match s.types.at(d.exprs[place.to_u64()].ty) {
+            .Named { def, .. } => .Some(def)
+            .List { .. } => .Some(LISTS)
+            _ => .None
+        }
+        _ => .None
+    }
+}
+
+/// The locals of a definition that stand for something of the caller's: its `mut` parameters.
+fn lent_to_change(d: tree.Def) -> Vec<u32> {
+    let out: Vec<u32> = []
+    let funcs: Vec<tree.Func> = match d.item {
+        .Fn { func } => [func.clone()]
+        .Layer { ops, .. } => ops.clone()
+        .Impl { ops, .. } | .Service { ops, .. } => ops.clone()
+        .Trait { bodies, .. } => [b.func.clone() for b in bodies]
+        _ => []
+    }
+    for f in funcs { for a in f.params { if a.mode is .Mut { out.push(a.slot) } } }
+    for x in d.exprs {
+        if x.node is .For { source: .Each { mode: .Mut, .. }, pat, .. } { bound_by(d, pat, mut out) }
+        // Only what a closure is lent to change can be given a new value in it.
+        if x.node is .Closure { slots, .. } { for i in slots { out.push(i) } }
+    }
+    out
+}
+
+/// The tables a call may change in place.
+fn Shop.reaches(s: Shop, p: tree.Program, d: tree.Def, callee: tree.Callee, args: [tree.Arg]) -> Set<u32> {
+    let all: Set<u32> = Set.new()
+    match callee {
+        .Def { def } => {
+            if s.writes.get_view(def) is .Some(rows) { for r in rows.items_view() { let _ = all.insert(r) } }
+            // What is swapped for Luau has no body to look into.
+            if p.defs[def.to_u64()].item is .Opaque { .. } { for a in args { if a.mode is .Mut && s.table_of(d.exprs[a.value.to_u64()].ty) is .Some(t) { let _ = all.insert(t) } } }
+            // A function for any type does not say which table it is lent: this call does.
+            if p.defs[def.to_u64()].item is .Fn { func } {
+                for i in 0..args.len() {
+                    if !(args[i].mode is .Mut) || i >= func.params.len() || !(s.types.at(func.params[i].ty) is .Param { .. }) { continue }
+                    if s.table_of(d.exprs[args[i].value.to_u64()].ty) is .Some(t) { let _ = all.insert(t) }
+                }
+            }
+        }
+        .Builtin { .. } => { for a in args { if a.mode is .Mut && s.table_of(d.exprs[a.value.to_u64()].ty) is .Some(t) { let _ = all.insert(t) } } }
+        .Service { service, .. } => {
+            for i in 0..p.defs.len() {
+                if p.defs[i].item is .Layer { services, .. } && services.contains(service) { if s.writes.get_view(i.to_u32()) is .Some(rows) { for r in rows.items_view() { let _ = all.insert(r) } } }
+            }
+        }
+        .Method { of, .. } => {
+            for i in 0..p.defs.len() {
+                if p.defs[i].item is .Impl { of: t, .. } && t == of { if s.writes.get_view(i.to_u32()) is .Some(rows) { for r in rows.items_view() { let _ = all.insert(r) } } }
+            }
+        }
+        // A closure from the caller. The caller counts what it does; in here it may be anything.
+        .Local { .. } => { for r in s.changed.items_view() { let _ = all.insert(r) } }
+    }
+    all
+}
+
+/// Which kind of table a type is, for the record of what is changed in place.
+fn Shop.table_of(s: Shop, ty: u32) -> Option<u32> {
+    match s.types.at(ty) { .List { .. } => .Some(LISTS), .Tuple { .. } => .Some(TUPLES), .Named { def, .. } => .Some(def), _ => .None }
+}
+
+/// Finds out, before anything is printed, which tables are changed in place and by whom.
+pub fn Shop.survey(mut s: Shop, p: tree.Program) {
+    for i in 0..p.defs.len() {
+        let d = p.defs[i]
+        let mine: Set<u32> = Set.new()
+        for x in d.exprs {
+            if x.node is .Assign { place, .. } { if changed_by(d, place, s) is .Some(t) { let _ = mine.insert(t) } }
+        }
+        s.writes.insert(i.to_u32(), mine)
+    }
+    let more = true
+    while more {
+        more = false
+        for i in 0..p.defs.len() {
+            let mine = s.writes.lookup(i.to_u32()) ?? Set.new()
+            let before = mine.len()
+            for x in p.defs[i].exprs {
+                if x.node is .Call { callee, args, .. } { let theirs = s.reaches(p, p.defs[i], callee, args); for t in theirs.items_view() { let _ = mine.insert(t) } }
+            }
+            if mine.len() > before { more = true; s.writes.insert(i.to_u32(), mine) }
+        }
+    }
+    let all: Set<u32> = Set.new()
+    for i in 0..p.defs.len() { if s.writes.get_view(i.to_u32()) is .Some(rows) { for r in rows.items_view() { let _ = all.insert(r) } } }
+    s.changed = all
+    s.errors(p)
+    s.find_slow(p)
+}
+
+/// Whether every part of a table is a plain value, so that copying its top level copies it.
+fn Shop.is_flat(mut s: Shop, p: tree.Program, ty: u32) -> bool {
+    match s.kind(p, ty) {
+        .List { item } => s.is_fixed(p, item)
+        .Tuple { items } => { for t in items { if !s.is_fixed(p, t) { return false } }; true }
+        .Record { def, args } => {
+            let .Struct { fields, .. } = p.defs[def.to_u64()].item else { return false }
+            for f in fields {
+                let inner = s.types.fill(f.ty, args)
+                if !s.is_fixed(p, inner) { return false }
+            }
+            true
+        }
+        _ => false
+    }
+}
+
+/// The kinds of table inside a type, itself included.
+fn Shop.made_of(mut s: Shop, p: tree.Program, ty: u32, mut out: Set<u32>) {
+    match s.kind(p, ty) {
+        .Maybe { inner, .. } => s.made_of(p, inner, mut out)
+        .List { item } => { let _ = out.insert(LISTS); s.made_of(p, item, mut out) }
+        .Tuple { items } => { let _ = out.insert(TUPLES); for t in items { s.made_of(p, t, mut out) } }
+        .Record { def, args } => {
+            if !out.insert(def) { return }
+            if p.defs[def.to_u64()].item is .Struct { fields, .. } { for f in fields { let inner = s.types.fill(f.ty, args); s.made_of(p, inner, mut out) } }
+        }
+        _ => {}
+    }
+}
+
+/// Whether the value of `e` still has another owner after it is read.
+pub fn Page.is_lent(o: Page, p: tree.Program, s: Shop, d: tree.Def, e: u32) -> bool {
+    let x = d.exprs[e.to_u64()]
+    // A view that Blood takes a copy of. A written `.clone()` is a call that brings its own.
+    let copied = x.how is .Lent && o.frame.census.copied.contains(e)
+    match x.node {
+        .Local { .. } | .Field { .. } | .Item { .. } if x.how is .Lent => copied
+        .Local { .. } | .Field { .. } | .Item { .. } => if x.how is .Move { !o.gives(p, s, d, e) } else { !(x.how is .View | .Mut) }
+        .Ref { def } => p.defs[def.to_u64()].item is .Const { .. }
+        .If { yes, no, .. } => o.is_lent(p, s, d, yes) || o.is_lent(p, s, d, no)
+        .Match { arms, .. } => { for a in arms { if o.is_lent(p, s, d, a.body) { return true } }; false }
+        .Let { body, .. } | .LetPat { body, .. } => o.is_lent(p, s, d, body)
+        .Block { tail: .Some(t), .. } => o.is_lent(p, s, d, t)
+        .IfNone { value, other } | .Or { value, other } => o.is_lent(p, s, d, value) || o.is_lent(p, s, d, other)
+        .Pass { value } | .Unwrap { value, .. } => o.is_lent(p, s, d, value)
+        .Outcome { value } => o.is_lent(p, s, d, value)
+        .Call { callee, args, .. } => match callee {
+            // The block given to a lock is written in place, so what it answers is what it names.
+            .Def { def } if is_lock(p.defs[def.to_u64()].name) => args.len() > 1 && if d.exprs[args[1].value.to_u64()].node is .Closure { body, .. } { o.is_lent(p, s, d, body) } else { false }
+            .Def { def } => copied || x.how is .Copy || swap_lends(p.defs[def.to_u64()].name)
+            .Builtin { name, .. } => copied || swap_lends(name)
+            _ => copied || x.how is .Copy
+        }
+        _ => false
+    }
+}
+
+/// Whether `e` answers a view. What it names stays with its owner, who cannot change it while the view is in use, so
+/// whoever gets the view can share the table.
+fn Page.is_view(o: Page, d: tree.Def, e: u32) -> bool {
+    if o.frame.census.copied.contains(e) { return false }
+    let x = d.exprs[e.to_u64()]
+    if x.how is .Lent { return true }
+    if x.how is .Copy { return false }
+    for i in givers(x.node) { if o.is_view(d, i) { return true } }
+    false
+}
+
+/// Whether a local is a name for something of somebody else's.
+fn names_view(d: tree.Def, slot: u32) -> bool { slot.to_u64() < d.locals.len() && d.locals[slot.to_u64()].view }
+
+/// Whether what is taken out of a place for good was the place's to give. The compiler takes the bits
+/// under a name and is done; here a name may stand for somebody else's table: an element of a list, a
+/// part of a value that stays where it is, or what a function is only shown.
+fn Page.gives(o: Page, p: tree.Program, s: Shop, d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node {
+        .Local { slot } => {
+            if o.frame.sharing.contains(slot) || names_view(d, slot) { return false }
+            match o.frame.census.origins.lookup(slot) {
+                .Some(.Part { of }) => !(d.exprs[of.to_u64()].how is .View | .Mut) && !o.is_view(d, of) && !o.is_lent(p, s, d, of)
+                .Some(.Element { mode }) => mode is .Move
+                .Some(.Given { closure, at }) => s.types.at(d.exprs[closure.to_u64()].ty) is .Fn { muts, .. } && at.to_u64() < muts.len() && muts[at.to_u64()]
+                .None => o.frame.census.born.contains(slot) || !is_shown(d, slot)
+            }
+        }
+        .Field { base, .. } => o.gives(p, s, d, base)
+        .Move { value } => o.gives(p, s, d, value)
+        .Item { .. } => false
+        _ => !o.is_view(d, e) && !o.is_lent(p, s, d, e)
+    }
+}
+
+/// Whether a local is a parameter that its function may only look at.
+fn is_shown(d: tree.Def, slot: u32) -> bool {
+    let funcs: Vec<tree.Func> = match d.item {
+        .Fn { func } => [func.clone()]
+        .Layer { ops, .. } => ops.clone()
+        .Impl { ops, .. } | .Service { ops, .. } => ops.clone()
+        .Trait { bodies, .. } => [b.func.clone() for b in bodies]
+        _ => []
+    }
+    for f in funcs { for a in f.params { if a.slot == slot && a.mode is .View { return true } } }
+    false
+}
+
+/// Whether a value may be a part of what a lock guards.
+pub fn from_lock(p: tree.Program, d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node {
+        .Call { callee: .Def { def }, .. } => is_lock(p.defs[def.to_u64()].name)
+        .If { yes, no, .. } => from_lock(p, d, yes) || from_lock(p, d, no)
+        .Match { arms, .. } => { for a in arms { if from_lock(p, d, a.body) { return true } }; false }
+        .Let { body, .. } | .LetPat { body, .. } => from_lock(p, d, body)
+        .Block { tail: .Some(t), .. } => from_lock(p, d, t)
+        .IfNone { value, other } | .Or { value, other } => from_lock(p, d, value) || from_lock(p, d, other)
+        .Pass { value } | .Unwrap { value, .. } | .Move { value } => from_lock(p, d, value)
+        _ => false
+    }
+}
+
+fn is_lock(name: str) -> bool { name == "std.sync.Shared.with_mutex" || name == "std.sync.Shared.with" }
+
+/// The text for a value that gets an owner of its own: a new local (`into`), or anything that
+/// stores it.
+pub fn Page.own(mut o: Page, p: tree.Program, mut s: Shop, e: u32, t: Text, into: Option<u32>) -> Text {
+    if t.text == "nil" { return t.clone() }
+    let copier = o.copier(p, mut s, e, into)
+    if copier.len() == 0 { t.clone() } else { call_text(copier, [t.clone()]) }
+}
+
+/// What copies the value of `e` for an owner of its own. Empty: it can be handed on as it is.
+pub fn Page.copier(mut o: Page, p: tree.Program, mut s: Shop, e: u32, into: Option<u32>) -> str {
+    let d = p.defs[o.frame.def.to_u64()]
+    if o.is_view(d, e) || !o.is_lent(p, s, d, e) { return "" }
+    let ty = o.ty_of(p, mut s, e)
+    if s.is_fixed(p, ty) { return "" }
+    if into is .Some(slot) && o.may_share(p, mut s, e, slot, ty) { let _ = o.frame.sharing.insert(slot); return "" }
+    if o.is_last(d, e) { return "" }
+    s.copies += 1
+    if s.is_flat(p, ty) { "table.clone" } else { "rt.copy" }
+}
+
+/// Whether a new local can go on using a table that is somebody else's: it is only looked at, and
+/// nothing changes a table of its kind while it is in use. Where the compiler refuses every such change
+/// (`Kept`), nothing needs to be looked for.
+fn Page.may_share(o: Page, p: tree.Program, mut s: Shop, e: u32, slot: u32, ty: u32) -> bool {
+    let c = o.frame.census
+    if c.is_written(slot) || c.escapes.contains(slot) { return false }
+    if p.defs[o.frame.def.to_u64()].exprs[e.to_u64()].how is .Kept { return true }
+    let from = c.times.lookup(e) ?? return false
+    o.stays(p, mut s, slot, ty, from, c.depths.lookup(e) ?? 0)
+}
+
+/// Whether nothing changes a table of the kinds in `ty` from `from` on until `slot` is read for the last time.
+fn Page.stays(o: Page, p: tree.Program, mut s: Shop, slot: u32, ty: u32, from: u32, deep: u32) -> bool {
+    let d = p.defs[o.frame.def.to_u64()]
+    let c = o.frame.census
+    let until = from
+    for r in c.reads.lookup(slot) ?? [] {
+        // Read again in a later turn of a loop: from there on anything goes.
+        if r.loops > deep { until = NOWHERE }
+        if r.when > until { until = r.when }
+    }
+    let inside: Set<u32> = Set.new()
+    s.made_of(p, ty, mut inside)
+    for a in c.acts {
+        if a.mark.when <= from || a.mark.when > until { continue }
+        match d.exprs[a.node.to_u64()].node {
+            .Assign { place, .. } => if changed_by(d, place, s) is .Some(t) && inside.contains(t) { return false }
+            .Call { callee, args, .. } => {
+                let all = if o.waits(p, s, callee) { s.changed.clone() } else { s.reaches(p, d, callee, args) }
+                for t in all.items_view() { if inside.contains(t) { return false } }
+            }
+            // Others run while this waits.
+            _ => { for t in s.changed.items_view() { if inside.contains(t) { return false } } }
+        }
+    }
+    true
+}
+
+/// Whether Blood copies a value of this type wherever it is read.
+fn Shop.is_copied(mut s: Shop, p: tree.Program, ty: u32) -> bool {
+    match s.kind(p, ty) {
+        .Plain | .Unit | .Word { .. } => true
+        .Maybe { inner, .. } => s.is_copied(p, inner)
+        .Tuple { items } => { for t in items { if !s.is_copied(p, t) { return false } }; true }
+        .Record { def, args } => { for a in args { if !s.is_copied(p, a) { return false } }; p.defs[def.to_u64()].item is .Struct { copy: true, .. } }
+        .Tagged { def, args } => { for a in args { if !s.is_copied(p, a) { return false } }; p.defs[def.to_u64()].item is .Enum { copy: true, .. } }
+        _ => false
+    }
+}
+
+/// What copies the part that a name from a pattern stands for. Blood takes a copy of a copyable part, so what
+/// changes later does not reach the name. Empty: nothing changes while the name is in use.
+fn Page.parted(o: Page, p: tree.Program, mut s: Shop, b: Bind, root: Option<u32>) -> str {
+    if s.is_fixed(p, b.ty) || names_view(p.defs[o.frame.def.to_u64()], b.slot) { return "" }
+    let c = o.frame.census
+    let born = c.born.lookup(b.slot) ?? return "rt.copy"
+    let holds = if s.is_copied(p, b.ty) { !c.is_written(b.slot) && o.stays(p, mut s, b.slot, b.ty, born.when, born.loops) } else { c.holds(b.slot, root) }
+    if holds { "" } else if s.is_flat(p, b.ty) { "table.clone" } else { "rt.copy" }
+}
+
+/// Whether `e` is the last anybody sees of a local that has its table to itself, or of a part of
+/// one. The table then changes hands.
+fn Page.is_last(o: Page, d: tree.Def, e: u32) -> bool {
+    let c = o.frame.census
+    let slot = root_of(d, e) ?? return false
+    let at = e
+    loop {
+        if d.exprs[at.to_u64()].through { return false }
+        match d.exprs[at.to_u64()].node { .Field { base, .. } | .Item { base, .. } | .Slice { base, .. } => { at = base; continue }, .Move { value } => { at = value; continue }, _ => break }
+    }
+    if !c.made.contains(slot) || o.frame.sharing.contains(slot) || o.frame.guest || names_view(d, slot) { return false }
+    let now = c.times.lookup(e) ?? return false
+    let born = c.born.lookup(slot) ?? return false
+    if (c.depths.lookup(e) ?? 0) != born.loops { return false }
+    !c.used_after(slot, now)
+}

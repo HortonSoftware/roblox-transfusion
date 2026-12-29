@@ -1,0 +1,392 @@
+/// Who answers a service: the layers of each `provide` in the order they are made, what each of
+/// them was made with, and which copy of its state it has.
+namespace luau
+
+/// Who answers a service. `place`: which copy of the layer's state it uses, 0 for the first.
+/// `inner`: who answers what the layer asks itself, as it was where the layer was given.
+@derive(Eq, Hash)
+pub struct Wire { service: u32, layer: u32, place: u32, inner: Vec<u32> }
+
+/// One layer of a `provide`. `only`: the services it is given for, where that was said.
+struct Layered { def: u32, args: Vec<tree.Arg>, only: Vec<u32> }
+
+/// A `provide` that gives a layer with state, and everything its body can get to.
+struct Site { def: u32, node: u32, layer: u32, body: Set<u32> }
+
+/// Which copy of its state a layer uses at each `provide`, by definition, node and layer. `again`: the copies
+/// that can be made a second time while they are in use. `tasked`: every definition that a task can get to.
+pub struct Places { known: bool = false, at: Map<(u32, u32, u32), u32> = Map.new(), again: Set<(u32, u32)> = Set.new(), tasked: Set<u32> = Set.new() }
+
+fn Shop.wire(mut s: Shop, move w: Wire) -> u32 {
+    if s.wire_ids.lookup(w) is .Some(n) { return n }
+    let n = s.wires.len().to_u32()
+    s.wire_ids.insert(w.clone(), n)
+    s.wires.push(w)
+    n
+}
+
+/// The services that some names stand for: a bundle is all of its own.
+pub fn services_of(p: tree.Program, names: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for n in names {
+        let rows: Vec<u32> = match p.defs[n.to_u64()].item {
+            .Bundle { items } => { let all: Vec<u32> = []; for i in items { if i.only is .Some(one) { all.push(one) } else { for x in services_of(p, [i.def]) { all.push(x) } } }; all }
+            .Layer { services, .. } | .Host { services } => services.clone()
+            _ => [n]
+        }
+        for r in rows { if !out.contains(r) { out.push(r) } }
+    }
+    out
+}
+
+/// Those of `wires` that answer what `needs` asks for.
+fn Shop.wires_for(s: Shop, p: tree.Program, wires: [u32], needs: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for n in services_of(p, needs) { if s.answers_for(wires, n) is .Some(w) { if !out.contains(w) { out.push(w) } } }
+    out.sort()
+    out
+}
+
+/// The one of `wires` that answers `service`.
+fn Shop.answers_for(s: Shop, wires: [u32], service: u32) -> Option<u32> {
+    for w in wires { if s.wires[w.to_u64()].service == service { return .Some(w) } }
+    .None
+}
+
+/// Who answers a `main` that provides nothing: the layers that services name themselves.
+fn Shop.defaults(mut s: Shop, p: tree.Program, needs: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for n in services_of(p, needs) {
+        let .Service { default: .Some(l), .. } = p.defs[n.to_u64()].item else { continue }
+        let .Layer { needs: more, .. } = p.defs[l.to_u64()].item else { continue }
+        let inner = s.defaults(p, more)
+        out.push(s.wire(Wire { service: n, layer: l, place: 0, inner }))
+    }
+    out.sort()
+    out
+}
+
+/// The layers a `provide` names, with bundles opened.
+fn Page.layers(o: Page, p: tree.Program, mut s: Shop, rows: [tree.Given]) -> Vec<Layered> {
+    let d = p.defs[o.frame.def.to_u64()]
+    let out: Vec<Layered> = []
+    for g in rows {
+        let only: Vec<u32> = if g.only is .Some(one) { [one] } else { [] }
+        match d.exprs[g.layer.to_u64()].node {
+            .Ref { def } => add_layer(p, def, [], only, mut out)
+            .Call { callee: .Def { def }, args, .. } => add_layer(p, def, args, only, mut out)
+            _ => s.gap("a layer that is not given by name")
+        }
+    }
+    out
+}
+
+fn add_layer(p: tree.Program, def: u32, args: Vec<tree.Arg>, only: Vec<u32>, mut out: Vec<Layered>) {
+    if p.defs[def.to_u64()].item is .Bundle { items } {
+        for i in items { let one: Vec<u32> = if i.only is .Some(x) { [x] } else { only.clone() }; add_layer(p, i.def, [], one, mut out) }
+        return
+    }
+    // One layer named for two services is made once.
+    for i in 0..out.len() { if out[i].def == def { for x in only { if !out[i].only.contains(x) { out[i].only.push(x) } }; return } }
+    out.push(Layered { def, args: args.clone(), only: only.clone() })
+}
+
+/// The services a layer answers where it is given.
+fn Layered.answers(g: Layered, p: tree.Program) -> Vec<u32> {
+    if g.only.len() > 0 { return g.only.clone() }
+    if p.defs[g.def.to_u64()].item is .Layer { .. } | .Host { .. } { return services_of(p, [g.def]) }
+    // `std.sys.Host` is the whole machine.
+    if p.defs[g.def.to_u64()].name != "std.sys.Host" { return [] }
+    [i.to_u32() for i in 0..p.defs.len() if p.defs[i].item is .Service { .. } && p.defs[i].name.starts_with("std.sys.")]
+}
+
+fn Layered.asks(g: Layered, p: tree.Program) -> Vec<u32> { if p.defs[g.def.to_u64()].item is .Layer { needs, .. } { services_of(p, needs) } else { [] } }
+
+/// Which one of its neighbours answers service `q` for layer `i`: the last that wraps it, as far as that is
+/// written before one that wraps it too, and else the one that wraps nothing.
+fn link(p: tree.Program, rows: [Layered], i: u64, q: u32) -> Option<u64> {
+    let own = rows[i].answers(p).contains(q)
+    let last: Option<u64> = .None
+    let base: Option<u64> = .None
+    for k in 0..rows.len() {
+        if k == i || !rows[k].answers(p).contains(q) { continue }
+        if !rows[k].asks(p).contains(q) { base = .Some(k) } else if !own || k < i { last = .Some(k) }
+    }
+    if last is .Some { last } else { base }
+}
+
+/// The order in which the layers of one `provide` are made: each after those it asks.
+fn in_order(p: tree.Program, rows: [Layered]) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let seen: Set<u64> = Set.new()
+    for i in 0..rows.len() { visit_layer(p, rows, i, mut seen, mut out) }
+    out
+}
+
+fn visit_layer(p: tree.Program, rows: [Layered], i: u64, mut seen: Set<u64>, mut out: Vec<u64>) {
+    if !seen.insert(i) { return }
+    for q in rows[i].asks(p) { if link(p, rows, i, q) is .Some(k) { visit_layer(p, rows, k, mut seen, mut out) } }
+    out.push(i)
+}
+
+/// `provide { layers } { body }`: from here on every service has one answer, so a call to it is a
+/// call to the layer. A layer with state is told to make it.
+pub fn Page.provide(mut o: Page, p: tree.Program, mut s: Shop, e: u32, given: Vec<tree.Given>, body: u32, dest: Dest) {
+    let d = p.defs[o.frame.def.to_u64()]
+    let old = o.frame.wires.clone()
+    let before = o.later.len()
+    let rows = o.layers(p, mut s, given)
+    for k in in_order(p, rows) {
+        let def = rows[k].def
+        let name = p.defs[def.to_u64()].name.clone()
+        let answers = rows[k].answers(p)
+        let .Layer { params, state, needs, fails, after, .. } = p.defs[def.to_u64()].item else {
+            // From here on the runtime or the machine answers these again.
+            if p.defs[def.to_u64()].item is .Opaque { why } && why != "kept" { s.gap("$name: $why") }
+            o.frame.wires = [w for w in o.frame.wires if !answers.contains(s.wires[w.to_u64()].service)]
+            if p.defs[def.to_u64()].item is .Host { .. } { for a in answers { o.frame.wires.push(s.wire(Wire { service: a, layer: def, place: 0, inner: [] })) } }
+            continue
+        }
+        if fails.len() > 0 { s.gap("$name: a layer that can fail to be made") }
+        for a in answers { if p.defs[a.to_u64()].name == "std.tasks.Tasks" { s.gap("$name: tasks of the program's own") } }
+        for a in after { if a.on_fail { s.gap("$name: a layer with `errdefer`") } }
+        let holds = state_slots(p.defs[def.to_u64()]).len() > 0
+        let place = if holds { s.place(p, o.frame.def, e, def) } else { 0 }
+        let inner = s.wires_for(p, o.frame.wires, needs)
+        if holds {
+            if s.reachable(o.frame.wires, def, place) { s.gap("$name is given again where the one around it can still be asked"); o.frame.wires = move old; return }
+            if s.places.again.contains((def, place)) && takes_blocks(p, s, o.frame.def) { s.gap("$name is given again and again by a function that takes a block, which may ask an earlier one"); }
+            // Its state is one for the whole program, so two tasks must not hold a copy each.
+            if (o.aside > 0 || s.places.tasked.contains(o.frame.def)) && o.can_wait(p, s, d, body) { s.gap("$name keeps something and is given in a task that waits, where another task could be given it too: give it outside, before the tasks start") }
+        }
+        let made = o.given(p, mut s, rows[k].args)
+        for i in 0..rows[k].args.len() { let own = o.own(p, mut s, rows[k].args[i].value, made[i], .None); made[i] = own }
+        for i in rows[k].args.len()..params.len() {
+            if params[i].default is .Some(x) { made.push(o.default_of(p, mut s, def, [], x)) } else { s.gap("$name without its parameter ${params[i].name}") }
+        }
+        if state.len() + params.len() + after.len() > 0 {
+            let n = s.job(Job { def, wires: inner.clone(), place })
+            let open = call_text(mark(n), made)
+            if !s.closes(p, def, place) { o.say(open.text) } else {
+                let close = o.fresh("close")
+                o.say("local $close = ${open.text}")
+                let lines: Vec<Line> = [Line { depth: 0, text: "$close()", from: o.line }]
+                o.later.push(Later { lines, on_fail: false, loops: o.loops.len(), catches: o.catches.len() })
+            }
+        }
+        for a in answers {
+            let kept = [w for w in o.frame.wires if s.wires[w.to_u64()].service != a]
+            kept.push(s.wire(Wire { service: a, layer: def, place, inner: inner.clone() }))
+            o.frame.wires = kept
+        }
+    }
+    o.run(p, mut s, body, dest)
+    while o.later.len() > before {
+        let last = o.later.pop() ?? break
+        // A return has run it already, and so has a failure.
+        if dest is .Return { .. } || o.never(p, mut s, body) { continue }
+        for l in last.lines { o.lines.push(Line { depth: o.depth + l.depth, text: l.text.clone(), from: l.from }) }
+    }
+    o.frame.wires = move old
+}
+
+/// Whether a layer has something to do when it is left: a clean-up of its own, or the state of before to
+/// put back, when the same `provide` can run again inside itself.
+fn Shop.closes(s: Shop, p: tree.Program, def: u32, place: u32) -> bool {
+    s.places.again.contains((def, place)) || p.defs[def.to_u64()].item is .Layer { after, .. } && after.len() > 0
+}
+
+/// Whether copy `place` of a layer's state is still asked by one of `wires`, or by a layer that one of them uses.
+fn Shop.reachable(s: Shop, wires: [u32], layer: u32, place: u32) -> bool {
+    for w in wires {
+        let row = s.wires[w.to_u64()].clone()
+        if row.layer == layer && row.place == place || s.reachable(row.inner, layer, place) { return true }
+    }
+    false
+}
+
+/// What the function being printed asks for, in the order in which its callers hand it over.
+fn needs_of(p: tree.Program, def: u32, op: u32) -> Vec<u32> {
+    match p.defs[def.to_u64()].item {
+        .Layer { needs, .. } => needs.clone()
+        .Service { .. } => [def]
+        _ => if func_of(p, def, op) is .Some(f) { f.needs.clone() } else { [] }
+    }
+}
+
+fn takes_blocks(p: tree.Program, s: Shop, def: u32) -> bool {
+    let .Fn { func } = p.defs[def.to_u64()].item else { return true }
+    for a in func.params { if s.types.at(a.ty) is .Fn { .. } { return true } }
+    false
+}
+
+/// Which copy of its state a layer uses at one `provide`. Two that can be open at the same time need one each.
+fn Shop.place(mut s: Shop, p: tree.Program, def: u32, node: u32, layer: u32) -> u32 {
+    if !s.places.known { s.find_places(p) }
+    s.places.at.lookup((def, node, layer)) ?? 0
+}
+
+fn Shop.find_places(mut s: Shop, p: tree.Program) {
+    s.places.known = true
+    s.places.tasked = s.in_tasks(p)
+    let sites: Vec<Site> = []
+    for n in 0..p.defs.len() {
+        let d = p.defs[n]
+        for e in 0..d.exprs.len() {
+            let .Provide { layers, body } = d.exprs[e].node else { continue }
+            let rows: Vec<Layered> = []
+            for g in layers { if d.exprs[g.layer.to_u64()].node is .Ref { def } | .Call { callee: .Def { def }, .. } { add_layer(p, def, [], [], mut rows) } }
+            let held = [r.def for r in rows if state_slots(p.defs[r.def.to_u64()]).len() > 0]
+            if held.len() == 0 { continue }
+            let reach = reach_of(p, d, body)
+            for l in held { sites.push(Site { def: n.to_u32(), node: e.to_u32(), layer: l, body: reach.clone() }) }
+        }
+    }
+    let at: Vec<u32> = []
+    for i in 0..sites.len() {
+        let taken: Set<u32> = Set.new()
+        for k in 0..i { if sites[k].layer == sites[i].layer && (sites[i].holds(p, sites[k]) || sites[k].holds(p, sites[i])) { let _ = taken.insert(at[k]) } }
+        let n = 0u32
+        while taken.contains(n) { n += 1 }
+        at.push(n)
+        s.places.at.insert((sites[i].def, sites[i].node, sites[i].layer), n)
+        if sites[i].body.contains(sites[i].def) { let _ = s.places.again.insert((sites[i].layer, n)) }
+    }
+}
+
+/// Whether the other `provide` can run inside this one.
+fn Site.holds(a: Site, p: tree.Program, b: Site) -> bool {
+    if a.body.contains(b.def) { return true }
+    if a.def != b.def || a.node == b.node { return false }
+    let .Provide { body, .. } = p.defs[a.def.to_u64()].exprs[a.node.to_u64()].node else { return true }
+    is_under(p.defs[a.def.to_u64()], body, b.node)
+}
+
+fn is_under(d: tree.Def, e: u32, wanted: u32) -> bool {
+    if e == wanted { return true }
+    for i in parts(d.exprs[e.to_u64()].node) { if is_under(d, i, wanted) { return true } }
+    false
+}
+
+/// Every definition that a task can get to: from a body that runs as one, from a block when a task calls blocks
+/// at all, and from a root that asks for tasks, which a host may start any number of times.
+fn Shop.in_tasks(s: Shop, p: tree.Program) -> Set<u32> {
+    let next: Vec<u32> = []
+    let blocks: Vec<u32> = []
+    for n in s.first { let d = s.jobs[n.to_u64()].def; if needs_tasks(p, needs_of(p, d, 0)) { next.push(d) } }
+    for d in p.defs {
+        for x in d.exprs {
+            match x.node {
+                .Fork { body } | .Within { body, .. } => named_under(p, d, body, mut next)
+                .All { arms } | .Race { arms, .. } => { for a in arms { named_under(p, d, a, mut next) } }
+                .Closure { body, .. } => named_under(p, d, body, mut blocks)
+                _ => {}
+            }
+        }
+    }
+    let seen = reached_from(p, next.clone())
+    let calls = for n in seen.items_view() { if (for x in p.defs[n.to_u64()].exprs { if x.node is .Call { callee: .Local { .. }, .. } { break true } } else { false }) { break true } } else { false }
+    if !calls && !s.slow_blocks { return seen }
+    for b in blocks { next.push(b) }
+    reached_from(p, move next)
+}
+
+/// Every definition that running `e` can get to. A service may be answered by any layer, a trait by any impl.
+fn reach_of(p: tree.Program, d: tree.Def, e: u32) -> Set<u32> {
+    let next: Vec<u32> = []
+    named_under(p, d, e, mut next)
+    reached_from(p, move next)
+}
+
+fn reached_from(p: tree.Program, move next: Vec<u32>) -> Set<u32> {
+    let seen: Set<u32> = Set.new()
+    while next.len() > 0 {
+        let n = next.pop() ?? break
+        if !seen.insert(n) { continue }
+        let at = p.defs[n.to_u64()]
+        for i in 0..at.exprs.len() { names_in(p, at, i.to_u32(), mut next) }
+        // Naming a bundle or a layer is naming what it holds.
+        if at.item is .Bundle { items } { for i in items { next.push(i.def) } }
+    }
+    seen
+}
+
+fn named_under(p: tree.Program, d: tree.Def, e: u32, mut out: Vec<u32>) {
+    names_in(p, d, e, mut out)
+    for i in parts(d.exprs[e.to_u64()].node) { named_under(p, d, i, mut out) }
+}
+
+fn names_in(p: tree.Program, d: tree.Def, e: u32, mut out: Vec<u32>) {
+    match d.exprs[e.to_u64()].node {
+        .Ref { def } | .Call { callee: .Def { def }, .. } => out.push(def)
+        .Call { callee: .Service { service, .. }, .. } => {
+            out.push(service)
+            for i in 0..p.defs.len() { if p.defs[i].item is .Layer { services, .. } && services.contains(service) { out.push(i.to_u32()) } }
+        }
+        .Call { callee: .Method { of, .. }, .. } => {
+            out.push(of)
+            for i in 0..p.defs.len() { if p.defs[i].item is .Impl { of: t, .. } && t == of { out.push(i.to_u32()) } }
+        }
+        _ => {}
+    }
+}
+
+/// Whether the compiler's graph names the same layer, made with the same others, as `wire`. Its record
+/// `proof` belongs to the function being printed.
+fn Page.agrees(o: Page, p: tree.Program, s: Shop, wire: Option<u32>, proof: u32) -> bool {
+    match p.defs[o.frame.def.to_u64()].proofs[proof.to_u64()] {
+        .Bound { param, .. } => {
+            let first = o.frame.bases.len().to_u32()
+            if param < first { return true }
+            let needs = [n for n in needs_of(p, o.frame.def, o.frame.op) if is_asked(p, n)]
+            // An impl's methods may be handed more than they ask for.
+            if p.defs[o.frame.def.to_u64()].item is .Impl { .. } { return true }
+            let k = (param - first).to_u64()
+            k < needs.len() && s.answers_for(o.frame.given, needs[k]) == wire
+        }
+        .Impl { def, inner, .. } => match wire {
+            .Some(w) => {
+                let row = s.wires[w.to_u64()].clone()
+                if row.layer != def { return false }
+                let needs = [n for n in needs_of(p, def, 0) if is_asked(p, n)]
+                if needs.len() != inner.len() { return false }
+                for k in 0..needs.len() { if !o.agrees(p, s, s.answers_for(row.inner, needs[k]), inner[k]) { return false } }
+                true
+            }
+            // Nobody in the program answers, so the graph must not name a layer of the program either.
+            .None => !(p.defs[def.to_u64()].item is .Layer { .. }) || p.defs[def.to_u64()].name.starts_with("std.sys.")
+        }
+        .Shape => true
+    }
+}
+
+/// Whether a service is handed over by callers: one of the machine's own functions is not.
+fn is_asked(p: tree.Program, service: u32) -> bool { p.defs[service.to_u64()].item is .Service { ops, foreign, .. } && !foreign && ops.len() > 0 }
+
+/// Holds who answers `needs` in a call against the graph's own record of it, `proofs`, which come after
+/// `bounds` records of another kind.
+fn Page.hold_wires(o: Page, p: tree.Program, mut s: Shop, what: str, needs: [u32], wires: [u32], proofs: [u32], bounds: u64) {
+    if s.trusting { return }
+    let asked = [n for n in needs if is_asked(p, n)]
+    if proofs.len() != bounds + asked.len() { s.gap("$what: the graph hands over ${proofs.len() - std.num.min(bounds, proofs.len())} services and the tree asks for ${asked.len()}"); return }
+    for k in 0..asked.len() {
+        if !o.agrees(p, s, s.answers_for(wires, asked[k]), proofs[bounds + k]) { s.gap("$what: the graph names another layer for ${p.defs[asked[k].to_u64()].name}") }
+    }
+}
+
+/// A library function that the runtime answers must not be one that asks a layer of the program.
+fn Page.hold_outside(o: Page, p: tree.Program, mut s: Shop, what: str, proofs: [u32]) {
+    for q in proofs {
+        match p.defs[o.frame.def.to_u64()].proofs[q.to_u64()] {
+            .Impl { def, .. } => if p.defs[def.to_u64()].item is .Layer { .. } && !p.defs[def.to_u64()].name.starts_with("std.sys.") { s.gap("$what, asked of ${p.defs[def.to_u64()].name}") }
+            .Bound { param, .. } => {
+                let first = o.frame.bases.len().to_u32()
+                if param < first { continue }
+                let needs = [n for n in needs_of(p, o.frame.def, o.frame.op) if is_asked(p, n)]
+                let k = (param - first).to_u64()
+                if k < needs.len() && s.answers_for(o.frame.given, needs[k]) is .Some(w) && p.defs[s.wires[w.to_u64()].layer.to_u64()].item is .Layer { .. } { s.gap("$what, asked of ${p.defs[s.wires[w.to_u64()].layer.to_u64()].name}") }
+            }
+            .Shape => {}
+        }
+    }
+}

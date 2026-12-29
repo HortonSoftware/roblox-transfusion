@@ -1,0 +1,521 @@
+/// The part of the standard library that Luau does better itself. A name listed here is never
+/// translated: calls to it become the Luau text beside it. Everything else in `std` is translated
+/// from its own Blood source.
+namespace luau
+
+/// How a swapped call reads in Luau. `$0`, `$1`.. are the arguments; `@1` is one that is stored, and
+/// so needs a table of its own.
+@derive(Copy)
+pub enum How {
+    /// An expression that binds this tightly.
+    Value { tight: u8 }
+    /// A new value for argument 0, which the caller lent `mut`.
+    Update { tight: u8 }
+    /// The body of a closure argument, with its parameter read from this text.
+    Open
+    /// A statement with no value.
+    Do
+}
+
+/// `fails`: the Luau hands back a failure after its value. `waits`: others may run before it is done.
+pub struct Swap { how: How, text: str, fails: bool = false, waits: bool = false }
+
+fn value(text: str) -> Option<Swap> { .Some(Swap { how: .Value { tight: ATOM }, text: text.clone() }) }
+fn loose(text: str, tight: u8) -> Option<Swap> { .Some(Swap { how: .Value { tight }, text: text.clone() }) }
+fn update(text: str) -> Option<Swap> { .Some(Swap { how: .Update { tight: CONCAT }, text: text.clone() }) }
+fn act(text: str) -> Option<Swap> { .Some(Swap { how: .Do, text: text.clone() }) }
+fn slow(text: str) -> Option<Swap> { .Some(Swap { how: .Value { tight: ATOM }, text: text.clone(), waits: true }) }
+fn slow_act(text: str) -> Option<Swap> { .Some(Swap { how: .Do, text: text.clone(), waits: true }) }
+fn risky(text: str) -> Option<Swap> { .Some(Swap { how: .Value { tight: ATOM }, text: text.clone(), waits: true, fails: true }) }
+
+/// The Luau for a standard function, by its full Blood name.
+pub fn swap(name: str) -> Option<Swap> {
+    match name {
+        "std.Vec.new" | "std.Vec.with_capacity" | "std.buf.new" => value("{}")
+        // The compiler's own growing list, which derived code keeps its stacks in.
+        "std.buf.pop" => value("(table.remove($0) :: any)")
+        "std.buf.filled" | "std.Vec.filled" => value("rt.fill($0, $1)")
+        "std.arena.narrow_u32" => value("rt.narrow($0)")
+        "std.arena.Arena.len" => loose("#$0.items", UNARY)
+        "std.arena.Arena.is_empty" => loose("#$0.items == 0", COMPARE)
+        "std.arena.Arena.clear" => act("table.clear($0.items)")
+        "std.arena.Arena.truncate" => act("rt.truncate($0.items, $1)")
+        "std.arena.Arena.values_view" => value("$0.items")
+        "std.buf.get" => value("$0[$1 + 1]")
+        "std.buf.set" => act("$0[$1 + 1] = @2")
+        "std.buf.push" => act("table.insert($0, @1)")
+        "std.buf.len" => loose("#$0", UNARY)
+        "std.buf.truncate" => act("rt.truncate($0, $1)")
+        "std.buf.swap" => act("rt.swap($0, $1, $2)")
+        "std.Vec.len" | "std.str.len" | "std.len" => loose("#$0", UNARY)
+        "std.Vec.push" => act("table.insert($0, @1)")
+        "std.Vec.is_empty" => loose("#$0 == 0", COMPARE)
+        "std.Vec.clear" => act("table.clear($0)")
+        "std.Vec.contains" => loose("table.find($0, $1) ~= nil", COMPARE)
+        "std.Map.new" | "std.Map.with_capacity" => value("rt.map()")
+        "std.Map.lookup" | "std.Map.get_cloned" | "std.Map.get_view" | "std.Map.lookup_str" | "std.Map.get_cloned_str" | "std.Map.get_view_str" => value("rt.get($0, $1)")
+        "std.Map.insert" => act("rt.set($0, $1, @2)")
+        "std.Map.remove" => value("rt.remove($0, $1)")
+        "std.Map.contains" | "std.Map.contains_str" => loose("$0.at[$1] ~= nil", COMPARE)
+        "std.Map.len" => loose("#$0.keys", UNARY)
+        "std.Map.is_empty" => loose("#$0.keys == 0", COMPARE)
+        "std.Map.clear" => act("rt.clear($0)")
+        "std.Map.into_entries" => value("rt.entries($0)")
+        "std.Map.shift_remove" => value("rt.shift_remove($0, $1)")
+        "std.Map.replace" => value("rt.swap_in($0, $1, @2)")
+        "std.Map.for_each_mut" => act("rt.each_mut($0, $1)")
+        "std.f64.is_nan" | "std.f32.is_nan" => loose("$0 ~= $0", COMPARE)
+        "std.f64.is_infinite" | "std.f32.is_infinite" => loose("math.abs($0) == math.huge", COMPARE)
+        "std.f64.is_finite" | "std.f32.is_finite" => loose("math.abs($0) < math.huge", COMPARE)
+        "std.Map.keys_view" => value("$0.keys")
+        "std.Map.values_view" => value("$0.values")
+        "std.Box.new" => value("@0")
+        "std.Box.view" => value("$0")
+        "std.Vec.get" => value("rt.item($0, $1)")
+        "std.Vec.set" => value("rt.put($0, $1, @2)")
+        "std.Vec.pop" => value("rt.pop($0)")
+        "std.Vec.insert" => value("rt.insert($0, $1, @2)")
+        "std.Vec.remove" => value("rt.take($0, $1)")
+        "std.Vec.swap_remove" => value("rt.swap_remove($0, $1)")
+        "std.Vec.truncate" => act("rt.truncate($0, $1)")
+        "std.Vec.drop_range" => act("rt.drop_range($0, $1, $2)")
+        "std.Vec.swap" => act("rt.swap($0, $1, $2)")
+        "std.Vec.reverse" => act("rt.reverse($0)")
+        "std.Vec.slice" => value("rt.slice($0, $1, $2)")
+        "std.Vec.view_of" => value("$0")
+        "std.slice.eq" => value("rt.same($0, $1)")
+        "std.bytes.of_str" => value("rt.bytes_of($0)")
+        "std.text.from_utf8" | "std.text.from_utf8_slice" => value("rt.text_of($0)")
+        "std.bytes.Bytes.new" | "std.bytes.Bytes.with_capacity" => value("{}")
+        "std.bytes.Bytes.zeroed" => value("rt.fill($0, 0)")
+        "std.bytes.Bytes.len" => loose("#$0", UNARY)
+        "std.bytes.Bytes.is_empty" => loose("#$0 == 0", COMPARE)
+        // Luau's lists grow by themselves.
+        "std.bytes.Bytes.reserve" | "std.Vec.reserve" | "std.buf.reserve" => act("")
+        "std.slice.len" => loose("#$0", UNARY)
+        "std.text.push" => update("$0 .. $1")
+        "std.u32.trailing_zeros" => value("bit32.countrz($0)")
+        "std.u32.leading_zeros" => value("bit32.countlz($0)")
+        "std.u64.trailing_zeros" => value("rt.trailing64($0)")
+        "std.u64.leading_zeros" => value("rt.leading64($0)")
+        "std.u32.popcount" | "std.u64.popcount" => value("rt.popcount($0)")
+        "std.bytes.Bytes.clear" => act("table.clear($0)")
+        "std.bytes.Bytes.truncate" => act("rt.truncate($0, $1)")
+        "std.bytes.Bytes.resize" => act("rt.resize($0, $1, $2)")
+        "std.bytes.Bytes.view_of" | "std.bytes.Bytes.into_vec" | "std.bytes.Bytes.from_vec" => value("$0")
+        "std.bytes.Bytes.view_range" => value("rt.slice($0, $1, $2)")
+        "std.bytes.Bytes.to_str" | "std.bytes.Bytes.into_str" | "std.bytes.to_str" => value("rt.text_of($0)")
+        "std.text.Builder.to_str" | "std.text.Builder.finish" => value("(rt.text_of($0.out))")
+        "std.bytes.Bytes.byte" => value("rt.sure($0[$1 + 1])")
+        "std.bytes.Bytes.set" => act("rt.set_at($0, $1 + 1, $2)")
+        "std.bytes.Bytes.push_byte" | "std.Vec.push_byte" => act("table.insert($0, $1)")
+        "std.bytes.Bytes.push_bytes" | "std.Vec.push_bytes" => act("rt.append($0, $1)")
+        "std.bytes.Bytes.push_str" | "std.Vec.push_str" | "std.buf.push_str" => act("rt.push_text($0, $1)")
+        "std.Vec.push_hex_decoded" => value("rt.push_hex_decoded($0, $1)")
+        "std.Vec.zeroed_u8" => value("rt.fill($0, 0)")
+        "std.Vec.resize_u8" => act("rt.resize($0, $1, $2)")
+        "std.bytes.find_byte" => value("rt.find_byte($0, $1, $2, $3)")
+        "std.bytes.find_byte2" => value("rt.find_byte($0, $1, $2, $3, $4)")
+        "std.bytes.find_byte3" => value("rt.find_byte($0, $1, $2, $3, $4, $5)")
+        "std.bytes.find_byte_opt" => value("rt.place_of_byte($0, $1)")
+        "std.bytes.find_any2" => value("rt.place_of_byte($0, $1, $2)")
+        "std.bytes.rfind_byte" => value("rt.last_byte($0, $1)")
+        "std.bytes.count_byte" => value("rt.count_byte($0, $1)")
+        "std.bytes.find" => value("rt.find_bytes($0, $1, $2, $3)")
+        "std.bytes.eq_ignore_ascii_case" => value("rt.same_word($0, $1, $2, $3)")
+        "std.bytes.common_prefix_len" => value("rt.shared_start($0, $1)")
+        "std.num.parse_f64_bytes" => value("rt.parse_f64(rt.chars($0))")
+        "std.text.with_capacity" | "std.rt.str_with_capacity" => value("\"\"")
+        "std.bytes.Bytes.push_u64" | "std.bytes.Bytes.push_i64" => act("rt.push_text($0, tostring($1))")
+        "std.bytes.Bytes.push_scalar" => value("rt.push_scalar($0, $1)")
+        "std.Vec.append_move" | "std.Vec.append_copy" | "std.Vec.append_cloned" => act("rt.append($0, $1)")
+        "std.Vec.insert_copy" => value("rt.insert($0, $1, @2)")
+        "std.Vec.remove_copy" => value("rt.take($0, $1)")
+        "std.Vec.try_remove" => value("rt.try_take($0, $1)")
+        "std.Vec.drop_front" => act("rt.drop_front($0, $1)")
+        "std.slice.swap" => act("rt.swap($0, $1, $2)")
+        "std.slice.cmp" => value("rt.compare_lists($0, $1)")
+        "std.slice.partition_point" => value("rt.partition($0, $1)")
+        "std.slice.binary_search_by" => value("rt.search($0, $1)")
+        "std.Map.index_of" | "std.Map.index_of_str" => value("rt.index_in($0, $1)")
+        "std.Map.index_of_opt" => value("rt.spot($0, $1)")
+        "std.Map.ensure" | "std.Map.ensure_str" => value("rt.ensure($0, @1, @2)")
+        "std.Map.put" => value("rt.put_in($0, @1, @2)")
+        "std.Map.push_at" => act("table.insert($0.values[$1 + 1] or rt.past(), @2)")
+        "std.Map.pop_at" => value("rt.pop($0.values[$1 + 1] or rt.past())")
+        "std.Map.with_value_mut" => act("rt.change_at($0, $1, $2)")
+        "std.Map.get_or_insert_with" => value("rt.make_in($0, @1, $2)")
+        "std.Map.filter" => value("rt.sift($0, $1)")
+        "std.Map.map_values" => value("rt.map_values($0, $1)")
+        "std.Map.difference" => value("rt.minus($0, $1)")
+        "std.Map.union_with" => value("rt.merge($0, $1, $2)")
+        "std.Map.intersection_with" => value("rt.meet($0, $1, $2)")
+        "std.Set.retain" => act("rt.keep_in($0, $1)")
+        "std.Set.shift_remove" => value("rt.shift_out($0, $1)")
+        "std.Set.append" => act("rt.union($0, $1)")
+        "std.Set.intersection" => value("rt.common($0, $1)")
+        "std.Set.difference" => value("rt.without($0, $1)")
+        "std.Set.symmetric_difference" => value("rt.either($0, $1)")
+        "std.Box.get" => value("$0")
+        "std.text.strip_prefix" => value("rt.strip_head($0, $1)")
+        "std.text.strip_suffix" => value("rt.strip_tail($0, $1)")
+        "std.text.trim_start" | "std.text.trim_start_view" => value("rt.trim_start($0)")
+        "std.text.trim_end" | "std.text.trim_end_view" => value("rt.trim_end($0)")
+        "std.text.trim_view" => value("rt.trim($0)")
+        "std.text.split_once" => value("rt.split_once($0, $1)")
+        "std.text.rsplit_once" => value("rt.rsplit_once($0, $1)")
+        "std.text.rfind" => value("rt.rfind($0, $1)")
+        "std.text.count" => value("rt.count($0, $1)")
+        "std.text.matches_at" => value("rt.matches_at($0, $1, $2)")
+        "std.text.split_whitespace" => value("rt.words($0)")
+        "std.text.char_count" => value("(utf8.len($0) :: number)")
+        "std.text.from_scalar" => value("rt.scalar($0)")
+        "std.text.concat" | "std.str.concat" => loose("$0 .. $1", CONCAT)
+        "std.text.cmp" => value("rt.compare($0, $1)")
+        "std.text.ascii_upper_str" => value("string.upper($0)")
+        "std.text.ascii_lower_str" => value("string.lower($0)")
+        "std.text.push_pad_start" | "std.text.push_u64_pad_start" => update("$0 .. rt.pad($1, $2, $3)")
+        "std.text.push_pad_end" => update("$0 .. rt.pad_end($1, $2, $3)")
+        "std.text.push_quoted" => update("$0 .. rt.quoted($1)")
+        "std.text.fmt_quoted" => value("rt.quoted($0)")
+        "std.text.push_hex_u64" => update("$0 .. rt.hex($1, $2)")
+        "std.text.push_hex_u64_upper" => update("$0 .. rt.hex($1, $2, true)")
+        "std.text.fmt_hex_u64" => value("rt.hex($0, $1)")
+        "std.text.fmt_hex_u64_upper" => value("rt.hex($0, $1, true)")
+        "std.text.fmt_f32_fixed" => value("rt.fixed($0, $1)")
+        "std.text.push_f64" | "std.text.push_f32" => update("$0 .. rt.fixed($1, $2)")
+        "std.text.push_f64_trimmed" => update("$0 .. rt.trimmed($1, $2)")
+        "std.u32.checked_mul" => value("rt.checked($0 * $1, 0, 4294967295)")
+        "std.u32.saturating_mul" => value("math.min($0 * $1, 4294967295)")
+        "std.u32.rotate_left" => value("bit32.lrotate($0, $1)")
+        "std.u32.rotate_right" => value("bit32.rrotate($0, $1)")
+        "std.i32.checked_mul" => value("rt.checked($0 * $1, -2147483648, 2147483647)")
+        "std.i32.saturating_mul" => value("math.clamp($0 * $1, -2147483648, 2147483647)")
+        "std.i32.wrapping_mul" => value("rt.wrap_i32(rt.mul_u32($0 % 4294967296, $1 % 4294967296))")
+        "std.i64.checked_add" => value("rt.checked_wide($0 + $1, true)")
+        "std.i64.checked_sub" => value("rt.checked_wide($0 - $1, true)")
+        "std.i64.checked_mul" => value("rt.checked_wide($0 * $1, true)")
+        "std.i64.saturating_add" => value("rt.i64($0 + $1)")
+        "std.i64.saturating_sub" => value("rt.i64($0 - $1)")
+        "std.i64.saturating_mul" => value("rt.i64($0 * $1)")
+        "std.u64.checked_add" => value("rt.checked_wide($0 + $1, false)")
+        "std.u64.checked_mul" => value("rt.checked_wide($0 * $1, false)")
+        "std.u64.saturating_add" => value("rt.u64($0 + $1)")
+        "std.u64.saturating_mul" => value("rt.u64($0 * $1)")
+        "std.u64.isqrt" => value("rt.isqrt($0)")
+        "std.i64.abs" | "std.i64.unsigned_abs" => value("math.abs($0)")
+        "std.i64.checked_neg" => value("rt.checked_wide(-$0, true)")
+        "std.text.clear" => update("\"\"")
+        "std.text.splitn" => value("rt.splitn($0, $1, $2)")
+        "std.text.is_ascii" => loose("not string.find($0, \"[\\128-\\255]\")", UNARY)
+        "std.text.eq_ignore_ascii_case" => loose("string.lower($0) == string.lower($1)", COMPARE)
+        "std.text.push_u64" | "std.text.push_i64" => update("$0 .. tostring($1)")
+        "std.text.push_f64_shortest" => update("$0 .. rt.f64($1)")
+        "std.text.push_f32_shortest" => update("$0 .. rt.text32($1)")
+        "std.f64.exp2" => value("math.pow(2, $0)")
+        "std.f64.log2" => value("math.log($0, 2)")
+        "std.f64.log10" => value("math.log10($0)")
+        "std.f64.sinh" => value("math.sinh($0)")
+        "std.f64.cosh" => value("math.cosh($0)")
+        "std.f64.tanh" => value("math.tanh($0)")
+        "std.rand.Rng.range_i64" => value("rt.range($0, $1, $2)")
+        "std.rt.diag_write" => act("rt.note($0, $1)")
+        "std.Vec.retain" => act("rt.retain($0, $1)")
+        "std.Vec.dedup" => act("rt.dedup($0)")
+        "std.Vec.index_of" => value("rt.index_of($0, $1)")
+        "std.Vec.sort" | "std.slice.sort" => act("table.sort($0)")
+        "std.Vec.sort_by" | "std.slice.sort_by" => act("rt.sort_by($0, $1)")
+        "std.Vec.sort_by_key" | "std.slice.sort_by_key" => act("rt.sort_by_key($0, $1)")
+        "std.Map.get" | "std.Map.get_str" => value("rt.need($0, $1)")
+        "std.Map.keys" => value("table.clone($0.keys)")
+        "std.Map.values" => value("table.clone($0.values)")
+        "std.Map.entries" => value("rt.entries($0)")
+        "std.Map.for_each" => act("rt.each($0, $1)")
+        "std.Map.retain" => act("rt.keep($0, $1)")
+        "std.Map.modify" => value("rt.modify($0, $1, $2)")
+        "std.Map.update_or_insert" | "std.Map.update_or_insert_str" => value("rt.update($0, $1, $2, $3)")
+        "std.Map.push_entry" => act("rt.push_entry($0, $1, @2)")
+        "std.Set.union" => value("rt.union($0, $1)")
+        "std.text.split" => value("rt.split($0, $1)")
+        "std.text.lines" => value("rt.lines($0)")
+        "std.text.trim" => value("rt.trim($0)")
+        "std.text.starts_with" => value("rt.starts_with($0, $1)")
+        "std.text.ends_with" => value("rt.ends_with($0, $1)")
+        "std.text.contains" => loose("string.find($0, $1, 1, true) ~= nil", COMPARE)
+        "std.text.find" => value("rt.find($0, $1)")
+        "std.text.replace" => value("rt.replace($0, $1, $2)")
+        "std.text.repeat" => value("string.rep($0, $1)")
+        "std.text.upper" => value("rt.upper($0)")
+        "std.text.lower" => value("rt.lower($0)")
+        "std.text.fmt_f64_fixed" => value("rt.fixed($0, $1)")
+        "std.num.parse_u32" => value("rt.parse_whole($0, 0, 4294967295)")
+        "std.num.parse_i32" => value("rt.parse_whole($0, -2147483648, 2147483647)")
+        "std.num.parse_u64" => value("rt.parse_whole($0, 0, 9007199254740991)")
+        "std.num.parse_i64" => value("rt.parse_whole($0, -9007199254740991, 9007199254740991)")
+        "std.num.parse_f64" => value("rt.parse_f64($0)")
+        "std.f64.min" => value("math.min($0, $1)")
+        "std.f64.max" => value("math.max($0, $1)")
+        "std.f64.signum" => value("rt.signum($0)")
+        "std.f64.hypot" => value("rt.hypot($0, $1)")
+        "std.f64.lerp" => value("rt.lerp($0, $1, $2)")
+        "std.f32.lerp" => value("rt.f32(rt.lerp($0, $1, $2))")
+        "std.f64.cbrt" => value("rt.cbrt($0)")
+        "std.f64.expm1" => value("rt.expm1($0)")
+        "std.f64.log1p" => value("rt.log1p($0)")
+        "std.f64.round_ties_even" => value("rt.even($0)")
+        "std.f64.copysign" | "std.f32.copysign" => value("rt.copysign($0, $1)")
+        "std.f64.minimum" => value("rt.minimum($0, $1)")
+        "std.f64.maximum" => value("rt.maximum($0, $1)")
+        "std.f32.sin" => value("rt.f32(math.sin($0))")
+        "std.f32.cos" => value("rt.f32(math.cos($0))")
+        "std.f32.sin_cos" => value("rt.sin_cos32($0)")
+        "std.f32.sinh" => value("rt.f32(math.sinh($0))")
+        "std.f32.cosh" => value("rt.f32(math.cosh($0))")
+        "std.f32.tanh" => value("rt.f32(math.tanh($0))")
+        "std.f32.cbrt" => value("rt.f32(rt.cbrt($0))")
+        "std.f32.expm1" => value("rt.f32(rt.expm1($0))")
+        "std.f32.log1p" => value("rt.f32(rt.log1p($0))")
+        "std.f64.pow" => value("math.pow($0, $1)")
+        "std.f64.exp" => value("math.exp($0)")
+        "std.f64.ln" => value("math.log($0)")
+        "std.f64.sin" => value("math.sin($0)")
+        "std.f64.cos" => value("math.cos($0)")
+        "std.f64.tan" => value("math.tan($0)")
+        "std.f64.asin" => value("math.asin($0)")
+        "std.f64.acos" => value("math.acos($0)")
+        "std.f64.atan" => value("math.atan($0)")
+        "std.f64.atan2" => value("math.atan2($0, $1)")
+        "std.text.join" => value("table.concat($0, $1)")
+        "std.num.clamp" | "std.f64.clamp" => value("math.clamp($0, $1, $2)")
+        "std.num.min" => value("math.min($0, $1)")
+        "std.num.max" => value("math.max($0, $1)")
+        "std.rand.seeded" => value("rt.seeded($0)")
+        "std.rand.Rng.below" => value("rt.below($0, $1)")
+        "std.rand.Rng.unit" => value("rt.unit($0)")
+        "std.rand.Rng.unit_f32" => value("rt.unit32($0)")
+        "std.rand.Rng.shuffle" => act("rt.shuffle($0, $1)")
+        "std.sys.Stdio.write_out" => act("rt.write($0)")
+        "std.sync.Shared.new_mutex" => value("{ value = @0 }")
+        "std.sync.Shared.with_mutex" | "std.sync.Shared.with" => .Some(Swap { how: .Open, text: "$0.value" })
+        "std.sync.Shared.new" => value("{ value = @0 }")
+        "std.sync.Shared.share" => value("$0")
+        // Luau takes back what nobody holds.
+        "std.sync.Shared.release" | "std.sync.Shared.release_mutex" => act("")
+        "std.tasks.sleep" => risky("rt.sleep($0)")
+        "std.tasks.fiber_sleep" => slow_act("rt.rest($0)")
+        "std.tasks.fiber_now" | "std.tasks.SimClock.now" => value("rt.now()")
+        "std.tasks.SimClock.sleep" | "std.sys.Clock.sleep" => slow_act("rt.rest($0.ns)")
+        "std.tasks.SimClock.wall" => value("{ ns = rt.now() }")
+        "std.sys.Clock.now" => value("rt.time()")
+        "std.tasks.Task.join" => slow("rt.join($0)")
+        "std.tasks.Task.join_ok" => slow("rt.join_ok($0)")
+        "std.tasks.Task.cancel" => act("rt.stop($0)")
+        "std.tasks.Task.is_finished" => value("$0.done")
+        "std.tasks.CancelToken.cancel" | "std.tasks.CancelSource.cancel" => act("rt.cancel($0)")
+        "std.tasks.CancelToken.is_cancelled" | "std.tasks.CancelSource.is_cancelled" => value("rt.is_cancelled($0)")
+        "std.tasks.CancelToken.wait" => slow_act("rt.wait_for($0)")
+        "std.tasks.CancelToken.wait_timeout" => slow("rt.wait_for($0, $1)")
+        "std.tasks.CancelSource.new" => value("rt.source()")
+        "std.tasks.CancelSource.token" | "std.tasks.CancelSource.share" => value("$0")
+        "std.tasks.CancelSource.close" => act("")
+        "std.tasks.scope_cancelled" => value("rt.scope_cancelled()")
+        "std.sync.WaitFlag.new" => value("rt.flag()")
+        "std.sync.WaitFlag.close" => act("")
+        "std.sync.WaitFlag.notify_all" => act("rt.notify($0)")
+        "std.sync.WaitFlag.is_set" => value("$0.set")
+        "std.sync.WaitFlag.wait_timeout" => slow("rt.wait_flag($0, $1, false)")
+        "std.sync.WaitFlag.wait_cancel" => slow("rt.wait_flag($0, $1, true)")
+        "std.sync.Channel.new" => value("rt.channel($0)")
+        "std.sync.Channel.unbounded" => value("rt.channel(0)")
+        "std.sync.Channel.send" => slow("rt.send($0, @1)")
+        "std.sync.Channel.try_send" => value("rt.try_send($0, @1)")
+        "std.sync.Channel.recv" => risky("rt.recv($0)")
+        "std.sync.Channel.try_recv" => value("rt.try_recv($0)")
+        "std.sync.Channel.recv_timeout" => slow("rt.recv_timeout($0, $1)")
+        "std.sync.Channel.close" => act("rt.close($0)")
+        "std.sync.Channel.release" => act("rt.drain($0)")
+        "std.sync.Channel.into_vec" => value("rt.drain($0)")
+        "std.sync.Channel.len" => value("rt.queued($0)")
+        "std.sync.Channel.is_closed" => value("$0.closed")
+        _ => if name.starts_with("std.bytes.") || name.starts_with("std.Vec.push_u") { by_bytes(name) } else { wrapping(name) }
+    }
+}
+
+/// Whole numbers put into bytes and read back: `load_u16_le`, `Bytes.push_u32_be` and their kind.
+fn by_bytes(name: str) -> Option<Swap> {
+    let end = if name.ends_with("_le") { "" } else if name.ends_with("_be") { ", true" } else { return .None }
+    let head = name[0..name.len() - 3]
+    let n: u64 = if head.ends_with("_u16") { 2 } else if head.ends_with("_u24") { 3 } else if head.ends_with("_u32") { 4 } else if head.ends_with("_u64") { 8 } else { return .None }
+    match head[0..head.len() - 4] {
+        "std.bytes.load" => value("rt.get_int($0, $1, $n$end)")
+        "std.bytes.Bytes.push" | "std.Vec.push" => act("rt.push_int($0, $1, $n$end)")
+        "std.bytes.Bytes.put" => act("rt.put_int($0, $1, $2, $n$end)")
+        _ => .None
+    }
+}
+
+/// `wrapping_add` and its kind, which cut a whole number to its size.
+fn wrapping(name: str) -> Option<Swap> {
+    let words = name.split(".")
+    if words.len() != 3 { return .None }
+    let way = match words[2] { "wrapping_add" => "$0 + $1", "wrapping_sub" => "$0 - $1", "wrapping_neg" => "-$0", "wrapping_mul" => "$0 * $1", _ => return .None }
+    match words[1] {
+        "i8" | "i16" => value("rt.wrap_${words[1]}($way)")
+        "i32" => if words[2] == "wrapping_mul" { .None } else { value("rt.wrap_i32($way)") }
+        "i64" => value("rt.i64($way)")
+        "u8" => loose("($way) % 256", TIMES)
+        "u16" => loose("($way) % 65536", TIMES)
+        "u32" => if words[2] == "wrapping_neg" { loose("($way) % 4294967296", TIMES) } else { .None }
+        _ => .None
+    }
+}
+
+/// What has no Luau with the same answer, and what to write instead.
+pub fn refused(name: str) -> Option<str> {
+    match name {
+        "std.Vec.sort_unstable_by" | "std.slice.sort_unstable_by" => .Some("`sort_unstable_by`, which does not say how equal items end up: write `sort_by`")
+        "std.Box.set" | "std.Box.take" => .Some("a `Box` changed in place: put the value in a struct, and change that")
+        _ => .None
+    }
+}
+
+/// The Luau for what `std` itself does with raw memory, when one of its bodies is translated. These
+/// go by the same names as the safe functions but take the index on trust.
+pub fn raw(name: str) -> Option<Swap> {
+    match name {
+        "std.Vec.get" => value("$0[$1 + 1]")
+        "std.str.byte" => value("(string.byte($0, $1 + 1) :: number)")
+        "std.Vec.pop" => value("(table.remove($0) :: any)")
+        "std.Vec.set" => act("$0[$1 + 1] = @2")
+        "std.u32.wrapping_add" => loose("($0 + $1) % 4294967296", TIMES)
+        "std.u32.wrapping_sub" => loose("($0 - $1) % 4294967296", TIMES)
+        "std.u32.wrapping_mul" => value("rt.mul_u32($0, $1)")
+        // Past 2^53, where the real answer would go round at 2^64, these stop the program.
+        "std.u64.wrapping_add" => value("rt.u64($0 + $1)")
+        "std.u64.wrapping_sub" => value("rt.u64($0 - $1)")
+        "std.u64.wrapping_mul" => value("rt.u64($0 * $1)")
+        _ => .None
+    }
+}
+
+/// A constant that Luau has a word for, or that only its bits spell in Blood.
+pub fn constant(name: str) -> Option<str> {
+    match name {
+        "std.f64.INFINITY" | "std.f32.INFINITY" => .Some("math.huge")
+        "std.f64.NEG_INFINITY" | "std.f32.NEG_INFINITY" => .Some("-math.huge")
+        "std.f64.NAN" | "std.f32.NAN" => .Some("(0 / 0)")
+        "std.f64.PI" => .Some("math.pi")
+        "std.f64.EPSILON" => .Some("2.220446049250313e-16")
+        "std.f64.MAX" => .Some("1.7976931348623157e308")
+        "std.f64.MIN" => .Some("-1.7976931348623157e308")
+        "std.f64.MIN_POSITIVE" => .Some("2.2250738585072014e-308")
+        "std.u64.MAX" | "std.i64.MAX" | "std.i64.MIN" => .None
+        _ => .None
+    }
+}
+
+/// Whether a swap answers with a table that stays where it was, where Blood answers with a copy.
+pub fn swap_lends(name: str) -> bool {
+    match name { "std.Map.lookup" | "std.Map.get_cloned" | "std.Map.get" | "std.Map.lookup_str" | "std.Map.get_cloned_str" | "std.Map.get_str" | "std.Vec.get" | "std.Vec.get_cloned" | "std.buf.get" | "std.Box.get" => true, _ => false }
+}
+
+/// The arguments a swap stores.
+pub fn stored(text: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..text.len() { if text.byte(i) == '@' && i + 1 < text.len() { out.push((text.byte(i + 1) - '0').to_u64()) } }
+    out
+}
+
+/// The Luau for one of the compiler's own operations.
+pub fn builtin(name: str) -> Option<Swap> {
+    match name {
+        "f64_sqrt" => value("math.sqrt($0)")
+        "f32_sqrt" => value("rt.f32(math.sqrt($0))")
+        "f64_abs" | "f32_abs" => value("math.abs($0)")
+        "f64_floor" | "f32_floor" => value("math.floor($0)")
+        "f64_ceil" | "f32_ceil" => value("math.ceil($0)")
+        "f64_round" => value("math.round($0)")
+        "f64_trunc" | "f32_trunc" => value("rt.trunc($0)")
+        _ => .None
+    }
+}
+
+pub const LOOSEST: u8 = 0
+pub const OR: u8 = 1
+pub const AND: u8 = 2
+pub const COMPARE: u8 = 3
+pub const CONCAT: u8 = 4
+pub const ADD: u8 = 5
+pub const TIMES: u8 = 6
+pub const UNARY: u8 = 7
+/// A number or a string: whole on its own, but nothing may be read off it directly.
+pub const LITERAL: u8 = 8
+/// A name, a call, an index: anything may follow it.
+pub const ATOM: u8 = 9
+
+/// Puts the arguments into a swap's text, in brackets where they bind too loosely.
+pub fn fill(text: str, args: [Text]) -> str {
+    let out = ""
+    let from = 0u64
+    let i = 0u64
+    while i < text.len() {
+        if (text.byte(i) == '$' || text.byte(i) == '@') && i + 1 < text.len() {
+            let n = (text.byte(i + 1) - '0').to_u64()
+            out.push(text[from..i])
+            // An argument alone between brackets or commas needs no brackets of its own.
+            let after = if i + 2 < text.len() { text.byte(i + 2) } else { ')' }
+            let before = if i > 0 { text.byte(i - 1) } else { '(' }
+            let boxed = (before == '(' || before == ' ') && (after == ')' || after == ',' || after == ' ')
+            if n < args.len() { out.push(if boxed && !text.starts_with("$0.") { args[n].text } else if after == '.' || after == '[' { args[n].base() } else { args[n].at_least(ATOM) }) }
+            i += 2
+            from = i
+        } else { i += 1 }
+    }
+    out.push(text[from..text.len()])
+    out
+}
+
+/// One Luau expression and how tightly it holds together.
+pub struct Text {
+    text: str
+    tight: u8
+    /// Whether it means the same however late it is read.
+    fixed: bool = false
+    /// Whether it is a call, and so may stand as a statement.
+    call: bool = false
+    /// For a checked sum that can only grow: the sum without its check, and how tightly that holds.
+    bare: str = ""
+    loose: u8 = ATOM
+    /// Whether it is a struct written out, whose type is worth a word on the local it goes to.
+    record: bool = false
+}
+
+pub fn Text.atom(text: str) -> Text { Text { text: text.clone(), tight: ATOM } }
+
+/// The text of something that a part is read from. Luau takes no part of a bare table.
+pub fn Text.base(t: Text) -> str { if t.text.starts_with("{") { "(${t.text})" } else { t.at_least(ATOM) } }
+
+/// The text, in brackets if something as tight as `least` would tear it apart.
+pub fn Text.at_least(t: Text, least: u8) -> str { if t.tight < least { "(${t.text})" } else { t.text.clone() } }
+
+test "arguments get brackets only where they need them" {
+    let sum = Text { text: "a + b", tight: ADD }
+    let name = Text.atom("list")
+    assert fill("table.insert($0, $1)", [name, sum.clone()]) == "table.insert(list, a + b)"
+    assert fill("#$0", [sum]) == "#(a + b)"
+    assert fill("$0.keys", [Text.atom("m")]) == "m.keys"
+    assert fill("rt.get($0, $1.x)", [Text.atom("m"), Text.atom("{ x = 1 }")]) == "rt.get(m, ({ x = 1 }).x)"
+}
+
+/// Every standard name that is never followed: the swaps, and the types that Luau holds its own
+/// way.
+pub fn kept_names() -> str {
+    let all = [
+        "std.Vec.new", "std.Vec.with_capacity", "std.Vec.len", "std.str.len", "std.len", "std.Vec.push", "std.Vec.is_empty", "std.Vec.clear", "std.Vec.contains"
+        "std.Map", "std.Map.new", "std.Map.with_capacity", "std.Map.lookup", "std.Map.get_cloned", "std.Map.get_view", "std.Map.insert", "std.Map.remove", "std.Map.contains", "std.Map.len", "std.Map.keys_view", "std.Map.values_view"
+        "std.text.join", "std.num.clamp", "std.f64.clamp", "std.num.min", "std.num.max"
+        "std.sync.Shared", "std.sync.Mutex", "std.sync.Shared.new_mutex", "std.sync.Shared.with_mutex"
+        "std.Vec", "std.sys.Stdio", "std.sys.Stdio.write_out"
+    ]
+    std.text.join([n.clone() for n in all], "\n")
+}

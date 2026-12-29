@@ -1,0 +1,921 @@
+/// Statements: every node that needs lines of its own, and where its value goes.
+namespace luau
+
+/// Writes a node out and brings its value to `dest`.
+pub fn Page.run(mut o: Page, p: tree.Program, mut s: Shop, e: u32, dest: Dest) {
+    let d = p.defs[o.frame.def.to_u64()]
+    let x = d.exprs[e.to_u64()]
+    if x.line > 0 { o.line = x.line }
+    let ty = o.ty(mut s, x.ty)
+    // Something with no value cannot be handed on: do it, then finish.
+    if dest is .Return { .. } && s.types.at(ty) is .Unit && !(x.node is .Lit { .. }) {
+        o.run(p, mut s, e, .Drop)
+        o.finish(dest)
+        return
+    }
+    match x.node {
+        .Block { stmts, tail } => {
+            for t in stmts {
+                o.run(p, mut s, t, .Drop)
+                if o.never(p, mut s, t) { return }
+            }
+            if tail is .Some(t) { o.run(p, mut s, t, dest) } else { o.finish(dest) }
+        }
+        .Let { slot, value, body } => o.run_let(p, mut s, e, slot, value, body, dest)
+        .LetPat { pat, value, other, body } => { o.run_let_pat(p, mut s, pat, value, other, body, dest) }
+        .Assign { place, value } => { o.assign(p, mut s, place, value); o.finish(dest) }
+        .If { cond, yes, no } => o.run_if(p, mut s, cond, yes, no, ty, dest)
+        .Match { on, arms } => {
+            // Every arm looks into the value, so it has a name.
+            let path = o.path_of(p, mut s, on, NOWHERE)
+            let held = o.ty_of(p, mut s, on)
+            let to = o.ready_for(ty, dest)
+            o.arms(p, mut s, arms, path, held, root_of(d, on), false, false, to)
+        }
+        .For { source, pat, body, other } => o.run_for(p, mut s, source, pat, body, other, ty, dest)
+        .Loop { slots, inits, body } => o.run_loop(p, mut s, slots, inits, body, ty, dest)
+        .Continue { args } => {
+            let all = o.values(p, mut s, args)
+            let names = if o.turns.len() > 0 { o.turns[o.turns.len() - 1].clone() } else { [] }
+            let sets: Vec<str> = []
+            let to: Vec<str> = []
+            for i in 0..all.len() { if i < names.len() && all[i].text != names[i] { sets.push(names[i].clone()); to.push(all[i].text.clone()) } }
+            if sets.len() > 0 { o.say("${std.text.join(sets, ", ")} = ${std.text.join(to, ", ")}") }
+            o.unwind(.Turn)
+            o.leave("continue")
+        }
+        .Break { value } => {
+            let to: Dest = if o.loops.len() > 0 { o.loops[o.loops.len() - 1].clone() } else { .Drop }
+            o.run(p, mut s, value, to)
+            if !(to is .Return { .. }) {
+                let n = o.flags.len()
+                if n > 0 && o.flags[n - 1].len() > 0 { o.say("${o.flags[n - 1]} = true") }
+                o.unwind(.Turn)
+                o.leave("break")
+            }
+        }
+        .Return { value } => o.run(p, mut s, value, .Return { last: false })
+        .Fail { value } => { let t = o.kept(p, mut s, [value]); o.raise(t[0].text) }
+        .Pass { value } => {
+            let r = o.ready(p, mut s, value)
+            let copier = if o.keeps(dest) { o.copier(p, mut s, value, slot_of(dest)) } else { "" }
+            if copier.len() > 0 && !r.fails && r.is_plain() { r.text = call_text(copier, [r.text.clone()]) }
+            o.passed(r, dest, copier)
+        }
+        .Unwrap { value, good, raise } => o.unwrap(p, mut s, e, value, good, raise, dest)
+        .Scope { body, most } => o.run_scope(p, mut s, body, most, dest)
+        .All { .. } | .Race { .. } | .Within { .. } => { let r = o.together(p, mut s, e); o.passed(r, dest, "") }
+        .Defer { action, body: rest, on_fail } => o.put_off(p, mut s, action, rest, on_fail, dest)
+        .Or { value, other } => o.run_or(p, mut s, value, other, ty, dest)
+        .IfNone { value, other } => o.run_if_none(p, mut s, value, other, dest)
+        .Outcome { value } => if leaves_inside(d, value) { o.outcome_of_block(p, mut s, value, ty, dest) } else { o.outcome(p, mut s, tried_call(d, value), ty, dest) }
+        .Try { body, arms, pass_on } => o.attempt(p, mut s, body, arms, pass_on, ty, dest)
+        .Provide { layers, body } => o.provide(p, mut s, e, layers, body, dest)
+        .Assert { cond } if d.exprs[cond.to_u64()].node is .Lit { lit: .Bool { value: false } } => o.say("error(\"trap: assertion_failed\")")
+        .Assert { cond } => { let t = o.value(p, mut s, cond); o.binds = []; o.say("assert(${t.text}, \"trap: assertion_failed\")"); o.finish(dest) }
+        .Move { value } => o.run(p, mut s, value, dest)
+        .Call { .. } => {
+            let r = o.ready(p, mut s, e)
+            // Luau reads the names it gives back before it makes the call behind them.
+            if dest is .Return { .. } && o.outs.len() > 0 && r.is_plain() && o.stirs(p, mut s, e) { r.text = o.set_down(r.text) }
+            if r.is_plain() && !(dest is .Drop) && !(dest is .Return { .. } && o.lends) { let own = o.own(p, mut s, e, r.text, slot_of(dest)); r.text = own }
+            if r.lost.len() > 0 && !(dest is .Drop) { s.gap("the answer of ${r.lost}") }
+            if r.fails { o.passed(r, dest, "") } else { o.deliver(r, dest) }
+        }
+        .Lit { lit: .Unit } => o.finish(dest)
+        .Unknown { what } => { s.gap(what); o.finish(dest) }
+        _ => {
+            let t = o.value(p, mut s, e)
+            o.put(if dest is .Drop || dest is .Return { .. } && o.lends { t } else { o.own(p, mut s, e, t, slot_of(dest)) }, dest)
+        }
+    }
+}
+
+/// Whether what goes to `dest` gets an owner there.
+fn Page.keeps(o: Page, dest: Dest) -> bool { !(dest is .Drop) && !(dest is .Return { .. } && o.lends) }
+
+fn slot_of(dest: Dest) -> Option<u32> { if dest is .New { slot, .. } { slot } else { .None } }
+
+/// What is being left when calls that were put off have to run.
+enum Exit { Function { failed: bool }, Handler, Turn }
+
+/// Writes out the calls that `defer` put off, last one first, for everything this exit leaves.
+fn Page.unwind(mut o: Page, exit: Exit) {
+    // Out of a handler's block a turn is left in two steps, and each runs what stands on its side.
+    let inside = if o.in_block() { o.catches.len() } else { 0 }
+    let i = o.later.len()
+    while i > 0 {
+        i -= 1
+        let due = match exit {
+            .Function { failed } => failed || !o.later[i].on_fail
+            .Handler => o.later[i].catches >= o.catches.len()
+            .Turn => o.later[i].loops >= o.loops.len() && o.later[i].catches >= inside && !o.later[i].on_fail
+        }
+        if !due { continue }
+        for l in o.later[i].lines.clone() { o.lines.push(Line { depth: o.depth + l.depth, text: l.text.clone(), from: l.from }) }
+    }
+}
+
+/// `defer action` and the rest of its block.
+fn Page.put_off(mut o: Page, p: tree.Program, mut s: Shop, action: u32, rest: u32, on_fail: bool, dest: Dest) {
+    let kept = std.mem.replace(mut o.lines, Vec.new<Line>())
+    let depth = o.depth
+    o.depth = 0
+    o.run(p, mut s, action, .Drop)
+    o.depth = depth
+    let lines = std.mem.replace(mut o.lines, move kept)
+    o.later.push(Later { lines, on_fail, loops: o.loops.len(), catches: o.catches.len() })
+    o.run(p, mut s, rest, dest)
+    let last = o.later.pop() ?? return
+    // A return has run it already, and so has a failure.
+    if on_fail || dest is .Return { .. } || o.never(p, mut s, rest) { return }
+    for l in last.lines { o.lines.push(Line { depth: o.depth + l.depth, text: l.text.clone(), from: l.from }) }
+}
+
+/// Whether the nearest loop is left from inside a handler's block, which is a loop of its own to Luau.
+fn Page.in_block(o: Page) -> bool {
+    let n = o.catches.len()
+    n > 0 && o.catches[n - 1] is .Here { loops, .. } && loops == o.loops.len()
+}
+
+/// Leaves a loop, or goes on to its next turn. Inside a handler's block, which is a loop of its own
+/// to Luau, that takes two steps.
+fn Page.leave(mut o: Page, how: str) {
+    let n = o.catches.len()
+    if o.in_block() && o.catches[n - 1] is .Here { leave, .. } {
+        o.say("$leave = ${quoted(how)}")
+        o.left = true
+        o.say("break")
+        return
+    }
+    o.say(how)
+}
+
+/// Puts a finished value where it belongs.
+pub fn Page.put(mut o: Page, t: Text, dest: Dest) {
+    match dest {
+        // A line of Luau cannot begin with a bracket.
+        .Drop => { if t.call && !t.text.starts_with("(") { o.say(t.text) } else if t.text.contains("(") { o.say("local _ = ${t.text}") } }
+        .Return { .. } => {
+            let given = t.text.clone()
+            if o.later.len() > 0 || o.promise.len() > 0 {
+                // The value first, then the calls put off, then the way out.
+                if !t.fixed { given = o.fresh("value"); o.say("local $given = ${t.text}") }
+                o.unwind(.Function { failed: false })
+                for l in o.promise.clone() { o.lines.push(Line { depth: o.depth + l.depth, text: l.text.replace("⟦answer⟧", given), from: l.from }) }
+            }
+            let all = o.outs.clone()
+            all.push(given)
+            if o.fails { all.push("nil") }
+            o.say("return ${std.text.join(all, ", ")}")
+        }
+        .Into { name } => { if t.text != name { o.say("$name = ${t.text}") } }
+        .New { name, ty, .. } => {
+            let bare = t.text == "{}" || t.text == "nil"
+            // With its type on the local, a table need not say what its empty lists hold.
+            o.say("local $name${if bare || t.record { ": ⟦T$ty⟧" } else { "" }} = ${if t.record { without_casts(t.text) } else { t.text }}")
+        }
+        .Done => {}
+    }
+}
+
+/// `{} :: { T }` as `{}`, for inside a table whose type is written down already.
+/// A word, a table with a tag, or an `if` between them: Luau takes the word for any text unless
+/// the type stands beside it.
+pub fn spelled_text(text: str) -> bool { text.starts_with("\"") || text.starts_with("{") || (text.starts_with("if ") && text.contains("\"")) }
+
+pub fn Shop.is_word_like(mut s: Shop, p: tree.Program, ty: u32) -> bool {
+    match s.kind(p, ty) { .Word { .. } | .Tagged { .. } => true, .Maybe { inner, boxed: false } => s.is_word_like(p, inner), _ => false }
+}
+
+pub fn without_casts(text: str) -> str {
+    let out = ""
+    let first = true
+    for part in text.split("{} :: ⟦") {
+        if first { out.push(part); first = false; continue }
+        out.push("{}")
+        let pieces = part.split("⟧")
+        for i in 1..pieces.len() { if i > 1 { out.push("⟧") }; out.push(pieces[i]) }
+    }
+    out
+}
+
+/// Ends something that has no value.
+pub fn Page.finish(mut o: Page, dest: Dest) {
+    let .Return { last } = dest else { return }
+    o.unwind(.Function { failed: false })
+    let all = o.outs.clone()
+    if o.fails { all.push("nil") }
+    if all.len() > 0 { o.say("return ${std.text.join(all, ", ")}") } else if !last { o.say("return") }
+}
+
+/// The destination for branches: a new local is made before them, and they fill it.
+fn Page.ready_for(mut o: Page, ty: u32, dest: Dest) -> Dest {
+    let _ = ty
+    match dest {
+        .New { name, ty: held, .. } => { o.say("local $name: ⟦T$held⟧"); .Into { name: name.clone() } }
+        _ => dest.clone()
+    }
+}
+
+/// Whether a body does nothing but end with this local.
+fn ends_with(d: tree.Def, e: u32, slot: u32) -> bool {
+    match d.exprs[e.to_u64()].node {
+        .Local { slot: at } => at == slot
+        .Block { tail: .Some(t), .. } => ends_with(d, t, slot)
+        .Let { body, .. } => ends_with(d, body, slot)
+        .LetPat { body, .. } => ends_with(d, body, slot)
+        .Move { value } => ends_with(d, value, slot)
+        _ => false
+    }
+}
+
+fn Page.run_let(mut o: Page, p: tree.Program, mut s: Shop, e: u32, slot: u32, value: u32, body: u32, dest: Dest) {
+    if o.template(p, mut s, e) is .Some(t) { o.put(t, dest); return }
+    let d = p.defs[o.frame.def.to_u64()]
+    let ty = o.ty(mut s, d.locals[slot.to_u64()].ty)
+    // A local that only builds the result can be the result.
+    if dest is .New { name, ty: to, .. } && ends_with(d, body, slot) {
+        o.run(p, mut s, value, .New { name: name.clone(), ty: to })
+        o.call_it(slot, name)
+        o.run(p, mut s, body, .Done)
+        return
+    }
+    if s.types.at(ty) is .Unit | .Never {
+        o.run(p, mut s, value, .Drop)
+        o.frame.names.insert(slot, lit_text(.Unit))
+    } else {
+        let name = o.local_name(p, slot)
+        let raw = o.raw(mut s, d.locals[slot.to_u64()].ty)
+        o.run(p, mut s, value, .New { name: name.clone(), ty: raw, slot: .Some(slot) })
+        o.call_it(slot, name)
+    }
+    if o.never(p, mut s, value) { return }
+    o.run(p, mut s, body, dest)
+}
+
+fn Page.run_let_pat(mut o: Page, p: tree.Program, mut s: Shop, pat: u32, value: u32, other: Option<u32>, body: u32, dest: Dest) {
+    let d = p.defs[o.frame.def.to_u64()]
+    // `let (a, b) = (x, y)`: no table for the pair, only its parts.
+    if d.pats[pat.to_u64()].node is .Tuple { items: names } && d.exprs[value.to_u64()].node is .Tuple { items } && other is .None && all_named(d, names) {
+        let given = o.kept(p, mut s, items)
+        let left: Vec<str> = []
+        for n in names { if d.pats[n.to_u64()].node is .Bind { slot } { left.push(o.new_local(p, slot)) } }
+        o.say("local ${std.text.join(left, ", ")} = ${std.text.join(texts(given), ", ")}")
+    } else if d.pats[pat.to_u64()].node is .Any { o.run(p, mut s, value, .Drop) } else {
+        let on = o.path_of(p, mut s, value, pat)
+        let ty = o.ty_of(p, mut s, value)
+        let f = Fit {}
+        o.fit(p, mut s, pat, on, ty, root_of(d, value), mut f)
+        if other is .Some(x) && !f.is_open() {
+            o.say("if ${f.text(false).text} then")
+            let kept = o.open()
+            o.run(p, mut s, x, .Drop)
+            o.close(move kept)
+            o.say("end")
+        }
+        o.take(p, mut s, move f.binds)
+    }
+    if o.never(p, mut s, value) { return }
+    o.run(p, mut s, body, dest)
+}
+
+fn all_named(d: tree.Def, pats: [u32]) -> bool {
+    for i in pats { if d.pats[i.to_u64()].node is .Bind { .. } {} else { return false } }
+    true
+}
+
+/// Whether two places are the same one, read twice.
+pub fn same_place(d: tree.Def, a: u32, b: u32) -> bool {
+    match (d.exprs[a.to_u64()].node, d.exprs[b.to_u64()].node) {
+        (.Local { slot: x }, .Local { slot: y }) => x == y
+        (.Field { base: x, name: m }, .Field { base: y, name: n }) => m == n && same_place(d, x, y)
+        (.Item { base: x, index: i }, .Item { base: y, index: j }) => same_place(d, x, y) && same_place(d, i, j)
+        (.Lit { lit: .Uint { value: x } }, .Lit { lit: .Uint { value: y } }) => x == y
+        _ => false
+    }
+}
+
+/// Works out the indexes in a place ahead of the value that goes there, as Blood does, where that
+/// value may change what they are read from.
+pub fn Page.point(mut o: Page, p: tree.Program, mut s: Shop, place: u32, value: u32) {
+    let d = p.defs[o.frame.def.to_u64()]
+    match d.exprs[place.to_u64()].node {
+        .Field { base, .. } => o.point(p, mut s, base, value)
+        .Item { base, index } => {
+            o.point(p, mut s, base, value)
+            if !disturbs(d, value, index) { return }
+            o.look_up(p, mut s, index)
+        }
+        _ => {}
+    }
+}
+
+/// Works out an index once, for whoever names it later.
+pub fn Page.look_up(mut o: Page, p: tree.Program, mut s: Shop, index: u32) {
+    let before = o.lines.len()
+    let t = o.value(p, mut s, index)
+    if t.fixed && o.lines.len() == before { return }
+    if !t.fixed { let name = o.fresh("at"); o.say("local $name = ${t.text}"); t = Text { text: name, tight: ATOM, fixed: true } }
+    o.frame.known.insert(index, t)
+}
+
+fn Page.assign(mut o: Page, p: tree.Program, mut s: Shop, place: u32, value: u32) {
+    let d = p.defs[o.frame.def.to_u64()]
+    o.point(p, mut s, place, value)
+    // Luau finds the table first and then works out the value; a value that may put another table in
+    // its place has to be there before.
+    let late = d.exprs[place.to_u64()].node is .Field { base, .. } | .Item { base, .. } && disturbs(d, value, place) && (holds_block(d, value) || !(d.exprs[base.to_u64()].node is .Local { .. }))
+    let again = if d.exprs[value.to_u64()].node is .Binary { lhs, .. } { same_place(d, place, lhs) } else { false }
+    let _ = o.frame.loud.insert(place)
+    if s.careful && d.exprs[place.to_u64()].node is .Item { base, index } && !again && !o.is_inside(d, base, index) {
+        // Luau would write past the end without a word.
+        let both = o.into_list(p, mut s, base, [index])
+        let at = if o.is_shifted(d, index) { both[1].text.clone() } else { one_more(both[1]) }
+        let item = o.fresh("item")
+        let held = o.ty_of(p, mut s, place)
+        let before = o.lines.len()
+        o.run(p, mut s, value, .New { name: item.clone(), ty: held })
+        let head = "local $item = "
+        if !late && o.lines.len() == before + 1 && o.lines[before].text.starts_with(head) && !o.lines[before].text.contains("\n") {
+            let line = o.lines[before].text[head.len()..].clone()
+            o.lines[before].text = "rt.set_at(${both[0].text}, $at, $line)"
+        } else { o.say("rt.set_at(${both[0].text}, $at, $item)") }
+        return
+    }
+    let to = o.value(p, mut s, place)
+    if d.exprs[place.to_u64()].node is .Local { slot } && to.fixed == false && o.is_params(d, slot) {
+        // The caller holds this table, so it stays and takes on the new contents.
+        let held = o.ty_of(p, mut s, place)
+        if !s.comes_back(p, held) {
+            let t = o.value(p, mut s, value)
+            // Only the top level is copied over: tables inside it still need an owner of their own.
+            if !s.is_flat(p, held) { let own = o.own(p, mut s, value, t, .None); t = own }
+            o.say("rt.become(${to.text}, ${t.text})")
+            return
+        }
+    }
+    if d.exprs[value.to_u64()].node is .Binary { op, lhs, rhs, traps } && same_place(d, place, lhs) && !(traps && s.checked) && !disturbs(d, rhs, place) {
+        let held = o.ty_of(p, mut s, place)
+        let whole = s.types.at(held) is .Int { .. }
+        let signed = s.types.at(held) is .Int { signed: true, .. }
+        let word = match op { .Add => "+=", .Sub => "-=", .Mul if !signed => "*=", .Div if !signed => if whole { "//=" } else { "/=" }, _ => "" }
+        // What goes round, and what is cut to a small float, needs more than Luau's own sum.
+        if o.frame.wraps && whole || s.types.at(held) is .Float { bits: 32 } { word = "" }
+        if word.len() > 0 {
+            let by = o.value(p, mut s, rhs)
+            o.say("${to.text} $word ${by.text}")
+            return
+        }
+    }
+    if late {
+        let item = o.fresh("item")
+        let held = o.ty_of(p, mut s, place)
+        o.run(p, mut s, value, .New { name: item.clone(), ty: held })
+        o.say("${to.text} = $item")
+        return
+    }
+    o.run(p, mut s, value, .Into { name: to.text })
+}
+
+fn holds_block(d: tree.Def, e: u32) -> bool {
+    if d.exprs[e.to_u64()].node is .Closure { .. } { return true }
+    for i in parts(d.exprs[e.to_u64()].node) { if holds_block(d, i) { return true } }
+    false
+}
+
+/// The list whose length this is.
+fn length_of(p: tree.Program, d: tree.Def, e: u32) -> Option<u32> {
+    match d.exprs[e.to_u64()].node {
+        .Field { base, name: "len" } => .Some(base)
+        .Call { callee: .Def { def }, args, .. } if args.len() == 1 && p.defs[def.to_u64()].name == "std.Vec.len" => .Some(args[0].value)
+        .Call { callee: .Builtin { name, .. }, args, .. } if args.len() == 1 && (name == "std.Vec.len" || name == "std.str.len" || name == "std.len") => .Some(args[0].value)
+        _ => .None
+    }
+}
+
+/// Whether `place` is the list itself, or something the list is a part of.
+fn holds_place(d: tree.Def, place: u32, list: u32) -> bool {
+    if same_place(d, place, list) { return true }
+    match d.exprs[list.to_u64()].node {
+        .Field { base, .. } | .Item { base, .. } => holds_place(d, place, base)
+        _ => false
+    }
+}
+
+/// Whether a list may have another length after `e` has run.
+fn may_shrink(d: tree.Def, e: u32, list: u32) -> bool {
+    let node = d.exprs[e.to_u64()].node
+    match node {
+        .Assign { place, .. } => if holds_place(d, place, list) { return true }
+        .Call { args, .. } => { for a in args { if a.mode is .Mut | .Move && holds_place(d, a.value, list) { return true } } }
+        .Move { value } => if holds_place(d, value, list) { return true }
+        _ => {}
+    }
+    for x in parts(node) { if may_shrink(d, x, list) { return true } }
+    false
+}
+
+fn Page.is_params(o: Page, d: tree.Def, slot: u32) -> bool { !o.frame.guest && lent_to_change(d).contains(slot) }
+
+fn is_empty(d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node {
+        .Lit { lit: .Unit } => true
+        .Block { stmts, tail } => stmts.len() == 0 && (if tail is .Some(t) { is_empty(d, t) } else { true })
+        _ => false
+    }
+}
+
+fn Page.run_if(mut o: Page, p: tree.Program, mut s: Shop, cond: u32, yes: u32, no: u32, ty: u32, dest: Dest) {
+    let d = p.defs[o.frame.def.to_u64()]
+    if dest is .New { .. } | .Into { .. } {
+        let start = o.here(s)
+        if o.choice(p, mut s, cond, yes, no, true, slot_of(dest)) is .Some(t) {
+            if t.text.len() < 100 && !t.text.contains("\n") { o.go_on(move start); o.put(t, dest); return }
+            // What the test needed is written already, and it will be written again.
+            o.back_to(mut s, move start)
+        }
+    }
+    let to = o.ready_for(ty, dest)
+    let c = o.value(p, mut s, cond)
+    let binds = std.mem.replace(mut o.binds, Vec.new<Bind>())
+    o.say("if ${c.text} then")
+    let kept = o.open()
+    o.take(p, mut s, move binds)
+    o.run(p, mut s, yes, to)
+    o.close(move kept)
+    if !(is_empty(d, no) && (to is .Drop || to is .Return { last: true } && o.outs.len() == 0)) { o.otherwise(p, mut s, no, to) }
+    o.say("end")
+}
+
+/// The `else` of an open `if`, joined into `elseif` when another `if` is all it holds.
+fn Page.otherwise(mut o: Page, p: tree.Program, mut s: Shop, e: u32, dest: Dest) {
+    let start = o.lines.len()
+    o.say("else")
+    let kept = o.open()
+    o.run(p, mut s, e, dest)
+    o.close(move kept)
+    o.fold_else(start)
+}
+
+fn Page.fold_else(mut o: Page, start: u64) {
+    let n = o.lines.len()
+    let first = start + 1
+    if first >= n || !o.lines[first].text.starts_with("if ") || !o.lines[first].text.ends_with(" then") { return }
+    let deep = o.depth + 1
+    for i in first + 1..n {
+        if o.lines[i].depth != deep { continue }
+        let t = o.lines[i].text.clone()
+        if i == n - 1 { if t != "end" { return } } else if t != "else" && !t.starts_with("elseif ") { return }
+    }
+    let rows: Vec<Line> = []
+    for i in first..n - 1 {
+        let l = o.lines[i].clone()
+        rows.push(Line { depth: l.depth - 1, text: if i == first { "else${l.text}" } else { l.text.clone() }, from: l.from })
+    }
+    while o.lines.len() > start { let _ = o.lines.pop() ?? break }
+    for r in move rows { o.lines.push(move r) }
+}
+
+/// A chain of tests on one value. The last arm needs no test: Blood has checked that the arms
+/// leave nothing out. `opened`: an `if` is open already, and the arms go on from it. `rest`: the value
+/// is a failure, and one that no arm takes goes on its way.
+fn Page.arms(mut o: Page, p: tree.Program, mut s: Shop, arms: [tree.Arm], path: Text, ty: u32, root: Option<u32>, opened: bool, rest: bool, dest: Dest) {
+    let d = p.defs[o.frame.def.to_u64()]
+    let begun = opened
+    for i in 0..arms.len() {
+        let a = arms[i]
+        let f = Fit {}
+        o.fit(p, mut s, a.pat, path, ty, root, mut f)
+        let last = i + 1 == arms.len() && a.guard is .None && !rest
+        let asks = if last || f.is_open() { Option<Text>.None } else { Option<Text>.Some(f.text(true)) }
+        if a.guard is .Some(g) {
+            o.lend(f.binds)
+            let before = o.lines.len()
+            let more = o.value(p, mut s, g)
+            if o.lines.len() > before { s.gap("a guard that needs statements") }
+            asks = if asks is .Some(t) { .Some(infix(t, "and", more, AND)) } else { .Some(more) }
+        }
+        if asks is .Some(t) {
+            o.say("${if begun { "elseif" } else { "if" }} ${t.text} then")
+            begun = true
+        } else if begun {
+            if is_empty(d, a.body) && dest is .Drop { break }
+            let start = o.lines.len()
+            o.say("else")
+            let kept = o.open()
+            o.take(p, mut s, move f.binds)
+            o.run(p, mut s, a.body, dest)
+            o.close(move kept)
+            o.fold_else(start)
+            break
+        } else {
+            o.take(p, mut s, move f.binds)
+            o.run(p, mut s, a.body, dest)
+            break
+        }
+        let kept = o.open()
+        o.take(p, mut s, move f.binds)
+        o.run(p, mut s, a.body, dest)
+        o.close(move kept)
+    }
+    if rest {
+        if begun { o.say("else") }
+        let kept = o.open()
+        if !begun { o.depth -= 1 }
+        o.raise(path.text)
+        if !begun { o.depth += 1 }
+        o.close(move kept)
+    }
+    if begun && !opened { o.say("end") }
+}
+
+fn Page.run_for(mut o: Page, p: tree.Program, mut s: Shop, source: tree.Source, pat: u32, body: u32, other: Option<u32>, ty: u32, dest: Dest) {
+    let d = p.defs[o.frame.def.to_u64()]
+    let from: Vec<u32> = match source { .Range { start, end } => [start, end], .Each { list, .. } => [list], .Pull { next, .. } => [next] }
+    let apart = o.looks_back(d, dest, body) || (for e in from { if o.looks_back(d, dest, e) { break true } } else { false })
+    let given = dest is .New { .. } || dest is .Into { .. } && !apart
+    // An answer that is known before the loop goes in first; the loop then changes it.
+    let start = if other is .Some(x) && given && is_known(d, x) { o.trial(p, mut s, x) } else { Option<Text>.None }
+    if start is .Some(t) { o.put(t, dest) }
+    let to = if other is .None { Dest.Drop } else if start is .Some { if dest is .New { name, .. } { Dest.Into { name: name.clone() } } else { dest.clone() } } else { o.ready_for(ty, dest) }
+    let slot = if d.pats[pat.to_u64()].node is .Bind { slot: at } { Option<u32>.Some(at) } else { Option<u32>.None }
+    let ends = if other is .Some && start is .None && !(to is .Return { .. }) { let n = o.fresh("done"); o.say("local $n = false"); n } else { "" }
+    let used = o.used.clone()
+    let shifts = o.frame.shifted.len()
+    let insides = o.frame.inside.len()
+    let again: Option<str> = .None
+    match source {
+        .Range { start, end } => {
+            let both = o.values(p, mut s, [start, end])
+            if slot is .Some(at) && !o.frame.census.is_written(at) && length_of(p, d, end) is .Some(list) && !may_shrink(d, body, list) { o.frame.inside.push((at, list)) }
+            if slot is .Some(at) && only_picks(d, at, o.frame.census) {
+                o.frame.shifted.push(at)
+                let name = o.new_local(p, at)
+                o.say("for $name = ${one_more(both[0])}, ${both[1].text} do")
+            } else {
+            let name = if slot is .Some(at) && (o.frame.census.read_count(at) > 0 || o.frame.census.is_written(at)) { o.new_local(p, at) } else { "_" }
+            if name == "_" && both[0].text == "0" { o.say("for _ = 1, ${both[1].text} do") }
+            else { o.say("for $name = ${both[0].text}, ${one_less(both[1])} do") }
+            }
+        }
+        .Each { mode, list } => {
+            let all = o.value(p, mut s, list)
+            let held = o.ty_of(p, mut s, list)
+            let item = if s.types.get(held) is .List { item: i } { i } else { held }
+            let name = if slot is .Some(at) { o.new_local(p, at) } else if d.pats[pat.to_u64()].node is .Any { "_" } else { o.fresh("item") }
+            // Luau hands out a copy of a plain value, so a changed one goes back by its index. A turn that can
+            // end early changes the element where it lies.
+            if mode is .Mut && s.comes_back(p, item) {
+                let at = all.at_least(ATOM)
+                // What the turn does may change which list this path leads to.
+                if at.contains("[") || at.contains("(") { at = o.fresh("list"); o.say("local $at = ${all.text}") }
+                let i = o.fresh("i")
+                if slot is .Some(mine) && ends_early(d, body) {
+                    o.say("for $i in $at do")
+                    o.frame.names.insert(mine, atom("$at[$i]"))
+                } else {
+                    o.say("for $i, $name in $at do")
+                    again = .Some("$at[$i] = $name")
+                }
+            } else { o.say("for _, $name in ${all.text} do") }
+            if slot is .None && name != "_" { o.unpack(p, mut s, pat, name, item) }
+        }
+        .Pull { from, next } => {
+            // Asking `next(state)` until it answers nil is what Luau's own `for` does.
+            let r = o.ready(p, mut s, next)
+            let held = o.ty_of(p, mut s, next)
+            let (item, boxed): (u32, bool) = if s.kind(p, held) is .Maybe { inner, boxed: b } { (inner, b) } else { (held, true) }
+            let halves = r.text.text.split("(")
+            if boxed || r.outs.len() > 0 || r.fails || halves.len() < 2 || halves[0].contains(" ") {
+                s.gap("a loop over an iterator that Luau's `for` cannot ask: ${r.text.text}")
+                o.finish(dest)
+                return
+            }
+            let state = Text.atom(r.text.text[halves[0].len() + 1..r.text.text.len() - 1].clone())
+            let mine = o.own(p, mut s, from, state, .None)
+            let name = if slot is .Some(at) { o.new_local(p, at) } else if d.pats[pat.to_u64()].node is .Any { "_" } else { o.fresh("item") }
+            o.say("for $name in ${halves[0]}, ${mine.text} do")
+            if slot is .None && name != "_" { o.unpack(p, mut s, pat, name, item) }
+        }
+    }
+    let kept = o.open()
+    o.loops.push(to.clone())
+    o.flags.push(ends.clone())
+    o.turns.push([])
+    o.run(p, mut s, body, .Drop)
+    if again is .Some(text) { o.say(text) }
+    let _ = o.loops.pop() ?? Dest.Drop
+    let _ = o.flags.pop() ?? ""
+    let _ = o.turns.pop() ?? []
+    o.close(move kept)
+    o.say("end")
+    o.fall_on()
+    o.used = move used
+    while o.frame.shifted.len() > shifts { let _ = o.frame.shifted.pop() ?? break }
+    while o.frame.inside.len() > insides { let _ = o.frame.inside.pop() ?? break }
+    if other is .Some(x) && start is .None {
+        if ends.len() == 0 { o.run(p, mut s, x, to); return }
+        o.say("if not $ends then")
+        let kept = o.open()
+        o.run(p, mut s, x, to)
+        o.close(move kept)
+        o.say("end")
+    }
+    o.finish(dest)
+}
+
+/// Whether a turn may end before the end of its body.
+fn ends_early(d: tree.Def, e: u32) -> bool {
+    let node = d.exprs[e.to_u64()].node
+    if node is .Break { .. } | .Continue { .. } | .Return { .. } | .Fail { .. } | .Pass { .. } | .Unwrap { raise: true, .. } | .Within { .. } | .Race { .. } { return true }
+    for i in parts(node) { if ends_early(d, i) { return true } }
+    false
+}
+
+/// Takes the item of a loop apart, inside its body.
+fn Page.unpack(mut o: Page, p: tree.Program, mut s: Shop, pat: u32, name: str, item: u32) {
+    let f = Fit {}
+    o.fit(p, mut s, pat, atom(name), item, .None, mut f)
+    o.depth += 1
+    o.take(p, mut s, move f.binds)
+    o.depth -= 1
+}
+
+/// Whether an expression is the same whenever it is worked out.
+fn is_known(d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node { .Lit { .. } | .Ref { .. } => true, .Unary { value, .. } => is_known(d, value), _ => false }
+}
+
+/// Whether a loop's counter does nothing but pick from lists, so that it may count as Luau does.
+fn only_picks(d: tree.Def, slot: u32, c: Census) -> bool {
+    if c.is_written(slot) { return false }
+    let picks = 0u64
+    for x in d.exprs { if x.node is .Item { index, .. } && d.exprs[index.to_u64()].node is .Local { slot: at } && at == slot { picks += 1 } }
+    picks > 0 && picks == c.read_count(slot)
+}
+
+/// Luau's `for` includes its last number; Blood's range does not.
+fn one_less(t: Text) -> str {
+    if (try std.num.parse_u64(t.text)).ok() is .Some(n) && n > 0 { return "${n - 1}" }
+    if t.tight == ADD && t.text.ends_with(" + 1") { return t.text[0..t.text.len() - 4].clone() }
+    "${t.at_least(ADD)} - 1"
+}
+
+fn Page.run_loop(mut o: Page, p: tree.Program, mut s: Shop, slots: Vec<u32>, inits: Vec<u32>, body: u32, ty: u32, dest: Dest) {
+    let d = p.defs[o.frame.def.to_u64()]
+    let to = o.ready_for(ty, dest)
+    let used = o.used.clone()
+    let names: Vec<str> = []
+    for i in 0..slots.len() {
+        let name = o.local_name(p, slots[i])
+        let held = o.raw(mut s, d.locals[slots[i].to_u64()].ty)
+        o.run(p, mut s, inits[i], .New { name: name.clone(), ty: held })
+        o.call_it(slots[i], name)
+        names.push(name)
+    }
+    o.loops.push(to.clone())
+    o.flags.push("")
+    o.turns.push(names)
+    // `while` is stored as a loop around an `if` whose other side breaks.
+    let done = false
+    if d.exprs[body.to_u64()].node is .If { cond, yes, no } && slots.len() == 0 && d.exprs[no.to_u64()].node is .Break { value } && is_empty(d, value) {
+        let start = o.here(s)
+        let c = o.value(p, mut s, cond)
+        if o.lines.len() == start.lines {
+            o.go_on(move start)
+            let binds = std.mem.replace(mut o.binds, Vec.new<Bind>())
+            o.say("while ${c.text} do")
+            let kept = o.open()
+            o.take(p, mut s, move binds)
+            o.run(p, mut s, yes, .Drop)
+            // The step back to the top is what `while` does by itself.
+            if o.lines[o.lines.len() - 1].text == "continue" { let _ = o.lines.pop() ?? break_line() }
+            o.close(move kept)
+            o.say("end")
+            done = true
+        } else { o.back_to(mut s, move start) }
+    }
+    if !done {
+        o.say("while true do")
+        let kept = o.open()
+        // A body that ends without a value goes round again; one with a value leaves with it.
+        let again = slots.len() == 0 && ends_unit(s, o.ty_of(p, mut s, body))
+        o.run(p, mut s, body, if again { .Drop } else { to.clone() })
+        if !again && !o.never(p, mut s, body) && !(to is .Return { .. }) { o.say("break") }
+        o.close(move kept)
+        o.say("end")
+    }
+    let _ = o.loops.pop() ?? Dest.Drop
+    let _ = o.flags.pop() ?? ""
+    let _ = o.turns.pop() ?? []
+    o.fall_on()
+    o.used = move used
+    if ends_unit(s, ty) { o.finish(dest) }
+}
+
+fn ends_unit(s: Shop, ty: u32) -> bool { s.types.at(ty) is .Unit }
+fn break_line() -> Line { Line { depth: 0, text: "", from: 0 } }
+
+/// Writes a call that has more to it than a value.
+pub fn Page.deliver(mut o: Page, r: Ready, dest: Dest) {
+    if r.sets is .Some(op) {
+        if op == ".." { o.add(r.outs[0], if r.words is .Some(w) { Piece { words: true, text: w.clone() } } else { Piece { words: false, text: r.text.text.clone() } }) }
+        else { o.say("${r.outs[0]} $op= ${r.text.text}") }
+        o.finish(dest)
+        return
+    }
+    if r.stmt { if r.text.text.len() > 0 { o.say(r.text.text) }; o.finish(dest); return }
+    if r.outs.len() == 0 {
+        if !r.gives { o.say(r.text.text); o.finish(dest); return }
+        o.put(if r.more && dest is .Return { .. } { Text { text: "(${r.text.text})", tight: ATOM } } else { r.text }, dest)
+        return
+    }
+    let back = std.text.join(r.outs, ", ")
+    if !r.gives || dest is .Drop { o.say("$back = ${r.text.text}"); o.finish(dest); return }
+    match dest {
+        .Into { name } => { o.say("$back, $name = ${r.text.text}") }
+        .New { name, .. } => { o.say("local $name"); o.say("$back, $name = ${r.text.text}") }
+        .Return { .. } => {
+            if r.outs == o.outs && r.gives == o.gives && !o.fails && o.later.len() == 0 && o.promise.len() == 0 { o.say("return ${r.text.text}"); return }
+            let name = o.fresh("value")
+            o.say("local $name")
+            o.say("$back, $name = ${r.text.text}")
+            o.put(atom(name), dest)
+        }
+        _ => {}
+    }
+}
+
+/// Writes a call that can fail, and answers what its value and its failure are called.
+fn Page.caught(mut o: Page, r: Ready, wanted: str) -> (str, str) {
+    let value = if !r.gives { "" } else if wanted.len() > 0 { wanted.clone() } else { "_" }
+    let err = o.fresh("err")
+    let news: Vec<str> = if r.gives { [value.clone(), err.clone()] } else { [err.clone()] }
+    if r.outs.len() == 0 { o.say("local ${std.text.join(news, ", ")} = ${r.text.text}") } else {
+        o.say("local ${std.text.join(news, ", ")}")
+        o.say("${std.text.join(r.outs, ", ")}, ${std.text.join(news, ", ")} = ${r.text.text}")
+    }
+    (value, err)
+}
+
+/// Sends a failure on its way.
+fn Page.raise(mut o: Page, t: str) {
+    if o.catches.len() > 0 && o.catches[o.catches.len() - 1] is .Here { name, .. } {
+        if t != name { o.say("$name = $t") }
+        o.unwind(.Handler)
+        o.say("break")
+        o.falls()
+        return
+    }
+    o.unwind(.Function { failed: true })
+    let all = o.outs.clone()
+    if o.gives { all.push(o.nothing.clone()) }
+    all.push(t.clone())
+    o.say("return ${std.text.join(all, ", ")}")
+}
+
+/// A failure that sets out inside a loop leaves only that loop with its `break`.
+fn Page.falls(mut o: Page) {
+    let n = o.catches.len()
+    let deep = o.loops.len()
+    if n > 0 && o.catches[n - 1] is .Here { name, leave, loops, fell } && deep > loops && deep > fell { o.catches[n - 1] = .Here { name: name.clone(), leave: leave.clone(), loops, fell: deep } }
+}
+
+/// After the end of a loop: a failure on its way to a handler further out goes on.
+fn Page.fall_on(mut o: Page) {
+    let n = o.catches.len()
+    let deep = o.loops.len()
+    let to = if n > 0 && o.catches[n - 1] is .Here { name, leave, loops, fell } && fell > deep { (name.clone(), leave.clone(), loops) } else { return }
+    o.say("if ${to.0} then")
+    o.depth += 1
+    o.say("break")
+    o.depth -= 1
+    o.say("end")
+    o.catches[n - 1] = .Here { name: to.0.clone(), leave: to.1.clone(), loops: to.2, fell: if deep > to.2 { deep } else { 0 } }
+}
+
+/// `f()?`, once the call is worked out.
+/// `copier`: what makes the value the receiver's own.
+fn Page.passed(mut o: Page, r: Ready, dest: Dest, copier: str) {
+    if !r.fails { o.deliver(r, dest); return }
+    let here = o.catches.len() > 0 && o.catches[o.catches.len() - 1] is .Here { .. }
+    if !here && copier.len() == 0 && o.fails && o.later.len() == 0 && o.promise.len() == 0 && dest is .Return { .. } && r.outs == o.outs && r.gives == o.gives { o.say("return ${r.text.text}"); return }
+    let wanted = match dest { .New { name, .. } => name.clone(), .Return { .. } | .Into { .. } => if r.gives { o.fresh("value") } else { "" }, _ => "" }
+    let (got, err) = o.caught(r, wanted)
+    o.say("if $err then")
+    let kept = o.open()
+    o.raise(err)
+    o.close(move kept)
+    o.say("end")
+    if r.gives && copier.len() > 0 { o.say("$got = $copier($got)") }
+    if r.gives { if dest is .Return { .. } | .Into { .. } { o.put(atom(got), dest) } } else { o.finish(dest) }
+}
+
+/// `e?` where `e` is a value: the good variant is opened, and any other one leaves the function as
+/// its answer, or has its error raised.
+fn Page.unwrap(mut o: Page, p: tree.Program, mut s: Shop, e: u32, value: u32, good: u32, raise: bool, dest: Dest) {
+    let held = o.ty_of(p, mut s, value)
+    let kind = s.kind(p, held)
+    let on = o.path_of(p, mut s, value, NOWHERE)
+    let inside = if kind is .Maybe { boxed, .. } { o.say("if ${on.at_least(CONCAT)} == nil then"); if boxed { "${on.at_least(ATOM)}.value" } else { on.text.clone() } } else {
+        let .Named { def, .. } = s.types.get(held) else { s.gap("`?` on a value of an unknown type"); return }
+        let .Enum { variants, .. } = p.defs[def.to_u64()].item else { s.gap("`?` on a value that is no enum"); return }
+        let word = s.word(p, def, .Some(good))
+        o.say("if ${on.at_least(ATOM)}.tag ~= ${quoted(word)} then")
+        "${on.at_least(ATOM)}.${payload_name(variants[good.to_u64()].fields[0].name)}"
+    }
+    let kept = o.open()
+    if raise {
+        let bad = if s.types.at(held) is .Named { def, .. } && p.defs[def.to_u64()].item is .Enum { variants, .. } { let v = variants[if good == 0 { 1 } else { 0 }].clone(); if v.fields.len() == 1 { payload_name(v.fields[0].name) } else { "" } } else { "" }
+        if bad.len() == 0 { s.gap("`?` on a value with no error to raise") }
+        o.raise("${on.at_least(ATOM)}.$bad")
+    } else {
+        // The other variant is the answer as it stands: it holds the same whatever the good one would.
+        o.put(if kind is .Maybe { .. } { Text { text: "nil", tight: LITERAL, fixed: true } } else { on }, .Return { last: false })
+    }
+    o.close(move kept)
+    o.say("end")
+    let t = atom(inside)
+    if dest is .Drop { return }
+    o.put(if dest is .Return { .. } && o.lends { t } else { o.own(p, mut s, e, t, slot_of(dest)) }, dest)
+}
+
+/// `f() ?? other`
+fn Page.run_or(mut o: Page, p: tree.Program, mut s: Shop, value: u32, other: u32, ty: u32, dest: Dest) {
+    let d = p.defs[o.frame.def.to_u64()]
+    let r = o.ready(p, mut s, value)
+    if !r.fails { o.deliver(r, dest); return }
+    let quiet = is_empty(d, other) || d.exprs[other.to_u64()].node is .Lit { .. }
+    if quiet && (dest is .Drop || !r.gives) {
+        // Nobody wants the value, and what stands in for it does nothing.
+        o.say(if r.outs.len() > 0 { "${std.text.join(r.outs, ", ")} = ${r.text.text}" } else { r.text.text.clone() })
+        o.finish(dest)
+        return
+    }
+    // A failure leaves nil where the value would be.
+    let copier = if o.keeps(dest) { o.copier(p, mut s, value, slot_of(dest)) } else { "" }
+    if r.outs.len() == 0 && !s.may_be_nil(p, ty) && !(s.types.at(ty) is .Bool) && o.trial(p, mut s, other) is .Some(u) {
+        let v = if o.keeps(dest) { o.own(p, mut s, other, u, .None) } else { u }
+        // Only `rt.copy` takes a nil for what it is.
+        o.put(Text { text: "${if copier.len() > 0 { "rt.copy(${r.text.text})" } else { r.text.text.clone() }} or ${v.at_least(AND)}", tight: OR }, dest)
+        return
+    }
+    let wanted = match dest { .New { name, .. } => name.clone(), .Return { .. } | .Into { .. } => o.fresh("value"), _ => "" }
+    let (got, err) = o.caught(r, wanted)
+    o.say("if $err then")
+    let kept = o.open()
+    o.run(p, mut s, other, if got.len() > 0 && got != "_" { .Into { name: got.clone() } } else { .Drop })
+    o.close(move kept)
+    if copier.len() > 0 && got.len() > 0 && got != "_" { o.say("else"); let kept = o.open(); o.say("$got = $copier($got)"); o.close(move kept) }
+    o.say("end")
+    if dest is .Return { .. } | .Into { .. } { o.put(atom(got), dest) }
+}
+
+/// `option ?? other` where the other side leaves or needs statements.
+fn Page.run_if_none(mut o: Page, p: tree.Program, mut s: Shop, value: u32, other: u32, dest: Dest) {
+    let ty = o.ty_of(p, mut s, value)
+    let .Maybe { inner, boxed } = s.kind(p, ty) else { s.gap("`??` on a value that is no Option"); return }
+    let truth = s.types.at(inner) is .Bool
+    let t = o.value(p, mut s, value)
+    let keep = o.keeps(dest)
+    if keep { let own = o.own(p, mut s, value, t, slot_of(dest)); t = own }
+    if !boxed && !truth && o.trial(p, mut s, other) is .Some(u) {
+        let v = if keep { o.own(p, mut s, other, u, .None) } else { u }
+        o.put(Text { text: "${t.at_least(OR)} or ${v.at_least(AND)}", tight: OR }, dest)
+        return
+    }
+    let apart = o.looks_back(p.defs[o.frame.def.to_u64()], dest, other)
+    let name = match dest { .New { name: n, .. } => n.clone(), .Into { name: n } if !apart => n.clone(), _ => o.fresh("value") }
+    o.say(if dest is .Into { .. } && !apart { "$name = ${t.text}" } else { "local $name = ${t.text}" })
+    o.say("if $name == nil then")
+    let kept = o.open()
+    o.run(p, mut s, other, .Into { name: name.clone() })
+    o.close(move kept)
+    if boxed { o.say("else"); let kept = o.open(); o.say("$name = $name.value"); o.close(move kept) }
+    o.say("end")
+    if dest is .Return { .. } || apart { o.put(atom(name), dest) }
+}
+
+/// `try f()`: the outcome as a value.
+fn Page.outcome(mut o: Page, p: tree.Program, mut s: Shop, value: u32, ty: u32, dest: Dest) {
+    let copier = if o.keeps(dest) { o.copier(p, mut s, value, .None) } else { "" }
+    if s.kind(p, ty) is .Maybe { boxed, .. } {
+        // `let x: Option<T> = try f()` keeps the value and drops the failure.
+        let r = o.ready(p, mut s, value)
+        if !r.fails { s.gap("the outcome of a call that cannot fail"); return }
+        let (got, err) = o.caught(r, if r.gives { o.fresh("value") } else { "" })
+        if copier.len() > 0 && got.len() > 0 { got = if boxed { "$copier($got)" } else { "rt.copy($got)" } }
+        o.put(if boxed { Text { text: "if $err then nil else { value = ${if got.len() > 0 { got } else { "nil" }} }", tight: LOOSEST } } else { atom(got) }, dest)
+        return
+    }
+    let r = o.ready(p, mut s, value)
+    let row = s.types.get(ty)
+    let .Named { def, .. } = row else { s.gap("the outcome of a call"); return }
+    if !r.fails { s.gap("the outcome of a call that cannot fail"); return }
+    let (got, err) = o.caught(r, if r.gives { o.fresh("value") } else { "" })
+    if copier.len() > 0 && got.len() > 0 { got = "$copier($got)" }
+    let good = s.make(p, def, ty, 0, ["value"], [if got.len() > 0 { got } else { "nil" }], o)
+    let bad = s.make(p, def, ty, 1, ["error"], [err.clone()], o)
+    o.put(Text { text: "if $err then ${bad.text} else ${good.text}", tight: LOOSEST, record: true }, dest)
+}

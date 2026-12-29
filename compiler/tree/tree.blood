@@ -1,0 +1,351 @@
+/// A whole program with nothing left to look up: every name resolved, every value typed. The
+/// printer reads only this, so only the package that builds it knows the compiler.
+namespace tree
+
+/// `types` and `defs` are shared tables; every other number in the tree is an index into one of
+/// them or into the arenas of its own `Def`.
+@derive(bind.Pack)
+pub struct Program {
+    pub types: Vec<Ty> = []
+    pub defs: Vec<Def> = []
+    pub roots: Vec<u32> = []
+}
+
+/// `view T`, `mut T` and `T` are one type here. Slices, arrays and `Vec`s are all `List`.
+@derive(Eq, Hash, bind.Pack, Show)
+pub enum Ty {
+    Unit
+    Never
+    Bool
+    Str
+    Int { signed: bool, bits: u8 }
+    Float { bits: u8 }
+    Named { def: u32, args: Vec<u32> }
+    Param { index: u32 }
+    List { item: u32 }
+    Tuple { items: Vec<u32> }
+    /// `fails`: its failures are the caller's to handle (`fails E`).
+    Fn { params: Vec<u32>, muts: Vec<bool>, ret: u32, fails: bool = false }
+    Other { what: str }
+}
+
+/// One definition, with the arenas that every body inside it shares.
+@derive(bind.Pack)
+pub struct Def {
+    /// The full name, and the part after the namespace.
+    pub name: str
+    pub label: str
+    pub path: str
+    pub docs: str = ""
+    pub line: u32 = 0
+    pub item: Item
+    pub locals: Vec<Local> = []
+    pub exprs: Vec<Expr> = []
+    pub pats: Vec<Pat> = []
+    pub proofs: Vec<Proof> = []
+    /// Comments between the lines of a body.
+    pub notes: Vec<Note> = []
+    /// What the compiler's typed graph lists, node by node. The join reads its meaning from here, and
+    /// the check in `account.blood` holds the finished tree against it.
+    pub facts: Vec<Fact> = []
+}
+
+/// One row of the graph and the tree node it was made from (`NOWHERE`: none).
+@derive(bind.Pack)
+pub struct Fact { pub node: u32, pub row: Row }
+
+/// What one operation, or one end of a block, says about the tree node it was made from.
+@derive(bind.Pack, Show)
+pub enum Row {
+    Read { ty: u32, how: Use, from: Option<Spot> }
+    /// A literal, a text or a constant.
+    Lit { ty: u32, bits: u64 = 0, text: Option<str> = .None, def: Option<u32> = .None }
+    /// `of`, here and below: the nodes its operands were made at.
+    Compute { ty: u32, traps: bool, op: str, of: Vec<u32> }
+    /// `spots`: the places it is given, one for each argument that is one. `lends`: the answer is a view.
+    Call { ty: u32, callee: Callee, types: Vec<u32>, proofs: Vec<u32>, modes: Vec<Mode>, spots: Vec<Option<Spot>>, of: Vec<u32>, lends: bool }
+    Make { ty: u32, variant: Option<u32>, of: Vec<u32> }
+    Closure { ty: u32 }
+    /// A place is written.
+    Write { to: Option<Spot>, of: u32 }
+    Assert
+    /// `yes` and `no`: the first node of what runs on either side. `to` below: the same for every case,
+    /// and last for all others.
+    Branch { yes: u32, no: u32 }
+    Switch { ty: u32, ways: u32, tags: Vec<u32>, rest: bool, to: Vec<u32> }
+    /// The call before it can fail, in so many ways.
+    Fallible { ways: u32 }
+    Raise
+    Return
+    Trap
+    /// Nothing gets here: the compiler ends such a block with a trap.
+    Dead
+    /// A `return`, `break` or `continue` that leaves the function around a block closure.
+    Jump { kind: str }
+    /// Whole numbers go round in the graph this node belongs to.
+    Wraps
+}
+
+/// A place of the graph: the local it starts from (`NOWHERE`: one the tree has no number for), and the way from there.
+@derive(bind.Pack, Show, Eq)
+pub struct Spot { pub slot: u32, pub steps: Vec<Step> }
+
+@derive(Copy, bind.Pack, Show, Eq)
+pub enum Step { Field { index: u32 }, Part { variant: u32, index: u32 }, Element, Through }
+
+@derive(bind.Pack)
+pub struct Note { pub line: u32, pub text: str }
+
+@derive(bind.Pack)
+pub enum Item {
+    Fn { func: Func }
+    Struct { fields: Vec<Field>, copy: bool, transparent: bool }
+    Enum { variants: Vec<Variant>, copy: bool }
+    Const { ty: u32, root: u32 }
+    /// `default`: the layer that answers a `main` which provides none.
+    Service { ops: Vec<Func>, foreign: bool, default: Option<u32> }
+    /// `after`: what it does when it is left. `fails`: what making it can fail with. `rest`: ends in `..`,
+    /// so what it does not say goes on to the layer under it.
+    Layer { params: Vec<Param>, services: Vec<u32>, needs: Vec<u32>, state: Vec<State>, ops: Vec<Func>, after: Vec<After>, fails: Vec<u32>, rest: bool }
+    /// `bodies`: the operations it gives a body itself, by their number.
+    Trait { ops: Vec<str>, bodies: Vec<Body> }
+    Impl { of: u32, self_ty: u32, generics: Vec<Generic>, ops: Vec<Func> }
+    /// Named by the program, with nothing a back end can print.
+    Opaque { why: str }
+    /// The values of `base` for which `rule` holds. The rule reads the value in slot 0.
+    Refined { base: u32, rule: u32 }
+    /// A name for several services, or for the layers that answer them.
+    Bundle { items: Vec<Part> }
+    /// A layer of the library that the runtime stands in for: only which services it answers is known.
+    Host { services: Vec<u32> }
+}
+
+/// One entry of a bundle. `only`: the one service it is given for, written `Service = Layer`.
+@derive(bind.Pack)
+pub struct Part { pub def: u32, pub only: Option<u32> }
+
+/// One entry of a `provide`: the expression that names the layer.
+@derive(bind.Pack, Copy, Show, Eq)
+pub struct Given { pub layer: u32, pub only: Option<u32> }
+
+/// A default body of a trait's operation.
+@derive(bind.Pack)
+pub struct Body { pub op: u32, pub func: Func }
+
+/// `default` is an expression in the arena of the type's own `Def`.
+@derive(bind.Pack)
+pub struct Field { pub name: str, pub ty: u32, pub default: Option<u32> = .None }
+
+@derive(bind.Pack)
+pub struct Variant { pub name: str, pub fields: Vec<Field> }
+
+/// One `let` of a layer: made when the layer is provided, seen by its operations.
+@derive(bind.Pack)
+pub struct State { pub slot: u32, pub init: u32 }
+
+/// A clean-up step of a layer, written after `made` of its `let`s.
+@derive(bind.Pack)
+pub struct After { pub action: u32, pub on_fail: bool, pub made: u32 }
+
+/// How a value crosses: lent, lent to be changed, or given away.
+@derive(Copy, Eq, Show, bind.Pack)
+pub enum Mode { View, Mut, Move }
+
+@derive(bind.Pack)
+pub struct Param { pub slot: u32, pub mode: Mode, pub name: str, pub ty: u32, pub default: Option<u32> = .None }
+
+/// A type parameter and the traits it must have.
+@derive(bind.Pack)
+pub struct Generic { pub name: str, pub bounds: Vec<u32> }
+
+/// A function, a method of an impl, or an operation of a service or layer.
+@derive(bind.Pack)
+pub struct Func {
+    pub name: str
+    pub generics: Vec<Generic> = []
+    pub params: Vec<Param> = []
+    pub ret: u32
+    /// The error types it can fail with, in the order the compiler numbers them.
+    pub fails: Vec<u32> = []
+    /// Whether it hands on what the closures it is given fail with.
+    pub forwards: bool = false
+    /// The services it asks its caller for.
+    pub needs: Vec<u32> = []
+    /// Whether the answer is a view of something the caller already holds.
+    pub lends: bool = false
+    /// The symbol of a foreign operation.
+    pub symbol: Option<str> = .None
+    pub root: Option<u32> = .None
+    /// What must hold when it is called (`requires`) and when it answers (`ensures`).
+    pub pre: Vec<u32> = []
+    pub post: Vec<u32> = []
+    /// Whether whole numbers go round in it instead of stopping the program (`@overflow(wrap)`).
+    pub wraps: bool = false
+}
+
+@derive(bind.Pack)
+pub struct Local {
+    pub name: str
+    pub ty: u32
+    /// Whether it stands for something of somebody else's: a view, or an option or a tuple of views.
+    pub view: bool = false
+}
+
+/// How the checker says a place is read. `Copy` is a written `.clone()`. `Kept` is a read of a value that has something of its own
+/// to free: the place keeps it, and the checker refuses every change to that place while the new name is in use. `Lent` is a
+/// view itself, handed on: what it names stays with its owner, who cannot change it as long as the view is in use.
+@derive(Copy, Eq, Show, bind.Pack)
+pub enum Use { None, View, Mut, Move, Value, Copy, Kept, Lent }
+
+@derive(bind.Pack)
+pub struct Expr {
+    pub node: Node
+    pub ty: u32
+    pub how: Use = .None
+    pub line: u32 = 0
+    /// Whether the way to it leads through a view, so that it is not the start of that way that owns it.
+    pub through: bool = false
+}
+
+@derive(Copy, bind.Pack, Show)
+pub struct Arg { pub mode: Mode, pub value: u32 }
+
+@derive(bind.Pack, Show)
+pub struct Init { pub name: str, pub value: u32 }
+
+@derive(Copy, bind.Pack, Show)
+pub struct Arm { pub pat: u32, pub guard: Option<u32>, pub body: u32 }
+
+/// The order is the compiler's own, so the two pack alike.
+@derive(Copy, Eq, Show, bind.Pack)
+pub enum BinOp { Add, Sub, Mul, Div, Rem, BitAnd, BitOr, BitXor, Shl, Shr, And, Or, Eq, Ne, Lt, Le, Gt, Ge }
+
+@derive(Copy, Eq, Show, bind.Pack)
+pub enum UnOp { Neg, Not, BitNot }
+
+/// Who answers a call.
+@derive(bind.Pack, Show)
+pub enum Callee {
+    Def { def: u32 }
+    /// Operation `op` of a service, by whichever layer the caller was given.
+    Service { service: u32, op: u32 }
+    /// Operation `op` of a trait, by the implementation `proof` names.
+    Method { of: u32, op: u32, proof: u32 }
+    Local { slot: u32 }
+    /// A std function that is only a name for one of the compiler's own operations.
+    Builtin { name: str, row: str }
+}
+
+/// How one trait bound is met.
+@derive(bind.Pack, Show)
+pub enum Proof {
+    Impl { def: u32, args: Vec<u32>, inner: Vec<u32> }
+    /// By the caller of the generic function: bound number `bound` of its parameter `param`.
+    Bound { param: u32, bound: u32 }
+    /// By the shape of the type alone (`Copy`, `Clone`..).
+    Shape
+}
+
+@derive(bind.Pack, Show)
+pub enum Lit { Unit, Bool { value: bool }, Int { value: i64 }, Uint { value: u64 }, Float { value: f64 }, Str { value: str } }
+
+@derive(Copy, bind.Pack, Show)
+pub enum Source {
+    Range { start: u32, end: u32 }
+    Each { mode: Mode, list: u32 }
+    /// An iterator: `next` is a call that answers the next item of `from`, or none.
+    Pull { from: u32, next: u32 }
+}
+
+@derive(bind.Pack, Show)
+pub enum Node {
+    Lit { lit: Lit }
+    Local { slot: u32 }
+    /// A function, constant, service or layer by name.
+    Ref { def: u32 }
+    Unary { op: UnOp, value: u32 }
+    Binary { op: BinOp, lhs: u32, rhs: u32, traps: bool }
+    Let { slot: u32, value: u32, body: u32 }
+    /// `let PATTERN = value else { .. }`, with the rest of the block as `body`.
+    LetPat { pat: u32, value: u32, other: Option<u32>, body: u32 }
+    Assign { place: u32, value: u32 }
+    Block { stmts: Vec<u32>, tail: Option<u32> }
+    If { cond: u32, yes: u32, no: u32 }
+    Match { on: u32, arms: Vec<Arm> }
+    Loop { slots: Vec<u32>, inits: Vec<u32>, body: u32 }
+    Continue { args: Vec<u32> }
+    Break { value: u32 }
+    Return { value: u32 }
+    Call { callee: Callee, types: Vec<u32>, proofs: Vec<u32>, args: Vec<Arg> }
+    /// Fields in the order they were written; what is missing takes its default.
+    Struct { def: u32, fields: Vec<Init>, base: Option<u32> }
+    Enum { def: u32, variant: u32, fields: Vec<Init> }
+    Tuple { items: Vec<u32> }
+    List { items: Vec<u32> }
+    Repeat { len: u32, value: u32 }
+    Field { base: u32, name: str }
+    Item { base: u32, index: u32 }
+    Slice { base: u32, start: u32, end: u32 }
+    For { source: Source, pat: u32, body: u32, other: Option<u32> }
+    Is { value: u32, pat: u32 }
+    Fail { value: u32 }
+    /// `e?`: the failure goes to the nearest `Try`, or to the caller.
+    Pass { value: u32 }
+    Try { body: u32, arms: Vec<Arm>, pass_on: bool }
+    /// `e ?? other` where `e` can fail.
+    Or { value: u32, other: u32 }
+    /// `e ?? other` where `e` is an `Option`.
+    IfNone { value: u32, other: u32 }
+    /// `try e`: the outcome as a `Result` value.
+    Outcome { value: u32 }
+    Provide { layers: Vec<Given>, body: u32 }
+    /// `block`: written as a trailing block, so a `return` in it leaves the function around it.
+    Closure { slots: Vec<u32>, body: u32, block: bool }
+    Defer { action: u32, body: u32, on_fail: bool }
+    Assert { cond: u32 }
+    Move { value: u32 }
+    Unknown { what: str }
+    /// `T(x)` for a refined `T`: the value, held against the rule. `check`: `T.check(x)`, an `Option`.
+    Refine { def: u32, value: u32, check: bool }
+    /// `e?` where `e` is a value and no call that can fail: what variant `good` holds. Any other
+    /// variant leaves the function as its answer, or (`raise`) its error is raised.
+    Unwrap { value: u32, good: u32, raise: bool }
+    Fork { body: u32 }
+    Scope { body: u32, most: Option<u64> }
+    All { arms: Vec<u32> }
+    Race { arms: Vec<u32>, ok_only: bool }
+    Within { limit: u32, body: u32 }
+    /// What parameter `param` of function `def` is when a call leaves it out.
+    Default { def: u32, param: u32 }
+}
+
+@derive(bind.Pack, Show)
+pub struct Pat { pub node: PatNode, pub ty: u32 }
+
+@derive(bind.Pack, Show)
+pub struct FieldPat { pub name: str, pub pat: u32 }
+
+@derive(bind.Pack, Show)
+pub enum PatNode {
+    Any
+    Bind { slot: u32 }
+    Lit { lit: Lit }
+    Variant { def: u32, variant: u32, fields: Vec<FieldPat> }
+    Struct { def: u32, fields: Vec<FieldPat> }
+    Tuple { items: Vec<u32> }
+    Or { alts: Vec<u32> }
+    Const { def: u32 }
+    Range { lo: Lit, hi: Lit, inclusive: bool }
+    Unknown { what: str }
+}
+
+pub fn Program.save(program: Program) -> Vec<u8> {
+    let out: Vec<u8> = []
+    bind.Pack.pack(program, mut out.items)
+    out
+}
+
+pub fn Program.load(bytes: [u8]) -> Program fails { std.Malformed, bind.TooLarge } {
+    let r = bind.reader(bytes)?
+    bind.Pack.unpack(bytes, mut r)?
+}

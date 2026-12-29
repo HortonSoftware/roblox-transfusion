@@ -1,0 +1,185 @@
+/// Patterns: what has to be true of a value, and what its parts are called.
+namespace luau
+
+/// One comparison. Kept in two halves so that a test for the opposite reads as one.
+pub struct Test { left: str, same: bool, right: str }
+
+pub struct Fit { tests: Vec<Test> = [], binds: Vec<Bind> = [], plain: Vec<str> = [] }
+
+fn Test.text(t: Test, met: bool) -> str { "${t.left} ${if t.same == met { "==" } else { "~=" }} ${t.right}" }
+
+/// The whole condition, or its opposite when `met` is false.
+pub fn Fit.text(f: Fit, met: bool) -> Text {
+    let n = f.tests.len() + f.plain.len()
+    if n == 0 { return Text { text: if met { "true" } else { "false" }, tight: LITERAL, fixed: true } }
+    if n == 1 && f.tests.len() == 1 { return Text { text: f.tests[0].text(met), tight: COMPARE } }
+    let all = [t.text(true) for t in f.tests]
+    for t in f.plain { all.push(t.clone()) }
+    let both = std.text.join(all, " and ")
+    if met { Text { text: both, tight: if n == 1 { OR } else { AND } } } else { Text { text: "not ($both)", tight: UNARY } }
+}
+
+pub fn Fit.is_open(f: Fit) -> bool { f.tests.len() == 0 && f.plain.len() == 0 }
+
+/// What the field of a payload is called. A positional field has only a number in Blood.
+pub fn payload_name(name: str) -> str {
+    match name { "0" => "value", "1" => "value2", "2" => "value3", "tag" => "tag_", _ => field_name(name) }
+}
+
+/// A field name that may follow a dot.
+pub fn field_name(name: str) -> str { if is_taken_word(name) && is_luau_word(name) { "${name}_" } else { name.clone() } }
+
+/// A word that cannot stand after a dot.
+pub fn is_luau_word(name: str) -> bool {
+    match name { "math" | "table" | "string" | "error" | "print" | "require" | "rt" | "tostring" | "bit32" | "game" | "workspace" => false, _ => true }
+}
+
+/// Whether Luau's doubles hold this whole number exactly.
+pub fn is_exact(l: tree.Lit) -> bool {
+    match l { .Uint { value } => value <= 9007199254740992, .Int { value } => value <= 9007199254740992 && value >= -9007199254740992, _ => true }
+}
+
+pub fn lit_text(l: tree.Lit) -> Text {
+    let text = match l {
+        .Unit => "nil"
+        .Bool { value } => "$value"
+        .Int { value } => "$value"
+        .Uint { value } => "$value"
+        .Float { value } => number(value)
+        .Str { value } => quoted(value)
+    }
+    Text { tight: if text.starts_with("-") { UNARY } else { LITERAL }, text, fixed: true }
+}
+
+/// A float as Luau reads it: `60`, `0.5`.
+fn number(x: f64) -> str {
+    let text = "$x"
+    match text {
+        "NaN" => "(0 / 0)"
+        "inf" => "math.huge"
+        "-inf" => "-math.huge"
+        _ => if text.ends_with(".0") { text[0..text.len() - 2].clone() } else { text }
+    }
+}
+
+/// Holds a pattern against the value at `path`, whose type is `ty`.
+pub fn Page.fit(mut o: Page, p: tree.Program, mut s: Shop, pat: u32, path: Text, ty: u32, root: Option<u32>, mut f: Fit) {
+    let d = p.defs[o.frame.def.to_u64()]
+    match d.pats[pat.to_u64()].node {
+        .Any => {}
+        .Bind { slot } => { f.binds.push(Bind { slot, path: path.clone(), root, ty }) }
+        .Lit { lit } => {
+            if lit is .Unit { return }
+            f.tests.push(Test { left: path.at_least(CONCAT), same: true, right: lit_text(lit).text })
+        }
+        .Variant { def, variant, fields } => o.fit_variant(p, mut s, def, variant, fields, path, ty, root, mut f)
+        .Struct { def, fields } => {
+            let kind = s.kind(p, ty)
+            if is_closed(p.defs[def.to_u64()].name) || p.defs[def.to_u64()].item is .Opaque { .. } { s.gap("a `${p.defs[def.to_u64()].name}` taken apart") }
+            if o.catching && s.mixed.contains(def) { f.tests.push(Test { left: "${path.at_least(ATOM)}.tag", same: true, right: quoted(s.word(p, def, .None)) }) }
+            for part in fields {
+                let inner = o.pat_ty(p, mut s, part.pat)
+                let at = if kind is .Record { .. } || o.catching { Text.atom("${path.at_least(ATOM)}.${field_name(part.name)}") } else { path.clone() }
+                o.fit(p, mut s, part.pat, at, inner, root, mut f)
+            }
+        }
+        .Tuple { items } => {
+            for i in 0..items.len() {
+                let inner = o.pat_ty(p, mut s, items[i])
+                o.fit(p, mut s, items[i], Text.atom("${path.at_least(ATOM)}[${i + 1}]"), inner, root, mut f)
+            }
+        }
+        .Or { alts } => {
+            let ways: Vec<str> = []
+            let fits: Vec<Fit> = []
+            for i in 0..alts.len() {
+                let one = Fit {}
+                o.fit(p, mut s, alts[i], path, ty, root, mut one)
+                ways.push(one.text(true).text.clone())
+                fits.push(move one)
+            }
+            f.plain.push("(${std.text.join(ways, " or ")})")
+            for b in fits[0].binds { f.binds.push(Bind { slot: b.slot, path: place_among(mut s, fits, ways, b), root: b.root, ty: b.ty }) }
+        }
+        .Const { def } => { f.tests.push(Test { left: path.at_least(CONCAT), same: true, right: mark(s.job(Job { def })) }) }
+        .Range { lo, hi, inclusive } => {
+            f.plain.push("${path.at_least(CONCAT)} >= ${lit_text(lo).text}")
+            f.plain.push("${path.at_least(CONCAT)} ${if inclusive { "<=" } else { "<" }} ${lit_text(hi).text}")
+        }
+        .Unknown { what } => s.gap(what)
+    }
+}
+
+/// Where a name stands for its part when a pattern has alternatives. Each may have it in a place of its own, and then
+/// which one it was is asked once more.
+fn place_among(mut s: Shop, fits: [Fit], ways: [str], b: Bind) -> Text {
+    let places: Vec<str> = []
+    for f in fits { for x in f.binds { if x.slot == b.slot { places.push(x.path.text.clone()); break } } else { s.gap("an alternative of a pattern without the name `${b.path.text}`"); places.push("nil") } }
+    if for x in places { if x != places[0] { break false } } else { true } { return b.path.clone() }
+    let text = ""
+    for i in 0..places.len() { text.push(if i + 1 == places.len() { " else " } else if i == 0 { "if " } else { " elseif " }); if i + 1 < places.len() { text.push("${ways[i]} then ") }; text.push(places[i]) }
+    Text { text, tight: LOOSEST }
+}
+
+fn Page.pat_ty(o: Page, p: tree.Program, mut s: Shop, pat: u32) -> u32 {
+    let ty = p.defs[o.frame.def.to_u64()].pats[pat.to_u64()].ty
+    o.ty(mut s, ty)
+}
+
+fn Page.fit_variant(mut o: Page, p: tree.Program, mut s: Shop, def: u32, variant: u32, fields: Vec<tree.FieldPat>, path: Text, ty: u32, root: Option<u32>, mut f: Fit) {
+    let named = p.defs[def.to_u64()]
+    let word = s.word(p, def, .Some(variant))
+    let kind = if named.name == "std.Option" { s.kind(p, ty) } else { s.enum_kind(p, def) }
+    let at = path.at_least(ATOM)
+    match kind {
+        .Maybe { inner, boxed } => {
+            f.tests.push(Test { left: at.clone(), same: word == "None", right: "nil" })
+            let held = if boxed { Text.atom("$at.value") } else { path.clone() }
+            for part in fields { o.fit(p, mut s, part.pat, held, inner, root, mut f) }
+        }
+        .Word { .. } => { f.tests.push(Test { left: at, same: true, right: quoted(word) }) }
+        _ => {
+            f.tests.push(Test { left: "$at.tag", same: true, right: quoted(word) })
+            for part in fields {
+                let inner = o.pat_ty(p, mut s, part.pat)
+                o.fit(p, mut s, part.pat, Text.atom("$at.${payload_name(part.name)}"), inner, root, mut f)
+            }
+        }
+    }
+}
+
+/// How an enum is held when its type arguments do not matter.
+fn Shop.enum_kind(mut s: Shop, p: tree.Program, def: u32) -> Kind {
+    let .Enum { variants, .. } = p.defs[def.to_u64()].item else { return .Plain }
+    for v in variants { if v.fields.len() > 0 { return .Tagged { def, args: [] } } }
+    .Word { def }
+}
+
+/// Gives a pattern's parts their names: the path itself where it is read once and stays true, a
+/// local everywhere else.
+pub fn Page.take(mut o: Page, p: tree.Program, mut s: Shop, move binds: Vec<Bind>) {
+    for b in move binds {
+        let reads = o.frame.census.read_count(b.slot)
+        if reads == 0 && !o.frame.census.is_written(b.slot) { continue }
+        // A part of a part belongs to the local at the start of it all.
+        let root = if b.root is .Some(r) { Option<u32>.Some(o.frame.parts_of.lookup(r) ?? r) } else { Option<u32>.None }
+        let copier = o.parted(p, mut s, b, root)
+        if copier.len() == 0 && root is .Some(r) && !(b.path.fixed && s.is_fixed(p, b.ty)) { o.frame.parts_of.insert(b.slot, r) }
+        // A path that is a local already has a name.
+        let named = b.path.fixed && !o.frame.census.is_written(b.slot)
+        if copier.len() == 0 && (named || reads <= 1 && o.frame.census.holds(b.slot, root)) { o.frame.names.insert(b.slot, b.path.clone()); continue }
+        o.name_it(p, mut s, b, copier)
+    }
+}
+
+fn Page.name_it(mut o: Page, p: tree.Program, mut s: Shop, b: Bind, copier: str) {
+    let name = o.local_name(p, b.slot)
+    o.say("local $name = ${if copier.len() > 0 { "$copier(${b.path.text})" } else { b.path.text }}")
+    o.frame.names.insert(b.slot, Text { text: name, tight: ATOM, fixed: !o.frame.census.is_written(b.slot) })
+}
+
+/// Inside the condition that gives them, the parts are always read through their path.
+pub fn Page.lend(mut o: Page, binds: [Bind]) { for b in binds { o.frame.names.insert(b.slot, b.path.clone()) } }
+
+/// The mark that a job's name takes the place of once every name is known.
+pub fn mark(job: u32) -> str { "⟦$job⟧" }

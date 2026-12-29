@@ -1,0 +1,877 @@
+/// Joins a definition's source tree with its typed graph. The tree says what was written, the
+/// graph says what each part is, and the two agree on the number of every tree node.
+namespace front
+
+/// What a body is joined from, beside its tree.
+struct Side {
+    open: Vec<blood.Open>
+    pres: blood.PresLocalTable
+    facts: Facts
+    scope: Scope
+    /// The source line of every tree node, or 0.
+    lines: Vec<u32>
+}
+
+/// What it is joined into: the same node and pattern numbers as the tree.
+struct Out {
+    exprs: Vec<tree.Expr>
+    pats: Vec<tree.Pat>
+    /// The type each open loop is left with, innermost last. None while nothing has left it.
+    leaves: Vec<Option<u32>> = []
+    /// The roots of what runs as a task: `fork { .. }`, and each arm of `all`, `race` and `with_timeout`.
+    arms: Set<u32> = Set.new()
+    /// The slot that `ensures` calls the answer by.
+    answer: u32 = NOWHERE
+}
+
+const NOWHERE: u32 = 4294967295
+
+fn at(e: std.meta.Expr) -> u32 { e.id.to_u32() }
+
+fn all(items: Vec<std.meta.Expr>) -> Vec<u32> { [e.id.to_u32() for e in items] }
+
+fn lit_of(l: std.meta.Literal) -> tree.Lit {
+    match l {
+        .Unit => .Unit
+        .Bool { value } => .Bool { value }
+        .Str { value } => .Str { value: value.clone() }
+        .Int { high, low } => if high < 0 { .Int { value: low.to_i64() } } else { .Uint { value: low } }
+        .Float { bits } => .Float { value: std.f64.from_bits(bits) }
+        .F64 { bits } => .Float { value: std.f64.from_bits(bits) }
+        .F32 { bits } => .Float { value: std.f32.from_bits(bits).to_f64() }
+        .U8 { value } => .Uint { value: value.to_u64() }
+        .U16 { value } => .Uint { value: value.to_u64() }
+        .U32 { value } => .Uint { value: value.to_u64() }
+        .U64 { value } => .Uint { value }
+        .I8 { value } => .Int { value: value.to_i64() }
+        .I16 { value } => .Int { value: value.to_i64() }
+        .I32 { value } => .Int { value: value.to_i64() }
+        .I64 { value } => .Int { value }
+        .Char { code } => .Uint { value: code.to_u64() }
+    }
+}
+
+/// `assert false`.
+fn gives_up(d: blood.Def, s: std.meta.Expr) -> bool {
+    let .Assert { cond, .. } = d.exprs[s.id] else { return false }
+    match d.exprs[cond.id] { .Bool { value } => !value, .Lit { lit: .Bool { value } } => !value, _ => false }
+}
+
+fn is_never(b: Build, ty: u32) -> bool { b.types.at(ty) is .Never }
+
+/// The type of whichever branch comes back.
+fn Build.either(b: Build, one: u32, two: u32) -> u32 { if is_never(b, one) { two } else { one } }
+
+fn Build.other(mut b: Build, what: str) -> u32 { b.types.id(.Other { what: what.clone() }) }
+
+/// The definition a tree reference names.
+fn Build.target(mut b: Build, d: blood.Def, side: Side, r: std.meta.Def) -> Option<u32> needs { std.sys.Fs } {
+    if r.id >= d.refs.len() { return .None }
+    match d.refs[r.id] {
+        .External { slot } => if slot.to_u64() < side.scope.slots.len() {
+            let id = side.scope.slots[slot.to_u64()] ?? return .None
+            .Some(b.number(id))
+        } else { .None }
+        .SelfRef => .Some(b.number(side.scope.own))
+        _ => .None
+    }
+}
+
+/// The type of field `name` of a value of type `ty`.
+fn Build.field_ty(mut b: Build, ty: u32, name: str) -> u32 needs { std.sys.Fs } {
+    let base = b.types.get(ty)
+    match base {
+        .Named { def, args } => {
+            if b.shape(def) is .Struct { fields } {
+                for f in fields { if f.name == name { return b.types.fill(f.ty, args) } }
+            }
+            b.other("field $name")
+        }
+        .Tuple { items } => {
+            let k = std.num.parse_u64(name) ?? items.len()
+            if k < items.len() { items[k] } else { b.other("tuple field $name") }
+        }
+        _ => b.other("field $name")
+    }
+}
+
+fn Build.item_ty(mut b: Build, ty: u32) -> u32 {
+    let base = b.types.get(ty)
+    if base is .List { item } { item } else { b.other("element") }
+}
+
+/// What a type is called in the standard library, to name a method the compiler spliced away.
+fn Build.type_name(b: Build, ty: u32) -> str {
+    match b.types.at(ty) {
+        .Named { def, .. } => b.names[def.to_u64()].clone()
+        .List { .. } => "std.Vec"
+        .Str => "std.str"
+        .Bool => "std.bool"
+        .Int { signed, bits } => if signed { "std.i$bits" } else { "std.u$bits" }
+        .Float { bits } => "std.f$bits"
+        .Param { .. } => "T"
+        _ => "?"
+    }
+}
+
+fn Build.slot_ty(mut b: Build, side: Side, slot: u32) -> u32 {
+    match side.facts.locals.lookup(slot) { .Some(ty) => ty, .None => b.other("local $slot") }
+}
+
+/// Whether the value of a node is read at the end of a view.
+fn leads_through(said: [tree.Row], ty: u32) -> bool {
+    for f in said { if f is .Read { ty: t, from: .Some(spot), .. } && t == ty { for s in spot.steps { if s is .Through { return true } } } }
+    false
+}
+
+fn read_of(said: [tree.Row]) -> Option<(u32, tree.Use)> {
+    for f in said { if f is .Read { ty, how, .. } { return .Some((ty, how)) } }
+    .None
+}
+
+/// How the value of a node is taken. An element is reached through a look at its list and a payload
+/// is taken out of a copy of its option, so the last row of the node's own type counts. But where the
+/// place itself is read, that row counts: one behind it only hands the copy on.
+/// `buf_get` is the row that takes a copy of an element, `buf_look` the one whose list stays as it is while the element has a name.
+fn how_of(said: [tree.Row], ty: u32, last: bool, handed: bool) -> tree.Use {
+    let how = tree.Use.None
+    let own = false
+    let placed = false
+    for f in said {
+        match f {
+            // A look at a view on the way to something else.
+            .Read { ty: t, how: .Lent, .. } if t != ty => {}
+            .Read { ty: t, how: u, from } => {
+                let here = t == ty && from is .Some && !handed
+                if last || here || !placed && (t == ty || !own) { how = u }
+                if here { placed = true }
+                if t == ty { own = true }
+            }
+            .Call { callee: .Builtin { row, .. }, .. } if row == "buf_get" => return .Value
+            .Call { callee: .Builtin { row, .. }, .. } if row == "buf_look" => return .Kept
+            // The answer is a view, unless a copy is taken of it in a row to come.
+            .Call { ty: t, lends: true, .. } if t == ty && !placed => { how = .Lent; own = true }
+            _ => {}
+        }
+    }
+    how
+}
+
+fn lit_ty(said: [tree.Row]) -> Option<u32> {
+    for f in said { if f is .Lit { ty, .. } { return .Some(ty) } }
+    .None
+}
+
+/// The type that one of the compiler's own operations answers here, by the start or the end of its name.
+fn inner_ty(said: [tree.Row], word: str) -> Option<u32> {
+    for f in said { if f is .Call { callee: .Builtin { row, .. }, ty, .. } && (row.starts_with(word) || row.ends_with(word)) { return .Some(ty) } }
+    .None
+}
+
+fn sum_of(said: [tree.Row]) -> Option<(u32, bool)> {
+    for f in said { if f is .Compute { ty, traps, .. } { return .Some((ty, traps)) } }
+    .None
+}
+
+fn made_of(said: [tree.Row]) -> Option<(u32, Option<u32>)> {
+    let last: Option<(u32, Option<u32>)> = .None
+    for f in said { if f is .Make { ty, variant, .. } { last = .Some((ty, variant)) } }
+    last
+}
+
+fn closure_ty(said: [tree.Row]) -> Option<u32> {
+    for f in said { if f is .Closure { ty } { return .Some(ty) } }
+    .None
+}
+
+/// The rows that are the program's own at the root of a task's body. What starts, ends and times the
+/// task is filed there as well: it hangs on the node itself, on the service `Tasks`, or on no place.
+fn Build.own_rows(b: Build, e: u32, said: [tree.Row]) -> Vec<tree.Row> {
+    let out: Vec<tree.Row> = []
+    for f in said {
+        let own = match f {
+            .Call { callee: .Service { service, .. }, of, .. } => b.names[service.to_u64()] != "std.tasks.Tasks" && !of.contains(e)
+            .Call { callee: .Builtin { name, row }, of, .. } => !of.contains(e) && !(name == "" && (row == "size_of" || row == "align_of" || row.starts_with("rt_") || row.starts_with("atomic_") || row.starts_with("cell_")))
+            .Call { of, .. } => !of.contains(e)
+            .Make { ty, of, .. } => !of.contains(e) && !b.type_name(ty).starts_with("std.tasks.")
+            .Compute { of, .. } => !of.contains(e)
+            .Read { from, .. } => from is .Some
+            .Write { to, .. } => to is .Some
+            _ => true
+        }
+        if own { out.push(f.clone()) }
+    }
+    out
+}
+
+/// Joins one node and everything under it, and answers its type.
+fn Build.expr(mut b: Build, d: blood.Def, side: Side, e: std.meta.Expr, mut out: Out) -> u32 needs { std.sys.Fs } {
+    let id = e.id
+    let said: Vec<tree.Row> = side.facts.rows.lookup(at(e)) ?? []
+    if out.arms.contains(at(e)) { said = b.own_rows(at(e), said) }
+    let (node, ty) = b.node(d, side, id, said, mut out)
+    let line = if id < side.lines.len() { side.lines[id] } else { 0u32 }
+    let how = how_of(said, ty, b.plant.contains("last_read"), b.plant.contains("handed_on"))
+    let through = !b.plant.contains("views") && leads_through(said, ty)
+    match b.types.at(ty) {
+        .Other { .. } => { b.counts.none += 1 }
+        _ => if said.len() > 0 { b.counts.graph += 1 } else { b.counts.parts += 1 }
+    }
+    // A text lent as a list of bytes is another value in Luau.
+    if b.types.at(ty) is .Str && !b.plant.contains("bytes") {
+        for f in said {
+            let .Call { callee: .Builtin { row, .. }, ty: lent, .. } = f else { continue }
+            if row != "lend" || !(b.types.at(lent) is .List { .. }) { continue }
+            out.exprs.push(tree.Expr { node: move node, ty, how, line, through })
+            let inner = tree.Arg { mode: .View, value: out.exprs.len().to_u32() - 1 }
+            out.exprs[id] = tree.Expr { node: .Call { callee: .Builtin { name: "std.bytes.of_str", row: "lend" }, types: [], proofs: [], args: [inner] }, ty: lent, line }
+            return lent
+        }
+    }
+    out.exprs[id] = tree.Expr { node: move node, ty, how, line, through }
+    ty
+}
+
+fn Build.list(mut b: Build, d: blood.Def, side: Side, items: Vec<std.meta.Expr>, mut out: Out) -> Vec<u32> needs { std.sys.Fs } {
+    let tys: Vec<u32> = []
+    for e in items { tys.push(b.expr(d, side, e, mut out)) }
+    tys
+}
+
+fn Build.node(mut b: Build, d: blood.Def, side: Side, id: u64, said: [tree.Row], mut out: Out) -> (tree.Node, u32) needs { std.sys.Fs } {
+    let unit = b.types.id(.Unit)
+    let never = b.types.id(.Never)
+    let truth = b.types.id(.Bool)
+    match d.exprs[id] {
+        .Lit { .. } | .Unit | .Bool { .. } | .Int { .. } | .Uint { .. } | .LitU64 { .. } | .LitI64 { .. } | .Str { .. } => b.literal(d.exprs[id], said)
+        .Local { .. } | .Param { .. } => {
+            let slot = side.pres.expr_at(id) ?? out.answer
+            (.Local { slot }, b.slot_ty(side, slot))
+        }
+        .Def { target, .. } => {
+            let def = b.target(d, side, target) ?? NOWHERE
+            (.Ref { def }, lit_ty(said) ?? closure_ty(said) ?? b.other("name"))
+        }
+        .Unary { op, operand } => {
+            let inner = b.expr(d, side, operand, mut out)
+            (.Unary { op: prefix(op), value: at(operand) }, if sum_of(said) is .Some((ty, _)) { ty } else { inner })
+        }
+        .Binary { op, lhs, rhs } => b.binary(d, side, op, lhs, rhs, said, mut out)
+        .Let { value, body, .. } => {
+            let given = b.expr(d, side, value, mut out)
+            let ty = b.expr(d, side, body, mut out)
+            let slot = side.pres.expr_at(id) ?? NOWHERE
+            // A library function that was written out in place has no row with its answer's type; the name has.
+            if b.types.at(given) is .Other { .. } && side.facts.locals.contains(slot) { out.exprs[at(value).to_u64()].ty = b.slot_ty(side, slot) }
+            (.Let { slot, value: at(value), body: at(body) }, ty)
+        }
+        .Destructure { value, else_body, pattern, body, .. } => {
+            let given = b.expr(d, side, value, mut out)
+            b.pat(d, side, pattern, given, mut out)
+            if else_body is .Some(o) { let _ = b.expr(d, side, o, mut out) }
+            let ty = b.expr(d, side, body, mut out)
+            let other: Option<u32> = if else_body is .Some(o) { .Some(at(o)) } else { .None }
+            (.LetPat { pat: pattern.id.to_u32(), value: at(value), other, body: at(body) }, ty)
+        }
+        .Assign { place, value } => {
+            let _ = b.expr(d, side, place, mut out)
+            let _ = b.expr(d, side, value, mut out)
+            (.Assign { place: at(place), value: at(value) }, unit)
+        }
+        .Block { stmts, has_tail, tail } => {
+            let ends = false
+            let over = false
+            let kept: Vec<u32> = []
+            for s in stmts {
+                let ty = b.expr(d, side, s, mut out)
+                kept.push(at(s))
+                if is_never(b, ty) { ends = true }
+                // Nobody gets past `assert false`: the graph has nothing of what is written after it.
+                if gives_up(d, s) { over = true; break }
+            }
+            let ty = if over { never } else if has_tail { b.expr(d, side, tail, mut out) } else if ends { never } else { unit }
+            (.Block { stmts: kept, tail: if has_tail && !over { .Some(at(tail)) } else { .None } }, ty)
+        }
+        .Region { body } => (.Block { stmts: [], tail: .Some(at(body)) }, b.expr(d, side, body, mut out))
+        .If { cond, then_branch, else_branch } => {
+            let _ = b.expr(d, side, cond, mut out)
+            let yes = b.expr(d, side, then_branch, mut out)
+            let no = b.expr(d, side, else_branch, mut out)
+            (.If { cond: at(cond), yes: at(then_branch), no: at(else_branch) }, b.either(yes, no))
+        }
+        .Match { scrutinee, arms } => {
+            let on = b.expr(d, side, scrutinee, mut out)
+            let (rows, ty) = b.arms(d, side, arms, on, mut out)
+            (.Match { on: at(scrutinee), arms: rows }, ty)
+        }
+        .TailLoop { inits, body } => {
+            let slots: Vec<u32> = []
+            for i in 0..inits.len() {
+                let _ = b.expr(d, side, inits[i].value, mut out)
+                slots.push(side.pres.binder_at(id, i) ?? NOWHERE)
+            }
+            out.leaves.push(.None)
+            let _ = b.expr(d, side, body, mut out)
+            let ty = (out.leaves.pop() ?? .None) ?? never
+            (.Loop { slots, inits: [i.value.id.to_u32() for i in inits], body: at(body) }, ty)
+        }
+        .Recur { args } => { let _ = b.list(d, side, args, mut out); (.Continue { args: all(args) }, never) }
+        .Break { value } => {
+            let ty = b.expr(d, side, value, mut out)
+            let k = out.leaves.len()
+            if k > 0 && out.leaves[k - 1] is .None { out.leaves[k - 1] = .Some(ty) }
+            (.Break { value: at(value) }, never)
+        }
+        .Return { value } => { let _ = b.expr(d, side, value, mut out); (.Return { value: at(value) }, never) }
+        .Fail { value } => { let _ = b.expr(d, side, value, mut out); (.Fail { value: at(value) }, never) }
+        .Call { .. } | .CallClosure { .. } => b.call(d, side, id, said, mut out)
+        .StructInit { .. } | .StructUpdate { .. } | .EnumInit { .. } | .Tuple { .. } | .List { .. } | .ArrayRepeat { .. } => b.make(d, side, id, said, mut out)
+        .Field { field, base } => {
+            let on = b.expr(d, side, base, mut out)
+            // A loop over a field files the reads of its items here too, so the declaration goes first.
+            // A `Vec` and the storage in it are one list here.
+            let known = if field == "items" && b.types.at(on) is .List { .. } { on } else if field == "len" && b.types.at(on) is .List { .. } | .Str { b.types.id(.Int { signed: false, bits: 64 }) } else { b.field_ty(on, field) }
+            let ty = if !(b.types.at(known) is .Other { .. }) { known } else if inner_ty(said, "_len") is .Some(t) { t } else if read_of(said) is .Some((t, _)) { t } else { known }
+            (.Field { base: at(base), name: field.clone() }, ty)
+        }
+        .Index { base, index } => {
+            let on = b.expr(d, side, base, mut out)
+            let by = b.expr(d, side, index, mut out)
+            // An `Arena` is a list that only its own ids open: by the one number in the id, which the graph reads here.
+            if b.type_name(on) == "std.arena.Arena" {
+                let line = out.exprs[index.id].line
+                let list = b.field_ty(on, "items")
+                out.exprs.push(tree.Expr { node: .Field { base: at(base), name: "items" }, ty: list, line })
+                let opened = out.exprs.len().to_u32() - 1
+                if b.types.at(by) is .Named { def, .. } && b.shape(def) is .Struct { fields } && fields.len() == 1 {
+                    let name = fields[0].name.clone()
+                    let held = b.field_ty(by, name)
+                    let whole = out.exprs[index.id].clone()
+                    out.exprs.push(move whole)
+                    out.exprs[index.id] = tree.Expr { node: .Field { base: out.exprs.len().to_u32() - 1, name }, ty: held, how: .Value, line }
+                }
+                return (.Item { base: opened, index: at(index) }, if b.types.at(list) is .List { item } { item } else { b.item_ty(on) })
+            }
+            // The graph reads the list to find the element, so its row may name the list's type.
+            let ty = if b.types.at(on) is .List { item } { item } else if read_of(said) is .Some((t, _)) { t } else { b.item_ty(on) }
+            (.Item { base: at(base), index: at(index) }, ty)
+        }
+        .ByteSlice { base, start, end } => {
+            let on = b.expr(d, side, base, mut out)
+            let _ = b.expr(d, side, start, mut out)
+            let _ = b.expr(d, side, end, mut out)
+            (.Slice { base: at(base), start: at(start), end: at(end) }, on)
+        }
+        .For { each } => b.for_each(d, side, each, said, mut out)
+        .Is { base, pattern } => {
+            let on = b.expr(d, side, base, mut out)
+            b.pat(d, side, pattern, on, mut out)
+            (.Is { value: at(base), pat: pattern.id.to_u32() }, truth)
+        }
+        .Propagate { value } => {
+            let ty = b.expr(d, side, value, mut out)
+            // On a value there is a switch here: the good variant is opened, the other one leaves.
+            // At the root of a task's body the task's own bookkeeping switches too, on other types.
+            let opens = if out.arms.contains(id.to_u32()) { switches_on(said, ty) } else { has_switch(said) }
+            if !opens || b.plant.contains("question") { return (.Pass { value: at(value) }, ty) }
+            let (good, held) = b.opened(ty)
+            let raise = made_of(said) is .None
+            (.Unwrap { value: at(value), good, raise }, held)
+        }
+        .Try { body, arms, pass_on } => {
+            let ty = b.expr(d, side, body, mut out)
+            let failed = b.other("failure")
+            let (rows, other) = b.arms(d, side, arms, failed, mut out)
+            (.Try { body: at(body), arms: rows, pass_on }, b.either(ty, other))
+        }
+        .FailValue { value, on_fail } => b.fail_value(d, side, value, on_fail, said, mut out)
+        .ProvideItems { items, body } => {
+            let layers: Vec<tree.Given> = []
+            for i in items {
+                let layer = match i { .Wiring { item } => item.value, .Service { layer, .. } => layer }
+                let only: Option<u32> = if i is .Service { service, .. } && !b.plant.contains("pins") { b.target(d, side, service) } else { .None }
+                let _ = b.expr(d, side, layer, mut out)
+                layers.push(tree.Given { layer: at(layer), only })
+            }
+            let ty = b.expr(d, side, body, mut out)
+            (.Provide { layers, body: at(body) }, ty)
+        }
+        .Closure { closure } => {
+            let _ = b.expr(d, side, closure.body, mut out)
+            let slots = [side.pres.binder_at(id, k) ?? NOWHERE for k in 0..closure.params.len()]
+            // A closure lent straight into a call has no row of its own, but its parts are typed.
+            let params = [b.slot_ty(side, k) for k in slots]
+            let muts = [k.binder is .Mut for k in closure.params]
+            let built = b.types.id(.Fn { params, muts, ret: out.exprs[closure.body.id].ty })
+            (.Closure { slots, body: at(closure.body), block: closure.spelling is .Block }, closure_ty(said) ?? closure_ty(side.facts.rows.lookup(at(closure.body)) ?? []) ?? built)
+        }
+        .Defer { action, body } => {
+            let _ = b.expr(d, side, action, mut out)
+            let ty = b.expr(d, side, body, mut out)
+            (.Defer { action: at(action), body: at(body), on_fail: false }, ty)
+        }
+        .Errdefer { action, body } => {
+            let _ = b.expr(d, side, action, mut out)
+            let ty = b.expr(d, side, body, mut out)
+            (.Defer { action: at(action), body: at(body), on_fail: true }, ty)
+        }
+        .Assert { cond, .. } => { let _ = b.expr(d, side, cond, mut out); (.Assert { cond: at(cond) }, unit) }
+        .Move { value } => { let ty = b.expr(d, side, value, mut out); (.Move { value: at(value) }, ty) }
+        .Fork { body } => {
+            let _ = out.arms.insert(at(body))
+            let _ = b.expr(d, side, body, mut out)
+            // The outcome and its box are made here too: the handle is what the program gets.
+            let ty = for f in said { if f is .Make { ty: t, .. } && b.type_name(t) == "std.tasks.Task" { break t } } else { b.other("task") }
+            (.Fork { body: at(body) }, ty)
+        }
+        .Scope { max_concurrency, body } => { let ty = b.expr(d, side, body, mut out); (.Scope { body: at(body), most: max_concurrency }, ty) }
+        .All { arms } => {
+            for a in arms { let _ = out.arms.insert(at(a)) }
+            let tys = b.list(d, side, arms, mut out)
+            (.All { arms: all(arms) }, b.types.id(.Tuple { items: tys }))
+        }
+        .Race { arms, ok_only } => {
+            for a in arms { let _ = out.arms.insert(at(a)) }
+            let tys = b.list(d, side, arms, mut out)
+            // An arm that never comes back with a value says nothing about the others.
+            let ty = for t in tys { if !is_never(b, t) { break t } } else { never }
+            (.Race { arms: all(arms), ok_only }, ty)
+        }
+        .WithTimeout { duration, body, .. } => {
+            let _ = b.expr(d, side, duration, mut out)
+            let _ = out.arms.insert(at(body))
+            let ty = b.expr(d, side, body, mut out)
+            (.Within { limit: at(duration), body: at(body) }, ty)
+        }
+        _ => (.Unknown { what: "a node this back end does not read" }, b.other("node"))
+    }
+}
+
+fn Build.literal(mut b: Build, node: std.meta.ExprNode, said: [tree.Row]) -> (tree.Node, u32) {
+    let (lit, plain): (tree.Lit, tree.Ty) = match node {
+        .Lit { lit } => {
+            let l = lit_of(lit)
+            let t: tree.Ty = if lit is .U8 { .. } { .Int { signed: false, bits: 8 } } else { match l {
+                .Unit => .Unit, .Bool { .. } => .Bool, .Str { .. } => .Str, .Float { .. } => .Float { bits: 64 }
+                .Int { .. } => .Int { signed: true, bits: 64 }, .Uint { .. } => .Int { signed: false, bits: 64 }
+            } }
+            (move l, move t)
+        }
+        .Bool { value } => (.Bool { value }, .Bool)
+        .Int { value } => (.Int { value }, .Int { signed: true, bits: 64 })
+        .LitI64 { value } => (.Int { value }, .Int { signed: true, bits: 64 })
+        .Uint { value } => (.Uint { value }, .Int { signed: false, bits: 64 })
+        .LitU64 { value } => (.Uint { value }, .Int { signed: false, bits: 64 })
+        .Str { value } => (.Str { value: value.clone() }, .Str)
+        _ => (.Unit, .Unit)
+    }
+    // Where a closure begins with this literal, the unit that ends the closure stands here too.
+    let ty = lit_ty(said) ?? b.types.id(move plain)
+    if !(lit is .Unit) { for f in said { if f is .Lit { ty: t, def: .None, .. } && !(b.types.at(t) is .Unit) { ty = t; break } } }
+    (.Lit { lit: move lit }, ty)
+}
+
+/// Comparisons of anything but scalars and text are calls in the graph: `==` is then the call.
+fn Build.binary(mut b: Build, d: blood.Def, side: Side, op: std.meta.BinOp, lhs: std.meta.Expr, rhs: std.meta.Expr, said: [tree.Row], mut out: Out) -> (tree.Node, u32)
+    needs { std.sys.Fs }
+{
+    let one = b.expr(d, side, lhs, mut out)
+    let _ = b.expr(d, side, rhs, mut out)
+    let truth = b.types.id(.Bool)
+    // Only a comparison can be a call: Blood has no other operators to write yourself.
+    if op is .Eq | .Ne | .Lt | .Le | .Gt | .Ge {
+        // Two widths are made one first: that `cast` is no comparison.
+        if b.call_of(said, .None, "") is .Some(.Call { ty: order, callee, types, proofs, .. }) && !(callee is .Builtin { .. }) {
+            let args: Vec<tree.Arg> = [tree.Arg { mode: .View, value: at(lhs) }, tree.Arg { mode: .View, value: at(rhs) }]
+            let call: tree.Node = .Call { callee: callee.clone(), types: types.clone(), proofs: proofs.clone(), args }
+            // `a < b` asks `std.Ord.cmp` for an `Ordering` and holds it against one variant.
+            let far = if b.plant.contains("order") { "" } else { match op { .Lt | .Ge => "Less", .Gt | .Le => "Greater", _ => "" } }
+            if far.len() > 0 {
+                let of = b.def_of(order)
+                let first = out.exprs.len().to_u32()
+                out.exprs.push(tree.Expr { node: move call, ty: order })
+                out.exprs.push(tree.Expr { node: .Enum { def: of, variant: b.variant_at(of, far), fields: [] }, ty: order })
+                return (.Binary { op: if op is .Lt | .Gt { .Eq } else { .Ne }, lhs: first, rhs: first + 1, traps: false }, truth)
+            }
+            if op is .Ne {
+                out.exprs.push(tree.Expr { node: move call, ty: truth })
+                return (.Unary { op: .Not, value: out.exprs.len().to_u32() - 1 }, truth)
+            }
+            return (move call, truth)
+        }
+    }
+    let (sum, traps) = sum_of(said) ?? (one, false)
+    // Two vectors are compared lane by lane, and the answer is a vector too.
+    let ty = match op { .And | .Or => truth, .Eq | .Ne | .Lt | .Le | .Gt | .Ge => if sum_of(said) is .Some((t, _)) { t } else { truth }, _ => sum }
+    (.Binary { op: infix(op), lhs: at(lhs), rhs: at(rhs), traps }, ty)
+}
+
+fn Build.arms(mut b: Build, d: blood.Def, side: Side, arms: Vec<std.meta.MatchArm>, on: u32, mut out: Out) -> (Vec<tree.Arm>, u32) needs { std.sys.Fs } {
+    let rows: Vec<tree.Arm> = []
+    let ty = b.types.id(.Never)
+    for a in arms {
+        b.pat(d, side, a.pat, on, mut out)
+        if a.has_guard { let _ = b.expr(d, side, a.guard, mut out) }
+        let got = b.expr(d, side, a.body, mut out)
+        ty = b.either(ty, got)
+        rows.push(tree.Arm { pat: a.pat.id.to_u32(), guard: if a.has_guard { .Some(at(a.guard)) } else { .None }, body: at(a.body) })
+    }
+    (rows, ty)
+}
+
+fn Build.for_each(mut b: Build, d: blood.Def, side: Side, each: std.meta.ForExpr, said: [tree.Row], mut out: Out) -> (tree.Node, u32) needs { std.sys.Fs } {
+    let (source, item): (tree.Source, u32) = match each.source {
+        .Range { start, end } => {
+            let ty = b.expr(d, side, start, mut out)
+            let _ = b.expr(d, side, end, mut out)
+            (.Range { start: at(start), end: at(end) }, ty)
+        }
+        .Seq { access, seq } => {
+            let ty = b.expr(d, side, seq, mut out)
+            let mode: tree.Mode = match access { .Read => .View, .Inout => .Mut, .Move => .Move }
+            if !b.plant.contains("iterator") && !(b.types.at(ty) is .List { .. }) && b.call_of(said, .None, "") is .Some(.Call { ty: got, callee, types, proofs, .. }) {
+                let args: Vec<tree.Arg> = [tree.Arg { mode: .Mut, value: at(seq) }]
+                out.exprs.push(tree.Expr { node: .Call { callee: callee.clone(), types: types.clone(), proofs: proofs.clone(), args }, ty: got })
+                (.Pull { from: at(seq), next: out.exprs.len().to_u32() - 1 }, if b.types.get(got) is .Named { args: held, .. } && held.len() > 0 { held[0] } else { got })
+            } else { (.Each { mode, list: at(seq) }, b.item_ty(ty)) }
+        }
+    }
+    b.pat(d, side, each.binder, item, mut out)
+    out.leaves.push(.None)
+    let _ = b.expr(d, side, each.body, mut out)
+    let left = out.leaves.pop() ?? .None
+    let unit = b.types.id(.Unit)
+    let ty = if each.else_body is .Some(o) { let end = b.expr(d, side, o, mut out); left ?? end } else { unit }
+    let other: Option<u32> = if each.else_body is .Some(o) { .Some(at(o)) } else { .None }
+    (.For { source, pat: each.binder.id.to_u32(), body: at(each.body), other }, ty)
+}
+
+/// Whether the call under `e` can fail, which decides what `??` after it answers.
+fn Build.can_fail(mut b: Build, out: Out, e: u32) -> bool needs { std.sys.Fs } {
+    let .Call { callee, .. } = out.exprs[e.to_u64()].node else { return false }
+    match callee {
+        // A function that hands on a closure's failure: what is no `Option` can only have failed.
+        .Def { def } => if b.shape(def) is .Fn { fails, forwards, .. } { fails || forwards && !(b.types.at(out.exprs[e.to_u64()].ty) is .Named { def: o, .. } && b.names[o.to_u64()] == "std.Option") } else { false }
+        .Service { service, op } => if b.shape(service) is .Service { fails, .. } { op.to_u64() < fails.len() && fails[op.to_u64()] } else { false }
+        .Method { of, op, .. } => if b.shape(of) is .Trait { fails, .. } { op.to_u64() < fails.len() && fails[op.to_u64()] } else { false }
+        _ => false
+    }
+}
+
+fn Build.fail_value(mut b: Build, d: blood.Def, side: Side, value: std.meta.Expr, on_fail: std.meta.OnFail, said: [tree.Row], mut out: Out) -> (tree.Node, u32)
+    needs { std.sys.Fs }
+{
+    let given = b.expr(d, side, value, mut out)
+    match on_fail {
+        .Default { fallback } => {
+            let other = b.expr(d, side, fallback, mut out)
+            if b.can_fail(out, at(value)) { return (.Or { value: at(value), other: at(fallback) }, b.either(other, given)) }
+            let held = b.types.get(given)
+            let inner = if held is .Named { args, .. } && args.len() > 0 { args[0] } else { other }
+            (.IfNone { value: at(value), other: at(fallback) }, inner)
+        }
+        .Result { .. } => (.Outcome { value: at(value) }, if made_of(said) is .Some((ty, _)) { ty } else { b.other("outcome") })
+    }
+}
+
+/// What the graph says about the call at a node. The compiler files its own clean-up there too, and
+/// what is left of a function it spliced in, so the row is picked by who the tree says is called.
+fn Build.call_of(b: Build, said: [tree.Row], named: Option<u32>, dotted: str) -> Option<tree.Row> {
+    let real: Option<tree.Row> = .None
+    let row_only: Option<tree.Row> = .None
+    for f in said {
+        let .Call { callee, .. } = f else { continue }
+        match callee {
+            .Builtin { row, .. } => { if row != "unwind_begin" && row != "unwind_end" && !row.starts_with("rt_") { row_only = .Some(f.clone()) } }
+            .Def { def } => {
+                if named is .Some(n) && n == def { return .Some(f.clone()) }
+                if dotted.len() > 0 && b.names[def.to_u64()].ends_with(".$dotted") { return .Some(f.clone()) }
+                real = .Some(f.clone())
+            }
+            _ => { real = .Some(f.clone()) }
+        }
+    }
+    if real is .Some { real } else { row_only }
+}
+
+fn Build.call(mut b: Build, d: blood.Def, side: Side, id: u64, said: [tree.Row], mut out: Out) -> (tree.Node, u32) needs { std.sys.Fs } {
+    if d.exprs[id] is .CallClosure { args, .. } {
+        for a in args { let _ = b.expr(d, side, a.value, mut out) }
+        let given = [tree.Arg { mode: mode_word(a.convention), value: at(a.value) } for a in args]
+        let slot = side.pres.expr_at(id) ?? NOWHERE
+        let ty = if b.call_of(said, .None, "") is .Some(.Call { ty, .. }) { ty } else { b.other("closure call") }
+        return (.Call { callee: .Local { slot }, types: [], proofs: [], args: given }, ty)
+    }
+    let .Call { callee, has_member, member, args, .. } = d.exprs[id] else { return (.Unknown { what: "call" }, b.other("call")) }
+    // A positional variant is spelled as a call.
+    if made_of(said) is .Some((ty, .Some(variant))) && b.call_of(said, .None, "") is .None {
+        for a in args { let _ = b.expr(d, side, a.value, mut out) }
+        return (b.variant(ty, variant, [a.value for a in args]), ty)
+    }
+    let named = b.target(d, side, callee)
+    if named is .Some(def) && b.names[def.to_u64()] == "std.iter.inclusive_bound" && args.len() == 1 {
+        // `a..=b` arrives as `a..inclusive_bound(b)`, a mark the checker reads and never runs.
+        let ty = b.expr(d, side, args[0].value, mut out)
+        if b.plant.contains("inclusive") { return (.Move { value: at(args[0].value) }, ty) }
+        out.exprs.push(tree.Expr { node: .Lit { lit: .Uint { value: 1 } }, ty })
+        return (.Binary { op: .Add, lhs: at(args[0].value), rhs: out.exprs.len().to_u32() - 1, traps: false }, ty)
+    }
+    let dotted = if named is .None { member_of(side.open, id.to_u32()) } else if has_member { member.clone() } else { "" }
+    // `T(x)` and `T.check(x)` of a refined `T` hold the value against its rule. The second arrives
+    // with `T` as its first argument. What only asks the rule, as derived code does, is a plain call.
+    if !b.plant.contains("refined") && args.len() > 0 {
+        let checks = dotted == "check" && args.len() == 2
+        let rule: Option<u32> = .None
+        if checks { if d.exprs[args[0].value.id] is .Def { target, .. } { rule = b.target(d, side, target) } } else if args.len() == 1 { rule = named }
+        let asks = for f in said { if f is .Branch { .. } { break false } } else { true }
+        if rule is .Some(def) && b.shape(def) is .Refined && !asks {
+            let given = args[args.len() - 1].value
+            let base = b.expr(d, side, given, mut out)
+            let ty = if checks { if made_of(said) is .Some((t, _)) { t } else { b.other("check") } } else { b.base_of(def) ?? base }
+            return (.Refine { def, value: at(given), check: checks }, ty)
+        }
+    }
+    let first: Option<std.meta.CallArg> = if args.len() > 0 { .Some(args[0]) } else { .None }
+    let on_service = if first is .Some(a) && d.exprs[a.value.id] is .Def { target, .. } {
+        if b.target(d, side, target) is .Some(s) { if b.shape(s) is .Service { .. } | .Trait { .. } | .Struct { .. } | .Enum { .. } | .Refined { Option<u32>.Some(s) } else { Option<u32>.None } } else { Option<u32>.None }
+    } else { Option<u32>.None }
+    let skip: u64 = if on_service is .Some { 1 } else { 0 }
+    let given: Vec<tree.Arg> = []
+    let head = b.other("no argument")
+    for i in 0..args.len() {
+        let ty = b.expr(d, side, args[i].value, mut out)
+        if i == 0 { head = ty }
+        if i >= skip { given.push(tree.Arg { mode: mode_word(args[i].convention), value: at(args[i].value) }) }
+    }
+    let shown = b.call_of(said, named, dotted)
+    // `.clone()` in the head of a loop has the loop's own rows beside it, and none of its own.
+    if dotted == "clone" && !(shown is .Some(.Call { callee: .Def { .. } | .Method { .. }, .. })) && !(b.types.at(head) is .Other { .. }) && !b.plant.contains("cloned") {
+        return (.Call { callee: .Builtin { name: "${b.type_name(head)}.clone", row: "" }, types: [], proofs: [], args: given }, head)
+    }
+    if shown is .Some(.Call { ty, callee: who, types, proofs, modes, .. }) {
+        // The graph's own count is no guide: it hands a function its layers as arguments too.
+        if who is .Def { def } && b.shape(def) is .Fn { params, .. } && given.len() < params && !b.plant.contains("defaults") { given = b.defaulted(def, given, params, mut out) }
+        // The graph knows which arguments a dot call lends to be changed.
+        for k in 0..given.len() { if k < modes.len() && given[k].mode is .View { given[k].mode = modes[k] } }
+        // A list with room in it is made, and then grown: the last step answers nothing.
+        let gives = if who is .Builtin { .. } && b.types.at(ty) is .Unit && made_of(said) is .Some((t, .None)) { t } else { ty }
+        let to: tree.Callee = match who {
+            .Builtin { row, .. } => {
+                let name = match named {
+                    .Some(def) if !has_member => b.names[def.to_u64()].clone()
+                    _ => "${b.type_name(head)}.$dotted"
+                }
+                .Builtin { name, row: row.clone() }
+            }
+            _ => who.clone()
+        }
+        return (.Call { callee: to, types: types.clone(), proofs: proofs.clone(), args: given }, gives)
+    }
+    // Nothing in the graph calls: `.clone()` is a read there, and a body may have been spliced away.
+    let ty = if dotted == "get" && b.types.at(head) is .List { item } { item } else if inner_ty(said, "rt_") is .Some(t) { t } else if read_of(said) is .Some((t, _)) { t } else if made_of(said) is .Some((t, _)) { t } else { b.other("call") }
+    let to: tree.Callee = match named {
+        .Some(def) if !has_member => .Def { def }
+        // `v.items` is the storage of a `Vec`, which has operations of its own.
+        _ => .Builtin { name: if given.len() > 0 && out.exprs[given[0].value.to_u64()].node is .Field { name: "items", .. } && b.types.at(head) is .List { .. } { "std.buf.$dotted" } else { "${b.type_name(head)}.$dotted" }, row: "" }
+    }
+    (.Call { callee: to, types: [], proofs: [], args: given }, ty)
+}
+
+/// The arguments of a call that leaves some to their defaults. A closure after them is the last one.
+fn Build.defaulted(mut b: Build, def: u32, given: Vec<tree.Arg>, want: u64, mut out: Out) -> Vec<tree.Arg> {
+    let last: Option<tree.Arg> = if given.len() > 0 && out.exprs[given[given.len() - 1].value.to_u64()].node is .Closure { block: true, .. } { .Some(given[given.len() - 1]) } else { .None }
+    let rows = given.clone()
+    if last is .Some(_) { let _ = rows.pop() ?? given[0] }
+    let blank = b.other("default")
+    while rows.len() + (if last is .Some(_) { 1u64 } else { 0 }) < want {
+        out.exprs.push(tree.Expr { node: .Default { def, param: rows.len().to_u32() }, ty: blank })
+        rows.push(tree.Arg { mode: .View, value: out.exprs.len().to_u32() - 1 })
+    }
+    if last is .Some(a) { rows.push(a) }
+    rows
+}
+
+/// The variant of an `Option`- or `Result`-shaped type that `?` opens, and what it holds.
+fn Build.opened(mut b: Build, ty: u32) -> (u32, u32) needs { std.sys.Fs } {
+    let base = b.types.get(ty)
+    if base is .Named { def, args } && b.shape(def) is .Enum { variants } && variants.len() == 2 {
+        let good: u64 = if variants[0].fields.len() == 0 { 1 } else { 0 }
+        if variants[good].fields.len() == 1 { return (good.to_u32(), b.types.fill(variants[good].fields[0].ty, args)) }
+    }
+    (0, b.other("opened"))
+}
+
+fn has_switch(said: [tree.Row]) -> bool {
+    for f in said { if f is .Switch { .. } { return true } }
+    false
+}
+
+/// Whether something of just this type is switched on.
+fn switches_on(said: [tree.Row], on: u32) -> bool {
+    for f in said { if f is .Switch { ty, .. } && ty == on { return true } }
+    false
+}
+
+fn mode_word(c: std.meta.Convention) -> tree.Mode { match c { .Read => .View, .Inout => .Mut, .Move => .Move } }
+
+fn member_of(open: [blood.Open], id: u32) -> str {
+    for o in open { if o is .DotCall { expr, member } && expr == id { return member.clone() } }
+    ""
+}
+
+/// A variant given by position, with the names its declaration gives its fields.
+fn Build.variant(mut b: Build, ty: u32, variant: u32, values: Vec<std.meta.Expr>) -> tree.Node needs { std.sys.Fs } {
+    let base = b.types.get(ty)
+    let .Named { def, .. } = base else { return .Unknown { what: "variant" } }
+    let names: Vec<str> = []
+    if b.shape(def) is .Enum { variants } && variant.to_u64() < variants.len() { names = [f.name.clone() for f in variants[variant.to_u64()].fields] }
+    let fields: Vec<tree.Init> = []
+    for i in 0..values.len() { fields.push(tree.Init { name: if i < names.len() { names[i].clone() } else { "$i" }, value: at(values[i]) }) }
+    .Enum { def, variant, fields }
+}
+
+/// The fields of a literal, in the order they were written.
+fn Build.inits(mut b: Build, d: blood.Def, side: Side, id: u64, fields: Vec<std.meta.FieldInit>, mut out: Out) -> Vec<tree.Init> needs { std.sys.Fs } {
+    for f in fields { let _ = b.expr(d, side, f.value, mut out) }
+    let rows = [tree.Init { name: f.name.clone(), value: at(f.value) } for f in fields]
+    let places = blood.init_positions(d, std.meta.Expr { id })
+    if places.len() != rows.len() { return rows }
+    let order: Vec<tree.Init> = []
+    for want in 0..rows.len() { for k in 0..rows.len() { if places[k] == want { order.push(rows[k].clone()) } } }
+    if order.len() == rows.len() { order } else { rows }
+}
+
+fn Build.make(mut b: Build, d: blood.Def, side: Side, id: u64, said: [tree.Row], mut out: Out) -> (tree.Node, u32) needs { std.sys.Fs } {
+    let made = if made_of(said) is .Some((ty, _)) { ty } else { b.other("made") }
+    match d.exprs[id] {
+        .StructInit { ty, fields, .. } => {
+            let rows = b.inits(d, side, id, fields, mut out)
+            // A `Vec` made from its storage is that storage.
+            if b.types.at(made) is .List { .. } && rows.len() == 1 && rows[0].name == "items" && !b.plant.contains("storage") { return (.Move { value: rows[0].value }, made) }
+            let def = b.target(d, side, ty) ?? b.def_of(made)
+            (.Struct { def, fields: rows, base: .None }, made)
+        }
+        .StructUpdate { ty, fields, base, .. } => {
+            let rows = b.inits(d, side, id, fields, mut out)
+            let whole = b.expr(d, side, base, mut out)
+            let def = b.target(d, side, ty) ?? b.def_of(whole)
+            (.Struct { def, fields: rows, base: .Some(at(base)) }, if made_of(said) is .Some((t, _)) { t } else { whole })
+        }
+        .EnumInit { variant, fields, .. } => {
+            let rows = b.inits(d, side, id, fields, mut out)
+            let k = if made_of(said) is .Some((_, .Some(v))) { v } else { b.variant_at(b.def_of(made), variant) }
+            (.Enum { def: b.def_of(made), variant: k, fields: rows }, made)
+        }
+        .Tuple { items } => {
+            let tys = b.list(d, side, items, mut out)
+            (.Tuple { items: all(items) }, b.types.id(.Tuple { items: tys }))
+        }
+        .List { items, .. } => {
+            // `[]` for a `Map` or `Set` is a call of the function that makes an empty one.
+            if items.len() == 0 && !b.plant.contains("empty_map") {
+                for f in said { if f is .Call { ty, callee: .Def { def }, types, proofs, of, .. } && of.len() == 0 { return (.Call { callee: .Def { def }, types: types.clone(), proofs: proofs.clone(), args: [] }, ty) } }
+            }
+            let held: Vec<u32> = []
+            let ty = b.other("element")
+            for i in items {
+                if i is .Value { expr } { ty = b.expr(d, side, expr, mut out); held.push(at(expr)) }
+            }
+            // `b""` is a list of bytes with nothing in it, and only the text beside it says so.
+            if items.len() == 0 { for f in said { if f is .Lit { text: .Some(_), .. } { ty = b.types.id(.Int { signed: false, bits: 8 }) } } }
+            let whole = if made_of(said) is .Some((t, _)) { t } else { b.types.id(.List { item: ty }) }
+            (.List { items: held }, whole)
+        }
+        .ArrayRepeat { len, value } => {
+            let ty = b.expr(d, side, value, mut out)
+            (.Repeat { len, value: at(value) }, b.types.id(.List { item: ty }))
+        }
+        _ => (.Unknown { what: "literal" }, made)
+    }
+}
+
+fn Build.def_of(b: Build, ty: u32) -> u32 { if b.types.at(ty) is .Named { def, .. } { def } else { NOWHERE } }
+
+fn Build.variant_at(mut b: Build, def: u32, name: str) -> u32 needs { std.sys.Fs } {
+    if def == NOWHERE { return 0 }
+    if b.shape(def) is .Enum { variants } { for i in 0..variants.len() { if variants[i].name == name { return i.to_u32() } } }
+    0
+}
+
+/// Joins a pattern that is held against a value of type `ty`.
+fn Build.pat(mut b: Build, d: blood.Def, side: Side, p: std.meta.Pat, ty: u32, mut out: Out) needs { std.sys.Fs } {
+    let node: tree.PatNode = match d.pats[p.id] {
+        .Wildcard => .Any
+        .Bind { .. } => if side.pres.pat_at(p.id) is .Some(slot) { .Bind { slot } } else { .Any }
+        .Lit { lit } => .Lit { lit: lit_of(lit) }
+        .Bool { value } => .Lit { lit: .Bool { value } }
+        .U64 { value } => .Lit { lit: .Uint { value } }
+        .I64 { value } => .Lit { lit: .Int { value } }
+        .Str { value } => .Lit { lit: .Str { value: value.clone() } }
+        .Bare { name } => if side.pres.pat_at(p.id) is .Some(slot) { .Bind { slot } } else {
+            let def = b.def_of(ty)
+            .Variant { def, variant: b.variant_at(def, name), fields: [] }
+        }
+        .Variant { ty: owner, variant, fields } => {
+            let def = b.target(d, side, owner) ?? b.def_of(ty)
+            let k = b.variant_at(def, variant)
+            let held: Vec<tree.Field> = if def != NOWHERE && b.shape(def) is .Enum { variants } && k.to_u64() < variants.len() { variants[k.to_u64()].fields.clone() } else { [] }
+            .Variant { def, variant: k, fields: b.field_pats(d, side, ty, fields, held, mut out) }
+        }
+        // A `Vec` opened to its storage is that storage.
+        .Struct { fields, .. } if b.types.at(ty) is .List { .. } && fields.len() == 1 && fields[0].name == "items" && !b.plant.contains("storage") => {
+            b.pat(d, side, fields[0].pat, ty, mut out)
+            out.pats[fields[0].pat.id].node.clone()
+        }
+        .Struct { ty: owner, fields } => {
+            let def = b.target(d, side, owner) ?? b.def_of(ty)
+            let held: Vec<tree.Field> = if def != NOWHERE && b.shape(def) is .Struct { fields: rows } { rows.clone() } else { [] }
+            .Struct { def, fields: b.field_pats(d, side, ty, fields, held, mut out) }
+        }
+        .Tuple { items } => {
+            let base = b.types.get(ty)
+            let tys: Vec<u32> = if base is .Tuple { items: rows } { rows } else { [] }
+            for i in 0..items.len() { b.pat(d, side, items[i], if i < tys.len() { tys[i] } else { b.other("tuple part") }, mut out) }
+            .Tuple { items: [i.id.to_u32() for i in items] }
+        }
+        .Or { alts } => {
+            for a in alts { b.pat(d, side, a, ty, mut out) }
+            .Or { alts: [a.id.to_u32() for a in alts] }
+        }
+        .Const { ty: owner, .. } => {
+            let def = b.target(d, side, owner) ?? NOWHERE
+            // `catch { Timeout => .. }`: a struct with nothing in it, by its name alone.
+            if def != NOWHERE && b.shape(def) is .Struct { .. } { .Struct { def, fields: [] } } else { .Const { def } }
+        }
+        .Range { lo, hi, inclusive } => .Range { lo: lit_of(lo), hi: lit_of(hi), inclusive }
+        .Slice { .. } => .Unknown { what: "a list pattern" }
+    }
+    out.pats[p.id] = tree.Pat { node: move node, ty }
+}
+
+fn Build.field_pats(mut b: Build, d: blood.Def, side: Side, ty: u32, fields: Vec<std.meta.PatField>, held: Vec<tree.Field>, mut out: Out) -> Vec<tree.FieldPat>
+    needs { std.sys.Fs }
+{
+    let base = b.types.get(ty)
+    let args: Vec<u32> = if base is .Named { args: rows, .. } { rows } else { [] }
+    let rows: Vec<tree.FieldPat> = []
+    for f in fields {
+        // `.Some(x)` names its field by position.
+        let k = for i in 0..held.len() { if held[i].name == f.name { break i } } else { std.num.parse_u64(f.name) ?? held.len() }
+        let known = k < held.len()
+        let inner = if known { b.types.fill(held[k].ty, args) } else { b.other("field ${f.name}") }
+        b.pat(d, side, f.pat, inner, mut out)
+        rows.push(tree.FieldPat { name: if known { held[k].name.clone() } else { f.name.clone() }, pat: f.pat.id.to_u32() })
+    }
+    rows
+}
+
+fn prefix(op: std.meta.UnOp) -> tree.UnOp { match op { .Neg => .Neg, .Not => .Not, .BitNot => .BitNot } }
+
+fn infix(op: std.meta.BinOp) -> tree.BinOp {
+    match op {
+        .Add => .Add, .Sub => .Sub, .Mul => .Mul, .Div => .Div, .Rem => .Rem
+        .BitAnd => .BitAnd, .BitOr => .BitOr, .BitXor => .BitXor, .Shl => .Shl, .Shr => .Shr
+        .And => .And, .Or => .Or
+        .Eq => .Eq, .Ne => .Ne, .Lt => .Lt, .Le => .Le, .Gt => .Gt, .Ge => .Ge
+    }
+}

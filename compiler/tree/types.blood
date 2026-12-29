@@ -1,0 +1,57 @@
+/// The type table: equal types have equal numbers.
+namespace tree
+
+/// One table of types with no repeats, so that equal types have equal numbers.
+pub struct Types { rows: Vec<Ty> = [], ids: Map<Ty, u32> = Map.new() }
+
+pub fn Types.from_rows(move rows: Vec<Ty>) -> Types {
+    let ids: Map<Ty, u32> = Map.new()
+    for i in 0..rows.len() { if !ids.contains(rows[i]) { ids.insert(rows[i].clone(), i.to_u32()) } }
+    Types { rows, ids }
+}
+
+pub fn Types.id(mut t: Types, move ty: Ty) -> u32 {
+    if t.ids.lookup(ty) is .Some(i) { return i }
+    let i = t.rows.len().to_u32()
+    t.rows.push(ty.clone())
+    t.ids.insert(move ty, i)
+    i
+}
+
+pub fn Types.at(t: Types, id: u32) -> view Ty { t.rows[id.to_u64()] }
+
+/// `id` with every type parameter replaced by the argument in its place.
+pub fn Types.fill(mut t: Types, id: u32, args: [u32]) -> u32 {
+    if args.len() == 0 { return id }
+    let now = t.rows[id.to_u64()].clone()
+    match move now {
+        .Param { index } => if index.to_u64() < args.len() { args[index.to_u64()] } else { id }
+        .Named { def, args: inner } => {
+            let filled = t.fill_all(inner, args)
+            t.id(.Named { def, args: filled })
+        }
+        .List { item } => {
+            let filled = t.fill(item, args)
+            t.id(.List { item: filled })
+        }
+        .Tuple { items } => {
+            let filled = t.fill_all(items, args)
+            t.id(.Tuple { items: filled })
+        }
+        .Fn { params, muts, ret, fails } => {
+            let filled = t.fill_all(params, args)
+            let back = t.fill(ret, args)
+            t.id(.Fn { params: filled, muts, ret: back, fails })
+        }
+        _ => id
+    }
+}
+
+pub fn Types.fill_all(mut t: Types, ids: [u32], args: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for i in ids { out.push(t.fill(i, args)) }
+    out
+}
+
+/// The same row, to keep while the table grows.
+pub fn Types.get(t: Types, id: u32) -> Ty { t.rows[id.to_u64()].clone() }

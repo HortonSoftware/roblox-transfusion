@@ -1,0 +1,283 @@
+/// Code that waits: `scope`, `fork`, `all`, `race` and `with_timeout`. The runtime runs every body that
+/// goes its own way as a coroutine, and gives another one its turn wherever one waits.
+namespace luau
+
+/// A `scope` of the function being printed. `near`: what is being printed runs in it, so the runtime
+/// knows of it. A closure can be called from somewhere else, and has to say which scope it means.
+pub struct Open { name: str, near: bool }
+
+/// What a function inside the one being printed must not touch.
+struct Aside {
+    lines: Vec<Line>, used: Map<str, u32>, outs: Vec<str>, gives: bool, fails: bool, nothing: str, lends: bool, left: bool
+    catches: Vec<Catch>, loops: Vec<Dest>, turns: Vec<Vec<str>>, flags: Vec<str>, later: Vec<Later>, promise: Vec<Line>
+    binds: Vec<Bind>, scopes: Vec<Open>, adding: Option<Adding>
+}
+
+/// Starts a function inside the one being printed. What is around it stays as it was until `step_back`.
+fn Page.step_aside(mut o: Page) -> Aside {
+    let far = [Open { name: a.name.clone(), near: false } for a in o.scopes]
+    let kept = Aside {
+        lines: std.mem.replace(mut o.lines, Vec.new<Line>()), used: o.used.clone()
+        outs: std.mem.replace(mut o.outs, Vec.new<str>()), gives: o.gives, fails: o.fails, nothing: o.nothing.clone(), lends: o.lends, left: o.left
+        catches: std.mem.replace(mut o.catches, Vec.new<Catch>()), loops: std.mem.replace(mut o.loops, Vec.new<Dest>())
+        turns: std.mem.replace(mut o.turns, Vec.new<Vec<str>>()), flags: std.mem.replace(mut o.flags, Vec.new<str>())
+        later: std.mem.replace(mut o.later, Vec.new<Later>()), promise: std.mem.replace(mut o.promise, Vec.new<Line>())
+        binds: std.mem.replace(mut o.binds, Vec.new<Bind>()), scopes: std.mem.replace(mut o.scopes, move far)
+        adding: std.mem.replace(mut o.adding, Option<Adding>.None)
+    }
+    o.nothing = "nil"
+    o.lends = false
+    o.left = false
+    o.depth += 1
+    o.aside += 1
+    kept
+}
+
+/// Goes back to the function around, with the lines of the one inside.
+fn Page.step_back(mut o: Page, move kept: Aside) -> Vec<Line> {
+    let Aside { lines, used, outs, gives, fails, nothing, lends, left, catches, loops, turns, flags, later, promise, binds, scopes, adding } = move kept
+    o.depth -= 1
+    o.aside -= 1
+    o.used = move used
+    o.outs = move outs
+    o.gives = gives
+    o.fails = fails
+    o.nothing = move nothing
+    o.lends = lends
+    o.left = left
+    o.catches = move catches
+    o.loops = move loops
+    o.turns = move turns
+    o.flags = move flags
+    o.later = move later
+    o.promise = move promise
+    o.binds = move binds
+    o.scopes = move scopes
+    o.adding = move adding
+    std.mem.replace(mut o.lines, move lines)
+}
+
+/// A function expression, on one line when its body is one short line.
+fn Page.function_text(o: Page, names: Vec<str>, answer: str, made: Vec<Line>) -> Text {
+    let head = "function(${std.text.join(names, ", ")})$answer"
+    if made.len() == 0 { return atom("$head end") }
+    if made.len() == 1 && made[0].text.len() + head.len() < 60 && !made[0].text.contains("\n") { return atom("$head ${made[0].text} end") }
+    let out = "$head\n"
+    for l in made { out.push("${tabs(l.depth)}${l.text}\n") }
+    out.push("${tabs(o.depth)}end")
+    atom(out)
+}
+
+/// A body that goes its own way: a function that hands back its value and then its failure. `starts`: it
+/// may start tasks itself, which belong to it and end with it.
+fn Page.apart(mut o: Page, p: tree.Program, mut s: Shop, body: u32, starts: bool) -> Text {
+    let d = p.defs[o.frame.def.to_u64()]
+    let kept = o.step_aside()
+    o.scopes = []
+    o.gives = true
+    o.fails = can_leave(d, body)
+    if starts && starts_tasks(p, d, body) { o.enter(.None) }
+    o.run(p, mut s, body, .Return { last: true })
+    let made = o.step_back(move kept)
+    o.function_text([], "", made)
+}
+
+/// Whether a body names the scope around it: a `fork` or `scope_token()` with no `scope` of its own.
+fn starts_tasks(p: tree.Program, d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node {
+        .Fork { .. } => true
+        .Scope { .. } | .All { .. } | .Race { .. } => false
+        .Within { limit, .. } => starts_tasks(p, d, limit)
+        .Call { callee: .Def { def }, .. } if p.defs[def.to_u64()].name == "std.tasks.scope_token" => true
+        .Call { callee: .Service { service, op }, .. } if p.defs[service.to_u64()].name == "std.tasks.Tasks" && p.defs[service.to_u64()].item is .Service { ops, .. } && ops[op.to_u64()].name == "token" => true
+        _ => { for i in parts(d.exprs[e.to_u64()].node) { if starts_tasks(p, d, i) { return true } }; false }
+    }
+}
+
+/// The scope that a new one hangs under, where the runtime would not find it by itself.
+fn Page.above(o: Page) -> str {
+    let n = o.scopes.len()
+    if n > 0 && !o.scopes[n - 1].near { o.scopes[n - 1].name.clone() } else { "" }
+}
+
+/// Opens a scope, to be left on every way out of what follows.
+fn Page.enter(mut o: Page, most: Option<u64>) {
+    let above = o.above()
+    let args: Vec<str> = []
+    if most is .Some(n) { args.push("$n") } else if above.len() > 0 { args.push("nil") }
+    if above.len() > 0 { args.push(above) }
+    let name = o.fresh("scope")
+    o.say("local $name = rt.enter(${std.text.join(args, ", ")})")
+    let lines: Vec<Line> = [Line { depth: 0, text: "rt.leave($name)", from: o.line }]
+    o.later.push(Later { lines, on_fail: false, loops: o.loops.len(), catches: o.catches.len() })
+    o.scopes.push(Open { name, near: true })
+}
+
+/// `scope { .. }`: its value is taken first, and then it waits for the tasks that still run in it.
+fn Page.run_scope(mut o: Page, p: tree.Program, mut s: Shop, body: u32, most: Option<u64>, dest: Dest) {
+    o.enter(most)
+    o.run(p, mut s, body, dest)
+    let _ = o.scopes.pop() ?? return
+    let last = o.later.pop() ?? return
+    // A return has left it already, and so has a failure.
+    if dest is .Return { .. } || o.never(p, mut s, body) { return }
+    for l in last.lines { o.lines.push(Line { depth: o.depth + l.depth, text: l.text.clone(), from: l.from }) }
+}
+
+/// `fork { .. }`, a task of the innermost scope.
+fn Page.fork(mut o: Page, p: tree.Program, mut s: Shop, e: u32, body: u32) -> Text {
+    let on = if o.scopes.len() > 0 { o.scopes[o.scopes.len() - 1].name.clone() } else { s.gap("a `fork` outside of a scope"); "nil" }
+    let old = o.keep_now(p, mut s, e, body)
+    let job = o.apart(p, mut s, body, true)
+    for t in move old { let (slot, name) = move t; o.frame.names.insert(slot, name) }
+    Text { text: "rt.fork($on, ${job.text})", tight: ATOM, call: true }
+}
+
+/// A task runs later than it is started. What it sees of the locals around it is what they held when it
+/// was started, so one that can change by then, or that is only a way to a part of something, gets a
+/// copy. Answers what those locals were called.
+fn Page.keep_now(mut o: Page, p: tree.Program, mut s: Shop, e: u32, body: u32) -> Vec<(u32, Text)> {
+    let d = p.defs[o.frame.def.to_u64()]
+    let old: Vec<(u32, Text)> = []
+    let mine: Set<u32> = Set.new()
+    own_slots(d, body, mut mine)
+    let seen: Set<u32> = Set.new()
+    read_slots(d, body, mut seen)
+    for slot in seen.items_view() {
+        if mine.contains(slot) { continue }
+        let name = o.frame.names.lookup(slot) ?? continue
+        let ty = o.ty(mut s, d.locals[slot.to_u64()].ty)
+        // Blood lets nobody change a table that a task uses.
+        let moves = s.comes_back(p, ty) && o.changes_later(slot, e)
+        if is_word(name.text) && !moves { continue }
+        let kept = o.local_name(p, slot)
+        o.say("local $kept = ${name.text}")
+        old.push((slot, name))
+        o.frame.names.insert(slot, Text { text: kept, tight: ATOM, fixed: true })
+    }
+    old
+}
+
+/// Whether a local can have a new value after `e` has run.
+fn Page.changes_later(o: Page, slot: u32, e: u32) -> bool {
+    let c = o.frame.census
+    let now = c.times.lookup(e) ?? return true
+    let deep = c.depths.lookup(e) ?? 0
+    let born = if c.born.lookup(slot) is .Some(b) { b.loops } else { 0 }
+    for w in c.writes.lookup(slot) ?? [] { if w.when > now || deep > born { return true } }
+    false
+}
+
+/// Whether a text is one name.
+fn is_word(text: str) -> bool {
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_') { return false }
+    }
+    true
+}
+
+/// Every local that is named inside `e`.
+fn own_slots(d: tree.Def, e: u32, mut out: Set<u32>) {
+    let slots: Vec<u32> = []
+    match d.exprs[e.to_u64()].node {
+        .Let { slot, .. } => { slots.push(slot) }
+        .LetPat { pat, .. } | .Is { pat, .. } | .For { pat, .. } => bound_by(d, pat, mut slots)
+        .Match { arms, .. } | .Try { arms, .. } => { for a in arms { bound_by(d, a.pat, mut slots) } }
+        .Loop { slots: all, .. } | .Closure { slots: all, .. } => { for i in all { slots.push(i) } }
+        _ => {}
+    }
+    for i in slots { let _ = out.insert(i) }
+    for i in parts(d.exprs[e.to_u64()].node) { own_slots(d, i, mut out) }
+}
+
+/// Every local that is read inside `e`.
+pub fn read_slots(d: tree.Def, e: u32, mut out: Set<u32>) {
+    if d.exprs[e.to_u64()].node is .Local { slot } { let _ = out.insert(slot) }
+    if d.exprs[e.to_u64()].node is .Call { callee: .Local { slot }, .. } { let _ = out.insert(slot) }
+    for i in parts(d.exprs[e.to_u64()].node) { read_slots(d, i, mut out) }
+}
+
+/// `all`, `race` and `with_timeout`: a call of the runtime that waits for its arms and hands back a value
+/// and a failure.
+fn Page.together(mut o: Page, p: tree.Program, mut s: Shop, e: u32) -> Ready {
+    let d = p.defs[o.frame.def.to_u64()]
+    let above = o.above()
+    let fails = can_leave(d, e)
+    let args: Vec<Text> = []
+    let name = match d.exprs[e.to_u64()].node {
+        .All { arms } => {
+            let whole = o.ty_of(p, mut s, e)
+            let fits = match s.types.get(whole) { .Tuple { items } => items.len() == arms.len(), .Never => true, _ => false }
+            if !fits { s.gap("an `all` whose value is no tuple of its arms") }
+            args.push(o.arm_list(p, mut s, arms))
+            "rt.all"
+        }
+        .Race { arms, ok_only } => {
+            args.push(o.arm_list(p, mut s, arms))
+            args.push(atom("$ok_only"))
+            "rt.race"
+        }
+        .Within { limit, body } => {
+            args.push(o.value(p, mut s, limit))
+            args.push(o.apart(p, mut s, body, true))
+            "rt.within"
+        }
+        _ => { s.gap("tasks of an unknown kind"); "rt.all" }
+    }
+    if above.len() > 0 { args.push(atom(above)) }
+    Ready { text: call_text(name, args), fails }
+}
+
+fn Page.arm_list(mut o: Page, p: tree.Program, mut s: Shop, arms: [u32]) -> Text {
+    o.depth += 1
+    let all: Vec<str> = []
+    for a in arms { let one = o.apart(p, mut s, a, false); all.push(one.text) }
+    o.depth -= 1
+    atom(o.boxed(all))
+}
+
+/// Whether running `e` can give others a turn. While one waits, anything that is not lent to it may change.
+fn Page.can_wait(o: Page, p: tree.Program, s: Shop, d: tree.Def, e: u32) -> bool {
+    match d.exprs[e.to_u64()].node {
+        .Scope { .. } | .Fork { .. } | .All { .. } | .Race { .. } | .Within { .. } => return true
+        .Call { callee, .. } => if o.waits(p, s, callee) { return true }
+        _ => {}
+    }
+    for i in parts(d.exprs[e.to_u64()].node) { if o.can_wait(p, s, d, i) { return true } }
+    false
+}
+
+/// Whether a call can wait.
+fn Page.waits(o: Page, p: tree.Program, s: Shop, callee: tree.Callee) -> bool {
+    match callee {
+        .Def { def } => {
+            let named = p.defs[def.to_u64()]
+            if named.item is .Fn { func } { return needs_tasks(p, func.needs) }
+            if swap(named.name) is .Some(w) { return w.waits }
+            false
+        }
+        .Service { service, op } => {
+            let named = p.defs[service.to_u64()]
+            if named.name == "std.tasks.Tasks" { return true }
+            if named.item is .Service { ops, .. } && op.to_u64() < ops.len() && named.name == "std.sys.Clock" && ops[op.to_u64()].name == "sleep" { return true }
+            s.answers_for(o.frame.wires, service) is .Some(w) && p.defs[s.wires[w.to_u64()].layer.to_u64()].item is .Layer { needs, .. } && needs_tasks(p, needs)
+        }
+        .Local { .. } => s.slow_blocks
+        _ => false
+    }
+}
+
+/// Finds out whether any block of the program waits, so that calling a block that came from somewhere may.
+fn Shop.find_slow(mut s: Shop, p: tree.Program) {
+    let o = Page { frame: Frame { def: 0 } }
+    for d in p.defs {
+        if d.name.starts_with("std.") { continue }
+        for x in d.exprs { if x.node is .Closure { body, .. } && o.can_wait(p, s, d, body) { s.slow_blocks = true; return } }
+    }
+}
+
+fn needs_tasks(p: tree.Program, needs: [u32]) -> bool {
+    for n in services_of(p, needs) { if p.defs[n.to_u64()].name == "std.tasks.Tasks" { return true } }
+    false
+}

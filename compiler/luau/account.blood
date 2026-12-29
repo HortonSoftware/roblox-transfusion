@@ -1,0 +1,1389 @@
+/// Holds the finished tree against the compiler's own graph. The graph lists every call, switch,
+/// read, value and trap of a function, each under the tree node it came from. Whatever the tree
+/// says must be there, and whatever is there the tree must account for. The join takes its meaning
+/// from the same rows, but case by case: it may overlook one. This looks at every one of them.
+namespace luau
+
+/// One thing the two do not agree on, in operation `op` (`NOWHERE`: in no one operation).
+pub struct Doubt { op: u32, line: u32, node: u32, why: str }
+
+struct Books {
+    /// The node each node stands in. `NOWHERE` for a root, and for what nothing reaches.
+    up: Vec<u32> = []
+    /// The operation each node is part of.
+    owner: Vec<u32> = []
+    reached: Vec<bool> = []
+    rows: Vec<Vec<tree.Row>> = []
+    /// Nodes of what must hold when a function is called and when it answers.
+    vows: Set<u32> = Set.new()
+    /// Nodes that stand in two places.
+    twice: Vec<u32> = []
+    /// Nodes of what a parameter is when a call leaves it out. No graph covers them where they stand.
+    aside: Set<u32> = Set.new()
+    /// Nodes that start, end or wait for tasks, and the outermost node of what runs as a task.
+    tasky: Set<u32> = Set.new()
+    /// Locals that some row writes, and locals that the tree brings in.
+    written: Set<u32> = Set.new()
+    brought: Set<u32> = Set.new()
+    doubts: Vec<Doubt> = []
+}
+
+/// Whether node `n` is part of what stands under `top`.
+fn Books.within(b: Books, n: u32, top: u32) -> bool {
+    let at = n
+    while at.to_u64() < b.up.len() { if at == top { return true }; at = b.up[at.to_u64()] }
+    false
+}
+
+/// Whether each of `given` is worked out where the graph works out the operand in its place: the
+/// number of the first that is worked out where another one stands.
+fn Books.shuffled(b: Books, d: tree.Def, given: [Option<u32>], of: [u32]) -> Option<u64> {
+    for k in 0..given.len() {
+        let .Some(mine) = given[k] else { continue }
+        if k >= of.len() || of[k].to_u64() >= b.up.len() || b.within(of[k], mine) { continue }
+        // What an `if` or an `and` answers is picked up where the graph happens to stand by then.
+        let picked = for r in b.rows[of[k].to_u64()] { if r is .Read { from: .None, ty, .. } && ty == d.exprs[mine.to_u64()].ty { break true } } else { false }
+        if picked { continue }
+        for j in 0..given.len() { if j != k && given[j] is .Some(other) && b.within(of[k], other) { return .Some(k) } }
+    }
+    .None
+}
+
+/// Whether the two ways out of a test lead to the wrong sides of the `if`, `and` or `or` around it.
+fn Books.turned(b: Books, d: tree.Def, n: u32, yes: u32, no: u32) -> bool {
+    let at = n
+    let above = b.up[n.to_u64()]
+    while above != NOWHERE {
+        match d.exprs[above.to_u64()].node {
+            .Binary { op: .And, lhs, rhs, .. } => { if at == lhs && b.enters(d, no, rhs) && !b.enters(d, yes, rhs) && !(no == rhs && b.within(yes, at)) { return true } }
+            .Binary { op: .Or, lhs, rhs, .. } => { if at == lhs && b.enters(d, yes, rhs) && !b.enters(d, no, rhs) && !(yes == rhs && b.within(no, at)) { return true } }
+            .If { cond, yes: one, no: two } => return at == cond && (b.within(yes, two) || b.within(no, one))
+            _ => return false
+        }
+        at = above
+        above = b.up[above.to_u64()]
+    }
+    false
+}
+
+/// Whether a way out leads into `e`. The answer of a whole `and` or `or` is written at the node that was
+/// worked on last. A way to a node that has work inside it leads there, behind `e`. (A last operand with
+/// nothing inside it can be either, and is left alone where the other way stays in the first operand.)
+fn Books.enters(b: Books, d: tree.Def, to: u32, e: u32) -> bool { b.within(to, e) && b.entry(d, to) == to }
+
+/// The node that has the first row of `e`.
+fn Books.entry(b: Books, d: tree.Def, e: u32) -> u32 {
+    for part in parts(d.exprs[e.to_u64()].node) { let x = b.entry(d, part); if x != NOWHERE { return x } }
+    if b.rows[e.to_u64()].len() > 0 { e } else { NOWHERE }
+}
+
+/// Work of the compiler's own around a value: lending it, its length for a loop, its storage.
+fn is_chore(row: str) -> bool {
+    match row {
+        "lend" | "buf_slice" | "buf_slice_mut" | "slice_sub" | "buf_len" | "slice_len" | "str_len" | "unwind_begin" | "unwind_end" | "align_of" | "buf_drop_from" => true
+        _ => row.starts_with("rt_") || row.starts_with("atomic_") || row.starts_with("cell_")
+    }
+}
+
+/// The number a job gives operation `i` of a definition.
+fn op_number(d: tree.Def, i: u64) -> u32 {
+    match d.item { .Fn { .. } => NOWHERE, .Trait { bodies, .. } => bodies[i].op, _ => i.to_u32() }
+}
+
+fn funcs_in(d: tree.Def) -> Vec<tree.Func> {
+    match d.item {
+        .Fn { func } => [func.clone()]
+        .Impl { ops, .. } | .Layer { ops, .. } | .Service { ops, .. } => ops.clone()
+        .Trait { bodies, .. } => [b.func.clone() for b in bodies]
+        _ => []
+    }
+}
+
+fn Books.climb(mut b: Books, d: tree.Def, e: u32, above: u32, op: u32, vow: bool) {
+    let i = e.to_u64()
+    if i >= d.exprs.len() { return }
+    if b.reached[i] { b.twice.push(e); return }
+    b.reached[i] = true
+    b.up[i] = above
+    b.owner[i] = op
+    if vow { let _ = b.vows.insert(e) }
+    match d.exprs[i].node {
+        .Let { slot, .. } => { let _ = b.brought.insert(slot) }
+        .Closure { slots, .. } | .Loop { slots, .. } => { for s in slots { let _ = b.brought.insert(s) } }
+        _ => {}
+    }
+    for pat in pats_of(d.exprs[i].node) { binds_in(d, pat, mut b.brought) }
+    let arms = arms_of(d.exprs[i].node)
+    if arms.len() > 0 { let _ = b.tasky.insert(e); for a in arms { let _ = b.tasky.insert(a) } }
+    // The clock that ends a wait is a task of its own, at the length of time.
+    if d.exprs[i].node is .Within { limit, .. } { let _ = b.tasky.insert(limit) }
+    for part in parts(d.exprs[i].node) { b.climb(d, part, e, op, vow) }
+}
+
+/// What runs as a task, or in a scope of its own, by this node.
+fn arms_of(node: tree.Node) -> Vec<u32> {
+    match node {
+        .Fork { body } | .Scope { body, .. } | .Within { body, .. } => [body]
+        .All { arms } | .Race { arms, .. } => arms.clone()
+        _ => []
+    }
+}
+
+/// How often the graph asks operation `op` of `std.tasks.Tasks` at node `n`.
+fn Books.asks_tasks(b: Books, p: tree.Program, n: u32, op: str) -> u32 {
+    let times = 0u32
+    for r in b.rows[n.to_u64()] { if r is .Call { callee: .Service { service, op: k }, .. } && p.defs[service.to_u64()].name == "std.tasks.Tasks" && op_name(p, service, k) == op { times += 1 } }
+    times
+}
+
+fn Books.swaps_at(b: Books, n: u32) -> u32 {
+    let times = 0u32
+    for r in b.rows[n.to_u64()] { if r is .Call { callee: .Builtin { row: "atomic_compare_exchange_at", .. }, .. } { times += 1 } }
+    times
+}
+
+/// Work of the compiler's own where tasks begin and end: it starts them, waits for them, keeps what
+/// they answer in memory that they share, and looks at which of them failed.
+fn is_task_work(p: tree.Program, row: tree.Row) -> bool {
+    match row {
+        .Call { callee: .Service { service, .. }, .. } => p.defs[service.to_u64()].name == "std.tasks.Tasks"
+        .Call { callee: .Builtin { row, .. }, .. } => is_chore(row) || row == "size_of" || row == "cast"
+        .Call { callee: .Def { def }, .. } => p.defs[def.to_u64()].name == "std.tasks.CancelToken.wait_timeout"
+        .Make { ty, .. } | .Switch { ty, .. } => match p.types[ty.to_u64()] { .Named { def, .. } => p.defs[def.to_u64()].name.starts_with("std."), .List { .. } | .Tuple { .. } => true, _ => false }
+        .Compute { op, .. } => op is "BinOp.Add" | "BinOp.Eq" | "BinOp.Ne" | "BinOp.Gt" | "BinOp.Le" | "BinOp.BitAnd" | "BinOp.BitOr" | "UnOp.Not"
+        .Raise | .Dead | .Branch { .. } | .Fallible { .. } => true
+        _ => false
+    }
+}
+
+/// What the tree says of tasks at a node that the graph does not have.
+fn Books.task_doubt(b: Books, p: tree.Program, d: tree.Def, n: u32) -> Option<str> {
+    let x = d.exprs[n.to_u64()]
+    if x.node is .Fork { .. } { return if b.asks_tasks(p, n, "fork") > 0 { .None } else { .Some("the tree starts a task here, and the graph does not") } }
+    if b.asks_tasks(p, n, "scope_enter") == 0 { return .Some("the tree opens a scope here, and the graph does not") }
+    match x.node {
+        .Scope { most, .. } => {
+            let limited = false
+            let same = false
+            for r in b.rows[n.to_u64()] {
+                if r is .Make { ty, variant: .Some(1), .. } && p.types[ty.to_u64()] is .Named { args, .. } && args.len() == 1 && p.types[args[0].to_u64()] is .Int { .. } { limited = true }
+                if r is .Lit { bits, text: .None, def: .None, .. } && most is .Some(k) && bits == k { same = true }
+            }
+            if limited != (most is .Some) || limited && !same { .Some("the graph lets another number of tasks run at once") } else { .None }
+        }
+        .All { arms } | .Race { arms, .. } => {
+            for k in 0..arms.len() {
+                if k > 0 && arms[k] < arms[k - 1] { return .Some("the arms stand in another order in the source") }
+                if b.asks_tasks(p, arms[k], "fork") == 0 { return .Some("the tree runs an arm as a task here, and the graph does not") }
+            }
+            for a in arms {
+                let puts = b.swaps_at(a)
+                match x.node {
+                    .Race { ok_only, .. } => {
+                        if puts == 0 { return .Some("the graph waits for every arm here, and the tree for the first") }
+                        if ok_only && puts > 1 { return .Some("a failure ends this race in the graph, and the tree waits for a value") }
+                        if !ok_only && puts == 1 && b.fails_under(d, a) { return .Some("this race waits for a value in the graph, and the tree ends it with a failure") }
+                    }
+                    _ => { if puts > 0 { return .Some("the graph takes the first arm here, and the tree waits for all") } }
+                }
+            }
+            .None
+        }
+        .Within { body, .. } => {
+            let timed = for f in d.facts { if f.row is .Call { callee: .Def { def }, .. } && p.defs[def.to_u64()].name == "std.tasks.CancelToken.wait_timeout" && (f.node == n || b.within(f.node, n)) { break true } } else { false }
+            if !timed || b.asks_tasks(p, body, "fork") == 0 { .Some("the tree sets a limit of time here, and the graph does not") } else { .None }
+        }
+        _ => .None
+    }
+}
+
+/// Everything that a definition says somewhere, from its top nodes down.
+fn Books.open(mut b: Books, d: tree.Def) {
+    b.up = [NOWHERE for _ in d.exprs]
+    b.owner = [NOWHERE for _ in d.exprs]
+    b.reached = [false for _ in d.exprs]
+    b.rows = [[] for _ in d.exprs]
+    let funcs = funcs_in(d)
+    for i in 0..funcs.len() {
+        let f = funcs[i].clone()
+        let op = op_number(d, i)
+        for a in f.params { let _ = b.brought.insert(a.slot) }
+        if f.root is .Some(e) { b.climb(d, e, NOWHERE, op, false) }
+        for e in f.pre { b.climb(d, e, NOWHERE, op, true) }
+        for e in f.post { b.climb(d, e, NOWHERE, op, true) }
+        for a in f.params { if a.default is .Some(e) { b.set_aside(d, e, op) } }
+    }
+    match d.item {
+        .Const { root, .. } => b.climb(d, root, NOWHERE, NOWHERE, false)
+        .Refined { rule, .. } => { let _ = b.brought.insert(0); b.climb(d, rule, NOWHERE, NOWHERE, false) }
+        .Struct { fields, .. } => { for f in fields { if f.default is .Some(e) { b.set_aside(d, e, NOWHERE) } } }
+        .Enum { variants, .. } => { for v in variants { for f in v.fields { if f.default is .Some(e) { b.set_aside(d, e, NOWHERE) } } } }
+        .Layer { params, state, after, .. } => {
+            for a in params { let _ = b.brought.insert(a.slot); if a.default is .Some(e) { b.set_aside(d, e, NOWHERE) } }
+            for t in state { let _ = b.brought.insert(t.slot); b.climb(d, t.init, NOWHERE, NOWHERE, false) }
+            for a in after { b.climb(d, a.action, NOWHERE, NOWHERE, false) }
+        }
+        _ => {}
+    }
+    for f in d.facts {
+        if f.node.to_u64() < d.exprs.len() { b.rows[f.node.to_u64()].push(f.row.clone()) }
+        if f.row is .Write { to: .Some(spot), .. } && spot.slot != NOWHERE { let _ = b.written.insert(spot.slot) }
+    }
+}
+
+fn Books.set_aside(mut b: Books, d: tree.Def, e: u32, op: u32) {
+    let had = b.reached.clone()
+    b.climb(d, e, NOWHERE, op, false)
+    for i in 0..b.reached.len() { if b.reached[i] && !had[i] { let _ = b.aside.insert(i.to_u32()) } }
+}
+
+/// What keeps the value of a default from being read as it is written. Its types come from the
+/// place it fills, and only for what a value can be made of. None: all of it is known.
+fn unsettled(p: tree.Program, d: tree.Def, e: u32) -> Option<str> {
+    let x = d.exprs[e.to_u64()]
+    if p.types[x.ty.to_u64()] is .Other { .. } { return .Some("a value of no known type") }
+    match x.node {
+        .Lit { .. } | .Ref { .. } => return .None
+        .Struct { def, fields, .. } => {
+            if def == NOWHERE || def_of(p, x.ty) != def { return .Some("a value of no known type") }
+            let .Struct { fields: all, .. } = p.defs[def.to_u64()].item else { return .Some("a value of no known type") }
+            if left_out(p, def, all, fields) is .Some(why) { return .Some(why) }
+        }
+        .Enum { def, variant, fields } => {
+            if def == NOWHERE || def_of(p, x.ty) != def { return .Some("a variant of no known type") }
+            let .Enum { variants, .. } = p.defs[def.to_u64()].item else { return .Some("a variant of no known type") }
+            if left_out(p, def, variants[variant.to_u64()].fields, fields) is .Some(why) { return .Some(why) }
+        }
+        .Call { callee: .Def { def }, types, args, .. } => {
+            for t in types { if p.types[t.to_u64()] is .Other { .. } { return .Some("${p.defs[def.to_u64()].name}, for types that nothing says") } }
+            // What the join does not follow, the printer answers itself.
+            let .Fn { func } = p.defs[def.to_u64()].item else { return if p.defs[def.to_u64()].item is .Opaque { .. } { .None } else { .Some("a call of ${p.defs[def.to_u64()].name}") } }
+            if types.len() != func.generics.len() { return .Some("${p.defs[def.to_u64()].name}, for types that nothing says") }
+            if args.len() != func.params.len() { return .Some("${p.defs[def.to_u64()].name}, which leaves arguments out itself") }
+        }
+        .Call { callee: .Builtin { name, .. }, .. } if !name.starts_with("?") => {}
+        .List { .. } | .Tuple { .. } | .Repeat { .. } | .Unary { .. } | .Binary { .. } | .Move { .. } | .If { .. } | .Block { .. } | .Field { .. } => {}
+        _ => return .Some("more than a value")
+    }
+    for part in parts(x.node) { if unsettled(p, d, part) is .Some(why) { return .Some(why) } }
+    .None
+}
+
+/// The first of `all` that `given` leaves out and that nothing fills in, or not as written.
+fn left_out(p: tree.Program, def: u32, all: [tree.Field], given: [tree.Init]) -> Option<str> {
+    for f in all {
+        if for g in given { if g.name == f.name { break true } } else { false } { continue }
+        let .Some(e) = f.default else { return .Some("`${f.name}` gets no value") }
+        if unsettled(p, p.defs[def.to_u64()], e) is .Some(why) { return .Some("`${f.name}` is left out, and its default is $why") }
+    }
+    .None
+}
+
+/// Every name that a pattern gives.
+fn binds_in(d: tree.Def, pat: u32, mut out: Set<u32>) {
+    match d.pats[pat.to_u64()].node {
+        .Bind { slot } => { let _ = out.insert(slot) }
+        .Variant { fields, .. } | .Struct { fields, .. } => { for f in fields { binds_in(d, f.pat, mut out) } }
+        .Tuple { items } => { for i in items { binds_in(d, i, mut out) } }
+        .Or { alts } => { for i in alts { binds_in(d, i, mut out) } }
+        _ => {}
+    }
+}
+
+fn Books.doubt(mut b: Books, d: tree.Def, n: u32, why: str) {
+    let known = n.to_u64() < d.exprs.len()
+    for old in b.doubts { if old.node == n && old.why == why { return } }
+    b.doubts.push(Doubt { op: if known { b.owner[n.to_u64()] } else { NOWHERE }, line: if known { d.exprs[n.to_u64()].line } else { 0u32 }, node: n, why: why.clone() })
+}
+
+fn same_callee(a: tree.Callee, b: tree.Callee) -> bool {
+    match (a, b) {
+        (.Def { def: x }, .Def { def: y }) => x == y
+        (.Service { service: x, op: i }, .Service { service: y, op: j }) => x == y && i == j
+        (.Method { of: x, op: i, .. }, .Method { of: y, op: j, .. }) => x == y && i == j
+        // Inside a closure the graph calls a copy of the name, which has no number in the tree.
+        (.Local { slot: x }, .Local { slot: y }) => x == y || x == NOWHERE || y == NOWHERE
+        (.Builtin { row: x, .. }, .Builtin { row: y, .. }) => x == y
+        _ => false
+    }
+}
+
+fn who(p: tree.Program, c: tree.Callee) -> str {
+    match c {
+        .Def { def } => p.defs[def.to_u64()].name.clone()
+        .Service { service, op } => "${p.defs[service.to_u64()].name}.${op_name(p, service, op)}"
+        .Method { of, op, .. } => "${p.defs[of.to_u64()].name}.${op_name(p, of, op)}"
+        .Local { .. } => "the function it holds"
+        .Builtin { name, row } => if row.len() > 0 { "the compiler's `$row`" } else { name.clone() }
+    }
+}
+
+fn op_name(p: tree.Program, def: u32, op: u32) -> str {
+    let k = op.to_u64()
+    match p.defs[def.to_u64()].item {
+        .Trait { ops, .. } => if k < ops.len() { ops[k].clone() } else { "?" }
+        .Service { ops, .. } => if k < ops.len() { ops[k].name.clone() } else { "?" }
+        _ => "?"
+    }
+}
+
+/// Whether node `n`, or a node the join added under it, is this call.
+fn Books.says(b: Books, d: tree.Def, n: u32, c: tree.Callee) -> bool {
+    let x = d.exprs[n.to_u64()]
+    if x.node is .Call { callee, .. } && same_callee(callee, c) { return true }
+    for part in parts(x.node) {
+        let k = part.to_u64()
+        if b.rows[k].len() == 0 && d.exprs[k].node is .Call { callee, .. } && same_callee(callee, c) { return true }
+    }
+    false
+}
+
+/// Whether the values that fill in for what was left out make this call.
+fn in_defaults(p: tree.Program, d: tree.Def, n: u32, c: tree.Callee) -> bool {
+    match d.exprs[n.to_u64()].node {
+        .Struct { def, fields, .. } if def != NOWHERE => {
+            let .Struct { fields: all, .. } = p.defs[def.to_u64()].item else { return false }
+            for f in all {
+                let given = for g in fields { if g.name == f.name { break true } } else { false }
+                if !given && f.default is .Some(e) && calls_under(p, p.defs[def.to_u64()], e, c) { return true }
+            }
+            false
+        }
+        .Enum { def, variant, fields } if def != NOWHERE => {
+            let .Enum { variants, .. } = p.defs[def.to_u64()].item else { return false }
+            for f in variants[variant.to_u64()].fields {
+                let given = for g in fields { if g.name == f.name { break true } } else { false }
+                if !given && f.default is .Some(e) && calls_under(p, p.defs[def.to_u64()], e, c) { return true }
+            }
+            false
+        }
+        .Call { args, .. } => {
+            for a in args {
+                let .Default { def, param } = d.exprs[a.value.to_u64()].node else { continue }
+                for f in funcs_in(p.defs[def.to_u64()]) {
+                    if param.to_u64() < f.params.len() && f.params[param.to_u64()].default is .Some(e) && calls_under(p, p.defs[def.to_u64()], e, c) { return true }
+                }
+            }
+            false
+        }
+        _ => false
+    }
+}
+
+fn calls_under(p: tree.Program, d: tree.Def, e: u32, c: tree.Callee) -> bool {
+    let x = d.exprs[e.to_u64()]
+    if x.node is .Call { callee, .. } && same_callee(callee, c) { return true }
+    if x.node is .Ref { def } && c is .Def { def: other } && def == other { return true }
+    if in_defaults(p, d, e, c) { return true }
+    for part in parts(x.node) { if calls_under(p, d, part, c) { return true } }
+    false
+}
+
+/// Whether a failure in the body of a closure leaves the closure.
+fn Books.leaks(b: Books, d: tree.Def, e: u32) -> bool {
+    for r in b.rows[e.to_u64()] { if r is .Fallible { .. } && !b.caught(d, e) { return true } }
+    match d.exprs[e.to_u64()].node {
+        .Pass { .. } | .Fail { .. } | .Unwrap { raise: true, .. } => if !b.caught_above(d, e) { return true }
+        .Closure { .. } => return false
+        _ => {}
+    }
+    for part in parts(d.exprs[e.to_u64()].node) { if b.leaks(d, part) { return true } }
+    false
+}
+
+/// Whether a failure that `n` hands on is stopped before it leaves the closure around it.
+fn Books.caught_above(b: Books, d: tree.Def, n: u32) -> bool {
+    let from = n
+    let at = b.up[n.to_u64()]
+    while at != NOWHERE {
+        match d.exprs[at.to_u64()].node {
+            .Outcome { .. } => return true
+            .Try { body, .. } => { if body == from { return true } }
+            .Or { value, .. } => { if value == n { return true } }
+            .Closure { .. } => return false
+            _ => {}
+        }
+        from = at
+        at = b.up[at.to_u64()]
+    }
+    false
+}
+
+/// Whether this call is given a closure whose failure comes out of the call, or is the body of one.
+/// The graph then keeps the failure in an `Option` of its own, which the tree has no need to name.
+fn Books.carries(b: Books, d: tree.Def, n: u32) -> bool {
+    if d.exprs[n.to_u64()].node is .Call { args, .. } {
+        for a in args { if d.exprs[a.value.to_u64()].node is .Closure { body, .. } && b.leaks(d, body) { return true } }
+    }
+    let above = b.up[n.to_u64()]
+    if above == NOWHERE { return false }
+    match d.exprs[above.to_u64()].node {
+        .Closure { .. } => b.leaks(d, n)
+        // `f(g()?) ?? other`: what `g` fails with leaves from where `??` looks at the answer of `f`.
+        .IfNone { value, .. } | .Or { value, .. } => value == n && b.leaks(d, n)
+        _ => false
+    }
+}
+
+/// Whether something was left out here, whose own rows then stand beside those of the node.
+fn has_defaults(p: tree.Program, d: tree.Def, n: u32) -> bool {
+    match d.exprs[n.to_u64()].node {
+        .Struct { def, fields, base } => base is .None && def != NOWHERE && if p.defs[def.to_u64()].item is .Struct { fields: all, .. } { all.len() > fields.len() } else { false }
+        .Enum { def, variant, fields } => def != NOWHERE && if p.defs[def.to_u64()].item is .Enum { variants, .. } { variants[variant.to_u64()].fields.len() > fields.len() } else { false }
+        .Call { args, .. } => { for a in args { if d.exprs[a.value.to_u64()].node is .Default { .. } { return true } }; false }
+        .Provide { .. } => true
+        _ => false
+    }
+}
+
+/// Whether a failure under `n` meets something that says where it goes, before it would leave the
+/// function or closure around it.
+fn Books.caught(b: Books, d: tree.Def, n: u32) -> bool {
+    let from = n
+    let at = b.up[n.to_u64()]
+    if d.exprs[n.to_u64()].node is .Pass { .. } | .Unwrap { .. } | .Try { .. } | .Or { .. } | .Outcome { .. } | .Fail { .. } { return true }
+    while at != NOWHERE {
+        match d.exprs[at.to_u64()].node {
+            .Pass { .. } | .Outcome { .. } => return true
+            // Inside `try { .. }` every call that can fail is marked by a `?` of its own.
+            .Try { body, .. } => { if body == from { return false } }
+            // `f(g()?) ?? other` catches what `f` fails with, and not what `g` does.
+            .Or { value, .. } => { if value == n { return true } }
+            .Closure { .. } => return false
+            _ => {}
+        }
+        from = at
+        at = b.up[at.to_u64()]
+    }
+    false
+}
+
+/// Whether anything under `e` can fail: a call that the graph gives failures, or a `fail`.
+fn Books.fails_under(b: Books, d: tree.Def, e: u32) -> bool {
+    for r in b.rows[e.to_u64()] { if r is .Fallible { .. } | .Raise { return true } }
+    // A `fail` that its own `try` catches is only a jump in the graph, and so is a limit of time.
+    if d.exprs[e.to_u64()].node is .Fail { .. } | .Within { .. } { return true }
+    if d.exprs[e.to_u64()].node is .Closure { .. } { return false }
+    for part in parts(d.exprs[e.to_u64()].node) { if b.fails_under(d, part) { return true } }
+    false
+}
+
+/// Every variant that the patterns of a node name.
+fn named_in(d: tree.Def, pat: u32, mut out: Vec<(u32, u32)>) {
+    match d.pats[pat.to_u64()].node {
+        .Variant { def, variant, fields } => { out.push((def, variant)); for f in fields { named_in(d, f.pat, mut out) } }
+        .Struct { fields, .. } => { for f in fields { named_in(d, f.pat, mut out) } }
+        .Tuple { items } => { for i in items { named_in(d, i, mut out) } }
+        .Or { alts } => { for i in alts { named_in(d, i, mut out) } }
+        _ => {}
+    }
+}
+
+fn pats_of(node: tree.Node) -> Vec<u32> {
+    match node {
+        .Match { arms, .. } | .Try { arms, .. } => [a.pat for a in arms]
+        .Is { pat, .. } | .LetPat { pat, .. } | .For { pat, .. } => [pat]
+        _ => []
+    }
+}
+
+/// Whether a value can match when the part of type `ty` in it that the graph asks about is variant (or number)
+/// `tag`, whether it then must, and whether the pattern says anything about such a part. A pattern can have two
+/// parts of one type, and the graph does not say which one it asks about: then one that can is enough.
+fn meets(p: tree.Program, d: tree.Def, pat: u32, ty: u32, tag: u32) -> (bool, bool, bool) {
+    let mine = d.pats[pat.to_u64()].ty
+    let own = mine == ty
+    match d.pats[pat.to_u64()].node {
+        .Any | .Bind { .. } => (true, true, can_hold(p, mine, ty, 0))
+        .Variant { variant, fields, def } => {
+            let all = true
+            for f in fields { if !bare(d, f.pat) { all = false } }
+            if own { return (variant == tag, variant == tag && all, true) }
+            let has: [tree.Field] = if def != NOWHERE && p.defs[def.to_u64()].item is .Enum { variants, .. } { variants[variant.to_u64()].fields } else { [] }
+            let (may, says) = parts_meet(p, d, [f.pat for f in fields], unnamed(has, fields), ty, tag)
+            (may, false, says)
+        }
+        .Struct { fields, def } => {
+            let all = true
+            for f in fields { if !bare(d, f.pat) { all = false } }
+            let has: [tree.Field] = if def != NOWHERE && p.defs[def.to_u64()].item is .Struct { fields: every, .. } { every } else { [] }
+            let (may, says) = parts_meet(p, d, [f.pat for f in fields], unnamed(has, fields), ty, tag)
+            (may, all, says)
+        }
+        .Tuple { items } => {
+            let all = true
+            for i in items { if !bare(d, i) { all = false } }
+            let (may, says) = parts_meet(p, d, items, [], ty, tag)
+            (may, all, says)
+        }
+        .Or { alts } => {
+            let may = false
+            let must = false
+            let says = false
+            for i in alts {
+                let (can, does, spoke) = meets(p, d, i, ty, tag)
+                if can { may = true }
+                if does { must = true }
+                if spoke { says = true }
+            }
+            (may, must, says)
+        }
+        .Lit { lit } => if own { let same = bits_of(p, lit, ty) == tag.to_u64(); (same, same, true) } else { (true, false, false) }
+        _ => (true, false, own)
+    }
+}
+
+/// The types of the parts that a pattern leaves out.
+fn unnamed(all: [tree.Field], given: [tree.FieldPat]) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for f in all { if for g in given { if g.name == f.name { break false } } else { true } { out.push(f.ty) } }
+    out
+}
+
+/// The same for the parts of a pattern: those that speak of a `ty` decide. `others`: the types of the parts it leaves out.
+fn parts_meet(p: tree.Program, d: tree.Def, pats: Vec<u32>, others: Vec<u32>, ty: u32, tag: u32) -> (bool, bool) {
+    let may = false
+    let says = false
+    for i in pats { let (can, _, spoke) = meets(p, d, i, ty, tag); if spoke { says = true; if can { may = true } } }
+    for t in others { if can_hold(p, t, ty, 0) { says = true; may = true } }
+    (may || !says, says)
+}
+
+/// Whether a `whole` can have a `ty` in it, or be one.
+fn can_hold(p: tree.Program, whole: u32, ty: u32, deep: u32) -> bool {
+    if whole == ty || deep > 5 { return true }
+    match p.types[whole.to_u64()] {
+        .Named { def, args } => {
+            for a in args { if can_hold(p, a, ty, deep + 1) { return true } }
+            match p.defs[def.to_u64()].item {
+                .Struct { fields, .. } => { for f in fields { if can_hold(p, f.ty, ty, deep + 1) { return true } } }
+                .Enum { variants, .. } => { for v in variants { for f in v.fields { if can_hold(p, f.ty, ty, deep + 1) { return true } } } }
+                _ => {}
+            }
+            false
+        }
+        .Tuple { items } => { for i in items { if can_hold(p, i, ty, deep + 1) { return true } }; false }
+        _ => false
+    }
+}
+
+/// A pattern that is one question: a number or text, some of them, or anything.
+fn plain_pat(d: tree.Def, pat: u32) -> bool {
+    match d.pats[pat.to_u64()].node { .Any | .Bind { .. } | .Lit { .. } | .Range { .. } => true, .Or { alts } => { for i in alts { if !plain_pat(d, i) { return false } }; true }, _ => false }
+}
+
+/// A pattern that takes anything.
+fn bare(d: tree.Def, pat: u32) -> bool { d.pats[pat.to_u64()].node is .Any | .Bind { .. } }
+
+/// Whether the case `tag` cannot be the one that goes to node `goes`: its arm refuses it, or an earlier one takes it.
+/// `apart`: the arms stand for failures of several types, and one says nothing about the others.
+fn Books.astray(b: Books, p: tree.Program, d: tree.Def, arms: [tree.Arm], ty: u32, tag: u32, goes: u32, apart: bool) -> bool {
+    for a in arms {
+        let (may, must, _) = meets(p, d, a.pat, ty, tag)
+        if apart && d.pats[a.pat.to_u64()].node is .Struct { .. } && d.pats[a.pat.to_u64()].ty != ty { must = false }
+        if b.within(goes, a.body) || a.guard is .Some(g) && b.within(goes, g) { return !may }
+        if must && a.guard is .None { return for later in arms { if b.within(goes, later.body) || later.guard is .Some(g) && b.within(goes, g) { break true } } else { false } }
+    }
+    false
+}
+
+/// Whether a type is another one with its parameters filled in.
+fn is_filled(p: tree.Program, open: u32, args: [u32], full: u32) -> bool {
+    if open == full && args.len() == 0 { return true }
+    match (p.types[open.to_u64()], p.types[full.to_u64()]) {
+        (.Param { index }, _) => index.to_u64() >= args.len() || args[index.to_u64()] == full
+        (.Named { def: a, args: x }, .Named { def: b, args: y }) => a == b && x.len() == y.len() && for k in 0..x.len() { if !is_filled(p, x[k], args, y[k]) { break false } } else { true }
+        (.List { item: a }, .List { item: b }) => is_filled(p, a, args, b)
+        (.Tuple { items: x }, .Tuple { items: y }) => x.len() == y.len() && for k in 0..x.len() { if !is_filled(p, x[k], args, y[k]) { break false } } else { true }
+        (.Fn { .. }, .Fn { .. }) => true
+        _ => open == full
+    }
+}
+
+/// Every span of numbers that a pattern names, by whether it holds its last one.
+fn spans_in(d: tree.Def, pat: u32, mut out: Vec<bool>) {
+    match d.pats[pat.to_u64()].node {
+        .Range { inclusive, .. } => { out.push(inclusive) }
+        .Variant { fields, .. } | .Struct { fields, .. } => { for f in fields { spans_in(d, f.pat, mut out) } }
+        .Tuple { items } => { for i in items { spans_in(d, i, mut out) } }
+        .Or { alts } => { for i in alts { spans_in(d, i, mut out) } }
+        _ => {}
+    }
+}
+
+fn is_bytes(p: tree.Program, ty: u32) -> bool { def_of(p, ty) != NOWHERE && p.defs[def_of(p, ty).to_u64()].name == "std.bytes.Bytes" }
+
+/// The rows that take an element of a list.
+fn is_get(row: str) -> bool { row == "buf_get" || row == "buf_look" }
+
+fn lends_list(rows: [tree.Row]) -> bool { for r in rows { if r is .Call { callee: .Builtin { row: "buf_slice", .. }, .. } { return true } }; false }
+
+/// Whether a pattern holds something against a number, a text or a constant.
+fn asks_number(d: tree.Def, pat: u32) -> bool {
+    match d.pats[pat.to_u64()].node {
+        .Lit { .. } | .Const { .. } => true
+        .Variant { fields, .. } | .Struct { fields, .. } => { for f in fields { if asks_number(d, f.pat) { return true } }; false }
+        .Tuple { items } => { for i in items { if asks_number(d, i) { return true } }; false }
+        .Or { alts } => { for i in alts { if asks_number(d, i) { return true } }; false }
+        _ => false
+    }
+}
+
+/// A place without what only the graph writes: the storage inside a `Vec`, and looking through a view.
+fn bare_spot(spot: tree.Spot, storage: bool) -> tree.Spot {
+    let steps: Vec<tree.Step> = []
+    for s in spot.steps {
+        if s is .Through { continue }
+        if s is .Element { while steps.len() > 0 && steps[steps.len() - 1] is .Field { index: 0 } { let _ = steps.pop() ?? break } }
+        steps.push(s)
+    }
+    if storage { while steps.len() > 0 && steps[steps.len() - 1] is .Field { index: 0 } { let _ = steps.pop() ?? break } }
+    tree.Spot { slot: spot.slot, steps }
+}
+
+fn same_spot(a: tree.Spot, b: tree.Spot, storage: bool) -> bool {
+    let one = bare_spot(a, storage)
+    let two = bare_spot(b, storage)
+    if a.slot != NOWHERE && b.slot != NOWHERE { return one == two }
+    // Reached through a view: only the end of the way is known.
+    let n = if one.steps.len() < two.steps.len() { one.steps.len() } else { two.steps.len() }
+    for k in 0..n { if one.steps[one.steps.len() - 1 - k] != two.steps[two.steps.len() - 1 - k] { return false } }
+    true
+}
+
+fn slot_name(d: tree.Def, slot: u32) -> str { if slot.to_u64() < d.locals.len() { d.locals[slot.to_u64()].name.clone() } else { "something" } }
+
+/// What the compiler writes out itself, before the graph is read: the comparison it leaves there.
+fn spliced(p: tree.Program, c: tree.Callee) -> str {
+    let .Def { def } = c else { return "" }
+    match p.defs[def.to_u64()].name { "std.num.min" => "BinOp.Lt", "std.num.max" => "BinOp.Gt", _ => "" }
+}
+
+/// A literal as the graph keeps it.
+fn bits_of(p: tree.Program, lit: tree.Lit, ty: u32) -> u64 {
+    match lit {
+        .Unit | .Str { .. } => 0
+        .Bool { value } => if value { 1 } else { 0 }
+        .Uint { value } => match p.types[ty.to_u64()] { .Float { bits: 32 } => value.to_f32().to_bits().to_u64(), .Float { .. } => value.to_f64().to_bits(), _ => value }
+        .Int { value } => match p.types[ty.to_u64()] { .Float { bits: 32 } => value.to_f32().to_bits().to_u64(), .Float { .. } => value.to_f64().to_bits(), _ => value.to_u64() }
+        .Float { value } => if p.types[ty.to_u64()] is .Float { bits: 32 } { value.to_f32().to_bits().to_u64() } else { value.to_bits() }
+    }
+}
+
+fn def_of(p: tree.Program, ty: u32) -> u32 { if p.types[ty.to_u64()] is .Named { def, .. } { def } else { NOWHERE } }
+
+/// Which field of the value at `base` is called `name`, counted from 0.
+fn field_at(p: tree.Program, d: tree.Def, base: u32, name: str) -> Option<u32> {
+    match p.types[d.exprs[base.to_u64()].ty.to_u64()] {
+        .Named { def, .. } => {
+            let .Struct { fields, .. } = p.defs[def.to_u64()].item else { return .None }
+            for i in 0..fields.len() { if fields[i].name == name { return .Some(i.to_u32()) } }
+            .None
+        }
+        .Tuple { .. } => .Some((std.num.parse_u64(name) ?? return .None).to_u32())
+        _ => .None
+    }
+}
+
+/// The place a node names, as the graph would write it. None when it is no place, or not a plain one.
+fn place_of(p: tree.Program, d: tree.Def, e: u32) -> Option<tree.Spot> {
+    match d.exprs[e.to_u64()].node {
+        .Local { slot } => .Some(tree.Spot { slot, steps: [] })
+        .Move { value } => place_of(p, d, value)
+        .Field { base, name } => {
+            let at = place_of(p, d, base) ?? return .None
+            let index = match p.types[d.exprs[base.to_u64()].ty.to_u64()] {
+                .Named { def, .. } => if p.defs[def.to_u64()].item is .Struct { fields, .. } { for i in 0..fields.len() { if fields[i].name == name { break i.to_u32() } } else { return .None } } else { return .None }
+                .Tuple { .. } => (std.num.parse_u64(name) ?? return .None).to_u32()
+                _ => return .None
+            }
+            at.steps.push(.Field { index })
+            .Some(at)
+        }
+        .Item { base, .. } => {
+            let at = place_of(p, d, base) ?? return .None
+            // An element of a map or a text is no plain place.
+            if !(p.types[d.exprs[base.to_u64()].ty.to_u64()] is .List { .. }) { return .None }
+            at.steps.push(.Element)
+            .Some(at)
+        }
+        _ => .None
+    }
+}
+
+/// Whether the tree may be reading `spot` at node `n`: some name under it, or beside it, is that local.
+fn Books.names(b: Books, d: tree.Def, n: u32, slot: u32) -> bool {
+    match d.exprs[n.to_u64()].node { .Local { slot: s } if s == slot => return true, .Call { callee: .Local { slot: s }, .. } if s == slot => return true, _ => {} }
+    for part in parts(d.exprs[n.to_u64()].node) { if b.names(d, part, slot) { return true } }
+    false
+}
+
+/// The type of what `spot` leads to from the view at node `n`, by the fields that the tree opens above it.
+/// None: the tree opens others.
+fn Books.seen_through(b: Books, p: tree.Program, d: tree.Def, n: u32, spot: tree.Spot) -> Option<u32> {
+    let at = n
+    for k in 1..spot.steps.len() {
+        let above = b.up[at.to_u64()]
+        if above == NOWHERE { return .None }
+        match (d.exprs[above.to_u64()].node, spot.steps[k]) {
+            (.Field { base, name }, .Field { index }) => {
+                if base != at { return .None }
+                let .Named { def, .. } = p.types[d.exprs[at.to_u64()].ty.to_u64()] else { return .None }
+                let .Struct { fields, .. } = p.defs[def.to_u64()].item else { return .None }
+                if index.to_u64() >= fields.len() || fields[index.to_u64()].name != name { return .None }
+            }
+            (.Item { base, .. }, .Element) => { if base != at { return .None } }
+            _ => return .None
+        }
+        at = above
+    }
+    .Some(d.exprs[at.to_u64()].ty)
+}
+
+/// What the graph has at a node that the tree does not say. None: it does say it.
+fn Books.unsaid(b: Books, p: tree.Program, d: tree.Def, n: u32, row: tree.Row) -> Option<str> {
+    let x = d.exprs[n.to_u64()]
+    let rows = b.rows[n.to_u64()]
+    if b.tasky.contains(n) && is_task_work(p, row) { return .None }
+    match row {
+        .Call { callee, ty, spots, of, .. } => {
+            if b.says(d, n, callee) || in_defaults(p, d, n, callee) { return .None }
+            match callee {
+                .Builtin { row: what, .. } => {
+                    // The length of a list, or the list itself, is asked for where the tree names it.
+                    let above = b.up[n.to_u64()]
+                    // A library function that was written out in place leaves its rows at its last argument.
+                    let inside = above != NOWHERE && d.exprs[above.to_u64()].node is .Call { .. } && for r in b.rows[above.to_u64()] { if r is .Call { .. } { break false } } else { true }
+                    if !inside && spots.len() > 0 && spots[0] is .Some(theirs) {
+                        let by_index = (what == "lend" || is_get(what)) && above != NOWHERE && d.exprs[above.to_u64()].node is .Item { index, .. } && index == n
+                        // What is lent may be a field of the element: `xs[i].key`.
+                        while by_index && b.up[above.to_u64()] != NOWHERE && d.exprs[b.up[above.to_u64()].to_u64()].node is .Field { base, .. } && base == above {
+                            if place_of(p, d, above) is .Some(mine) && (same_spot(mine, theirs, true) || same_spot(mine, theirs, false)) { break }
+                            above = b.up[above.to_u64()]
+                        }
+                        let named = place_of(p, d, match x.node { .For { source: .Each { list, .. }, .. } => list, .Item { base, .. } if is_get(what) || what == "slice_get" => base, _ => if by_index { above } else { n } })
+                        if named is .Some(mine) && !same_spot(mine, theirs, true) && !same_spot(mine, theirs, false) { return .Some("`${slot_name(d, theirs.slot)}` is looked at here, and the tree names something else") }
+                    }
+                    if is_chore(what) || x.node is .Provide { .. } || has_defaults(p, d, n) { return .None }
+                    // The body of a library function that is written out in place.
+                    if x.node is .Call { callee: .Builtin { name, .. }, .. } && name.len() > 0 { return .None }
+                    match what {
+                        // A list's element, in a loop, a pattern or an index.
+                        "buf_get" | "buf_look" | "buf_take" | "buf_set" | "slice_get" | "slice_set" | "str_byte" => if x.node is .For { .. } | .Item { .. } | .Assign { .. } | .LetPat { .. } | .Match { .. } | .Is { .. } { return .None }
+                        "str_slice" | "str_slice_copy" => {
+                            if x.node is .Slice { .. } | .Lit { .. } { return .None }
+                            // A text that is lent is cut from its first byte to its last, and stays what it is.
+                            let whole = for k in of { if k != n { break false } } else { true }
+                            if whole && p.types[x.ty.to_u64()] is .Str { return .None }
+                        }
+                        // A short number where a long one is wanted, as in an index.
+                        "cast" => {
+                            if p.types[ty.to_u64()] is .Int { bits: long, .. } && p.types[x.ty.to_u64()] is .Int { bits: short, .. } && short < long { return .None }
+                            // The count of a shift takes the width of what is shifted, and the short side of a comparison that of the long one.
+                            if x.node is .Binary { op, lhs, rhs, .. } && of.len() == 1 {
+                                if op is .Shl | .Shr && of[0] == rhs { return .None }
+                                if op is .Eq | .Ne | .Lt | .Le | .Gt | .Ge && (of[0] == lhs || of[0] == rhs) && p.types[ty.to_u64()] is .Int { bits: long, .. } && p.types[d.exprs[of[0].to_u64()].ty.to_u64()] is .Int { bits: short, .. } && short < long { return .None }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                .Def { def } => {
+                    if x.node is .Refine { def: rule, .. } && rule == def { return .None }
+                    if x.node is .Ref { def: name } && name == def { return .None }
+                    if x.node is .Provide { .. } { return .None }
+                }
+                .Method { of, op, .. } => {
+                    // Before it calls `cmp`, an operator asks whether either side has no order at all. `Page.ordered` prints that.
+                    if x.node is .Binary { op: .Eq | .Ne, .. } && p.defs[of.to_u64()].name == "std.Ord" && op_name(p, of, op) == "unordered" { return .None }
+                }
+                // A function in a local, handed to a library function that is written out in place: the compiler wraps it up and calls it there.
+                .Local { slot } => if x.node is .Local { slot: mine } && mine == slot { for r in rows { if r is .Closure { .. } { return .None } } }
+                _ => {}
+            }
+            .Some("${who(p, callee)} is called here, and the tree has no such call")
+        }
+        .Fallible { .. } => if b.caught(d, n) { .None } else { .Some("what is called here can fail, and nothing says where the failure goes") }
+        .Raise => {
+            if x.node is .Fail { .. } | .Unwrap { raise: true, .. } | .Try { pass_on: true, .. } | .Pass { .. } { return .None }
+            for r in rows { if r is .Fallible { .. } { return .None } }
+            if b.carries(d, n) { return .None }
+            .Some("a failure is raised here")
+        }
+        .Branch { yes, no } => {
+            if b.turned(d, n, yes, no) { return .Some("the two ways out of this test change places") }
+            // Numbers and texts are asked for one after the other, in the order of the arms.
+            let .Match { arms, .. } = x.node else { return .None }
+            for a in arms { if !plain_pat(d, a.pat) { return .None } }
+            // A guard that says no leads on to every later arm, so the graph writes those once for each way there.
+            for a in arms { if a.guard is .Some { return .None } }
+            let last = 0u64
+            for r in rows {
+                let .Branch { yes: goes, .. } = r else { continue }
+                for k in 0..arms.len() { if b.within(goes, arms[k].body) { if k < last { return .Some("the arms stand in another order in the graph") }; last = k } }
+            }
+            .None
+        }
+        .Switch { ty, tags, rest, to, .. } => {
+            let one_of = match x.node {
+                .IfNone { .. } | .Unwrap { .. } | .Outcome { .. } | .Provide { .. } => return .None
+                .For { source: .Pull { .. }, .. } => return .None
+                .Refine { check: true, .. } => return .None
+                .Match { .. } | .Is { .. } | .LetPat { .. } | .Try { .. } => pats_of(x.node)
+                _ => []
+            }
+            // `a < b` on anything but numbers asks for an `Ordering` and looks at it.
+            if x.node is .Binary { op: .Eq | .Ne | .Lt | .Le | .Gt | .Ge, .. } && def_of(p, ty) != NOWHERE && p.defs[def_of(p, ty).to_u64()].name == "std.Ordering" {
+                let .Binary { op, rhs, .. } = x.node else { return .None }
+                let .Enum { variant, .. } = d.exprs[rhs.to_u64()].node else { return .None }
+                if tags.len() != 1 || tags[0] != variant { return .Some("the order is held against another variant in the graph") }
+                // The last two truths are what it answers for that variant, and for the others.
+                let said: Vec<u64> = []
+                for r in rows { if r is .Lit { ty: t, bits, .. } && t == x.ty { said.push(bits) } }
+                if said.len() >= 2 && (said[said.len() - 2] == 1) != (op is .Eq) { return .Some("the order answers the opposite in the graph") }
+                return .None
+            }
+            if one_of.len() == 0 && b.carries(d, n) { return .None }
+            if one_of.len() == 0 { return .Some("the graph chooses between variants here, and the tree does not") }
+            for k in 0..tags.len() {
+                let goes = to[k]
+                let astray = match x.node {
+                    .Match { arms, .. } | .Try { arms, .. } => b.astray(p, d, arms, ty, tags[k], goes, x.node is .Try { .. })
+                    .LetPat { pat, other: .Some(o), body, .. } => {
+                        let (may, must, _) = meets(p, d, pat, ty, tags[k])
+                        b.within(goes, o) && must || b.within(goes, body) && !may
+                    }
+                    .Is { pat, .. } => { let next = if k + 1 < to.len() { to[k + 1] } else { NOWHERE }; tags.len() == 1 && (if meets(p, d, pat, ty, tags[k]).0 { b.turned(d, n, goes, next) } else { b.turned(d, n, next, goes) }) }
+                    _ => false
+                }
+                if astray { return .Some("this case goes somewhere else in the graph") }
+            }
+            let def = def_of(p, ty)
+            if def == NOWHERE { return .None }
+            if rest && to.len() > tags.len() && x.node is .Match { arms, .. } && p.defs[def.to_u64()].item is .Enum { variants, .. } {
+                for v in 0..variants.len() { if !tags.contains(v.to_u32()) && b.astray(p, d, arms, ty, v.to_u32(), to[tags.len()], false) { return .Some("the other cases go somewhere else in the graph") } }
+            }
+            let known: Vec<(u32, u32)> = []
+            for pat in one_of { named_in(d, pat, mut known) }
+            for t in tags {
+                let named = for k in known { if k.0 == def && k.1 == t { break true } } else { false }
+                if !named { return .Some("the graph has a case for variant $t of ${p.defs[def.to_u64()].name}, and no pattern names it") }
+            }
+            .None
+        }
+        .Make { ty, variant, .. } => {
+            if variant is .None { return .None }
+            match x.node {
+                .Enum { def, variant: v, .. } => if def == def_of(p, ty) && (variant ?? NOWHERE) == v { return .None }
+                .Outcome { .. } | .Unwrap { .. } | .Provide { .. } | .Refine { check: true, .. } => return .None
+                _ => {}
+            }
+            if has_defaults(p, d, n) || b.carries(d, n) { return .None }
+            .Some("a variant of ${if def_of(p, ty) == NOWHERE { "something" } else { p.defs[def_of(p, ty).to_u64()].name.clone() }} is made here, and the tree does not say so")
+        }
+        .Compute { traps, op, .. } => {
+            match x.node {
+                .Binary { op: mine, traps: stops, .. } => {
+                    let word = "$mine"
+                    if word == op { return if traps && !stops { .Some("this sum is checked, and the tree says it need not be") } else { .None } }
+                    // `a != b` may be worked out as `!(a == b)`, and `Ordering` by its number.
+                    if mine is .Eq | .Ne | .Lt | .Le | .Gt | .Ge {
+                        for part in parts(x.node) { if b.rows[part.to_u64()].len() == 0 && d.exprs[part.to_u64()].node is .Call { .. } { return .None } }
+                        for r in rows { if r is .Compute { op: other, .. } && other == word { return .None } }
+                    }
+                    if mine is .And | .Or && op == "UnOp.Not" { return .None }
+                }
+                .Unary { op: mine, .. } => if "$mine" == op { return .None }
+                .For { .. } | .Provide { .. } => return .None
+                // A handler may ask for one number inside a failure.
+                .Try { arms, .. } => if op == "BinOp.Eq" { for a in arms { if asks_number(d, a.pat) { return .None } } }
+                .Call { callee, .. } => if spliced(p, callee) == op { return .None }
+                .Match { .. } | .Is { .. } | .LetPat { .. } => {
+                    if op == "BinOp.Eq" || op == "BinOp.Ge" || op == "BinOp.And" { return .None }
+                    let spans: Vec<bool> = []
+                    for pat in pats_of(x.node) { spans_in(d, pat, mut spans) }
+                    if op == "BinOp.Le" { for s in spans { if s { return .None } } }
+                    if op == "BinOp.Lt" { for s in spans { if !s { return .None } } }
+                }
+                _ => {}
+            }
+            if has_defaults(p, d, n) { return .None }
+            .Some("the graph works out `$op` here, and the tree does not")
+        }
+        .Trap => {
+            if x.node is .Assert { .. } | .Repeat { .. } || b.vows.contains(n) { return .None }
+            .Some("the graph stops the program here, and the tree does not")
+        }
+        // On a trap in a call the graph cleans up what lies open, and ends there.
+        .Dead => if for r in rows { if r is .Fallible { .. } | .Call { callee: .Builtin { row: "unwind_end", .. }, .. } { break true } } else { false } { .None } else if x.node is .Refine { .. } | .Match { .. } | .Provide { .. } | .Is { .. } | .Try { .. } || b.carries(d, n) { .None } else { .Some("the graph ends here with a trap, and the tree does not") }
+        .Assert => if x.node is .Assert { .. } { .None } else { .Some("something is asserted here") }
+        .Jump { kind } => .Some("a `$kind` that leaves the function around a block")
+        .Wraps => {
+            let op = b.owner[n.to_u64()]
+            let funcs = funcs_in(d)
+            for i in 0..funcs.len() { if op_number(d, i) == op && !funcs[i].wraps { return .Some("whole numbers go round in the graph, and the tree checks them") } }
+            .None
+        }
+        .Write { to: .Some(spot) } => {
+            let .Assign { place, .. } = x.node else { return .None }
+            let mine = place_of(p, d, place) ?? return .None
+            for r in rows { if r is .Write { to: .Some(other), .. } && same_spot(mine, other, false) { return .None } }
+            .Some("another place is written here")
+        }
+        .Read { ty, from: .Some(spot), how } => {
+            if spot.steps.len() == 0 && spot.slot.to_u64() < d.locals.len() && !(how is .View | .Mut) && (how is .Lent) != d.locals[spot.slot.to_u64()].view {
+                return .Some("`${slot_name(d, spot.slot)}` is ${if how is .Lent { "" } else { "no " }}view in the graph, and the tree has it the other way")
+            }
+            if spot.slot != NOWHERE && !b.names(d, n, spot.slot) && !(b.up[n.to_u64()] != NOWHERE && b.names(d, b.up[n.to_u64()], spot.slot)) {
+                return .Some("`${slot_name(d, spot.slot)}` is read here, and the tree does not name it")
+            }
+            // What lies in a closed type is never printed, so nothing hangs on it.
+            if p.types[x.ty.to_u64()] is .Named { def, .. } && p.defs[def.to_u64()].item is .Opaque { .. } && spot.slot == NOWHERE { return .None }
+            // A `Bytes` is lent as the list in it, and in Luau it is that list.
+            if is_bytes(p, x.ty) && lends_list(rows) && spot.steps.len() > 0 && spot.steps[spot.steps.len() - 1] is .Field { .. } { return .None }
+            // An element of a list without a name is read where its index stands.
+            let above = b.up[n.to_u64()]
+            if spot.slot == NOWHERE && above != NOWHERE && d.exprs[above.to_u64()].node is .Item { index, .. } && index == n && ty == d.exprs[above.to_u64()].ty && spot.steps.len() > 0 && spot.steps[spot.steps.len() - 1] is .Element { return .None }
+            // A name that is a view is read through by its fields: the row then stands at the name.
+            if spot.slot == NOWHERE && spot.steps.len() > 1 && spot.steps[0] is .Through && x.node is .Local { .. } {
+                if b.seen_through(p, d, n, spot) is .Some(seen) { return if seen == ty { .None } else { .Some("the value read here has another type in the tree") } }
+            }
+            // The loop over a list reads its elements where the list is named.
+            if spot.slot == NOWHERE && p.types[x.ty.to_u64()] is .List { item } && item == ty && bare_spot(spot, true).steps == [tree.Step.Element] { return .None }
+            if place_of(p, d, n) is .Some(mine) {
+                let lent = p.types[x.ty.to_u64()] is .List { .. } && spot.steps.len() == mine.steps.len() + 1 && same_spot(mine, spot, true)
+                if lent { return .None }
+                if same_spot(mine, spot, false) {
+                    if ty != x.ty { return .Some("the value read here has another type in the tree") }
+                    if how is .Copy && !(x.how is .Copy) { return .Some("a copy is taken here") }
+                    if how == x.how { return .None }
+                    // The way a value is taken must not come from another row that happens to stand here.
+                    let twice = for r in rows { if r is .Read { ty: t, from: .Some(other), how: h } && t == ty && h == x.how && same_spot(other, spot, false) { break true } } else { false }
+                    if !twice { return .Some("the value is taken by $how here, and the tree says ${x.how}") }
+                } else if ty == x.ty && (spot.slot != NOWHERE || mine.steps.len() > 0) || mine.slot == spot.slot {
+                    // To take an element, the graph may first look at the list that holds it.
+                    let found = false
+                    if x.node is .Item { .. } && mine.slot == spot.slot {
+                        let whole = bare_spot(mine, true)
+                        let part = bare_spot(spot, true)
+                        found = part.steps.len() < whole.steps.len() && for k in 0..part.steps.len() { if part.steps[k] != whole.steps[k] { break false } } else { true }
+                    }
+                    for r in rows { if r is .Read { from: .Some(other), .. } && same_spot(mine, other, false) { found = true } }
+                    if !found { return .Some("another part of `${slot_name(d, spot.slot)}` is read here") }
+                }
+            } else if x.node is .Field { base, name } && ty == x.ty && !(p.types[ty.to_u64()] is .List { .. }) {
+                // The field of a constant or of an answer: no name holds the whole, but the graph still says which field.
+                let steps = bare_spot(spot, false).steps
+                if steps.len() > 0 && steps[steps.len() - 1] is .Field { index } && field_at(p, d, base, name) is .Some(mine) && mine != index { return .Some("another field is read here") }
+            }
+            .None
+        }
+        .Lit { ty, bits, text, def } => {
+            if def is .Some(name) {
+                if x.node is .Ref { def: mine } && mine == name || x.node is .Provide { .. } || has_defaults(p, d, n) { return .None }
+                // A text made a list of bytes stands one node lower: the join put that call around it.
+                for part in parts(x.node) { if b.rows[part.to_u64()].len() == 0 && d.exprs[part.to_u64()].node is .Ref { def: mine } && mine == name { return .None } }
+                return .Some("the constant ${p.defs[name.to_u64()].name} is used here, and the tree does not name it")
+            }
+            let .Lit { lit } = x.node else { return .None }
+            if text is .Some(t) { return if lit is .Str { value } && value == t { .None } else { .Some("another text stands here") } }
+            // The rows of a node hold the compiler's own numbers too: one of them must be the tree's.
+            for r in rows { if r is .Lit { ty, bits: theirs, .. } && ty == x.ty && theirs == bits_of(p, lit, ty) { return .None } }
+            let same_type = for r in rows { if r is .Lit { ty, .. } && ty == x.ty { break true } } else { false }
+            let _ = bits
+            if lit is .Str { .. } | .Unit { return .None }
+            if same_type { .Some("another number stands here") } else if ty == x.ty { .None } else { .Some("a number of another type stands here") }
+        }
+        _ => .None
+    }
+}
+
+/// What the tree says at a node that the graph does not have. None: it has it.
+fn Books.unknown(b: Books, p: tree.Program, d: tree.Def, n: u32) -> Option<str> {
+    let x = d.exprs[n.to_u64()]
+    // What the join added has no rows of its own: they are filed under the node it stands in.
+    let at = if b.rows[n.to_u64()].len() == 0 && b.up[n.to_u64()] != NOWHERE { b.up[n.to_u64()] } else { n }
+    let rows = b.rows[at.to_u64()]
+    match x.node {
+        .Call { callee, args, types, proofs } => {
+            if callee is .Builtin { name, row } && row.len() == 0 {
+                if !name.ends_with(".clone") { return .None }
+                if args.len() != 1 { return .Some("a copy of nothing is taken here") }
+                let mine = place_of(p, d, args[0].value) ?? return .None
+                for r in b.rows[n.to_u64()] { if r is .Read { how: .Copy, from: .Some(theirs), .. } { return if same_spot(mine, theirs, false) { .None } else { .Some("a copy of something else is taken here") } } }
+                return .None
+            }
+            if callee is .Builtin { name, .. } && name.ends_with(".clone") { return .Some("a copy has no operation of its own in the graph, and the tree gives it one") }
+            // An operator hands its two sides over as they stand in the text.
+            if at != n && args.len() == 2 && args[0].value > args[1].value && callee is .Method { of, op, .. } && p.defs[of.to_u64()].name == "std.Ord" && op_name(p, of, op) == "cmp" { return .Some("the two sides of this comparison change places") }
+            if spliced(p, callee).len() > 0 { for r in rows { if r is .Compute { op, .. } && op == spliced(p, callee) { return .None } } }
+            // The same for the raw memory functions of the library, and for a look into its own list.
+            if callee is .Def { .. } {
+                for r in rows { if r is .Call { callee: .Builtin { row, .. }, .. } && row.starts_with("rt_") { return .None } }
+                if who(p, callee) == "std.buf.get" && args.len() == 2 {
+                    for r in b.rows[args[1].value.to_u64()] { if r is .Call { callee: .Builtin { row, .. }, .. } && (row == "lend" || is_get(row)) { return .None } }
+                    // One field of the element is read where that field is named.
+                    if at != n && d.exprs[at.to_u64()].node is .Field { .. } && place_of(p, d, args[0].value) is .Some(list) {
+                        for r in rows { if r is .Read { from: .Some(theirs), .. } && theirs.slot == list.slot && theirs.steps.len() == list.steps.len() + 2 && theirs.steps[list.steps.len()] is .Element { return .None } }
+                    }
+                }
+            }
+            // The scope in hand is no value in the tree.
+            if who(p, callee) == "std.tasks.Tasks.token" { return .None }
+            // The hidden function that makes a layer is called where the layer is given.
+            if callee is .Def { def } && p.defs[def.to_u64()].item is .Layer { .. } && b.up[n.to_u64()] != NOWHERE && d.exprs[b.up[n.to_u64()].to_u64()].node is .Provide { .. } { return .None }
+            // What a `defer` holds is written out once for every way out, each time with proofs of its own.
+            let found: Option<tree.Row> = .None
+            for r in rows { if r is .Call { callee: other, proofs: by, .. } && same_callee(callee, other) && (found is .None || by == proofs) { found = .Some(r.clone()) } }
+            let .Some(.Call { ty, spots, of, types: for_types, proofs: by, modes: for_modes, .. }) = found else { return .Some("the tree calls ${who(p, callee)}, and the graph does not") }
+            let made = for r in rows { if r is .Make { ty: t, .. } && t == x.ty { break true } } else { false }
+            if ty != x.ty && !(callee is .Builtin { .. } && made) { return .Some("${who(p, callee)} answers another type than the tree says") }
+            let want: Option<u64> = match callee {
+                .Def { def } => if p.defs[def.to_u64()].item is .Fn { func } { .Some(func.params.len()) } else { .None }
+                .Service { service, op } => {
+                    let of = p.defs[service.to_u64()]
+                    if of.path.len() > 0 && of.item is .Service { ops, .. } { .Some(ops[op.to_u64()].params.len()) } else { .None }
+                }
+                .Local { slot } => if p.types[d.locals[slot.to_u64()].ty.to_u64()] is .Fn { params, .. } { .Some(params.len()) } else { .None }
+                _ => .None
+            }
+            let given_to = match callee { .Def { def } => match p.defs[def.to_u64()].item { .Fn { func } => func.params.clone(), _ => [] }, _ => [] }
+            for k in 0..args.len() {
+                if k < given_to.len() && !(d.exprs[args[k].value.to_u64()].node is .Default { .. }) && !is_filled(p, given_to[k].ty, types, d.exprs[args[k].value.to_u64()].ty) && !(is_bytes(p, d.exprs[args[k].value.to_u64()].ty) && lends_list(b.rows[args[k].value.to_u64()])) { return .Some("argument ${k + 1} of ${who(p, callee)} has another type") }
+            }
+            let foreign = 0u64
+            for k in 0..of.len() { if of[k] != at || k < spots.len() && spots[k] is .Some { foreign += 1 } }
+            if want is .None && (if callee is .Builtin { .. } { args.len() < foreign } else { args.len() != of.len() }) { return .Some("${who(p, callee)} takes ${of.len()} in the graph, and the tree gives it ${args.len()}") }
+            if of.len() == args.len() { for k in 0..args.len() { if (args[k].mode is .Mut) != (for_modes[k] is .Mut) { return .Some("argument ${k + 1} of ${who(p, callee)} is lent in another way") } } }
+            if want is .Some(k) && k != args.len() { return .Some("${who(p, callee)} takes $k, and the tree gives it ${args.len()}") }
+            for k in 0..args.len() {
+                if k >= spots.len() || spots[k] is .None { continue }
+                let given = place_of(p, d, args[k].value) ?? continue
+                // `xs.get(i)` lends the element.
+                if k == 0 && callee is .Builtin { row: "lend", .. } && spots[k] is .Some(theirs) && theirs.steps.len() > 0 && theirs.steps[theirs.steps.len() - 1] is .Element && args.len() == 2 { given.steps.push(.Element) }
+                if !(spots[k] is .Some(theirs) && same_spot(given, theirs, true)) { return .Some("argument ${k + 1} of ${who(p, callee)} is another place in the graph") }
+            }
+            let given: Vec<Option<u32>> = []
+            for a in args { given.push(if d.exprs[a.value.to_u64()].node is .Default { .. } { .None } else { .Some(a.value) }) }
+            if b.shuffled(d, given, of) is .Some(k) { return .Some("argument ${k + 1} of ${who(p, callee)} is worked out where the tree has another one") }
+            if !(callee is .Builtin { .. }) && (types != for_types || proofs != by) { return .Some("${who(p, callee)} is called for other types in the graph") }
+            if callee is .Method { proof, .. } && proofs.len() > 0 && proof != proofs[0] { return .Some("${who(p, callee)} is answered by another implementation in the graph") }
+            if callee is .Local { slot } {
+                let fails = for r in rows { if r is .Fallible { .. } { break true } } else { false }
+                if fails && p.types[d.locals[slot.to_u64()].ty.to_u64()] is .Fn { fails: false, .. } { return .Some("the function it holds can fail, and its type does not say so") }
+            }
+            .None
+        }
+        .Pass { value } | .Outcome { value } | .Or { value, .. } | .Try { body: value, .. } => {
+            if x.node is .Pass { .. } && x.ty != d.exprs[value.to_u64()].ty { return .Some("the answer of `?` has another type than what is asked") }
+            for r in b.rows[n.to_u64()] { if r is .Fallible { .. } | .Raise | .Switch { .. } { return .None } }
+            if b.fails_under(d, value) { .None } else { .Some("nothing here can fail, and the tree waits for a failure") }
+        }
+        .IfNone { .. } | .Unwrap { .. } => { for r in rows { if r is .Switch { .. } { return .None } }; .Some("the tree looks at which variant this is, and the graph does not") }
+        .Match { .. } | .Is { .. } | .LetPat { .. } => {
+            if x.node is .LetPat { body, .. } && d.exprs[body.to_u64()].ty != x.ty { return .Some("the last line has another type") }
+            if x.node is .Match { arms, .. } && !(p.types[x.ty.to_u64()] is .Unit | .Never) {
+                for a in arms { if !(p.types[d.exprs[a.body.to_u64()].ty.to_u64()] is .Never | .Unit | .Other { .. }) && d.exprs[a.body.to_u64()].ty != x.ty { return .Some("an arm has another type") } }
+            }
+            // The compiler refuses an arm that an earlier one leaves nothing for.
+            if x.node is .Match { arms, .. } {
+                for k in 0..arms.len() {
+                    let .Variant { variant, .. } = d.pats[arms[k].pat.to_u64()].node else { continue }
+                    for j in 0..k { if arms[j].guard is .None && meets(p, d, arms[j].pat, d.pats[arms[k].pat.to_u64()].ty, variant).1 { return .Some("an arm that nothing can reach") } }
+                }
+                if b.other_truth(d, n, arms, x.ty) { return .Some("yes and no change places here") }
+            }
+            // Every name in a pattern is written here, and every number or text in one is asked for.
+            let writes = for r in b.rows[n.to_u64()] { if r is .Write { to: .Some(_), .. } { break true } } else { false }
+            for pat in pats_of(x.node) { if b.odd_pat(p, d, n, pat, writes) is .Some(why) { return .Some(why) } }
+            let known: Vec<(u32, u32)> = []
+            for pat in pats_of(x.node) { named_in(d, pat, mut known) }
+            for (def, variant) in known {
+                if def == NOWHERE { return .Some("a pattern names a variant of no known type") }
+                let .Enum { variants, .. } = p.defs[def.to_u64()].item else { continue }
+                if variants.len() < 2 { continue }
+                let found = for r in b.rows[n.to_u64()] {
+                    let .Switch { ty, tags, rest, .. } = r else { continue }
+                    if def_of(p, ty) == def && (tags.contains(variant) || rest) { break true }
+                } else { false }
+                if !found { return .Some("the tree looks for ${p.defs[def.to_u64()].name}.${variants[variant.to_u64()].name}, and the graph does not") }
+            }
+            .None
+        }
+        .Struct { def, fields, base } => {
+            if !for r in rows { if r is .Make { .. } { break true } } else { false } { return .Some("the tree makes a value that the graph does not") }
+            if def == NOWHERE || def_of(p, x.ty) != def { return .Some("a value of no known type") }
+            let .Struct { fields: all, .. } = p.defs[def.to_u64()].item else { return .None }
+            if !for r in rows { if r is .Make { ty, .. } && ty == x.ty { break true } } else { false } { return .Some("the value made here has another type in the tree") }
+            for r in rows {
+                let .Make { ty, of, .. } = r else { continue }
+                if ty != x.ty || base is .Some { continue }
+                let given: Vec<Option<u32>> = []
+                for f in all { given.push(for g in fields { if g.name == f.name { break Option<u32>.Some(g.value) } } else { .None }) }
+                if b.shuffled(d, given, of) is .Some(k) { return .Some("the field `${all[k].name}` gets what the tree gives another one") }
+            }
+            if base is .None { if left_out(p, def, all, fields) is .Some(why) { return .Some(why) } }
+            for r in rows {
+                let .Make { ty, of, .. } = r else { continue }
+                if ty != x.ty || base is .Some { continue }
+                for k in 0..all.len() {
+                    let given = for g in fields { if g.name == all[k].name { break true } } else { false }
+                    if !given && k < of.len() && of[k] != at && of[k] != NOWHERE { return .Some("the field `${all[k].name}` is written out in the graph, and left out in the tree") }
+                }
+            }
+            .None
+        }
+        .Enum { def, variant, fields } => {
+            if at == n && !for r in rows { if r is .Make { variant: .Some(v), ty, .. } && v == variant && def_of(p, ty) == def { break true } } else { false } { return .Some("the tree makes a variant that the graph does not") }
+            if def == NOWHERE { return .Some("a variant of no known type") }
+            if def_of(p, x.ty) != def { return .Some("the variant made here has another type in the tree") }
+            if at == n && !for r in rows { if r is .Make { ty, .. } && ty == x.ty { break true } } else { false } { return .Some("the variant made here has another type in the tree") }
+            let .Enum { variants, .. } = p.defs[def.to_u64()].item else { return .None }
+            left_out(p, def, variants[variant.to_u64()].fields, fields)
+        }
+        .Default { def, param } => {
+            let .Fn { func } = p.defs[def.to_u64()].item else { return .Some("what is left out here has no default") }
+            if param.to_u64() >= func.params.len() { return .Some("what is left out here has no default") }
+            let .Some(e) = func.params[param.to_u64()].default else { return .Some("`${func.params[param.to_u64()].name}` is left out, and has no default") }
+            match unsettled(p, p.defs[def.to_u64()], e) { .Some(why) => .Some("`${func.params[param.to_u64()].name}` is left out, and its default is $why"), .None => .None }
+        }
+        .Binary { op, lhs, rhs, .. } => {
+            if op is .And | .Or { return .None }
+            let given: Vec<Option<u32>> = [.Some(lhs), .Some(rhs)]
+            for r in rows { if r is .Compute { op: mine, of, ty, .. } && mine == "$op" {
+                if ty != x.ty { return .Some("the sum here has another type in the tree") }
+                return if b.shuffled(d, given, of) is .Some { .Some("the two sides of `$op` change places") } else { .None }
+            } }
+            for r in rows { if r is .Compute { .. } | .Call { .. } | .Lit { .. } { return .None } }
+            .Some("the tree works out `$op`, and the graph does not")
+        }
+        .Tuple { items } | .List { items } => {
+            let given = [Option<u32>.Some(i) for i in items]
+            // A tuple that is matched at once is never made, and a default is made in another graph.
+            let typed = true
+            for r in b.rows[n.to_u64()] { if r is .Make { ty, of, variant: .None } { typed = ty == x.ty; if typed { return if b.shuffled(d, given, of) is .Some { .Some("two parts of this value change places") } else { .None } } } }
+            if typed { .None } else { .Some("the value made here has another type in the tree") }
+        }
+        .Field { base, name } => {
+            let .Named { def, args } = p.types[d.exprs[base.to_u64()].ty.to_u64()] else { return .None }
+            let .Struct { fields, .. } = p.defs[def.to_u64()].item else { return .None }
+            for f in fields { if f.name == name { return if is_filled(p, f.ty, args, x.ty) { .None } else { .Some("the field `$name` has another type") } } }
+            .Some("there is no field `$name` here")
+        }
+        .For { source: .Range { end, .. }, .. } => {
+            // `a..=b` is `a..b + 1` in the tree, with a one that the join added.
+            let more = if d.exprs[end.to_u64()].node is .Binary { op: .Add, rhs, .. } { b.rows[end.to_u64()].len() == 0 && b.rows[rhs.to_u64()].len() == 0 && d.exprs[rhs.to_u64()].node is .Lit { lit: .Uint { value: 1 } } } else { false }
+            let last = for r in b.rows[n.to_u64()] { if r is .Compute { op: "BinOp.Le", .. } { break true } } else { false }
+            if last != more { .Some(if last { "the loop runs up to and with its end, and the tree stops before it" } else { "the loop stops before its end, and the tree does not" }) } else { .None }
+        }
+        .Item { base, .. } => if p.types[d.exprs[base.to_u64()].ty.to_u64()] is .List { item } && item != x.ty { .Some("the element has another type") } else { .None }
+        .Closure { body, .. } => {
+            let any = false
+            for at in [n, body] { for r in b.rows[at.to_u64()] { if r is .Closure { ty } { if ty == x.ty { return .None }; any = true } } }
+            if any { .Some("the function made here has another type in the tree") } else { .None }
+        }
+        .Fail { value } => {
+            for r in rows { if r is .Raise | .Jump { .. } { return .None } }
+            // Several failures of one function may leave it by one way out.
+            if !for r in b.rows[n.to_u64()] { if r is .Write { to: .None, of } && of == value { break true } } else { false } { return .Some("the tree fails here, and the graph does not") }
+            if b.caught_above(d, n) { return .None }
+            for f in d.facts { if f.row is .Raise { return .None } }
+            .Some("the tree fails here, and the graph does not")
+        }
+        .Assert { .. } => { for r in rows { if r is .Assert | .Trap { return .None } }; .Some("the tree asserts something, and the graph does not") }
+        // The answer that `ensures` speaks of is no local.
+        .Local { slot } => {
+            if slot.to_u64() >= d.locals.len() { return if b.vows.contains(n) { .None } else { .Some("a name that stands for nothing") } }
+            if !b.brought.contains(slot) && !b.vows.contains(n) { return .Some("nothing in the tree brings `${d.locals[slot.to_u64()].name}` in") }
+            if d.locals[slot.to_u64()].ty != x.ty { return .Some("`${d.locals[slot.to_u64()].name}` has another type") }
+            .None
+        }
+        .If { cond, yes, no } => {
+            if !(p.types[d.exprs[cond.to_u64()].ty.to_u64()] is .Bool) { return .Some("what is asked here is no yes or no") }
+            if p.types[x.ty.to_u64()] is .Unit | .Never { return .None }
+            for part in [yes, no] { if !(p.types[d.exprs[part.to_u64()].ty.to_u64()] is .Never | .Unit | .Other { .. }) && d.exprs[part.to_u64()].ty != x.ty { return .Some("a side of this `if` has another type") } }
+            .None
+        }
+        .Let { slot, value, body } => {
+            if d.exprs[body.to_u64()].ty != x.ty { return .Some("the last line has another type") }
+            if slot.to_u64() < d.locals.len() && d.locals[slot.to_u64()].ty != d.exprs[value.to_u64()].ty && !(p.types[d.exprs[value.to_u64()].ty.to_u64()] is .Never) { return .Some("`${d.locals[slot.to_u64()].name}` begins as a value of another type") }
+            let goes: Option<u32> = .None
+            for r in b.rows[value.to_u64()] { if r is .Write { to: .Some(spot), .. } && spot.steps.len() == 0 { if spot.slot == slot { return .None }; goes = .Some(spot.slot) } }
+            if goes is .Some && pats_of(d.exprs[value.to_u64()].node).len() == 0 { .Some("the value goes into another name") } else { .None }
+        }
+        .Block { tail: .Some(t), .. } => if d.exprs[t.to_u64()].ty != x.ty { .Some("the last line has another type") } else { .None }
+        .Refine { .. } => { for r in rows { if r is .Call { .. } { return .None } }; .Some("the tree asks a rule, and the graph does not") }
+        .Fork { .. } | .Scope { .. } | .All { .. } | .Race { .. } | .Within { .. } => b.task_doubt(p, d, n)
+        _ => .None
+    }
+}
+
+/// The yes and no that a pattern asks for.
+fn truths_in(d: tree.Def, pat: u32, mut out: Vec<bool>) {
+    match d.pats[pat.to_u64()].node {
+        .Lit { lit: .Bool { value } } => { out.push(value) }
+        .Variant { fields, .. } | .Struct { fields, .. } => { for f in fields { truths_in(d, f.pat, mut out) } }
+        .Tuple { items } => { for i in items { truths_in(d, i, mut out) } }
+        .Or { alts } => { for i in alts { truths_in(d, i, mut out) } }
+        _ => {}
+    }
+}
+
+/// Whether the one yes-or-no question of a `match` leads to the arm that asks for the opposite.
+fn Books.other_truth(b: Books, d: tree.Def, n: u32, arms: [tree.Arm], truth: u32) -> bool {
+    let _ = truth
+    let ways: Option<(u32, u32)> = .None
+    let asked: Option<bool> = .None
+    for r in b.rows[n.to_u64()] {
+        if r is .Branch { yes, no } { if ways is .Some { return false }; ways = .Some((yes, no)) }
+        if r is .Compute { op: "BinOp.Eq", .. } { if asked is .None { asked = .Some(true) } }
+    }
+    let .Some((yes, no)) = ways else { return false }
+    let first = true
+    for r in b.rows[n.to_u64()] { if r is .Lit { bits, text: .None, def: .None, .. } && bits < 2 { first = bits == 1; break } }
+    for a in arms {
+        let wants: Vec<bool> = []
+        truths_in(d, a.pat, mut wants)
+        if wants.len() != 1 { continue }
+        if b.within(yes, a.body) && wants[0] != first { return true }
+        if b.within(no, a.body) && wants[0] == first { return true }
+    }
+    false
+}
+
+/// What a pattern names that the graph does not have at its node.
+fn Books.odd_pat(b: Books, p: tree.Program, d: tree.Def, n: u32, pat: u32, writes: bool) -> Option<str> {
+    let ty = d.pats[pat.to_u64()].ty
+    match d.pats[pat.to_u64()].node {
+        .Bind { slot } => {
+            // A name that nothing ever writes is only another word for the part it stands for.
+            if !writes || !b.written.contains(slot) { return .None }
+            for r in b.rows[n.to_u64()] { if r is .Write { to: .Some(spot), .. } && spot.slot == slot { return .None } }
+            .Some("the pattern names `${if slot.to_u64() < d.locals.len() { d.locals[slot.to_u64()].name.clone() } else { "?" }}`, and the graph puts nothing there")
+        }
+        .Lit { lit } => {
+            for r in b.rows[n.to_u64()] {
+                if r is .Lit { text: .Some(t), .. } { if lit is .Str { value } && value == t { return .None } }
+                else if r is .Lit { ty: t, bits, .. } && t == ty && bits == bits_of(p, lit, ty) { return .None }
+                if r is .Switch { ty: t, tags, .. } && t == ty { for tag in tags { if tag.to_u64() == bits_of(p, lit, ty) { return .None } } }
+                // A yes or no is asked by itself.
+                if r is .Branch { .. } && lit is .Bool { .. } { return .None }
+            }
+            if lit is .Unit { .None } else { .Some("a pattern asks for a value that the graph does not have here") }
+        }
+        // The inside of what the join does not follow is no business of the tree, and the printer refuses it.
+        .Struct { def, .. } if def != NOWHERE && p.defs[def.to_u64()].item is .Opaque { .. } => .None
+        .Variant { fields, .. } | .Struct { fields, .. } => {
+            let has: Vec<tree.Field> = match d.pats[pat.to_u64()].node {
+                .Variant { def, variant, .. } if def != NOWHERE => if p.defs[def.to_u64()].item is .Enum { variants, .. } { variants[variant.to_u64()].fields.clone() } else { [] }
+                .Struct { def, .. } if def != NOWHERE => if p.defs[def.to_u64()].item is .Struct { fields: all, .. } { all.clone() } else { [] }
+                _ => []
+            }
+            for f in fields {
+                if !for g in has { if g.name == f.name { break true } } else { false } { return .Some("the pattern opens `${f.name}`, which is not there") }
+                if b.odd_pat(p, d, n, f.pat, writes) is .Some(why) { return .Some(why) }
+            }
+            .None
+        }
+        .Tuple { items } => { for i in items { if b.odd_pat(p, d, n, i, writes) is .Some(why) { return .Some(why) } }; .None }
+        .Or { alts } => { for i in alts { if b.odd_pat(p, d, n, i, writes) is .Some(why) { return .Some(why) } }; .None }
+        _ => .None
+    }
+}
+
+/// Whether a name, field or element is taken in a way that no row of it has.
+fn Books.taken_wrong(b: Books, p: tree.Program, d: tree.Def, n: u32) -> Option<str> {
+    let x = d.exprs[n.to_u64()]
+    // A view: who takes one copies nothing, and whoever takes a copy of one must say so.
+    let views = false
+    let copies = false
+    let through = false
+    for r in b.rows[n.to_u64()] {
+        if r is .Call { ty, lends: true, .. } && ty == x.ty || r is .Read { ty, how: .Lent, .. } && ty == x.ty { views = true }
+        if r is .Read { ty, how: .Copy, from: .Some(_) } && ty == x.ty { copies = true }
+        if r is .Read { ty, from: .Some(spot), .. } && ty == x.ty && spot.steps.contains(tree.Step.Through) { through = true }
+    }
+    if through != x.through { return .Some(if through { "this is read through a view, and the tree does not say so" } else { "the tree reads this through a view, and the graph does not" }) }
+    if x.how is .Lent && !views { return .Some("this is a view in the tree, and the graph has no view here") }
+    if copies && !(x.how is .Copy) { return .Some("the graph takes a copy of this, and the tree does not say so") }
+    if views && !copies && !(x.how is .Lent | .View | .Mut) && !(p.types[x.ty.to_u64()] is .Str) { return .Some("this is a view in the graph, and the tree takes it by ${x.how}") }
+    if x.how is .None | .Lent || !(x.node is .Local { .. } | .Field { .. } | .Item { .. }) { return .None }
+    let asked = false
+    for r in b.rows[n.to_u64()] {
+        if r is .Read { how, .. } { if how == x.how { return .None }; asked = true }
+        if r is .Call { callee: .Builtin { row: "buf_get", .. }, .. } { if x.how is .Value { return .None }; if x.how is .Kept { return .Some("the list may change while this name for an element lives") } }
+        if r is .Call { callee: .Builtin { row: "buf_look", .. }, .. } { if x.how is .Kept { return .None }; asked = true }
+    }
+    if asked { .Some("the tree takes this by ${x.how}, and the graph does not") } else { .None }
+}
+
+/// Everything about one definition that the tree and the graph do not agree on.
+pub fn doubts(p: tree.Program, d: tree.Def) -> Vec<Doubt> {
+    let b = Books {}
+    b.open(d)
+    // What the join could not read is not printed anyway.
+    for i in 0..d.exprs.len() { if b.reached[i] && d.exprs[i].node is .Unknown { .. } { return [] } }
+    let lost = false
+    for f in d.facts {
+        let n = f.node
+        if n.to_u64() >= d.exprs.len() || !b.reached[n.to_u64()] {
+            let heavy = match f.row {
+                .Call { callee: .Builtin { row, .. }, .. } => !is_chore(row)
+                .Call { .. } | .Fallible { .. } | .Raise | .Switch { .. } | .Trap | .Assert | .Make { .. } | .Compute { .. } | .Wraps => true
+                .Write { to } => to is .Some
+                .Read { from, .. } => from is .Some
+                .Lit { text, def, .. } => text is .Some || def is .Some
+                _ => false
+            }
+            if heavy && !lost { lost = true; b.doubt(d, n, "the graph does something here that no part of the tree says") }
+            continue
+        }
+        if b.unsaid(p, d, n, f.row) is .Some(why) { b.doubt(d, n, why) }
+    }
+    let funcs = funcs_in(d)
+    for i in 0..funcs.len() {
+        if !funcs[i].wraps { continue }
+        let op = op_number(d, i)
+        let round = for f in d.facts { if f.row is .Wraps && f.node.to_u64() < d.exprs.len() && b.owner[f.node.to_u64()] == op { break true } } else { false }
+        if !round && d.facts.len() > 0 && funcs[i].root is .Some(e) { b.doubt(d, e, "the tree lets whole numbers go round, and the graph checks them") }
+    }
+    for e in b.twice.clone() { b.doubt(d, e, "this stands in the tree twice") }
+    for f in funcs {
+        let .Some(e) = f.root else { continue }
+        let ty = d.exprs[e.to_u64()].ty
+        if ty != f.ret && !(p.types[ty.to_u64()] is .Never) && !(p.types[f.ret.to_u64()] is .Unit) { b.doubt(d, e, "the body answers another type than the function") }
+    }
+    for i in 0..d.exprs.len() {
+        if !b.reached[i] || b.aside.contains(i.to_u32()) { continue }
+        if b.taken_wrong(p, d, i.to_u32()) is .Some(why) { b.doubt(d, i.to_u32(), why) }
+        if b.unknown(p, d, i.to_u32()) is .Some(why) { b.doubt(d, i.to_u32(), why) }
+    }
+    b.doubts
+}
+
+/// What keeps a job from being printed: a doubt about the function itself, or about the definition as a whole.
+pub fn Shop.doubted(mut s: Shop, p: tree.Program, job: Job) -> Option<Doubt> {
+    if s.trusting { return .None }
+    if !s.asked.contains(job.def) { s.asked.insert(job.def, doubts(p, p.defs[job.def.to_u64()])) }
+    let found = s.asked.lookup(job.def) ?? []
+    for f in found { if f.op == job.op || f.op == NOWHERE { return .Some(f.clone()) } }
+    .None
+}
+
+/// Every doubt about a program, one line each.
+pub fn all_doubts(p: tree.Program) -> str {
+    let out: Vec<str> = []
+    let asked = 0u64
+    let bad = 0u64
+    let rows = 0u64
+    for d in p.defs {
+        if d.facts.len() == 0 { continue }
+        asked += 1
+        rows += d.facts.len()
+        let found = doubts(p, d)
+        if found.len() > 0 { bad += 1 }
+        for f in found { out.push("${d.name}\t${d.path}:${f.line}\te${f.node}\t${f.why}") }
+    }
+    out.push("$asked definitions with a graph, $rows rows, $bad definitions in doubt, ${out.len()} doubts")
+    std.text.join(out, "\n")
+}
