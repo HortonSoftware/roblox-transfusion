@@ -24,13 +24,15 @@ priv fn scout_lowest(l: Limb, now: (Turned, At)) -> f32 {
     }
     low
 }
-/// Four seconds of a hard fight, by the way it goes: a run, a stop, a turn on the spot, blows, a boost.
+priv fn scout_since(t: f32, from: f32) -> f32 { if t < from { 1000.0 } else { t - from } }
+/// Four seconds of a hard fight, by the way it goes: a run, a stop, a sudden turn, blows, a boost.
 priv fn scout_fight(t: f32, way: At, turning: f32) -> ScoutSeen {
     let gone = 24.0 * std.f32.clamp(t - 0.3, 0.0, 1.2) + 90.0 * std.f32.clamp(t - 2.2, 0.0, 0.3) + 24.0 * std.f32.max(0.0, t - 2.5)
     let n = std.f32.max(0.0, std.f32.floor((t - 1.4) / 0.4))
     ScoutSeen {
-        at: way.mul(gone).add(at(3.0, 0.0, 40.0)), faces: turning * t, manned: t > 0.1, health: 1.0 - 0.2 * t, boosted: if t < 2.2 { 1000.0 } else { t - 2.2 }
-        swung: if t < 1.4 { 1000.0 } else { t - 1.4 - n * 0.4 }, swing: n.to_u32(), hurt: if t < 1.8 { 1000.0 } else { t - 1.8 }, prey: .Some(at(0.0, 0.0, 0.0))
+        at: way.mul(gone).add(at(3.0, 0.0, 40.0)), faces: turning * t + (if t < 1.7 { 0.0 } else { 2.9 }), manned: t > 0.1, health: 1.0 - 0.2 * t
+        boosted: scout_since(t, 2.2), swung: if t < 1.4 { 1000.0 } else { t - 1.4 - n * 0.4 }, swing: n.to_u32(), hurt: scout_since(t, 1.8)
+        prey: .Some(at(0.0, 0.0, 0.0))
     }
 }
 
@@ -43,7 +45,10 @@ test "scout: the moves know the order of the limbs" {
 
 test "scout: no foot slides while it carries or goes under the floor, and every bend is a number" {
     let limbs = scout()
-    let ways: [(At, f32, f32); 5] = [(at(0.0, 0.0, -1.0), 0.0, 0.016_7), (at(1.0, 0.0, 0.0), 0.0, 0.016_7), (at(-0.6, 0.0, 0.8), 0.9, 0.033), (at(0.0, 0.0, 1.0), -2.0, 0.007), (at(0.3, 0.0, -0.3), 3.0, 0.05)]
+    let ways: [(At, f32, f32); 5] = [
+        (at(0.0, 0.0, -1.0), 0.0, 0.016_7), (at(1.0, 0.0, 0.0), 0.0, 0.016_7), (at(-0.6, 0.0, 0.8), 0.9, 0.033)
+        (at(0.0, 0.0, 1.0), -2.0, 0.007), (at(0.3, 0.0, -0.3), 3.0, 0.05)
+    ]
     for (way, turning, dt) in ways {
         let m = ScoutMoves.new()
         let last: [At; 2] = [At {}, At {}]
@@ -54,7 +59,10 @@ test "scout: no foot slides while it carries or goes under the floor, and every 
             let seen = scout_fight(t, way, turning)
             m.see(seen, dt)
             let bends = m.bends()
-            for b in bends { if !(std.f32.abs(b.nod) + std.f32.abs(b.spin) + std.f32.abs(b.lean) + b.shift.length() < 60.0) { odd += 1 } }
+            for b in bends {
+                let all = std.f32.abs(b.nod) + std.f32.abs(b.spin) + std.f32.abs(b.lean) + b.shift.length()
+                if !(all < 60.0) { odd += 1 }
+            }
             let now = scout_where(limbs, bends, seen)
             for side in 0u64..2 {
                 let i = SCOUT_FEET[side]

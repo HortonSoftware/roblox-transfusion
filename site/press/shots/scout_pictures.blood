@@ -4,8 +4,8 @@ namespace shots
 fn scout_names() -> Vec<str> {
     [
         "scout", "scout-front", "scout-side", "scout-right", "scout-back", "scout-game", "scout-below", "scout-cockpit", "scout-fist", "scout-claw"
-        "scout-foot", "scout-column", "scout-head", "scout-all", "scout-wreck", "scout-walk", "scout-start", "scout-aside", "scout-left"
-        "scout-right-fist", "scout-heavy", "scout-blows", "scout-boost", "scout-falls", "scout-hurt", "scout-rest"
+        "scout-foot", "scout-column", "scout-head", "scout-steps", "scout-all", "scout-wreck", "scout-walk", "scout-start", "scout-aside", "scout-left"
+        "scout-right-fist", "scout-heavy", "scout-blows", "scout-boost", "scout-falls", "scout-hurt", "scout-rest", "scout-turn"
         "scout-walk-game", "scout-aside-game", "scout-left-game", "scout-right-fist-game", "scout-heavy-game", "scout-boost-game", "scout-hurt-game"
     ]
 }
@@ -35,6 +35,7 @@ priv fn scout_eye(name: str, sway: f32) -> press.Eye {
 }
 
 fn Models.scout_picture(mut m: Models, mut p: press.Print, name: str, sway: f32) {
+    if name == "scout-steps" { m.scout_steps(mut p); return }
     m.scout.bend(press.Pose {}, [])
     p.begin(scout_eye(name, sway))
     p.paint(true)
@@ -80,10 +81,17 @@ fn sitting() -> Vec<press.Block> {
 /// What a strip shows: its first moment, the seconds from one to the next, and from where one looks at it.
 priv fn scout_when(name: str) -> (f32, f32, press.V3) {
     match name {
-        "scout-walk" => (1.4, 0.062, press.v3(30.0, 7.0, 0.0)), "scout-start" => (0.95, 0.17, press.v3(30.0, 7.0, 0.0)), "scout-aside" => (1.4, 0.075, press.v3(6.0, 9.0, -30.0))
-        "scout-left" => (0.98, 0.055, press.v3(-26.0, 9.0, -22.0)), "scout-right-fist" => (1.0, 0.065, press.v3(27.0, 9.0, -22.0)), "scout-heavy" => (1.02, 0.085, press.v3(33.0, 9.0, -14.0))
-        "scout-boost" => (0.98, 0.065, press.v3(30.0, 8.0, -6.0)), "scout-falls" => (1.05, 0.17, press.v3(23.0, 9.0, -21.0)), "scout-hurt" => (0.98, 0.05, press.v3(25.0, 9.0, -19.0))
+        "scout-walk" => (1.4, 0.062, press.v3(30.0, 7.0, 0.0))
+        "scout-start" => (0.95, 0.17, press.v3(30.0, 7.0, 0.0))
+        "scout-aside" => (1.4, 0.075, press.v3(6.0, 9.0, -30.0))
+        "scout-turn" => (0.98, 0.06, press.v3(14.0, 11.0, -28.0))
+        "scout-left" => (0.98, 0.055, press.v3(-26.0, 9.0, -22.0))
+        "scout-right-fist" => (1.0, 0.065, press.v3(27.0, 9.0, -22.0))
+        "scout-heavy" => (1.02, 0.085, press.v3(33.0, 9.0, -14.0))
         "scout-blows" => (1.12, 0.155, press.v3(22.0, 9.0, -27.0))
+        "scout-boost" => (0.98, 0.065, press.v3(30.0, 8.0, 4.0))
+        "scout-falls" => (1.05, 0.17, press.v3(23.0, 9.0, -21.0))
+        "scout-hurt" => (0.98, 0.05, press.v3(25.0, 9.0, -19.0))
         _ => (1.0, 0.9, press.v3(14.0, 9.0, -28.0))
     }
 }
@@ -94,12 +102,16 @@ priv fn scout_scene(name: str, t: f32) -> Option<shapes.ScoutSeen> {
     match name {
         "scout-walk" => .Some(shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -24.0 * t), ..s })
         "scout-start" => .Some(shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -24.0 * std.f32.clamp(t - 1.0, 0.0, 0.7)), ..s })
+        "scout-turn" => .Some(shapes.ScoutSeen { faces: if t < 1.0 { 0.0 } else { 2.4 }, ..s })
         "scout-aside" => .Some(shapes.ScoutSeen { at: shapes.at(24.0 * t, 0.0, 0.0), ..s })
         "scout-left" => .Some(shapes.ScoutSeen { swung: since, swing: 0, ..s })
         "scout-right-fist" => .Some(shapes.ScoutSeen { swung: since, swing: 1, ..s })
         "scout-heavy" => .Some(shapes.ScoutSeen { swung: since, swing: 2, ..s })
         "scout-blows" => .Some(blows(t, s))
-        "scout-boost" => .Some(shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -24.0 * t - 66.0 * std.f32.clamp(t - 1.0, 0.0, 0.3)), boosted: since, ..s })
+        "scout-boost" => {
+            let gone = 24.0 * t + 66.0 * std.f32.clamp(t - 1.0, 0.0, 0.3)
+            .Some(shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -gone), boosted: since, ..s })
+        }
         "scout-falls" => .Some(shapes.ScoutSeen { health: if t < 1.0 { 0.2 } else { 0.0 }, manned: t < 1.0, hurt: since, ..s })
         "scout-hurt" => .Some(shapes.ScoutSeen { health: if t < 1.0 { 1.0 } else { 0.75 }, hurt: since, ..s })
         "scout-rest" => .Some(shapes.ScoutSeen { manned: t < 5.3, flared: if t < 4.4 { 1000.0 } else { t - 4.4 }, ..s })
@@ -158,4 +170,33 @@ pub fn bench_scout_moves_for_a_second(mut b: std.perf.Bencher) -> u64 {
         }
     }
     n
+}
+
+/// Where its soles touched the floor in every picture of a run, a stop, a way aside and a sudden turn: a foot that slides leaves a smear.
+fn Models.scout_steps(mut m: Models, mut p: press.Print) {
+    let moves = shapes.ScoutMoves.new()
+    let prints: Vec<press.Block> = []
+    let pose = press.Pose {}
+    for i in 0u32..230 {
+        let t = i.to_f32() / 60.0
+        let (ahead, aside) = (24.0 * std.f32.clamp(t - 0.2, 0.0, 1.1), 20.0 * std.f32.clamp(t - 1.7, 0.0, 1.0))
+        let seen = shapes.ScoutSeen { at: shapes.at(aside, 0.0, -ahead), faces: if t < 3.0 { 0.0 } else { -2.0 }, manned: true }
+        moves.see(seen, 1.0 / 60.0)
+        pose = press.Pose { at: press.v3(seen.at.x, 0.0, seen.at.z), turn: press.Turn.spin(seen.faces) }
+        m.scout.bend(pose, moves.bends())
+        for side in [-1.0f32, 1.0] {
+            // The middle of its toes, on the floor while they carry.
+            let toes = limb_pose(m.scout, if side < 0.0 { "LeftToes" } else { "RightToes" })
+            let on = toes.at.add(toes.turn.of(press.v3(2.4 * side, 0.0, -2.6)))
+            if on.y < 0.01 { prints.push(press.Block { at: press.v3(on.x, 0.03, on.z), size: press.v3(2.0, 0.05, 1.4), turn: toes.turn, shade: 0.8, glow: true }) }
+        }
+    }
+    p.begin(press.Eye { at: press.v3(34.0, 34.0, 12.0), look: press.v3(9.0, 0.0, -16.0), fov: 40.0, clear: 90.0, dark: 220.0 })
+    p.paint(true)
+    let pool: [press.Pool; 1] = [press.Pool { x: 9.0, z: -14.0, wide: 40.0, light: 0.42 }]
+    p.floor(pool, [4.0 * k.to_f32() - 40.0 for k in 0u32..24], [4.0 * k.to_f32() - 60.0 for k in 0u32..24])
+    p.put(prints, press.Pose {})
+    m.scout.put(mut p)
+    p.put(m.sitting, limb_pose(m.scout, "Seat"))
+    p.paint(false)
 }
