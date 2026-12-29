@@ -1,0 +1,582 @@
+/* The page's own sheet. One face and one size; order comes from the ink alone. No rules, no cards, no boxes around code.
+   The manner is that of blood-lang.org, which this framework is written in; the sheet is written anew. */
+
+/* ---------- type: OpenMono and Anton, both under the SIL Open Font License, texts in public/fonts ---------- */
+@font-face { font-family:"Kinky"; font-weight:400; font-display:swap; src:url(../fonts/openmono-kinky-400.woff2) format("woff2") }
+@font-face { font-family:"Kinky"; font-weight:400; font-style:italic; font-display:swap; src:url(../fonts/openmono-kinky-400i.woff2) format("woff2") }
+@font-face { font-family:"Kinky"; font-weight:500; font-display:swap; src:url(../fonts/openmono-brand-500.woff2) format("woff2") }
+@font-face { font-family:"Kinky"; font-weight:700; font-display:swap; src:url(../fonts/openmono-brand-700.woff2) format("woff2") }
+@font-face { font-family:"Cond"; font-weight:500; font-display:swap; src:url(../fonts/openmono-cond-500.woff2) format("woff2") }
+/* the condensed cut has no multiplication sign: borrow it, scaled to the narrower cell */
+@font-face { font-family:"Cond Signs"; font-display:swap; unicode-range:U+D7; size-adjust:87.5%; src:url(../fonts/openmono-kinky-400.woff2) format("woff2") }
+@font-face { font-family:"Anton"; font-display:swap; src:url(../fonts/anton.woff2) format("woff2") }
+/* stand-ins with the same metrics, so nothing moves when the fonts arrive */
+@font-face { font-family:"Kinky Stand-in"; src:local("Menlo"),local("Consolas"),local("DejaVu Sans Mono"),local("Courier New"); size-adjust:99.66%; ascent-override:92%; descent-override:24%; line-gap-override:0% }
+@font-face { font-family:"Cond Stand-in"; src:local("Menlo"),local("Consolas"),local("Courier New"); size-adjust:87.2%; ascent-override:92%; descent-override:24%; line-gap-override:0% }
+@font-face { font-family:"Anton Stand-in"; src:local("Impact"),local("Haettenschweiler"),local("Arial Narrow Bold"); size-adjust:98.9%; ascent-override:98%; descent-override:18%; line-gap-override:0% }
+
+:root {
+  --ground:#0a0a0a; --box:#131211;
+  --red:#dc1f3a; --red-lit:#f23652; --red-deep:#c0182f;   /* printed crimson: at rest, pointer on it, pressed */
+  --hot:#ff4258;                                          /* red that must be read: warnings, numbers, notes */
+  --white:#fff; --title:#f2f2f2; --ink:#e3e1dd; --ink-2:#a2a2a2; --try:#9a9791; --ink-3:#898989; --quiet:#7e7e7e;
+  --text:"Kinky","Kinky Stand-in",ui-monospace,Menlo,Consolas,monospace;
+  --head:"Cond","Cond Signs","Cond Stand-in",var(--text);
+  --word:"Anton","Anton Stand-in",Impact,sans-serif;
+  --fs:clamp(15px,14px + .1vw,16px); --lh:1.65;
+  --gutter:clamp(16px,4vw,48px); --rail:260px; --gap:clamp(32px,4vw,60px);
+  --pad:calc(clamp(72px,7vw,136px)*.5);
+  color-scheme:dark;
+}
+* { box-sizing:border-box }
+html, body { margin:0; background:var(--ground) }
+body { color:var(--white); font:400 var(--fs)/var(--lh) var(--text); font-variant-ligatures:none; font-feature-settings:"calt" 0; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; -webkit-text-size-adjust:100% }
+::selection { background:var(--red); color:#fff }
+h1, h2, h3, p, pre, figure, ul, ol, dl, dd { margin:0; padding:0; font-size:inherit; font-weight:inherit; list-style:none }
+a { color:inherit; text-decoration:none }
+button { appearance:none; margin:0; padding:0; border:0; background:none; color:inherit; font:inherit; letter-spacing:inherit; text-align:left; cursor:pointer; -webkit-tap-highlight-color:transparent }
+code, pre { font:inherit }
+canvas { display:block }
+.unseen { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+
+/* ---------- the sheet and its grain ---------- */
+.sheet { position:relative; isolation:isolate; min-height:100svh; overflow-x:clip; background:var(--ground) }
+.inks { position:absolute; width:0; height:0 }
+.grain { position:absolute; inset:0; z-index:40; pointer-events:none; mix-blend-mode:multiply; opacity:.24; background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='4'/><feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncR type='linear' slope='4' intercept='-1.1'/><feFuncG type='linear' slope='4' intercept='-1.1'/><feFuncB type='linear' slope='4' intercept='-1.1'/></feComponentTransfer></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>") 0 0/260px 260px }
+.grain.tooth { mix-blend-mode:screen; opacity:.025; background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='9'/><feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncR type='linear' slope='-4' intercept='2.6'/><feFuncG type='linear' slope='-4' intercept='2.6'/><feFuncB type='linear' slope='-4' intercept='2.6'/></feComponentTransfer></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>") }
+main, footer { position:relative; width:100%; max-width:calc(1200px + 2*var(--gutter)); margin-inline:auto; padding-inline:var(--gutter) }
+main { padding-top:22px }
+
+/* ---------- corner ---------- */
+.corner { position:absolute; z-index:50; top:20px; right:24px; display:inline-flex; align-items:center; gap:14px; color:#8a8a8a }
+.corner a { transition:color .16s }
+.corner a:hover { color:#f0f0f0 }
+.corner .bar { width:1px; height:12px; background:#333 }
+
+/* ---------- a band: a column of words, and beside it the exhibit ---------- */
+.band { display:grid; grid-template-columns:var(--rail) minmax(0,1fr); gap:2em var(--gap); padding:var(--pad) 0; scroll-margin-top:28px }
+.rail { display:grid; align-content:start; gap:1em; min-width:0 }
+.rail h2 { font:500 calc(1.3*var(--fs))/calc(1.62*var(--fs)) var(--head); letter-spacing:.04em; text-transform:uppercase; color:var(--title); text-wrap:balance; margin-block:calc((var(--lh) - 1.62)*var(--fs)/2) }
+.rail p { color:var(--ink-2); text-wrap:balance }
+.rail code { color:#e6e6e6; white-space:nowrap }
+.red { color:#ee3550; transition:color .15s }
+.red:hover { color:#fff }
+.body { min-width:0; max-width:880px }
+
+/* ---------- tabs: one window glides along the row and uncovers the red line. `tabs` in app/kit.blood gives --l and --r, the edges of
+   the window, and --o, where each tab begins; all of them in letters, because every letter is equally wide ---------- */
+@property --l { syntax:"<length>"; inherits:true; initial-value:0px }
+@property --r { syntax:"<length>"; inherits:true; initial-value:0px }
+.top { display:flex; justify-content:space-between; align-items:flex-start; gap:2ch; margin-bottom:1.3em }
+.tabs { --between:2.2ch; position:relative; display:flex; gap:var(--between); align-items:flex-start; min-width:0; padding:.7em 6px 6px; margin:-.7em -6px 1.3em; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; white-space:nowrap; transition:--l .34s cubic-bezier(.3,1.35,.5,1), --r .34s cubic-bezier(.3,1.35,.5,1) }
+.top .tabs { margin-bottom:0 }
+.tabs [role=tab] { --a:calc(var(--l) - var(--o,0px)); --b:calc(var(--r) - var(--o,0px)); --dim:#a0a0a0; --line:#505050; position:relative; flex:none; padding:0 0 .42em; text-transform:uppercase; letter-spacing:.04em;
+  color:transparent; background:linear-gradient(90deg,var(--dim) var(--a),#fff var(--a),#fff var(--b),var(--dim) var(--b)); -webkit-background-clip:text; background-clip:text }
+.tabs [role=tab]:not([aria-selected=true]):hover { --dim:#e4e4e4; --line:#999 }
+.tabs [role=tab]::before { content:""; position:absolute; inset:auto 0 0; height:1px; background:linear-gradient(90deg,var(--line) var(--a),transparent var(--a),transparent var(--b),var(--line) var(--b)) }
+.tabs [role=tab]::after { content:""; position:absolute; inset:auto 0 -2px; height:3px; pointer-events:none; background:var(--red); filter:url(#stamp-1); clip-path:inset(-4px calc(100% - var(--b) - 3px) -4px calc(var(--a) - 3px)) }
+
+/* a row that is wider than its place runs out on the side where there is more of it, and only there */
+@property --more-l { syntax:"<length>"; inherits:false; initial-value:0px }
+@property --more-r { syntax:"<length>"; inherits:false; initial-value:0px }
+@keyframes more-l { to { --more-l:44px } }
+@keyframes more-r { from { --more-r:44px } }
+@supports (animation-timeline:scroll(self inline)) and (mask-composite:subtract) {
+  .tabs, .runs { mask:linear-gradient(#000,#000) no-clip subtract, linear-gradient(90deg,#000,transparent) 0 0/var(--more-l) 100% no-repeat no-clip, linear-gradient(90deg,transparent,#000) 100% 0/var(--more-r) 100% no-repeat no-clip;
+    animation:more-l linear both, more-r linear both; animation-timeline:scroll(self inline); animation-range:0 44px, calc(100% - 44px) 100%; scroll-padding-inline:44px }
+}
+
+/* ---------- the line above an exhibit, what came of it, and what can be done ---------- */
+.try { margin-bottom:1.6em; color:var(--try); text-wrap:pretty }
+.do { display:inline-block; color:#eee }
+.do::before { content:""; display:inline-block; margin:0 .7ch 0 .4ch; border:.27em solid transparent; border-left:.42em solid var(--red); border-right:0 }
+.result { color:var(--title) }
+.act { color:var(--hot); transition:color .15s }
+.act:hover { color:#fff } .act:active { translate:0 1px }
+.act[disabled] { color:#6d6d6d; cursor:default }
+
+/* ---------- stamps: a brick seen from the side, the red plate and a stud over every letter. One character is one stud. The red is a
+   layer of its own, and only that layer is worn ---------- */
+.stamp { position:relative; z-index:0; padding:0 calc(.5ch - .04em) 0 .5ch; color:#0a0a0a; font-weight:700; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; transition:translate .12s cubic-bezier(.3,.7,.2,1) }
+.stamp::before, .code mark::before { --i:var(--red); content:""; position:absolute; z-index:-1; border-radius:2px; background:linear-gradient(var(--i),var(--i)) 0 3px/100% calc(100% - 3px) no-repeat border-box, linear-gradient(90deg,transparent 20%,var(--i) 20% 80%,transparent 80%) 0 0/calc(1ch + .04em) 5px repeat-x content-box content-box }
+.stamp::before { inset:-4px 0 -1px; padding:0 .5ch; filter:url(#stamp-1) }
+.stamp:nth-of-type(4n+2)::before { filter:url(#stamp-2) } .stamp:nth-of-type(4n+3)::before { filter:url(#stamp-3) } .stamp:nth-of-type(4n+4)::before { filter:url(#stamp-4) }
+button.stamp::after, .act::after { content:""; position:absolute; inset:-8px } .act { position:relative } /* as large as a finger wants it */
+:is(a,button).stamp:hover::before { --i:var(--red-lit) } :is(a,button).stamp:active { translate:0 2px } :is(a,button).stamp:active::before { --i:var(--red-deep) }
+
+/* ---------- code: no box, the page's own size, one stamp a block. Lines that are not lit step back while one is ---------- */
+.code { color:var(--ink); font-variant-ligatures:contextual common-ligatures; font-feature-settings:"calt" 1; tab-size:4 }
+.code .ln { display:block; min-height:1lh; padding-left:2ch; text-indent:-2ch; white-space:pre-wrap; overflow-wrap:anywhere; transition:opacity .18s }
+.code.has-lit .ln:not(.on) { opacity:.72 }
+@media (prefers-contrast:more) { .code.has-lit .ln:not(.on) { opacity:.85 } }
+.code mark { position:relative; isolation:isolate; display:inline-block; text-indent:0; background:none; color:#090909; font-weight:700 }
+.code mark::before { inset:-.02em -.26ch .12em; padding:0 .26ch; background-size:100% calc(100% - 3px),1ch 5px; filter:url(#stamp-4) }
+.k { color:#ee3550 } .f, .a { color:#fff } .t { color:#a8a195 } .s, .n { color:#d1bc8c } .p { color:#7d7a75 } .c { color:#7d7a75; font-style:italic }
+.note { color:#aaa; font-style:italic } .note.bad { color:var(--hot) }
+
+/* ---------- a picture in three inks: the box says how big it is ---------- */
+.sheet-of { position:relative; overflow:hidden }
+.sheet-of canvas { position:absolute; inset:0; width:100%; height:100% }
+.sheet-of .floor { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; touch-action:manipulation }
+.pin { position:absolute; left:0; top:0; translate:-999px -999px; transform:translate(-50%,-100%); white-space:nowrap; pointer-events:none }
+
+/* ---------- all states in one place: the tallest makes the room ---------- */
+.one-of { display:grid }
+.one-of > * { grid-area:1/1; min-width:0 }
+.one-of > .away { visibility:hidden }
+
+/* ---------- foot ---------- */
+footer { padding-block:128px 24px; text-align:center; font-size:12px; line-height:18px; color:#8a8a8a; text-wrap:balance }
+footer a { color:#a5a5a5; transition:color .15s } footer a:hover { color:#e6e6e6 }
+
+/* ---------- by keyboard: brighter ink, and a line where ink alone cannot say it ---------- */
+:focus { outline:none }
+:is(a,button,canvas,[tabindex]):focus-visible { outline:2px solid #fff; outline-offset:3px }
+.stamp:focus-visible::before { --i:var(--red-lit) }
+.tabs [role=tab]:focus-visible { --dim:#e4e4e4 }
+
+/* ---------- narrow: at 1180 the rail gives way, at 1024 one column, at 640 a phone ---------- */
+@media (max-width:1180px) { :root { --rail:clamp(216px,28vw - 70.4px,260px); --gap:clamp(28px,12vw - 94.4px,47.2px) } }
+@media (max-width:1024px) {
+  :root { --pad:calc(clamp(64px,12vw,104px)*.5) }
+  .band { grid-template-columns:minmax(0,1fr); gap:1.6em }
+  .corner { position:absolute; right:var(--gutter); top:22px }
+}
+@media (min-width:700px) and (max-width:1024px) {
+  .rail { grid-template-columns:minmax(0,15em) minmax(0,1fr); gap:1em var(--gap) }
+  .rail > :not(:first-child) { grid-column:2; max-width:60ch }
+}
+@media (max-width:760px) { .code { font-size:clamp(12px,3.35vw,14px) } }
+@media (max-width:640px) {
+  .corner { top:12px }
+  .top { flex-wrap:wrap }
+  .top .act { margin-left:auto }
+  .tabs { margin-inline:calc(-1*var(--gutter)); padding-inline:var(--gutter); scroll-padding-inline:var(--gutter) }
+  footer { padding-block:80px 16px }
+}
+@media (pointer:coarse) { .corner { gap:22px } .corner a { padding:12px; margin:-12px } .tabs [role=tab] { padding-top:.5em; margin-top:-.5em } }
+@media (prefers-reduced-motion:reduce) { :not(.tabs, .runs), ::before, ::after { animation:none !important } *, ::before, ::after { transition:none !important; scroll-behavior:auto !important } }
+/* where the browser paints with a few colours of the visitor's own, lines have to be lines */
+@media (forced-colors:active) {
+  .tabs [role=tab] { color:ButtonText; background:none } .tabs [role=tab]::before { background:none; border-bottom:1px solid ButtonText } .tabs [aria-selected=true]::before { border-bottom:3px solid Highlight }
+  .stamp, .code mark { outline:1px solid }
+}
+
+/* The line lies over the page and is never in the way of a finger. */
+.x-drip { position:absolute; inset:0; z-index:2; pointer-events:none }
+.x-drip svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible }
+.x-drip path { fill:none; stroke-linecap:round }
+.x-drip .sheath { stroke:#3b3835; stroke-width:7 }
+.x-drip .bore { stroke:var(--ground); stroke-width:4.6 }
+.x-drip .flow { stroke:var(--red); stroke-width:3.2 }
+.x-drip .flow, .x-drip .beat { visibility:hidden }
+.x-drip .beat { stroke:var(--hot); stroke-width:6 }
+.x-drip .swell { stroke:#4a4642; stroke-width:11 } .x-drip .hollow { stroke:var(--ground); stroke-width:8.6 }
+.x-drip .hole { r:9px; fill:var(--ground) }
+.x-drip .rim { r:6.5px; fill:none; stroke:var(--ink); stroke-width:1.6 }
+.x-drip .in { r:3.4px; fill:#2c2a28; transition:fill .15s }
+.x-drip .full .in { fill:var(--red) }
+.x-drip .full .rim { animation:arrives .5s cubic-bezier(.22,1,.36,1) }
+@keyframes arrives { 0% { r:10px } 100% { r:6.5px } }
+.x-drip .small .hole { r:5.4px }
+.x-drip .small .rim { r:3.9px; animation:none }
+.x-drip .small .in { r:2px }
+@media print { .x-drip { display:none } }
+
+/* The top of the page. On a desk the words stand on the left and the bag hangs on the right, from the edge of the page; from 760 px down it
+   hangs from the command box, beside the keys. */
+.hero { position:relative; padding:clamp(56px,7vw,100px) 0 calc(2*var(--pad)) }
+.hero > :not(.start) { position:relative; z-index:1 }
+.x-hero .start { margin-top:1.9em }
+.name svg { display:block; width:min(308px,100%); height:auto; overflow:visible; color:var(--red); filter:url(#ink); user-select:none }
+.name text { fill:var(--ground); font-family:var(--word) }
+.what { max-width:68ch; margin-top:2.2em; color:var(--title); text-wrap:pretty }
+.lead { max-width:68ch; margin-top:1.1em; text-wrap:pretty }
+.warn { margin-top:1.4em; max-width:62ch; color:#8f8f8f; text-wrap:balance }
+.warn + .warn { margin-top:0 }
+.warn .hot { color:var(--hot) }
+
+/* the command: the whole box is the key */
+.x-hero .tabs { margin-bottom:.4em }
+.x-hero .panel { max-width:calc(74ch + 2em) }
+.box { position:relative; display:block; width:100%; height:100%; padding:1.1em 1.4em; background:var(--box) }
+.box .said { display:block; height:100% }
+.box .said > span { display:block; padding-left:2ch; text-indent:-2ch; overflow-wrap:anywhere }
+.box .url { color:var(--hot) }
+.box .copy { position:absolute; right:1.4em; bottom:1.1em; color:var(--quiet); transition:color .15s }
+.box:hover .copy, .box:focus-visible .copy { color:#fff }
+.box .copied { position:absolute; right:1.1em; bottom:1.1em; visibility:hidden; rotate:-2deg }
+.box[data-copied] .copy { visibility:hidden }
+.box[data-copied] .copied { visibility:visible; animation:lands .3s cubic-bezier(.22,1,.36,1) }
+@keyframes lands { 0% { opacity:0; scale:1.24 } 8% { opacity:1; scale:1.16 } 40% { scale:.95 } 100% { scale:1 } }
+.x-hero .needs { margin-top:.6em; padding-left:1.4em; color:#8f8f8f }
+.keys { display:flex; flex-wrap:wrap; align-items:center; gap:.5em 1.65em; margin-top:1.4em }
+.key { display:inline-flex; align-items:center; min-height:46px; padding:0 1.15em; background:var(--box); color:#eee; transition:color .15s }
+.key:hover { color:#fff } .key:active { translate:0 1px }
+.keys .red { padding-block:9px }
+
+/* the bag: 236 x 470, the pouch in it 160 x 232 from 38, 62 */
+.bag { position:absolute; right:26px; top:-22px; width:236px; height:470px; pointer-events:none }
+.bag .print, .bag .still, .bag .still svg, .bag .tube { position:absolute; inset:0; width:100%; height:100% }
+.bag .still { color:#6d6a65 } .bag .still svg { fill:none; stroke:currentColor } .bag .still .red { fill:#6f1524; stroke:none }
+.bag .tube path { fill:none } .bag .sheath { stroke:#3b3835; stroke-width:7 } .bag .bore { stroke:var(--ground); stroke-width:4.6 } .bag .flow { stroke:var(--red); stroke-width:3.2 }
+.bag .label { position:absolute; left:66px; top:134px; width:112px; height:124px; padding:9px 9px 0 10px; color:#0c0c0c; font-size:9.5px; line-height:12px; isolation:isolate; will-change:transform }
+.bag .label::before { content:""; position:absolute; z-index:-1; inset:0; background:#e9e7e0; filter:url(#ink) }
+.bag .label > span { display:block }
+.bag .label strong { display:block; margin:1px 0 3px; font:400 36px/38px var(--word); letter-spacing:.01em }
+.bag .label .bars { position:absolute; left:10px; right:10px; bottom:9px; height:15px; background:repeating-linear-gradient(90deg,#0c0c0c 0 2px,transparent 2px 3px,#0c0c0c 3px 4px,transparent 4px 7px,#0c0c0c 7px 10px,transparent 10px 12px) }
+.bag .squeeze { position:absolute; left:38px; top:62px; width:160px; height:232px; border-radius:26px; pointer-events:auto; touch-action:pan-y; user-select:none; cursor:grab }
+.bag .squeeze:active { cursor:grabbing }
+.bag .spout { position:absolute; left:118px; top:424px; width:0; height:0 }
+
+@media (min-width:761px) { .hero > :not(.start), .x-hero .panel, .x-hero .under > :not(.bag) { max-width:min(74ch + 2em,100% - 290px) } }
+@media (max-width:760px) {
+  .hero { padding-top:44px; padding-bottom:calc(2*var(--pad) + 20px) }
+  .name svg { width:min(308px,88%) }
+  .what { margin-top:1.8em }
+  .box { padding:1.1em } .box .copy { right:1.1em } .box .copied { right:.8em }
+  .x-hero .under { display:flow-root; position:relative; min-height:462px }
+  .x-hero .needs { padding-left:1.1em }
+  .bag { right:-38px; top:-2px }
+  .keys { flex-direction:column; align-items:flex-start; gap:.4em }
+}
+@media (max-width:415px) { .box, .key, .keys .red, .x-hero .needs { font-size:14px } .x-hero .needs { max-width:22ch } .key { padding-inline:.8em } }
+@media (prefers-reduced-motion:reduce) { .box .copied { rotate:none } }
+
+/* the page that is not there */
+.lost { min-height:calc(100svh - 200px); display:grid; align-content:center; justify-items:center; gap:2.2em; padding-block:80px; text-align:center }
+.lost svg { display:block; width:min(280px,70vw); height:auto; overflow:visible; color:var(--red); filter:url(#ink) }
+.lost text { fill:var(--ground); font-family:var(--word) }
+.lost .lead { margin:0 }
+
+.x-thing .wired { position:relative; height:440px; margin-bottom:1.2em }
+.x-thing .plate { position:absolute; inset:0 }
+.x-thing .grab { position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:pan-y } .x-thing .grab:active { cursor:grabbing }
+.x-thing .wires { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; fill:none; stroke-linecap:round }
+.x-thing .wire { stroke:var(--red); stroke-width:2.1 } .x-thing .under { stroke:var(--ground); stroke-width:6; opacity:.75 }
+.x-thing .ghosts { stroke:#4a4743; stroke-width:1 } .x-thing .ends { stroke:#7d7a75; stroke-width:5 }
+.x-thing .dim { stroke:#55524d; stroke-width:1 }
+/* until the picture has said where */ .x-thing .ring:not([transform]), .x-thing .name:not([style]) { display:none }
+.x-thing .ring { stroke:var(--red); stroke-width:2.4 } .x-thing .ring .dark { stroke:var(--ground); stroke-width:5 } .x-thing .ring .dot { fill:var(--red); stroke:none }
+.x-thing .name, .x-thing .studs { position:absolute; left:0; top:0; font-size:14px; white-space:pre; pointer-events:none }
+.x-thing .name { color:var(--hot); -webkit-text-stroke:5px var(--ground); paint-order:stroke fill }
+.x-thing .name input { width:3.4ch; margin-left:1ch; padding:0; font:inherit; color:#fff; background:none; border:0; border-bottom:1px solid var(--hot); border-radius:0; pointer-events:auto; -webkit-text-stroke:inherit; paint-order:inherit; caret-color:var(--hot); outline-offset:4px }
+.x-thing .ring.pale { stroke:#fff } .x-thing .ring.pale .dot { fill:#fff } .x-thing .name.pale { color:#fff }
+.x-thing .studs { color:#8f8c86; transform:translate(-50%,-50%) rotate(-90deg) }
+.x-thing .fields { position:absolute; left:0; top:44px; z-index:1; pointer-events:none }
+.x-thing .fields button { pointer-events:auto; font-variant-ligatures:inherit }
+.x-thing .fields button:hover, .x-thing .fields button:hover * { color:#fff } .x-thing .fields button[aria-pressed=true]:hover * { color:#090909 }
+.x-thing .fields .row { padding-left:4ch; text-indent:0 } .x-thing .comma { margin-right:1ch }
+.x-thing .says { min-height:1lh; margin-bottom:1.1em }
+.x-thing .use { min-height:6lh } .x-thing .use .ln { padding-left:calc((var(--in,0) + 2)*1ch); text-indent:calc((var(--in,0) + 2)*-1ch) }
+@media (max-width:760px) {
+  .x-thing .wired { height:auto; margin-bottom:.6em } .x-thing .plate { position:relative; height:300px } .x-thing .wires { height:300px }
+  .x-thing :is(.wire,.under,.dim,.ghosts,.ends), .x-thing .studs { display:none }
+  .x-thing .fields { position:static; min-height:268px; margin-bottom:.9em }
+  .x-thing .fields .row { display:inline; padding:0 } .x-thing .fields button { min-height:40px; margin-right:1.4ch } .x-thing .comma { display:none }
+  .x-thing .says { min-height:2lh } .x-thing .use { min-height:10lh }
+}
+
+/* low enough that the lamp and the lines it runs fit into one window */
+.x-lamp .night { height:384px }
+.x-lamp .top { margin-bottom:.2em }
+.x-lamp .top .try { margin-bottom:0 }
+.x-lamp .acts { display:flex; flex:none; gap:3ch }
+.x-lamp :is(.you,.ben) { -webkit-text-stroke:5px var(--ground); paint-order:stroke } /* a name can be read on the lit floor too */
+.x-lamp .ben { color:#a2a2a2 }
+.x-lamp .you { color:var(--hot) }
+.x-lamp .prompt { pointer-events:auto }
+.x-lamp .prompt button { position:relative }
+.x-lamp .prompt .no { padding:0 1ch; color:var(--hot) }
+.x-lamp .prompt .away { visibility:hidden }
+.x-lamp .screens { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0 3ch; margin:.4em 0 .7em }
+.x-lamp .screens p { color:var(--try) }
+.x-lamp .screens strong { display:block; font-weight:400; color:#fff }
+.x-lamp .tick { position:relative; padding-left:2.4ch }
+.x-lamp .tick::before { content:""; position:absolute; left:0; top:.42em; width:.86em; height:.86em; background:#3a3835 }
+.x-lamp .tick.on::before { background:var(--red); filter:url(#stamp-2) }
+.x-lamp .tick::after { content:""; position:absolute; inset:-8px }
+.x-lamp .result { margin-bottom:1.1em; text-wrap:pretty }
+.x-lamp .result code { color:#fff; font-weight:700 }
+.x-lamp .files { display:grid; grid-template-columns:41ch minmax(0,1fr); gap:1.6em 4ch }
+.x-lamp .files > :first-child { grid-column:1/-1 }
+.x-lamp .file { color:var(--try) }
+@media (max-width:760px) { .x-lamp .files { grid-template-columns:minmax(0,1fr) } }
+@media (max-width:640px) {
+  .x-lamp .acts { width:100%; justify-content:space-between }
+  .x-lamp .acts .act { margin-left:0 }
+  .x-lamp .night { height:330px }
+  .x-lamp .screens { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1em 2ch }
+}
+
+.x-shop .bay { height:400px }
+.x-shop .counter { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 3ch; margin:1.2em 0 1.8em }
+.x-shop .counter p { color:var(--try) }
+.x-shop .counter strong { display:block; font-weight:400; color:#fff }
+.x-shop .counter .buy { margin-top:.35em }
+.x-shop .buy[aria-disabled=true] { color:var(--hot) }
+@media (max-width:640px) {
+  .x-shop .bay { height:300px }
+  .x-shop .counter { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1em 2ch } .x-shop .counter > :first-child { grid-column:1/-1; display:flex; gap:1ch }
+}
+
+.x-boost .track { height:400px; margin-bottom:1em }
+.x-boost .pin.her { color:#fff }
+.x-boost .pin.srv { transform:translate(-100%,-100%); color:var(--hot) }
+.x-boost .pin.apart { transform:translate(-50%,2px) }
+.x-boost .pin.apart::after { content:attr(data-say); color:var(--hot) }
+.x-boost .pin.her { transform:translate(0,-100%) }
+.x-boost .deck { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,3fr); gap:0 3ch; margin:0 0 1.8em }
+.x-boost .facts { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,5fr) minmax(0,5fr); gap:0 2ch; min-height:3lh }
+.x-boost .facts p { color:var(--try) }
+.x-boost .facts strong { display:block; font-weight:400; color:#fff }
+.x-boost .go { display:block; padding:.5em calc(3.5ch + .08em) .5em calc(3.5ch + .12em); color:var(--hot); white-space:nowrap; touch-action:manipulation }
+.x-boost .go.stamp { color:#0a0a0a }
+/* before a line, which side runs it now: her device as the solid mech, the server as the outline */
+.x-boost .code { padding-left:4ch }
+.x-boost .row { display:block; position:relative }
+.x-boost .sign { position:absolute; top:.52em; width:.62em; height:.62em; box-sizing:border-box; background:#fff }
+.x-boost .sign.her { left:-4ch }
+.x-boost .sign.srv { left:-2.4ch; background:none; border:2px solid var(--hot) }
+@media (max-width:640px) {
+  .x-boost .track { height:300px }
+  .x-boost .deck { grid-template-columns:minmax(0,1fr); gap:1em }
+  .x-boost .facts { grid-template-columns:minmax(0,1fr) minmax(0,2fr); min-height:5lh } .x-boost .facts > :last-child { grid-column:1/-1 }
+}
+
+/* the columns stand under what they speak of: the plate with you before it, the number on it, the cabinet */
+.x-saves .line { height:400px }
+.x-saves .when::after, .x-saves .soon::after, .x-saves .count::after { content:attr(data-t) }
+.x-saves .when { color:var(--ink) }
+.x-saves .when[data-bad="1"] { color:var(--hot) }
+.x-saves .bang { position:absolute; inset:12% 2% 20% 61%; cursor:pointer }
+.x-saves .three { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 2ch; margin:.9em 0 1.6em }
+.x-saves .three > div { display:grid; align-content:start }
+.x-saves .three p { min-height:1lh; color:var(--try) }
+.x-saves .count, .x-saves .soon { height:1lh; overflow:hidden }
+.x-saves .three strong { display:block; font-weight:400; color:#fff }
+.x-saves .three > :first-child strong { min-height:2lh }
+.x-saves .hands { display:grid; grid-template-rows:repeat(3,44px); align-items:center; justify-items:start; margin-top:.5em }
+.x-saves .ways button { position:relative; color:#8c8c8c; transition:color .15s }
+.x-saves .ways button::after { content:""; position:absolute; inset:-9px }
+.x-saves .ways button::before { content:""; display:inline-block; margin:0 .7ch 0 0; border:.27em solid transparent; border-left:.42em solid transparent; border-right:0 }
+.x-saves .ways button:hover { color:#e4e4e4 }
+.x-saves .ways [aria-pressed=true] { color:#fff }
+.x-saves .ways [aria-pressed=true]::before { border-left-color:var(--red) }
+@media (min-width:1180px) { .x-saves .three { grid-template-columns:29ch 26ch minmax(0,1fr) } }
+@media (max-width:640px) {
+  .x-saves .line { height:330px }
+  .x-saves .when { left:0; top:3.4em; width:11ch; white-space:normal; translate:none !important; transform:none }
+  .x-saves .three { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1em 2ch; margin-top:.6em }
+  .x-saves .three > :first-child { grid-column:1/-1 }
+  .x-saves .three > :first-child .hands { grid-template:44px 44px / auto 1fr; gap:0 3ch }
+  .x-saves .three > :first-child .hands > :first-child { grid-column:1/-1 }
+  .x-saves .three strong { min-height:2lh }
+  .x-saves .count, .x-saves .soon { height:2lh }
+  .x-saves .bang { inset:6% 26% 52% 33% }
+}
+
+.x-scenes .two { height:344px; margin-bottom:1.4em }
+.x-scenes .screen { position:absolute; top:0; bottom:0; width:calc(50% - 13px); display:flex; flex-direction:column; justify-content:flex-end; align-items:center }
+.x-scenes .screen.ben { right:0 }
+.x-scenes .name { position:absolute; left:0; top:0; color:var(--try) }
+.x-scenes .said { height:2lh; display:flex; align-items:center; text-align:center; text-wrap:balance; color:#fff }
+.x-scenes .keys { width:100%; height:44px; display:flex; align-items:center; justify-content:center; gap:3ch }
+/* skip is where begin was not: who presses twice does not lose the film */
+.x-scenes .film .keys { justify-content:flex-end }
+.x-scenes .key { min-height:40px; padding:0 1ch; color:var(--hot) }
+.x-scenes .key.stamp { min-height:0; line-height:1.7; padding:0 1.5ch; color:#0a0a0a }
+.x-scenes .key:hover { color:#fff } .x-scenes .key.stamp:hover { color:#0a0a0a }
+.x-scenes .row { display:block; position:relative }
+.x-scenes .line { display:block; width:100%; letter-spacing:0; white-space:inherit }
+.x-scenes .tale .row { opacity:.72; transition:opacity .3s }
+.x-scenes .tale .row.was { opacity:.85 }
+.x-scenes .tale .row.now, .x-scenes .tale .row:has(.line:hover), .x-scenes .tale .row:has(.line:focus-visible) { opacity:1 }
+.x-scenes .row.here::before { content:""; position:absolute; left:-1.8ch; top:.55em; border:.27em solid transparent; border-left:.42em solid var(--red); border-right:0 }
+.x-scenes .tale .row.here::after { content:""; position:absolute; left:0; right:0; bottom:-1px; height:2px; background:var(--red); transform-origin:left; scale:var(--gone,0) 1 }
+.x-scenes .log .at { display:inline-block; min-width:7ch; padding-right:1ch; text-align:right; color:#8d8a84 } .x-scenes .log .beat { color:var(--ink) } .x-scenes .log .answer { color:#fff }
+.x-scenes .log .row { white-space:pre-wrap; padding-left:9ch; text-indent:-9ch }
+.x-scenes .log .row > * { text-indent:0 }
+@media (max-width:640px) {
+  .x-scenes .two { height:560px }
+  .x-scenes .screen { width:100%; bottom:auto; height:50% }
+  .x-scenes .screen.ben { top:50% }
+}
+.x-scenes .log .holds { display:block; min-height:1lh; padding-left:11ch; text-indent:-11ch; color:#fff; white-space:pre-wrap }
+.x-scenes .log .holds + .row { margin-top:1lh }
+.x-scenes .log .key-of { display:inline-block; width:11ch; text-indent:0; color:#8d8a84 }
+.x-scenes .result { min-height:1lh; margin-top:1em }
+
+/* two islands, one place: the one that does not play is there and cannot be seen */
+.x-fresh { display:grid }
+.x-fresh > * { grid-area:1/1; min-width:0 }
+.x-fresh .away { visibility:hidden }
+.x-fresh .track { height:330px }
+.x-fresh .kept { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0 3ch; margin:.6em 0 1.4em }
+.x-fresh .kept p { color:var(--try) }
+.x-fresh .kept strong { display:block; font-weight:400; color:#fff }
+.x-fresh .number { font-weight:700 }
+.x-fresh .result { margin:.8em 0 1.8em }
+.x-fresh .moment .try { margin-bottom:.4em }
+.x-fresh .moment pre { white-space:pre-wrap; overflow-wrap:anywhere }
+.x-fresh .moment span { transition:color .9s }
+.x-fresh .moment .went span { color:#fff; transition:none }
+@media (max-width:640px) {
+  .x-fresh .track { height:230px }
+  .x-fresh .kept { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1em 2ch }
+}
+
+.x-wild .town { height:440px }
+.x-wild .pin { color:#fff; text-shadow:0 0 2px var(--ground),0 0 3px var(--ground),0 0 5px var(--ground),0 0 8px var(--ground) }
+.x-wild .pin.cheat { color:var(--hot) }
+.x-wild .keys { display:flex; align-items:baseline; gap:3ch; margin:.9em 0 1.6em }
+.x-wild .hold { touch-action:none; user-select:none; -webkit-user-select:none } .x-wild .hold[aria-pressed=true] { color:#fff }
+.x-wild .told { display:grid; grid-template-columns:minmax(0,1fr) 24ch; gap:0 3ch; margin-bottom:1.9em }
+.x-wild .log { height:9lh; overflow:hidden; color:var(--ink-2) }
+.x-wild .log li { padding-left:8ch; text-indent:-8ch; animation:wild-new 1.4s ease-out backwards }
+.x-wild .log .at { display:inline-block; width:8ch; text-indent:0; color:var(--quiet) }
+@keyframes wild-new { from { color:var(--hot) } }
+.x-wild .counter { display:grid; align-content:start; gap:.9em }
+.x-wild .counter p { color:var(--try) } .x-wild .counter strong { display:block; font-weight:400; color:#fff }
+@media (max-width:640px) {
+  .x-wild .town { height:360px }
+  .x-wild .told { grid-template-columns:minmax(0,1fr); gap:1.6em } .x-wild .log { order:2 }
+  .x-wild .counter { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1em 2ch }
+}
+
+.x-why .scene { height:440px }
+.x-why .pin { color:var(--title) }
+.x-why .pin.red { color:var(--hot) }
+.x-why .clock { position:absolute; left:0; bottom:0; color:var(--quiet) }
+.x-why .clock::after { content:counter(s) "." counter(h,decimal-leading-zero) " s" }
+.x-why .story, .x-why .parts { margin-top:1.2em }
+.x-why .story .head { color:var(--ink-3) }
+.x-why .story .head:first-child { color:var(--hot) }
+.x-why .story .link { width:100%; padding-left:calc((2*var(--deep) + 4)*1ch); color:var(--quiet); transition:color .15s }
+.x-why .story .what { color:var(--ink-2); transition:color .15s }
+.x-why .story .link:hover, .x-why .story .link:hover .what { color:var(--ink) }
+.x-why .story .link.on { color:var(--ink-2) } .x-why .story .link.on .what { color:#fff }
+.x-why .next { display:flex; align-items:baseline; gap:2.4ch; margin:1.9em 0 1.7em }
+.x-why .by { color:var(--quiet) }
+.x-why .result { margin-top:1.6em; color:var(--ink-2) } .x-why .result code { color:var(--title) }
+@media (max-width:640px) {
+  /* it stays in sight while one walks down the story and the code */
+  .x-why .scene { height:320px; position:sticky; top:0; z-index:2; background:linear-gradient(var(--ground) 92%,transparent) }
+  .x-why .clock { bottom:26px } .x-why .near { display:none }
+}
+
+.x-refused .bad, .x-refused .bad > span { color:var(--hot) }
+.x-refused .back { margin-top:1.5em }
+.x-refused .says { color:var(--title); white-space:pre-wrap; overflow-wrap:anywhere }
+.x-refused .where { color:var(--hot) }
+.x-refused .rest { visibility:hidden }
+.x-refused .caret { box-shadow:.55ch 0 0 0 var(--red) }
+.x-refused .nothing { color:var(--ink-2) }
+.x-refused .cure { display:flex; align-items:baseline; gap:2.4ch; margin-top:1.8em }
+.x-refused .by { color:var(--quiet) }
+@media (max-width:760px) { .x-refused .says { font-size:clamp(12px,3.35vw,14px) } }
+
+.x-luau .both { position:relative }
+.x-luau .side { position:relative; padding-left:1.5ch } .x-luau .side + .side { margin-top:1.7em }
+.x-luau .side::before { content:""; position:absolute; left:0; top:0; bottom:0; width:2px; background:#2c2a28 }
+.x-luau .of { margin-bottom:.55em } .x-luau .file { margin-left:1.5ch; color:var(--quiet) }
+.x-luau .tag { padding:0 .6ch; color:#bbb; background:#242424; font-weight:700; text-transform:uppercase; letter-spacing:.04em }
+.x-luau .pair { display:block; width:100%; text-align:left; cursor:pointer }
+.x-luau .ln { padding-left:calc((var(--in,0) + 2)*1ch); text-indent:calc((var(--in,0) + 2)*-1ch) }
+.x-luau .code.has-lit .ln:not(.on) { opacity:.68 } .x-luau .code .pair:hover .ln:not(.on) { opacity:.85 }
+.x-luau .thread { position:absolute; left:0; top:0; width:10px; height:10px; overflow:visible; pointer-events:none; fill:none; stroke:var(--red); stroke-width:2; stroke-linecap:round }
+@media (max-width:760px),(pointer:coarse) { .x-luau .pair { min-height:26px } }
+.x-luau .honest { margin-top:2.2em; color:var(--ink-2); max-width:72ch }
+/* the thread runs from the Blood to what it became, anew for every line: two names for one movement, so that it begins again */
+.x-luau .thread path { stroke-dasharray:1 1; animation:luau-run .4s cubic-bezier(.3,.7,.2,1) } .x-luau .thread.run path { animation-name:luau-again }
+@keyframes luau-run { from { stroke-dashoffset:1 } } @keyframes luau-again { from { stroke-dashoffset:1 } }
+@media (prefers-reduced-motion:reduce) { .x-luau .thread path { animation:none } }
+
+/* The end of the page: one picture as wide as the column, with the words over its dark left side. */
+#gym { --high:620px; position:relative; padding:var(--pad) 0; scroll-margin-top:28px; display:grid; grid-template-columns:var(--rail) minmax(0,1fr); column-gap:var(--gap) }
+#gym .rail { grid-area:1/1; position:relative; z-index:2 }
+#gym .say { grid-area:1/2; position:relative; z-index:2; pointer-events:none }
+#gym .say .try { margin-bottom:0 }
+#gym .get { margin-top:1.5em; pointer-events:auto }
+#gym .get .stamp { font-size:1.3em }
+#gym .stage { grid-area:1/1/2/3; height:var(--high); container-type:size; scroll-margin-top:20px }
+#gym .stage .floor { cursor:default; outline-offset:-3px }
+#gym .foot { grid-column:1/3; margin-top:1.1em; display:flex; flex-direction:column; gap:.4em }
+
+/* the words of the column make room for the game */
+#gym.plays .rail > :not(h2), #gym.plays:not(.over) .get { visibility:hidden }
+#gym.plays .rail { pointer-events:none }
+#gym.plays .stage .floor { cursor:crosshair; outline:none }
+
+/* the line of blood ends here: over the arm, before the first picture says exactly where */
+#gym .inlet { position:absolute; left:0; top:0; width:0; height:0; translate:67cqw 50cqh }
+
+#gym .pin { pointer-events:none } #gym .pin[hidden] { display:none }
+#gym .near { pointer-events:auto; color:#fff; padding:.1em .8ch; background:var(--ground) }
+#gym .key { color:var(--ink-3); margin-right:1ch }
+/* the letters are red while the picture has the focus: then the keys are its own */
+#gym .stage:has(.floor:focus) ~ .foot .key, #gym .stage:has(.floor:focus) .key { color:var(--hot) }
+#gym .mate { color:var(--ink-2) }
+#gym .told { position:absolute; left:50%; bottom:64px; translate:-50% 0; width:max-content; max-width:min(92%,60ch); text-align:center; z-index:2 }
+#gym .told span { color:#fff } #gym .told p > span { background:var(--ground); padding:.1em .8ch; box-decoration-break:clone; -webkit-box-decoration-break:clone }
+#gym .asks { display:flex; flex-wrap:wrap; justify-content:center; gap:.7em 3ch; margin-top:.7em }
+#gym .asks button { background:var(--ground); padding:.1em .8ch; color:var(--hot) } #gym .asks button:hover { color:#fff }
+#gym .asks .why { margin-left:1.5ch; color:var(--ink-2) !important }
+
+/* under the picture: how it stands, the keys, and where all this runs. Before the game only the last of the three, in the first place */
+#gym .hud { color:var(--try) } #gym .hud p { margin:0 } #gym .hud p + p { margin-top:.4em }
+#gym.waits .hud { visibility:hidden; order:2 }
+#gym .state { display:flex; gap:3ch; white-space:nowrap } #gym .state strong { font-weight:400; color:#fff; margin-left:1ch }
+#gym .answer { min-width:20ch; color:var(--hot) }
+#gym .keys { display:flex; gap:3ch; white-space:nowrap } #gym .keys button { color:var(--title); position:relative } #gym .keys button:hover { color:#fff }
+#gym .does-3 { min-width:9ch; text-align:left } #gym .keys .idle { color:var(--ink-3) }
+#gym .honest { margin:0; color:var(--quiet) }
+
+@media (max-width:1024px) {
+  #gym { display:block }
+  #gym .say { margin-top:1.6em } #gym .stage { margin-top:1.2em }
+}
+@media (max-width:640px) {
+  #gym { --high:520px }
+  #gym .state { flex-wrap:wrap; gap:0 2.4ch } #gym .answer { flex-basis:100%; min-height:1lh }
+  #gym .keys { justify-content:space-between; gap:0 } #gym .keys button { min-height:40px } #gym .keys .key, #gym .does-0, #gym .does-1, #gym .does-3 { display:none }
+}
+
+/* a stick under the left thumb and three keys under the right one; between them the page still scrolls */
+#gym .stick { position:absolute; left:18px; bottom:24px; width:120px; height:120px; border-radius:50%; touch-action:none }
+#gym .pad { position:absolute; width:74px; height:74px; border-radius:50%; text-align:center; touch-action:none; font-size:13px; line-height:1.15; color:#fff }
+#gym .pad-0 { right:13px; bottom:109px } #gym .pad-1 { right:82px; bottom:65px } #gym .pad-3 { right:13px; bottom:21px }
+
+/* What can be pressed has a grey line under it, like a tab. */
+.x-inside .parts { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:.42em 3.5ch }
+.x-inside .parts dt { color:#fff }
+.x-inside .parts dt a { position:relative; background:linear-gradient(#505050,#505050) 0 100%/100% 1px no-repeat; padding-bottom:.16em; transition:color .15s }
+.x-inside .parts dt a:hover { color:var(--hot); background-image:linear-gradient(var(--red),var(--red)) }
+.x-inside .parts dd { color:var(--ink-2); text-wrap:pretty }
+@media (max-width:640px) {
+  .x-inside .parts { grid-template-columns:minmax(0,1fr); gap:0 }
+  .x-inside .parts dt a::after { content:""; position:absolute; inset:-9px -8px }
+  .x-inside .parts dd { margin:.25em 0 .95em }
+}
+
+.x-yet .early { color:var(--hot) }
+.x-yet .nots { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 3ch; color:var(--title); margin-bottom:2.6em }
+.x-yet .counts { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:.2em 3ch; margin-bottom:2.9em }
+.x-yet .counts dt { color:#fff; text-align:right }
+.x-yet .counts dd { color:var(--ink-2) }
+/* Screenshots have colours that this page does not. At rest they are printed in its greys and run out at the sides like everything else that is
+   printed here; whoever points at one, or comes to it by keyboard, sees it as it is. */
+@property --run { syntax:"<length>"; inherits:true; initial-value:0px }
+.x-yet .seen { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.7em 3ch }
+.x-yet .seen a { position:relative; display:block; --run:0px }
+.x-yet .seen img { display:block; width:100%; height:auto; transition:filter .18s, --run .18s;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 var(--run),#000 calc(100% - var(--run)),transparent),linear-gradient(transparent,#000 var(--run),#000 calc(100% - var(--run)),transparent); -webkit-mask-composite:source-in; mask-composite:intersect }
+.x-yet .seen figcaption { margin-top:.5em; color:var(--try) }
+@media (hover:hover) {
+  .x-yet .seen a:not(:hover,:focus-visible) { --run:44px }
+  .x-yet .seen a:not(:hover,:focus-visible) img { filter:grayscale(1) brightness(.62) contrast(1.25) }
+}
+@media (max-width:640px) {
+  .x-yet .nots, .x-yet .seen { grid-template-columns:minmax(0,1fr) }
+  .x-yet .counts { grid-template-columns:minmax(0,1fr); gap:0 } .x-yet .counts dt { text-align:left } .x-yet .counts dd { margin-bottom:.8em }
+}
