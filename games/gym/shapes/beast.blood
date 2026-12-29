@@ -263,11 +263,14 @@ priv fn beast_tail(mut out: Vec<Limb>) {
         let long = std.f32.hypot(b.y - a.y, b.z - a.z)
         let slope = std.f32.atan2(a.y - b.y, b.z - a.z) * DEGREE
         let mid = middle(a, b)
+        // Each lies over to the other side than the one before it, so that no straight line runs down the tail.
+        let over = if i % 2 == 0 { 13.0 } else { -19.0 }
         let pieces = all_of([
-            boulder(if i % 2 == 0 { .Hide } else { .Stone }, .Hide, at(w, w * 0.95, long + 0.9), mid, at(slope, 0.0, 0.0))
-            if i < 5 { peak(.Scale, .Hide, at(w * 0.8, w * 0.55, long), at(0.0, mid.y + w * 0.45, mid.z), at(slope + 4.0, 0.0, 0.0)) } else { [] }
+            boulder(if i % 2 == 0 { .Hide } else { .Stone }, .Hide, at(w, w * 0.95, long + 0.9), mid, at(slope, 0.0, over))
+            if i == 5 { beast_weight(b) } else {
+                peak(.Scale, .Hide, at(w * 0.8, w * 0.55, long), at(0.0, mid.y + w * 0.45, mid.z), at(slope + 4.0, 0.0, over * 0.6))
+            }
         ])
-        if i == 5 { pieces.append_copy(beast_weight(at(0.0, 2.0, 21.4))) }
         out.push(Limb { name: "Tail${i + 1}", on: if i == 0 { "Hips" } else { "Tail$i" }, hinge: a, pieces })
     }
 }
