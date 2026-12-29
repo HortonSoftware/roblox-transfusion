@@ -4,7 +4,7 @@ namespace shots
 /// All of them, by the names in `Models.print`. `phone-` in front of a name makes the picture as large as on a phone.
 fn all() -> Vec<str> {
     let names: Vec<str> = [
-        "mech", "kaiju", "hall", "fight", "above", "door", "shop", "briefing", "part", "blood", "plate", "card"
+        "mech", "kaiju", "hall", "fight", "above", "door", "shop", "briefing", "part", "blood", "plate", "card", "seat", "try-0", "try-1", "try-2", "try-3", "try-4", "try-5"
         "beast", "beast-front", "beast-side", "beast-back", "beast-around", "beast-head", "beast-low", "beast-player", "beast-bare"
         "beast-walk", "beast-roar", "beast-charge", "beast-stomp", "beast-stunned", "beast-hurt", "beast-dies"
         "beast-roaring", "beast-striking", "beast-running", "beast-sitting", "beast-fallen"
@@ -31,6 +31,7 @@ fn Models.print(mut m: Models, mut p: press.Print, name: str, t: f32) {
     let sway = std.f32.sin(t) * 3.0
     if name.starts_with("scout") { m.scout_picture(mut p, name, sway); return }
     if beast_picture(mut p, name) { return }
+    if m.cast_picture(mut p, name, t) { return }
     match name {
         // The mech from the front.
         "mech" => {

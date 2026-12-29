@@ -112,7 +112,7 @@ priv fn first_free(p: Print, some: [V3]) -> V3 {
     some[some.len() - 1]
 }
 /// Where a box of a model, given by its middle and half its size, meets the way from its middle to the eye.
-priv fn facing_side(p: Print, pose: Pose, middle: V3, half: V3) -> V3 {
+fn facing_side(p: Print, pose: Pose, middle: V3, half: V3) -> V3 {
     let c = pose.of(middle)
     let to = p.eye.sub(c)
     let own = v3(pose.turn.x.dot(to), pose.turn.y.dot(to), pose.turn.z.dot(to))
@@ -228,6 +228,18 @@ pub fn player(ink: Ink) -> Vec<Block> {
         block(.Box, v3(0.75, 1.8, 0.95), v3(-1.45, 2.95, 0.0), 0.4, ink), block(.Box, v3(0.75, 1.8, 0.95), v3(1.45, 2.95, 0.0), 0.4, ink),
         block(.Ball, v3(1.5, 1.5, 1.5), v3(0.0, 4.55, 0.0), 0.62, ink)
     ]
+}
+/// The same one sitting in a mech, the hips at (0, 8.6, 0.4) of its body: put it where the limb `Seat` is.
+pub fn sitting(ink: Ink) -> Vec<Block> {
+    let some: Vec<Block> = [
+        block(.Box, v3(1.9, 1.9, 1.0), v3(0.0, 9.6, 0.45), 0.5, ink), block(.Ball, v3(1.35, 1.4, 1.35), v3(0.0, 11.35, 0.35), 0.7, ink)
+        block(.Box, v3(1.0, 0.3, 0.3), v3(0.0, 11.45, -0.25), 0.05, .Paper)
+    ]
+    for x in [-0.5f32, 0.5] {
+        some.push(block(.Box, v3(0.85, 0.85, 1.9), v3(x, 8.55, -0.5), 0.35, ink))
+        some.push(Block { size: v3(0.6, 0.6, 1.7), at: v3(x * 2.5, 9.7, -0.55), turn: Turn.nod(-0.1), shade: 0.45, ink })
+    }
+    some
 }
 /// A crawler: two studs in every direction, low, with its eyes in front.
 pub fn crawler(ink: Ink) -> Vec<Block> {
