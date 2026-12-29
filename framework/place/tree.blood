@@ -311,7 +311,8 @@ fn thing_misfits(nodes: Vec<Node>, n: Node, k: Kind, mut out: Vec<str>) {
         if key.class == "" || k.tag == "Player" { continue }
         let (child, class) = (key.name[0..key.name.find(":") ?? 0].clone(), key.class.clone())
         match inside(nodes, n, child) {
-            .Some(c) => if c.class != class { out.push("${c.path} is a ${c.class}; ${k.tag} wants a $class there") }
+            // `Instance`: gate wrote it down before the build had made it
+            .Some(c) => if c.class != class && c.class != "Instance" { out.push("${c.path} is a ${c.class}; ${k.tag} wants a $class there") }
             .None => {
                 let lacks = "${n.path}: ${k.tag} needs a $class called `$child`; add the line `$child $class` under it"
                 if !key.optional && !out.contains(lacks) { out.push(lacks) }
