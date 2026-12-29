@@ -45,7 +45,7 @@ const GYM_ENDS: f32 = 2.7
 
 pub fn gym_new(_init: str) -> GymState {
     let sheet = Sheet.new("#gym .stage")
-    sheet.most = 220_000.0
+    sheet.most = 200_000.0
     sheet.fade = (0.0, GYM_DARK)
     GymState {
         sheet, fight: press.Fight.new(), door: press.Door.new(), seen: press.FightSeen { seat: .Waits, blood: 0.0, lit: -1.0 }, a: gym_open()
@@ -96,7 +96,7 @@ priv fn GymState.opens(mut s: GymState) { s.a = gym_open(); s.fresh = true; s.ov
 /// Gets into the mech that stands near by.
 priv fn gym_board(mut a: arena.Arena) { for x in a.look(0).shapes { if x.sort is .Mech && x.with == 0 { let _ = a.use(0, x.id) } } }
 
-/// The visitor is back on the page, and the mech on its place. Escape ends somebody else's fight too.
+/// The visitor is back on the page, and the mech on its place. Escape ends somebody else's fight too, and so does its end.
 pub fn GymState.leave(mut s: GymState, mut cmds: web.Cmds<GymMsg>) {
     if s.seat == .Waits { return }
     if s.seat == .Drives { cmds.focus_sel_no_scroll("#gym .get") }
@@ -315,6 +315,8 @@ pub fn GymState.picture(mut s: GymState, dt: f32, mut cmds: web.Cmds<GymMsg>) ->
     let moves = s.fills(dt)
     if s.seat != .Waits { s.plays(dt) }
     else if !calm && !s.played && s.seen.lit > GYM_PATIENCE { s.sits(.Film, mut cmds) }
+    // After one fight the mech stands there again and waits.
+    if s.seat == .Film && s.over > GYM_ENDS + 1.5 { s.leave(mut cmds) }
     // It has raised itself.
     if lit < 1.8 && s.seen.lit >= 1.8 { s.moved = true }
 
