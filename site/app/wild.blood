@@ -355,4 +355,5 @@ priv fn WildState.print(mut s: WildState, dt: f32) {
         s.cast.put(mut s.sheet.ink, arena.Look { shapes: move hot, now: l.now })
         s.sheet.ink.tint(.Paper)
     }
+    s.cast.beams(mut s.sheet.ink, l)
 }
