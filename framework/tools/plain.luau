@@ -37,6 +37,12 @@ end
 local function build(given)
 	for _, old in workspace:GetChildren() do if old:GetAttribute("Plain") then old:Destroy() end end
 	local at_path, things, count = { Workspace = workspace }, {}, 0
+	local plate = workspace:FindFirstChild("Baseplate")
+	if not (plate and plate.CanCollide) then
+		local floor = part("Part", "Floor", Vector3.new(1200, 4, 1200), CFrame.new(0, -2, 0), workspace)
+		floor.Color = Color3.fromRGB(70, 80, 75)
+		floor:SetAttribute("Plain", true)
+	end
 	for _, n in given.nodes do
 		local above = at_path[string.match(n.path, "^(.*)%.[^.]+$")]
 		local at, tag = Vector3.new(table.unpack(n.at.vector)), n.tags[1] or ""

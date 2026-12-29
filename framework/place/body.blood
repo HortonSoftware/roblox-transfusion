@@ -12,7 +12,7 @@ pub fn Body.part_of(b: Body, model: Body) -> bool { b.of != 0 && b.of == model.i
 pub fn Body.run(mut b: Body, dir: Vector3, speed: f64) {
     let (d, falls) = (dir.unit(), b.vel.y)
     b.vel = d.mul(speed)
-    if d.y == 0.0 { b.vel.y = falls }
+    if d.y == 0.0 { b.vel = Vector3 { x: b.vel.x, y: falls, z: b.vel.z } }
     if d.magnitude() > 0.0 { b.facing = d }
 }
 /// Goes where it faces.

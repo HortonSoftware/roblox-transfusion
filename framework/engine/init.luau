@@ -68,7 +68,8 @@ end
 
 function Blood.start()
 	if side then return end
-	if not game:IsLoaded() then game.Loaded:Wait() end
+	-- Only a device is ever told that all is loaded; on the server `IsLoaded` stays false.
+	if RunService:IsClient() and not game:IsLoaded() then game.Loaded:Wait() end
 	side = Side.new(load(script:WaitForChild("game")), if RunService:IsServer() then nil else Players.LocalPlayer)
 	keys = Hands.keys()
 	if side.server then

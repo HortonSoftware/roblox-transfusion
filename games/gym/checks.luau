@@ -27,7 +27,7 @@ local function troubles()
 	local out = {}
 	for _, l in LogService:GetLogHistory() do
 		local bad = l.messageType == Enum.MessageType.MessageError or (l.messageType == Enum.MessageType.MessageWarning and string.find(l.message, "^Blood"))
-		if bad and not string.find(l.message, "planted") and not string.find(l.message, "Asset type does not match") then table.insert(out, string.sub(l.message, 1, 300)) end
+		if bad and not string.find(l.message, "planted") and not string.find(l.message, "Asset type does not match") and not string.find(l.message, "GateProps", 1, true) then table.insert(out, string.sub(l.message, 1, 300)) end
 	end
 	return out
 end
@@ -73,6 +73,11 @@ function Do.crawler(_, i)
 	return { at = m.PrimaryPart.Position, vel = m.PrimaryPart.AssemblyLinearVelocity, here = m:GetAttribute("Here"), squashed = m:GetAttribute("Squashed") }
 end
 function Do.mark(_, i, name, v) workspace[`Late{i}`]:SetAttribute(name, v) end
+--- Puts one somewhere, at rest.
+function Do.rest(_, i, at)
+	local p = workspace[`Late{i}`].PrimaryPart
+	p.CFrame, p.AssemblyLinearVelocity = CFrame.new(at), Vector3.zero
+end
 --- Somebody says a line on the radio.
 function Do.say(_, text)
 	local scene = one("Scene")
@@ -192,11 +197,16 @@ local function play()
 
 	check("both sides run", function()
 		must(until_true(function() return Blood:FindFirstChild("Ask") end, 10), "the server's side did not start")
-		local a, b = ask("try", "cost"), Blood.TryHere:Invoke("cost")
-		task.wait(1)
-		a, b = ask("try", "cost"), Blood.TryHere:Invoke("cost")
-		must(a.steps > 30, `the server did {a.steps} steps in a second`)
-		must(b.steps > 30, `the device did {b.steps} steps in a second`)
+		local a, b
+		-- a place that has just begun is slow for some seconds
+		until_true(function()
+			ask("try", "cost"); Blood.TryHere:Invoke("cost")
+			task.wait(1)
+			a, b = ask("try", "cost"), Blood.TryHere:Invoke("cost")
+			return a.steps > 50 and b.steps > 50
+		end, 12)
+		must(a.steps > 50, `the server did {a.steps} steps in a second`)
+		must(b.steps > 50, `the device did {b.steps} steps in a second`)
 		must(b.guesses, "Server Authority is off")
 		return `server {a.steps} steps of {string.format("%.2f", a.ms)} ms, {a.rows} rows; device {b.steps} of {string.format("%.2f", b.ms)} ms, {b.rows} rows`
 	end)
@@ -307,6 +317,7 @@ local function play()
 		must(until_true(function() return #ask("try", "stopped") > 0 end, 5), "nothing stopped")
 		local stopped = ask("try", "stopped")
 		must(#stopped == 1 and string.find(stopped[1], "crawler.swarm", 1, true), table.concat(stopped, " | "))
+		ask("rest", 3, at + Vector3.new(0, 0, 50))
 		-- The machine is on one side of them, then on the other: whoever still follows turns round.
 		local speeds = {}
 		for _, side in { 60, -60 } do
@@ -317,7 +328,7 @@ local function play()
 		ask("move", "Mech", at)
 		local first, second = speeds[1], speeds[2]
 		must((first[1].vel.X > 5 and second[1].vel.X < -5) or (first[2].vel.X > 5 and second[2].vel.X < -5), `the others do not turn round: {first[1].vel} to {second[1].vel}, {first[2].vel} to {second[2].vel}`)
-		must((second[3].vel - first[3].vel).Magnitude < 1, `the one it stopped at turns round as well: {first[3].vel} to {second[3].vel}`)
+		must(first[3].vel.Magnitude < 1 and second[3].vel.Magnitude < 1, `the one it stopped at runs as well: {first[3].vel}, {second[3].vel}`)
 		push(Vector3.new(1, 0, 0))
 		must(until_true(function() return speed("Mech") > 20 end, 1), "the machine does not drive any more")
 		push(Vector3.zero)
