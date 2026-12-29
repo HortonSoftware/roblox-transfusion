@@ -11,6 +11,7 @@ export type Look = {
 	clear: number?, -- Transparency
 	glows: boolean?, -- gives light, so it throws no shadow
 }
+-- Neon is always a little clear: so it reads as a lit surface, and does not blind.
 
 local PAPER, RED = rgb(232, 228, 218), rgb(196, 14, 28)
 
@@ -33,13 +34,13 @@ local Look = {
 	screen = { color = rgb(8, 8, 9), material = M.Glass },
 	glass = { color = rgb(214, 222, 226), material = M.Glass, clear = 0.72 },
 	-- the high windows: it is night, and a little of the harbour's light hangs in them
-	pane = { color = rgb(48, 50, 54), material = M.Neon, glows = true },
+	pane = { color = rgb(48, 50, 54), material = M.Neon, clear = 0.4, glows = true },
 	-- what gives light
-	lamp = { color = rgb(255, 250, 240), material = M.Neon, glows = true },
-	cold = { color = rgb(206, 228, 255), material = M.Neon, glows = true },
+	lamp = { color = rgb(255, 250, 240), material = M.Neon, clear = 0.4, glows = true },
+	cold = { color = rgb(206, 228, 255), material = M.Neon, clear = 0.4, glows = true },
 	-- what acts when one uses it, and what waits for that
 	red = { color = RED, material = M.SmoothPlastic },
-	act = { color = rgb(220, 18, 32), material = M.Neon, glows = true },
+	act = { color = rgb(220, 18, 32), material = M.Neon, clear = 0.4, glows = true },
 	-- there, but not seen
 	unseen = { color = rgb(255, 0, 255), material = M.SmoothPlastic, clear = 1, glows = true },
 } :: { [string]: Look }
@@ -53,15 +54,15 @@ local Coat = {
 	Rubber = Look.rubber,
 	Red = Look.red,
 	-- It lies behind glass and glows a little: dark red neon gives less light than bright.
-	Blood = { color = rgb(176, 8, 20), material = M.Neon, glows = true },
+	Blood = { color = rgb(176, 8, 20), material = M.Neon, clear = 0.4, glows = true },
 	Glass = Look.glass,
 	Lamp = Look.lamp,
-	Ember = { color = rgb(255, 226, 190), material = M.Neon, glows = true },
+	Ember = { color = rgb(255, 226, 190), material = M.Neon, clear = 0.4, glows = true },
 	Hide = { color = rgb(44, 45, 49), material = M.Slate },
 	Scale = { color = rgb(92, 94, 99), material = M.Slate },
 	Stone = { color = rgb(20, 21, 23), material = M.Basalt },
 	Horn = { color = rgb(200, 195, 182), material = M.Limestone },
-	Crack = { color = rgb(214, 232, 255), material = M.Neon, glows = true },
+	Crack = { color = rgb(214, 232, 255), material = M.Neon, clear = 0.4, glows = true },
 } :: { [string]: Look }
 
 -- Text on walls and floors, and the light of lamps.

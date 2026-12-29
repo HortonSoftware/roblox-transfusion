@@ -3,6 +3,7 @@
 -- The cues of the place call it, once for each moment and on every device. It is only for the eye: no rule reads anything of it.
 local CollectionService = game:GetService("CollectionService")
 local Debris = game:GetService("Debris")
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -86,7 +87,12 @@ end
 local function ease(it: Instance, seconds: number, to: { [string]: any }, style: Enum.EasingStyle?)
 	TweenService:Create(it, TweenInfo.new(seconds, style or Enum.EasingStyle.Quad, Enum.EasingDirection.Out), to):Play()
 end
+-- Some eyes cannot bear more than three flashes in a second, so a fourth one is left out.
+local shone = { -9, -9, -9 }
 local function flash(on: Instance, color: Color3, bright: number, far: number, seconds: number)
+	local now = os.clock()
+	if now - shone[1] < 1 then return end
+	shone = { shone[2], shone[3], now }
 	local light = Instance.new("PointLight")
 	light.Color, light.Brightness, light.Range, light.Parent = color, bright, far, on
 	ease(light, seconds, { Brightness = 0 })
@@ -96,6 +102,7 @@ end
 -- The camera is pushed and not turned: Roblox's own camera reads its turn from the last picture, and would drift away.
 local push = 0
 local function shake(at: Vector3, power: number)
+	if GuiService.ReducedMotionEnabled then return end
 	local far = (workspace.CurrentCamera.CFrame.Position - at).Magnitude
 	push = math.max(push, power * math.clamp(1.3 - far / 100, 0, 1))
 end
