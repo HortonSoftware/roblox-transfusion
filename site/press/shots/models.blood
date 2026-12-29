@@ -149,8 +149,8 @@ priv fn both(a: [f64; 9], b: [f64; 9]) -> [f64; 9] {
 /// The parts as they are for somebody who stands at `at` and looks to `x`, `z`.
 priv fn own(all: [rbxm.Part], at: [f64; 3], x: f64, z: f64) -> Vec<rbxm.Part> {
     let far = std.f64.hypot(x, z)
-    let (x, z) = (x / far, z / far)
-    let way: [f64; 9] = [-z, 0.0, x, 0.0, 1.0, 0.0, -x, 0.0, -z]
+    let (right, ahead) = (x / far, z / far)
+    let way: [f64; 9] = [-ahead, 0.0, right, 0.0, 1.0, 0.0, -right, 0.0, -ahead]
     let out: Vec<rbxm.Part> = []
     for p in all {
         let from = [p.at[0] - at[0], p.at[1] - at[1], p.at[2] - at[2]]
