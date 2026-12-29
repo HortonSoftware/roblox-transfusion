@@ -1,7 +1,13 @@
 namespace stand
 
+/// Somebody sits in a mech of this stand, however far they have gone with it.
+fn is_driven(spot: Exhibit, mechs: Things<Mech>) -> bool { mechs.any { m => m.seat.who.is_some() && m.body.part_of(spot.body) } }
+
+/// While somebody drives its mech a stand is not left alone, so nobody loses a fight to it.
+pub fn stays(mut spot: Exhibit, mechs: Things<Mech>, step: Step) { if is_driven(spot, mechs) { spot.visited.mark(step) } }
+
 /// Everything on the stand as it was, for whoever broke something.
 pub fn put_back(by: Pilot, mut spot: Exhibit, mechs: Things<Mech>, step: Step) fails { No } {
-    if mechs.any({ m => m.seat.who.is_some() && m.body.near(spot.body.at, spot.reach) }) { fail because("Somebody is in it") }
+    if is_driven(spot, mechs) { fail because("Somebody is in it") }
     spot.put_back.again(step, 3.0)?
 }
