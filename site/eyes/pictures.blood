@@ -27,7 +27,7 @@ priv fn make(files: Vec<str>) needs { eyes.All } fails { eyes.Stop } {
         p.open("data:text/html,", "pictures", .Desktop)?
         for f in files {
             let raw = std.sys.Fs.read(f) ?? eyes.stop<Vec<u8>>("cannot read $f")?
-            let made = webp(mut p, raw)?
+            let made = webp(mut p, raw)? ?? eyes.stop<Made>("$f is no picture, or too large at any quality")?
             let bytes = std.enc.base64_decode_vec(made.data, .Standard) ?? []
             let file = std.path.file_name_in(.Windows, f) ?? f.clone()
             let name = file[..file.rfind(".") ?? file.len()]
@@ -40,12 +40,14 @@ priv fn make(files: Vec<str>) needs { eyes.All } fails { eyes.Stop } {
 @derive(std.Json)
 priv struct Made { high: u64, quality: u64, data: str }
 
-/// The picture at the best quality that is small enough.
-priv fn webp(mut p: eyes.Page, raw: [u8]) -> Made needs { eyes.Here } fails { eyes.Stop } {
+/// The picture at the best quality that is small enough; none when it is no picture, or always too large.
+priv fn webp(mut p: eyes.Page, raw: [u8]) -> Option<Made> needs { eyes.Here } fails { eyes.Stop } {
     p.eval("""
         (async () => {
             const raw = Uint8Array.from(atob("${std.enc.base64_str(raw, .Standard)}"), c => c.charCodeAt(0))
-            const picture = await createImageBitmap(new Blob([raw])), high = Math.round(picture.height * $WIDE / picture.width)
+            const picture = await createImageBitmap(new Blob([raw])).catch(() => null)
+            if (!picture) return null
+            const high = Math.round(picture.height * $WIDE / picture.width)
             const canvas = new OffscreenCanvas($WIDE, high), pen = canvas.getContext("2d")
             pen.imageSmoothingQuality = "high"
             pen.drawImage(picture, 0, 0, $WIDE, high)
@@ -55,7 +57,7 @@ priv fn webp(mut p: eyes.Page, raw: [u8]) -> Made needs { eyes.Here } fails { ey
                 const bytes = new Uint8Array(await blob.arrayBuffer())
                 return { high, quality, data: btoa(Array.from(bytes, b => String.fromCharCode(b)).join("")) }
             }
-            throw new Error("it is too large at any quality")
+            return null
         })()
         """)?
 }

@@ -30,12 +30,11 @@ pub fn top() -> str needs { std.sys.Fs } {
 }
 
 priv fn draw(names: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { NoPicture, std.sys.IoError } {
-    for n in names { if !all().contains(n) { fail NoPicture { name: n.clone() } } }
+    for n in names { if !all().contains(n.replace("phone-", "")) { fail NoPicture { name: n.clone() } } }
     let to = "${top()}/site/.cache/stills"
     std.sys.Fs.make_dir_all(to)?
     let models = Models.new()
-    for n in all() {
-        if !names.is_empty() && !names.contains(n) { continue }
+    for n in if names.is_empty() { all() } else { names.clone() } {
         std.sys.Fs.write("$to/$n.png", still(models, n).png())?
         std.sys.Stdio.write_out("site/.cache/stills/$n.png\n")?
     }
