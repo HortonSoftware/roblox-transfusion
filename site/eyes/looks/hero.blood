@@ -34,6 +34,7 @@ priv fn fits(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
                 for (const [s, r] of parts) if (r.left < 0 || r.right > innerWidth) bad.push(s + " is cut off")
                 const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1
                 for (const [s, a] of parts) for (const [u, b] of parts) if (s < u && meet(a, b)) bad.push(s + " and " + u + " overlap")
+                if (meet(box(document.querySelector(".corner")), box(all(".squeeze")[0]))) bad.push("the bag hangs over the links in the corner")
                 for (const e of all(":is(.squeeze, .key, .keys .red, .box, [role=tab])")) {
                     const { width, height } = box(e)
                     const shows = e.checkVisibility({ visibilityProperty: true })

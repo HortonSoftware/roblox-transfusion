@@ -56,6 +56,7 @@
 @media (max-width:1100px) { .name .spout { left:calc(.5*var(--b)) } }
 @media (max-width:899px) { .x-hero .start { margin-top:1.9em } }
 @media (max-width:760px) { .box { padding:1.1em } .box .copy { right:1.1em } .box .copied { right:.8em } .x-hero .needs { padding-left:1.1em } }
+@media (max-width:760px) { .name { height:calc(3.64*var(--b) + 68px) } } /* the bag hangs below the links in the corner, and not beside them */
 @media (max-width:640px) {
   .name { --b:calc(100cqi/6); --u:calc(var(--b)*.0031); height:calc(5.06*var(--b) + 48px) }
   .name .bricks { height:calc(4.8*var(--b)); clip-path:none }
