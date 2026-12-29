@@ -68,7 +68,7 @@ main { padding-top:22px }
 @property --l { syntax:"<length>"; inherits:true; initial-value:0px }
 @property --r { syntax:"<length>"; inherits:true; initial-value:0px }
 .top { display:flex; justify-content:space-between; align-items:flex-start; gap:2ch; margin-bottom:1.3em }
-.tabs { --between:2.2ch; position:relative; display:flex; gap:var(--between); align-items:flex-start; min-width:0; padding:.7em 0 6px; margin:-.7em 0 1.3em; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; white-space:nowrap; transition:--l .34s cubic-bezier(.3,1.35,.5,1), --r .34s cubic-bezier(.3,1.35,.5,1) }
+.tabs { --between:2.2ch; position:relative; display:flex; gap:var(--between); align-items:flex-start; min-width:0; padding:.7em 6px 6px; margin:-.7em -6px 1.3em; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; white-space:nowrap; transition:--l .34s cubic-bezier(.3,1.35,.5,1), --r .34s cubic-bezier(.3,1.35,.5,1) }
 .top .tabs { margin-bottom:0 }
 .tabs [role=tab] { --a:calc(var(--l) - var(--o,0px)); --b:calc(var(--r) - var(--o,0px)); --dim:#a0a0a0; --line:#505050; position:relative; flex:none; padding:0 0 .42em; text-transform:uppercase; letter-spacing:.04em;
   color:transparent; background:linear-gradient(90deg,var(--dim) var(--a),#fff var(--a),#fff var(--b),var(--dim) var(--b)); -webkit-background-clip:text; background-clip:text }
@@ -107,7 +107,8 @@ button.stamp::after, .act::after { content:""; position:absolute; inset:-8px } .
 /* ---------- code: no box, the page's own size, one stamp a block. Lines that are not lit step back while one is ---------- */
 .code { color:var(--ink); font-variant-ligatures:contextual common-ligatures; font-feature-settings:"calt" 1; tab-size:4 }
 .code .ln { display:block; min-height:1lh; padding-left:2ch; text-indent:-2ch; white-space:pre-wrap; overflow-wrap:anywhere; transition:opacity .18s }
-.code.has-lit .ln:not(.on) { opacity:.46 }
+.code.has-lit .ln:not(.on) { opacity:.6 }
+@media (prefers-contrast:more) { .code.has-lit .ln:not(.on) { opacity:.85 } }
 .code mark { position:relative; isolation:isolate; display:inline-block; text-indent:0; background:none; color:#090909; font-weight:700 }
 .code mark::before { inset:-.02em -.26ch .12em; padding:0 .26ch; background-size:100% calc(100% - 3px),1ch 5px; filter:url(#stamp-4) }
 .k { color:#ee3550 } .f, .a { color:#fff } .t { color:#a8a195 } .s, .n { color:#d1bc8c } .p { color:#7d7a75 } .c { color:#7d7a75; font-style:italic }
@@ -132,8 +133,7 @@ footer a { color:#a5a5a5; transition:color .15s } footer a:hover { color:#e6e6e6
 :focus { outline:none }
 :is(a,button,canvas,[tabindex]):focus-visible { outline:2px solid #fff; outline-offset:3px }
 .stamp:focus-visible::before { --i:var(--red-lit) }
-.tabs [role=tab]:focus-visible { outline:0; --dim:#e4e4e4 }
-.tabs [role=tab]:focus-visible::before { height:2px; background:#fff }
+.tabs [role=tab]:focus-visible { --dim:#e4e4e4 }
 
 /* ---------- narrow: at 1180 the rail gives way, at 1024 one column, at 640 a phone ---------- */
 @media (max-width:1180px) { :root { --rail:clamp(216px,28vw - 70.4px,260px); --gap:clamp(28px,12vw - 94.4px,47.2px) } }
