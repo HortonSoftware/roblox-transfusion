@@ -32,7 +32,7 @@ pub fn ends_on(path: str, name: str) -> bool {
 
 /// All things of one kind. A rule changes only what this side simulates: on the server all of them,
 /// on a player's device those the engine predicts there. So a rule is written once, and never asks where it runs.
-pub struct Things<T> { priv its: Vec<T>, priv slots: Vec<Placed>, priv next: u64 = 0 }
+pub struct Things<T> { priv its: Vec<T>, priv slots: Vec<Placed>, priv next: u64 = 0, priv at: u64 = 0, priv without: Vec<u64> = [] }
 
 /// Things for a test of one rule, without a place.
 pub fn Things.from<T: Thing>(move its: Vec<T>) -> Things<T> {
@@ -41,6 +41,16 @@ pub fn Things.from<T: Thing>(move its: Vec<T>) -> Things<T> {
 /// Runs `f` on every one that is here and that this side simulates.
 pub fn Things.each<T: Thing>(mut t: Things<T>, f: |mut T| -> ()) {
     for i in 0..t.its.len() { if t.slots[i].mine && t.its[i].here() { f(mut t.its[i]) } }
+}
+/// The same for a rule's own loop, in the file the build writes. It remembers which one it is at, so that a rule that stops with a
+/// mistake is left out for that one thing, and goes on for all others.
+pub fn Things.run_each<T: Thing>(mut t: Things<T>, f: |mut T| -> ()) {
+    for i in 0..t.its.len() {
+        if !t.slots[i].mine || !t.its[i].here() || (t.without.len() > 0 && t.without.contains(t.slots[i].id)) { continue }
+        t.at = t.slots[i].id
+        f(mut t.its[i])
+    }
+    t.at = 0
 }
 /// How far from a thing its prompt can be used, whatever a player's device says.
 pub const PROMPT_REACH: f64 = 14.0
@@ -141,6 +151,9 @@ pub trait Part {
     fn homes(mut p: Self, spot: str);
     /// The players who are here, when it is their table.
     fn people(p: Self, mut out: Vec<Who>);
+    /// Whom the next rule passes over in its own loop, and at which one a rule stopped.
+    fn leave_out(mut p: Self, ids: Vec<u64>);
+    fn stopped_at(mut p: Self, mut out: Vec<u64>);
 }
 /// A body on its way: the engine moves it, and says who still sits in it.
 pub struct Moving { id: u64, mine: bool, riders: Vec<Who>, body: Body }
@@ -164,9 +177,12 @@ impl<T: Thing> Part for Things<T> {
             }
         }
         let from = Reader { vals: [v.clone() for v in rec.vals], id: rec.id, of: rec.of }
-        p.its.push(T.take(mut from, T.blank()))
         let kept: Vec<Val> = if home { [v.clone() for v in rec.vals] } else { [] }
-        p.slots.push(Placed { id: rec.id, path: rec.path.clone(), mine: false, home: kept, of: rec.of })
+        // In the order of the numbers, whenever they come: every side walks the things in the same order.
+        let at = p.its.len()
+        while at > 0 && p.slots[at - 1].id > rec.id { at -= 1 }
+        let _ = try p.its.insert(at, T.take(mut from, T.blank()))
+        let _ = try p.slots.insert(at, Placed { id: rec.id, path: rec.path.clone(), mine: false, home: kept, of: rec.of })
     }
     fn lose(mut p: Self, id: u64) {
         for i in 0..p.its.len() {
@@ -206,6 +222,8 @@ impl<T: Thing> Part for Things<T> {
     }
     fn homes(mut p: Self, spot: str) { p.home_in(spot) }
     fn people(p: Self, mut out: Vec<Who>) { if T.tag() == "Player" { for s in p.slots { out.push(who_from(s.id)) } } }
+    fn leave_out(mut p: Self, ids: Vec<u64>) { p.without = ids.clone() }
+    fn stopped_at(mut p: Self, mut out: Vec<u64>) { if p.at != 0 { out.push(p.at); p.at = 0 } }
 }
 
 // A thing of which a place has one stands in it by itself, `mission: Mission`, and `mission_at` beside it is its page in

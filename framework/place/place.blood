@@ -11,6 +11,8 @@ pub trait Place {
     fn moved(mut p: Self, to: Vec<Moving>, mut at: u64);
     fn home_in(mut p: Self, spot: str);
     fn people(p: Self, mut out: Vec<Who>);
+    fn leave_out(mut p: Self, ids: Vec<u64>);
+    fn stopped_at(mut p: Self, mut out: Vec<u64>);
 }
 
 /// What runs in a place. This is all the engine calls, and the build writes it.

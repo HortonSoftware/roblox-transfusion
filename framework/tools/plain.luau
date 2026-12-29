@@ -1,0 +1,97 @@
+--!nocheck
+-- Builds a plain Workspace for a game from its text, in Studio's Edit mode: grey boxes, but everything the game asks for is
+-- there. What an earlier run built is taken away first. Nothing else in the place is touched.
+local SIZE = {
+	Mech = Vector3.new(4, 6, 4), Kaiju = Vector3.new(8, 6, 8), Crawler = Vector3.new(2, 2, 2), Door = Vector3.new(1, 6, 1),
+	Terminal = Vector3.new(2, 6, 2), Nest = Vector3.new(4, 1, 4), Exhibit = Vector3.new(1, 1, 1),
+}
+local MOVES = { Mech = true, Kaiju = true, Crawler = true }
+local COLOR = { Mech = Color3.fromRGB(70, 130, 190), Kaiju = Color3.fromRGB(120, 60, 130), Crawler = Color3.fromRGB(150, 60, 50), Door = Color3.fromRGB(90, 90, 95), Terminal = Color3.fromRGB(60, 150, 90) }
+-- No friction: what a rule sets as speed has to last.
+local SMOOTH = PhysicalProperties.new(0.7, 0, 0, 100, 100)
+
+local function part(class, name, size, at, parent)
+	local p = Instance.new(class)
+	p.Name, p.Size, p.CFrame, p.Anchored, p.Parent = name, size, at, true, parent
+	p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+	return p
+end
+local function weld(root, p)
+	local w = Instance.new("Weld")
+	w.Part0, w.Part1, w.C0, w.Parent = root, p, root.CFrame:ToObjectSpace(p.CFrame), p
+	p.Massless, p.CanCollide, p.CanTouch, p.CanQuery, p.Anchored = true, false, false, false, false
+end
+local function plain(v)
+	if type(v.value) == "table" then return Vector3.new(table.unpack(v.value.vector)) end
+	return v.value
+end
+local function root(model, tag, at)
+	local r = part("Part", "Root", SIZE[tag] or Vector3.new(2, 6, 2), CFrame.lookAlong(at, -Vector3.zAxis), model)
+	r.CustomPhysicalProperties, r.RootPriority, r.Color = SMOOTH, 100, COLOR[tag] or r.Color
+	if tag == "Exhibit" or tag == "Nest" then r.CanCollide, r.CanQuery, r.Transparency = false, false, 1 end
+	model.PrimaryPart = r
+	if tag ~= "" and tag ~= "Nest" then model.ModelStreamingMode = if tag == "Exhibit" or tag == "Terminal" then Enum.ModelStreamingMode.Atomic else Enum.ModelStreamingMode.Persistent end
+	return r
+end
+
+local function build(given)
+	for _, old in workspace:GetChildren() do if old:GetAttribute("Plain") then old:Destroy() end end
+	local at_path, things, count = { Workspace = workspace }, {}, 0
+	for _, n in given.nodes do
+		local above = at_path[string.match(n.path, "^(.*)%.[^.]+$")]
+		local at, tag = Vector3.new(table.unpack(n.at.vector)), n.tags[1] or ""
+		local class = if n.class == "ProceduralModel" then "Model" else n.class
+		local inst = Instance.new(class)
+		inst.Name = n.name
+		count += 1
+		local sized = false
+		for _, pair in n.vals do
+			local k, v = pair[1], plain(pair[2])
+			if string.sub(k, 1, 1) == ":" then inst[string.sub(k, 2)] = v; sized = sized or k == ":Size" else inst:SetAttribute(k, v) end
+		end
+		if inst:IsA("SpawnLocation") then inst.Anchored, inst.Size, inst.Position = true, Vector3.new(12, 1, 12), at - Vector3.new(0, 2.5, 0)
+		elseif inst:IsA("BasePart") and not inst:IsA("Seat") then
+			inst.Anchored, inst.CFrame = true, CFrame.lookAlong(at, -Vector3.zAxis)
+			-- a part without a size only marks a place, except on a model that is a thing
+			if not sized then inst.CanCollide, inst.CanQuery, inst.Transparency = false, false, 1 end
+		elseif inst:IsA("Model") then root(inst, tag, at); things[#things + 1] = { inst, tag }
+		elseif inst:IsA("SurfaceGui") then inst.SizingMode, inst.PixelsPerStud = Enum.SurfaceGuiSizingMode.PixelsPerStud, 40
+		elseif inst:IsA("TextLabel") then inst.Size, inst.TextScaled, inst.Text = UDim2.fromScale(1, 1), true, "" end
+		if above:IsA("Model") and above ~= workspace then
+			local r = above.PrimaryPart
+			if inst:IsA("Seat") then inst.Size, inst.CFrame = Vector3.new(2, 1, 2), r.CFrame * CFrame.new(0, 3.5, 0); inst.Parent = above; weld(r, inst)
+			elseif inst:IsA("HingeConstraint") then
+				local leaf = part("Part", "Leaf", Vector3.new(6, 6, 0.5), r.CFrame * CFrame.new(3.75, 0, 0), above)
+				leaf.CustomPhysicalProperties, leaf.Anchored = SMOOTH, false
+				local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+				a.CFrame, b.CFrame = CFrame.new(0.6, 0, 0) * CFrame.Angles(0, 0, math.pi / 2), CFrame.new(-3.15, 0, 0) * CFrame.Angles(0, 0, math.pi / 2)
+				a.Parent, b.Parent, inst.Attachment0, inst.Attachment1 = r, leaf, a, b
+				inst.ActuatorType, inst.ServoMaxTorque, inst.AngularSpeed, inst.Parent = Enum.ActuatorType.Servo, 1e9, 4, r
+			elseif inst:IsA("BasePart") then
+				-- a part of a thing: a plate hangs on it, a board stands beside it
+				inst.Parent = above
+				if #inst:GetTags() > 0 or tag ~= "" then inst.Size, inst.Transparency = Vector3.new(1.5, 3, 1.5), 0; weld(r, inst)
+				else inst.Size, inst.Transparency, inst.CFrame = Vector3.new(10, 5, 0.5), 0, CFrame.new(r.Position + Vector3.new(-14, 1, 4)) * CFrame.Angles(0, math.pi, 0); inst.Color = Color3.fromRGB(30, 30, 35) end
+			else inst.Parent = if inst:IsA("Model") then above else r end
+			if inst:IsA("ProximityPrompt") then inst.RequiresLineOfSight, inst.MaxActivationDistance = false, 12 end
+		else
+			inst.Parent = above
+		end
+		if inst.Parent == workspace then inst:SetAttribute("Plain", true) end
+		at_path[n.path] = inst
+		if n.tags[1] then inst:SetAttribute("GateTag", nil); for _, t in n.tags do inst:AddTag(t) end end
+	end
+	for path, all in given.grown do
+		for i, one in all do
+			local m = Instance.new("Model")
+			m.Name = `{one.tag}{i}`
+			root(m, one.tag, Vector3.new(table.unpack(one.at.vector)))
+			m:SetAttribute("Here", one.here)
+			m.Parent = at_path[path]
+			m:AddTag(one.tag)
+			things[#things + 1] = { m, one.tag }
+		end
+	end
+	for _, t in things do if MOVES[t[2]] then t[1].PrimaryPart.Anchored = false end end
+	return `{count} instances, {#things} models`
+end

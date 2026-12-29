@@ -5,7 +5,7 @@ const [repo, name, copy, only] = Bun.argv.slice(2)
 rmSync(copy, { recursive: true, force: true })
 for (const [from, to] of [["framework/place", "place"], ["framework/stage", "stage"], [`games/${name}`, "game"]]) {
   mkdirSync(`${copy}/${to}`, { recursive: true })
-  for (const f of readdirSync(`${repo}/${from}`)) if (f.endsWith(".blood")) cpSync(`${repo}/${from}/${f}`, `${copy}/${to}/${f}`)
+  for (const f of readdirSync(`${repo}/${from}`)) if (f.endsWith(".blood") && (to === "game" || !f.endsWith("_tests.blood"))) cpSync(`${repo}/${from}/${f}`, `${copy}/${to}/${f}`)
 }
 // The printer writes `struct Mech` and `namespace mech` into two files that differ only in capitals; Windows keeps one of them.
 const pages = readdirSync(`${copy}/game`).filter(f => f.endsWith(".blood")), read = (f: string) => readFileSync(`${copy}/game/${f}`, "utf8").replace(/\r/g, "")

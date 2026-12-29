@@ -1,0 +1,432 @@
+--!strict
+-- One side of a running place, the server or a player's device. The things of the place stand here as rows, between the
+-- instances and the tables of the game's own code. In every step it takes in what Roblox or somebody else changed, has the
+-- game do the step, and writes what that changed. Between two steps nothing exists outside the instances, so everything can be
+-- thrown away and read again: after a mistake, after a rollback, and with new code.
+local CollectionService = game:GetService("CollectionService")
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Key = require(script.Parent.Key)
+local Settings = require(script.Parent.Settings)
+
+--- Where a thing is that is not here: far below, held fast.
+local AWAY = CFrame.new(0, -400, 0)
+local NONE = Enum.PredictionStatus.None
+--- How long somebody may take to sit down after a rule put them into a seat.
+local SITS_DOWN = 0.5
+
+local Side = {}
+Side.__index = Side
+
+--- `made`: the game's code, and the functions that the build wrote for each kind of thing. `me`: the player whose device this
+--- is, nil on the server.
+function Side.new(made: any, me: Player?): any
+	local side: any = setmetatable({
+		me = me, server = me == nil, rows = {}, order = {}, id_of = {}, late = {}, queue = {}, stopped = {}, told = {}, prompts = {},
+		now = 0, dt = 1 / 60, steps = 0, writes = 0, ahead = {}, near = {}, guesses = false,
+	}, Side)
+	side:learn(made)
+	return side
+end
+function Side.learn(side: any, made: any)
+	side.code, side.world, side.kinds, side.list = made.code, made.code.new_place(), {}, {}
+	for _, k in made.code.kinds() do
+		local own = made.rows[k.tag]
+		local kind = { tag = k.tag, keys = k.keys, field = k.field, one = k.one, blank = k.blank, access = {}, cues = {}, children = {}, at = own.at, here = own.here, body = own.body, seats = own.seats, store = own.store }
+		for i, key in k.keys do
+			kind.access[i] = Key.access(key, i, k.tag == "Player" and key.saved > 0, own.now[i] == true)
+			if key.cue ~= "" then table.insert(kind.cues, i) end
+			local child = string.match(key.name, "^(.+):.+$")
+			if child then table.insert(kind.children, { i, child, key.class }) end
+		end
+		side.kinds[k.tag] = kind
+		table.insert(side.list, kind)
+	end
+end
+
+--- Says something in the output, once.
+function Side.say(side: any, text: string)
+	if side.told[text] then return end
+	side.told[text] = true
+	table.insert(side.queue, function() warn(`Blood: {text}`) end)
+end
+
+-- ------------------------------------------------------------ rows
+
+--- The rows of one kind in the game's tables, and beside them which thing each one is and whether this side runs the rules for it.
+local function table_of(side: any, kind: any): (any, any)
+	local world = side.world
+	if kind.one then return { world[kind.field] }, { world[`{kind.field}_at`] } end
+	local things = world[kind.field]
+	return things.its, things.slots
+end
+Side.table_of = table_of
+
+--- Somebody typed into Properties, or the server sent something: not what this side has just written itself.
+local function listen(row: any, on: any)
+	table.insert(row.ears, on.AttributeChanged:Connect(function(name)
+		for i, key in row.kind.keys do if key.name == name and on:GetAttribute(name) ~= row.raw[i] then row.fresh = true end end
+	end))
+end
+local function listen_long(side: any, row: any)
+	for i, key in row.kind.keys do
+		if not key.long then continue end
+		local text = row.inst:FindFirstChild(key.name)
+		if not text and side.server then text = Instance.new("StringValue"); text.Name, text.Parent = key.name, row.inst end
+		if text then table.insert(row.ears, text.Changed:Connect(function(v) if v ~= row.raw[i] then row.fresh = true end end)) end
+	end
+end
+
+--- Finds the part that is a thing's body. It can come later than the thing or go before it: a device streams, and people die.
+function Side.stand(side: any, row: any): boolean
+	local inst, part = row.inst, nil
+	if row.tag == "Player" then
+		local figure = inst.Character
+		part = figure and figure:IsDescendantOf(workspace) and figure:FindFirstChild("HumanoidRootPart")
+	elseif inst:IsA("Model") then part = inst.PrimaryPart
+	elseif inst:IsA("BasePart") then part = inst end
+	part = part or nil
+	if part == row.part then return false end
+	row.part, row.fresh = part, true
+	if row.tag == "Player" then
+		row.on = part
+		if part then listen(row, part) end
+	end
+	row.single = part ~= nil and #part:GetConnectedParts(true) <= 1
+	return true
+end
+--- Whether it hangs on the body of another thing, as a plate does on a kaiju: then that one moves it, and nobody else.
+local function carried(side: any, row: any): boolean
+	local above = row.of ~= 0 and side.rows[row.of]
+	return above and above.part and above.part ~= row.part and row.part.AssemblyRootPart == above.part.AssemblyRootPart or false
+end
+
+--- The thing in whose model this one stands, the innermost; 0 for none.
+local function model_of(side: any, inst: any): number
+	local at = inst.Parent
+	while at do
+		local id = side.id_of[at]
+		if id and side.rows[id].kind.at > 0 then return id end
+		at = at.Parent
+	end
+	return 0
+end
+function Side.enter(side: any, inst: any, tag: string, id: number): any
+	local row = {
+		inst = inst, tag = tag, id = id, path = inst:GetFullName(), of = 0, kind = side.kinds[tag], on = if tag == "Player" then nil else inst, raw = {}, home = {},
+		child = {}, missed = {}, waits = {}, ears = {}, fresh = true, single = false, things = side.id_of,
+	}
+	side.rows[id], side.id_of[inst] = row, id
+	local n = #side.order
+	while n > 0 and side.order[n].id > id do n -= 1 end
+	table.insert(side.order, n + 1, row)
+	if tag ~= "Player" then listen(row, inst) end
+	listen_long(side, row)
+	return row
+end
+--- Its first values. `home`: this is how the builder left it, and how it is put back.
+function Side.came(side: any, row: any)
+	side:stand(row)
+	row.of = if row.kind.at > 0 and row.tag ~= "Player" then model_of(side, row.inst) else 0
+	side:take(row, true)
+	if side.server then
+		side:settle(row)
+		side.code.mine(side.world, 0)
+		for _, c in row.kind.children do
+			if not Key.child_of(row, c[1], c[2], c[3]) then side:say(`{row.path} has no {if c[3] == "" then "child" else c[3]} "{c[2]}" in it, so nothing comes of {row.kind.keys[c[1]].name}`) end
+		end
+		if row.kind.at > 0 and row.tag ~= "Player" and not row.part then side:say(`{row.path} has no PrimaryPart, so it stands nowhere`) end
+	end
+	side:find_prompts()
+end
+--- What the instance does not say yet gets the value that the code gives it, once, so that every device knows it from the
+--- start. Only attributes: a place, or a property of a child, always says something, and nobody may write a default over it.
+function Side.settle(side: any, row: any)
+	for i, key in row.kind.keys do
+		if row.raw[i] ~= nil or string.find(key.name, ":") then continue end
+		local v = Key.plain(row.kind.blank[i])
+		if v ~= nil then row.raw[i] = v; row.kind.access[i].write(row, v, i) end
+	end
+end
+--- Looks for the children that were not there yet; a device gets the parts of a thing one after another.
+function Side.children(side: any)
+	for _, row in side.order do
+		for _, c in row.kind.children do
+			local had = row.child[c[1]]
+			if (not had or not had.Parent) and Key.child_of(row, c[1], c[2], c[3]) then row.fresh = true end
+		end
+	end
+end
+function Side.leave(side: any, inst: any)
+	local id = side.id_of[inst]
+	if not id then return end
+	local row = side.rows[id]
+	side.code.lose(side.world, row.tag, id)
+	table.remove(side.order, table.find(side.order, row) :: number)
+	side.rows[id], side.id_of[inst], side.late[row], side.ahead[row] = nil, nil, nil, nil
+	for _, ear in row.ears do ear:Disconnect() end
+	side:find_prompts()
+end
+--- Which thing's prompt asks for what.
+function Side.find_prompts(side: any) side.prompts_old = true end
+local function list_prompts(side: any)
+	side.prompts_old = false
+	table.clear(side.prompts)
+	for _, row in side.order do
+		if row.tag == "Player" then continue end
+		for _, d in row.inst:GetDescendants() do
+			if d:IsA("ProximityPrompt") and d:GetAttribute("Asks") and side:thing_of(d) == row.id then table.insert(side.prompts, { row.id, d:GetAttribute("Asks") }) end
+		end
+	end
+end
+--- The thing in which this instance stands, the innermost.
+function Side.thing_of(side: any, inst: any): number?
+	local at = inst
+	while at and not side.id_of[at] do at = at.Parent end
+	return at and side.id_of[at]
+end
+
+--- Everything in the place that has a tag the game knows, now and whenever something comes or goes. First each one gets its
+--- number, in the order of the names, then they are taken in: a plate may be found before its kaiju.
+function Side.find(side: any, came: (any) -> ())
+	local first, id = {}, side.code.first_number()
+	local gui = game:GetService("StarterGui")
+	local function counts(inst) return inst:IsDescendantOf(workspace) or inst:IsDescendantOf(gui) end
+	for tag in side.kinds do
+		if tag == "Player" then continue end
+		for _, inst in CollectionService:GetTagged(tag) do if counts(inst) then table.insert(first, { inst, tag, `{inst:GetFullName()} {tag}` }) end end
+		CollectionService:GetInstanceAddedSignal(tag):Connect(function(inst)
+			if side.kinds[tag] and counts(inst) and not side.id_of[inst] then id += 1; came(side:enter(inst, tag, id)) end
+		end)
+		CollectionService:GetInstanceRemovedSignal(tag):Connect(function(inst) side:leave(inst) end)
+	end
+	table.sort(first, function(a, b) return a[3] < b[3] end)
+	for _, one in first do id += 1; side:enter(one[1], one[2], id) end
+	for _, row in table.clone(side.order) do if row.tag ~= "Player" then came(row) end end
+end
+
+-- ------------------------------------------------------------ from the instances to the tables
+
+local function record(row: any, vals: { any }): any return { tag = row.tag, id = row.id, path = row.path, vals = vals, of = row.of } end
+--- Takes in one instance whole.
+function Side.take(side: any, row: any, home: boolean)
+	local kind, raw, vals = row.kind, row.raw, {}
+	for i, a in kind.access do
+		local n = i - kind.at + 1
+		if row.later and row.later[i] ~= nil then raw[i] = row.later[i] -- written in this step, and on its way there
+		elseif row.waits[i] and side.now < row.waits[i] then -- told to sit down, and not there yet
+		elseif row.away and kind.at > 0 and n >= 1 and n <= 3 then raw[i] = row.away[n]
+		else raw[i] = a.read(row, i) end
+		vals[i] = Key.val(raw[i])
+	end
+	row.fresh = false
+	if home then for i, key in kind.keys do row.home[key.name] = vals[i] end end
+	-- Without its body it is not here, whatever stands on it.
+	if kind.at > 0 and not row.part then vals[kind.here] = { tag = "Flag", value = false } end
+	side.code.load(side.world, record(row, vals), home)
+	-- The builder left it away, or somebody ticked `Here` in Properties.
+	if side.server and row.part then side:put(row, kind.here == 0 or raw[kind.here] ~= false) end
+end
+
+--- Puts a thing away, out of sight and out of reach, or back to where it would be. `row.away` keeps that meanwhile. A part
+--- that hangs on another thing only turns invisible.
+function Side.put(side: any, row: any, here: boolean)
+	local part, p = row.part, row.kind.at
+	if p == 0 or row.tag == "Player" or here == (row.away == nil) then return end
+	if carried(side, row) then
+		row.away = if here then nil else { row.raw[p], row.raw[p + 1], row.raw[p + 2] }
+		table.insert(side.queue, function() part.Transparency, part.CanQuery = if here then 0 else 1, here end)
+	elseif here then
+		local to = row.away
+		row.away = nil
+		row.raw[p], row.raw[p + 1], row.raw[p + 2] = to[1], to[2], to[3]
+		part.Anchored = row.anchored or false
+		part.CFrame = CFrame.lookAlong(to[1], to[3])
+		part.AssemblyLinearVelocity = to[2]
+	else
+		row.away = { row.raw[p], row.raw[p + 1], row.raw[p + 2] }
+		row.anchored = part.Anchored
+		part.Anchored = true
+		part.CFrame = AWAY
+	end
+end
+
+--- Takes in what Roblox moved since the last step, who sits where, and what somebody else wrote. `again`: a device plays a step
+--- once more after a rollback; what it does not guess has not changed since.
+function Side.look(side: any, again: boolean)
+	for _, row in side.order do if row.fresh then side:take(row, false) end end
+	local rows, now = side.rows, side.now
+	for _, kind in side.list do
+		local p, seats = kind.at, kind.seats
+		if p == 0 or (again and #seats == 0) then continue end
+		local its, slots = table_of(side, kind)
+		for i, it in its do
+			local row = rows[slots[i].id]
+			if not row then continue end
+			local part, raw = row.part, row.raw
+			if not part then it[kind.body].here = false
+			elseif not row.away and not again then
+				local place = part.CFrame
+				local at, vel, facing = place.Position, part.AssemblyLinearVelocity, place.LookVector
+				raw[p], raw[p + 1], raw[p + 2] = at, vel, facing
+				local b = it[kind.body]
+				b.at, b.vel, b.facing = at, vel, facing
+			end
+			for _, seat in seats do
+				local k, has = seat.k, seat.get(it)
+				local user = kind.access[k].read(row, k) or 0
+				if user == has then row.waits[k] = nil
+				elseif not (row.waits[k] and now < row.waits[k]) then raw[k] = user; seat.set(it, user) end
+			end
+		end
+	end
+	if side.me then
+		side:mark()
+		-- A rollback changes attributes without an event, so what this device guesses is read anew before every step.
+		for _, row in side.order do if side.ahead[row] then side:take(row, false) end end
+	end
+end
+--- Which rules this device runs ahead: those for its own player and for the thing in whose first seat they sit, as far as
+--- Roblox guesses it here. Of parts that hang together Roblox names only the root part, and the model.
+function Side.mark(side: any)
+	local ahead = {}
+	side.code.mine(side.world, if side.guesses then Key.user(side.me) else Key.NOBODY)
+	for _, kind in side.list do
+		local _, slots = table_of(side, kind)
+		for _, slot in slots do
+			local row = side.rows[slot.id]
+			if not row or not (slot.mine or side.near[row]) then continue end
+			slot.mine = row.part ~= nil and RunService:GetPredictionStatus(if row.tag == "Player" then row.part else row.inst) ~= NONE
+			if slot.mine then ahead[row] = true end
+		end
+	end
+	-- What it guessed until now is read anew once more, by the server's word.
+	for row in side.ahead do if not ahead[row] then row.fresh = true end end
+	side.ahead = ahead
+end
+
+-- ------------------------------------------------------------ from the tables to the instances
+
+--- What a step may not write waits until it is over.
+function Side.wait(side: any, row: any, i: number, v: any)
+	-- Who sits where is for the server to say.
+	if side.me and row.kind.keys[i].class == "Seat" then return end
+	row.later = row.later or {}
+	row.later[i] = v
+	side.late[row] = true
+	if row.kind.keys[i].class == "Seat" then row.waits[i] = side.now + SITS_DOWN end
+end
+
+local function move(side: any, row: any, b: any, parts: { any }, places: { CFrame })
+	local part, raw, p, h = row.part, row.raw, row.kind.at, row.kind.here
+	if not part then return end
+	local at, vel, facing, was = b.at, b.vel, b.facing, raw[h] ~= false
+	if b.here ~= was then
+		raw[h] = b.here
+		row.on:SetAttribute("Here", b.here)
+		side.writes += 1
+	end
+	if not side.server and not b.here then return end
+	if not b.here and row.away == nil then raw[p], raw[p + 1], raw[p + 2] = at, vel, facing; side:put(row, false); return end
+	if row.away then
+		row.away[1], row.away[2], row.away[3] = at, vel, facing
+		if b.here then side:put(row, true) end
+		return
+	end
+	-- A place, a speed or a direction that is no number would never leave the part again.
+	if (at ~= raw[p] or (facing - raw[p + 2]).Magnitude > 1e-4) and at == at and facing == facing and facing.Magnitude > 0.5 and not carried(side, row) then
+		raw[p], raw[p + 2] = at, facing
+		local to = CFrame.lookAlong(at, facing)
+		side.writes += 1
+		if row.single then table.insert(parts, part); table.insert(places, to) else part.CFrame = to end
+	end
+	if vel ~= raw[p + 1] and (vel - raw[p + 1]).Magnitude > 0.01 and not carried(side, row) then
+		raw[p + 1] = vel
+		side.writes += 1
+		part.AssemblyLinearVelocity = vel
+	end
+	-- Whatever it bumps into, a machine does not begin to spin.
+	if #row.kind.seats > 0 and part.AssemblyAngularVelocity.Magnitude > 0.01 then part.AssemblyAngularVelocity = Vector3.zero end
+end
+--- Writes what the rules changed, and nothing else.
+function Side.store(side: any)
+	local parts, places, rows = {}, {}, side.rows
+	for _, kind in side.list do
+		local its, slots = table_of(side, kind)
+		for i, it in its do
+			local slot = slots[i]
+			local row = slot.mine and rows[slot.id]
+			if not row then continue end
+			if kind.at > 0 then move(side, row, it[kind.body], parts, places) end
+			if kind.store then kind.store(it, row, side); continue end
+			local all = {}
+			side.code.row(side.world, row.id, all)
+			for _, rec in all do
+				for k, val in rec.vals do
+					local v, a = Key.plain(val), kind.access[k]
+					if v == nil or v == row.raw[k] or v ~= v or (kind.at > 0 and k >= kind.at and k <= kind.at + 3) then continue end
+					row.raw[k] = v
+					side.writes += 1
+					if a.later then side:wait(row, k, v) else a.write(row, v, k) end
+				end
+			end
+		end
+	end
+	if #parts > 0 then workspace:BulkMoveTo(parts, places, Enum.BulkMoveMode.FireCFrameChanged) end
+end
+
+-- ------------------------------------------------------------ the step
+
+--- The game's own part of a step. A rule or an ask that stops with a mistake may have changed half of something. Then the
+--- tables are thrown away and read anew from the instances, and the step is done once more without it.
+function Side.run(side: any, step: any)
+	while not side.code.run(side.world, step, side.stopped) do side:anew() end
+	for n = #side.stopped, 1, -1 do
+		local one = side.stopped[n]
+		local at = side.rows[one.thing]
+		local rule = string.find(one.what, ".", 1, true) or one.what == "the exhibits"
+		side:say(`{one.what} stopped{if at then ` at {at.path}` else ""}: {one.why}{if rule then `\nIt is left out{if at then " for this one" else ""} until there is new code.` else ""}`)
+		-- An ask may be tried again.
+		if not rule and not string.find(one.what, "^the screen ") then table.remove(side.stopped, n) end
+	end
+end
+function Side.anew(side: any)
+	side.world = side.code.new_place()
+	for _, row in side.order do
+		local home = {}
+		for i, key in row.kind.keys do home[i] = row.home[key.name] or Key.UNSET end
+		side.code.load(side.world, record(row, home), true)
+		side:take(row, false)
+	end
+	if side.me then side:mark() else side.code.mine(side.world, 0) end
+end
+--- Between two steps: what a step may not do, and what it wanted to say.
+function Side.after(side: any)
+	Key.inside = false
+	local late, queue = side.late, side.queue
+	side.late, side.queue = {}, {}
+	for row in late do
+		local later = row.later
+		row.later = nil
+		for i, v in later or {} do row.kind.access[i].write(row, v, i) end
+	end
+	for _, f in queue do f() end
+	side:children()
+	if side.prompts_old then list_prompts(side) end
+end
+--- New code between two steps: new tables from the same instances. Nothing else is carried over, because nothing else exists.
+function Side.swap(side: any, made: any)
+	side:learn(made)
+	table.clear(side.stopped)
+	table.clear(side.told)
+	for _, row in table.clone(side.order) do
+		if not side.kinds[row.tag] then side:leave(row.inst); continue end
+		row.kind, row.raw, row.child, row.missed, row.waits, row.later, row.seen = side.kinds[row.tag], {}, {}, {}, {}, nil, nil
+		listen_long(side, row)
+	end
+	table.clear(side.late)
+	side:anew()
+	if side.server then for _, row in side.order do side:settle(row) end end
+end
+
+return Side

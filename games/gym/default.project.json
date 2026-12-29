@@ -1,0 +1,20 @@
+{
+  "name": "gym",
+  "servePlaceIds": [90020004544678],
+  "gate": { "world": "world", "land": { "build": "bun ../../blood.ts build gym" } },
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Blood": { "$path": ".out/Blood" },
+      "Inputs": { "$path": ".out/Inputs.model.json" },
+      "Cues": { "$path": ".out/Cues.model.json" }
+    },
+    "StarterGui": {
+      "$className": "StarterGui",
+      "Hud": { "$path": ".out/Hud.model.json" },
+      "Shop": { "$path": ".out/Shop.model.json" }
+    },
+    "StarterPlayer": { "$className": "StarterPlayer", "$attributes": { "Credits": 500 } }
+  }
+}

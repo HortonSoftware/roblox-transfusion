@@ -1,0 +1,48 @@
+//! What the Luau side of the engine calls: the whole border between a game and Roblox. The build puts it beside the game;
+//! `World` is what the build made of the game.
+namespace border
+
+pub fn new_place() -> World { Place.empty<World>() }
+pub fn kinds() -> Vec<Kind> { let out: Vec<Kind> = []; Place.kinds<World>(mut out); out }
+/// The number of the first thing; a player's is their UserId.
+pub fn first_number() -> u64 { FIRST_THING }
+/// Takes in a thing, or new values of one it knows. `home`: this is how the builder left it.
+pub fn load(mut w: World, rec: Rec, home: bool) { Place.load(mut w, rec, home) }
+pub fn lose(mut w: World, tag: str, id: u64) { Place.lose(mut w, tag, id) }
+/// Which things this side simulates: all of them for 0, what the player rides for a UserId.
+pub fn mine(mut w: World, me: u64) { Place.own(mut w, who_from(me)) }
+pub fn rows(w: World, mut out: Vec<Rec>) { Place.rows(w, .All, mut out) }
+/// The row of one thing, by its number.
+pub fn row(w: World, id: u64, mut out: Vec<Rec>) { Place.rows(w, .Player(id), mut out) }
+/// A step: what the players ask for, then the rules. False when one stopped with a mistake: take everything in again
+/// from the instances and call it once more, and it is left out; `stopped` says which and why.
+pub fn run(mut w: World, step: Step, mut stopped: Vec<Stop>) -> bool { one_step(mut w, step, mut stopped) }
+pub fn rules() -> Vec<str> { Game.rules<World>() }
+pub fn asks() -> Vec<str> { Game.asks<World>() }
+pub fn screen_kinds() -> Vec<Kind> { Game.screen_kinds<World>() }
+pub fn screens(w: World, me: u64, step: Step, mut stopped: Vec<Stop>) -> Vec<Rec> { screens_of(w, who_from(me), step, mut stopped) }
+/// Why a button or a prompt with this ask is grey for this hand; empty when it is not.
+pub fn why(w: World, hand: Hand, ask: str, step: Step, mut stopped: Vec<Stop>) -> str { why_not(w, hand, ask, step, mut stopped) }
+pub fn hand(user: u64) -> Hand { Hand { who: who_from(user) } }
+pub fn grow(model: Rec, mut out: Vec<Rec>) { Game.grow<World>(model, mut out) }
+
+/// The saves of this server. `server`: a new GUID each time. Its steps say what to ask the data store; `in_store` runs
+/// inside `UpdateAsync`; what comes of it, or `no_answer` when the call failed, goes to `heard`.
+pub fn new_saves(server: str) -> Vault { new_vault(server) }
+pub fn came(mut v: Vault, user: u64) { v.come(user) }
+pub fn went(mut v: Vault, w: World, user: u64, started: f64) { v.went(w, user, started) }
+pub fn errands(mut v: Vault, w: World, now: f64, started: f64) -> Vec<Errand> { v.step(w, now, started) }
+pub fn in_store(table: Vec<(str, Val)>, e: Errand, wall: f64) -> (Option<Vec<(str, Val)>>, Answer) { swap_table(table, e, wall) }
+pub fn no_answer() -> Answer { .Down }
+pub fn heard(mut v: Vault, no: u32, says: Answer, now: f64) { v.hear<World>(no, says, now) }
+/// 0 on its way, 1 open: put them into the place and ask `stands`, 2 here, 3 closing, 4 not to be opened here; and what
+/// the player reads. When `stands` says no, take them out again: their save stays as it was.
+pub fn stay(v: Vault, user: u64) -> u32 { match v.stay(user) { .Coming => 0, .Open => 1, .Here => 2, .Going => 3, .Away => 4 } }
+pub fn stands(mut v: Vault, w: World, user: u64) -> bool { v.stands(w, user) }
+pub fn words(v: Vault, user: u64) -> str { v.words(user) }
+pub fn first_vals(mut v: Vault, user: u64, starter: Vec<Val>, started: f64) -> Vec<Val> { v.first_vals<World>(user, starter, started) }
+pub fn quiet(v: Vault) -> bool { v.quiet() }
+
+/// For the build only: the place's text as instances, and what in it does not fit the code.
+pub fn nodes(text: str) -> Vec<Node> { nodes_of(text) }
+pub fn misfit(text: str) -> Vec<str> { misfits<World>(text) }

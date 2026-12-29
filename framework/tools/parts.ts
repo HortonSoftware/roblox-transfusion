@@ -25,10 +25,10 @@ export async function run(cmd: string[], cwd: string, env: Record<string, string
   return { ok: await r.exited === 0, out: (a + b).replace(/\r/g, "") }
 }
 
-/// Makes `to` hold the same .blood files as `from`, and touches only what differs.
-function same(from: string, to: string) {
+/// Makes `to` hold the same .blood files as `from`, without the tests if so wanted, and touches only what differs.
+function same(from: string, to: string, tests: boolean) {
   mkdirSync(to, { recursive: true })
-  const now = readdirSync(from).filter(f => f.endsWith(".blood"))
+  const now = readdirSync(from).filter(f => f.endsWith(".blood") && (tests || !f.endsWith("_tests.blood")))
   for (const f of readdirSync(to)) if (!now.includes(f)) rmSync(`${to}/${f}`)
   for (const f of now) { const t = readFileSync(`${from}/${f}`); if (!existsSync(`${to}/${f}`) || !readFileSync(`${to}/${f}`).equals(t)) writeFileSync(`${to}/${f}`, t) }
 }
@@ -37,7 +37,8 @@ function same(from: string, to: string) {
 /// files that you edit.
 export function workspace_of(name: string, cache: string, from = root) {
   const ws = `${cache}/ws`, members = ["framework/place", "framework/stage", ...(name === "framework" ? [] : [`games/${name}`])]
-  for (const m of members) same(`${from}/${m}`, `${ws}/${m}`)
+  // the framework's own tests have types of their own, and a game may use the same names
+  for (const m of members) same(`${from}/${m}`, `${ws}/${m}`, name === "framework" || m.startsWith("games/"))
   const text = `Workspace { members: [${members.map(m => `"${m}"`).join(", ")}] }\n`
   if (!existsSync(`${ws}/workspace.blood`) || read(`${ws}/workspace.blood`) !== text) writeFileSync(`${ws}/workspace.blood`, text)
   return ws
@@ -54,4 +55,10 @@ export async function to_luau(project: string, out: string, roots: string[], cac
   cpSync(`${printer}/rt.luau`, `${out}/rt.luau`)
   const printed = await run([`${printer}/print.exe`, win(`${out}/program.tree`), win(out)], project, env)
   return { ok: printed.ok, said: printed.out, gaps: printed.out.split("\n").filter(l => /not printed/.test(l) && !/^0 /.test(l)) }
+}
+
+/// The same by the compiler of this repo, for Roblox: one file for each page of Blood, and `Vector3` is the engine's own.
+export async function print_game(project: string, out: string, roots: string[]): Promise<{ ok: boolean; said: string }> {
+  const r = await run(["bun", `${root}/compiler/blood2luau.ts`, project, out, "--native", "Vector3=Vector3", ...roots], root)
+  return { ok: r.ok, said: r.out }
 }

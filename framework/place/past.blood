@@ -13,18 +13,30 @@ pub struct Past { home: Vec<Rec> = [], from: str = "as the builder left it", ste
 /// Who can change something within a step: a player who asks, or a rule.
 pub enum Doer { Asks { hand: Hand, ask: str }, Rule(u32) }
 
-/// Something of the game's own code that stopped with a mistake: its name, what Luau said, and in the step of what time.
-pub struct Stop { what: str, why: str, at: f64 = 0.0 }
+/// Something of the game's own code that stopped with a mistake: its name, what Luau said, in the step of what time, and at
+/// which thing; 0 when that is not known.
+pub struct Stop { what: str, why: str, at: f64 = 0.0, thing: u64 = 0 }
 /// A step: what the players ask for, then the rules in their order. False when one of them stopped with a mistake. It may
 /// have changed half of something, so put everything back and do the step again: then it is left out, and nobody else
-/// pays for it. A rule stays out until there is new code, an ask only in this step.
-pub fn one_step<G: Game>(mut g: G, step: Step, mut stopped: Vec<Stop>) -> bool {
-    let rules = G.rules()
+/// pays for it. A rule stays out until there is new code, and only for the thing at which it stopped; an ask only in this step.
+pub fn one_step<G: Place + Game>(mut g: G, step: Step, mut stopped: Vec<Stop>) -> bool {
+    let rules = Game.rules<G>()
     for d in doers<G>(step) {
         let name = match d { .Asks { ask, .. } => ask.clone(), .Rule(r) => rules[r.to_u64()].clone() }
-        if stopped.any({ s => s.what == name && (d is .Rule(_) || s.at == step.now) }) { continue }
+        let (without, lately): (Vec<u64>, u32) = ([], 0)
+        for s in stopped { if s.what == name { if d is .Rule(_) || s.at == step.now { without.push(s.thing) }; if s.at == step.now { lately += 1 } } }
+        // 0: an ask, or a rule that was at no thing of its own.
+        if without.contains(0) { continue }
+        if without.len() > 0 { Place.leave_out(mut g, without) }
         let why = mistake_in(name) { act(mut g, step, d) }
-        if why != "" { stopped.push(Stop { what: name, why, at: step.now }); return false }
+        if without.len() > 0 { Place.leave_out(mut g, []) }
+        if why != "" {
+            let ats: Vec<u64> = []
+            Place.stopped_at(mut g, mut ats)
+            // One that stops at a third thing in the same step would stop at all of them.
+            stopped.push(Stop { what: name, why, at: step.now, thing: if ats.len() == 1 && lately < 2 { ats[0] } else { 0 } })
+            return false
+        }
     }
     true
 }

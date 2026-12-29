@@ -181,8 +181,8 @@ for (const f of of("ask")) { const c = carries(f), i = about.get(f), by = f.para
 for (const f of of("scene")) out += `\nfn run_${f.ns}_${f.name}(mut w: World, step: Step) {\n    for row in w.scenes.named("${pascal(f.name)}") {\n        let it = w.scenes.lend(row)\n        play_scene(mut w, mut it, step.now) { mut s => try ${f.ns}.${f.name}(mut s${f.params.length > 1 ? ", step" : ""}) }\n        w.scenes.back(row, it)\n    }\n}\n`
 for (const f of of("rule")) { const i = about.get(f), call = `${f.ns}.${f.name}(${f.params.map((p, j) => arg(f, p, j)).join(", ")})`
   out += `\nfn run_${f.ns}_${f.name}(${heads(f)}, step: Step) {\n${pictures(f)}`
-  if (having.has(f)) out += having.get(f)!.map(t => `    ${local(t)}.each { mut it => ${f.ns}.${f.name}(${f.params.map((p, j) => part(p.type) ? `${p.mut ? "mut " : ""}it.${fieldsOf(t, p.type)[0]}` : arg(f, p, j)).join(", ")}) }\n`).join("")
-  else if (i !== undefined) out += `    ${local(f.params[i].type)}.each { mut it => ${call} }\n`
+  if (having.has(f)) out += having.get(f)!.map(t => `    ${local(t)}.run_each { mut it => ${f.ns}.${f.name}(${f.params.map((p, j) => part(p.type) ? `${p.mut ? "mut " : ""}it.${fieldsOf(t, p.type)[0]}` : arg(f, p, j)).join(", ")}) }\n`).join("")
+  else if (i !== undefined) out += `    ${local(f.params[i].type)}.run_each { mut it => ${call} }\n`
   else out += `    ${call}\n`
   out += `}\n` }
 for (const f of of("law")) { const i = about.get(f), test = `if ${f.ns}.${f.name}(${f.params.map((p, j) => arg(f, p, j)).join(", ")}) is .Broken(why) { out.push("${f.ns}.${f.name}: $why") }`

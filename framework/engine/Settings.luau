@@ -1,0 +1,27 @@
+--!strict
+-- The numbers of the engine's side, all in one place. While a game runs, an attribute with the same name on this module goes
+-- before the number here, so that something can be tried without a build.
+local Settings = {
+	--- Steps a second. Roblox knows 60, 30, 15, 10, 5 and 1.
+	StepsASecond = 60,
+	--- A device that guessed wrong stays wrong as long as nothing changes on the server. So the server touches what a device
+	--- guesses right after it refused its player something, and once every so many seconds without a reason; 0 is never.
+	TouchAfterRefusal = true,
+	TouchEvery = 1,
+	--- Whether a device also runs ahead the rules of the few big things near its player. Then these may bump into its player and
+	--- their machine; else they go through each other, because what is guessed must not bump into what is not.
+	GuessNear = false,
+	--- Of a kind with more things than this in the place, none counts as one of the few.
+	GuessFew = 8,
+	--- How near, in studs.
+	GuessWithin = 120,
+	--- So many asks by a button does the server take from one player in a second.
+	AsksASecond = 10,
+}
+
+return {
+	get = function(name: string): any
+		local tried = script:GetAttribute(name)
+		return if tried ~= nil then tried else (Settings :: any)[name]
+	end,
+}
