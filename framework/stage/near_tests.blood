@@ -1,0 +1,79 @@
+//! What `@Thing(near: 12)` promises, on a small place: whoever stands near a hatch has it open in the moment they use it.
+
+@derive(Thing) @Thing(tag: "Player") pub struct Walker { @Thing(at: ":UserId") who: Who, body: Body }
+/// While it is open it lies under the floor.
+@derive(Thing) @Thing(near: 12) pub struct Hatch { body: Body, prompt: Prompt, open: bool, locked: bool, rung: u32 }
+@derive(Place) pub struct Lane { walkers: Things<Walker>, hatches: Things<Hatch> }
+
+const LANE: str = """
+Workspace :AuthorityMode="Server"
+  Spawn SpawnLocation @0,3,0
+  Front Model #Hatch @0,3,-20
+    Leaf Part @0,3,-20 :Size=40,8,0.4
+      Prompt ProximityPrompt Asks="Open"
+      Bell ProximityPrompt Asks="Ring"
+"""
+
+fn turn(mut h: Hatch) fails { No } { if h.locked { fail because("Locked") }; h.open = !h.open }
+
+impl Game for Lane {
+    fn rules() -> Vec<str> { ["hatch.sink"] }
+    fn run(mut w: Self, _rule: u32, _step: Step) {
+        w.hatches.run_each { mut h => h.body.at = Vector3 { x: h.body.at.x, y: if h.open { -6.0 } else { 3.0 }, z: h.body.at.z } }
+    }
+    fn ask(mut w: Self, hand: Hand, ask: str, _step: Step) {
+        let _ = try w.hatches.about(hand) { mut h => if ask == "Open" { turn(mut h)? } else { h.rung += 1 } }
+    }
+    fn why(w: Self, hand: Hand, ask: str, _step: Step) -> str {
+        let hatches = w.hatches.again()
+        refusal(try hatches.about(hand) { mut h => if ask == "Open" { turn(mut h)? } })
+    }
+    fn broken(_w: Self, _step: Step) -> Vec<str> { [] }
+    fn screen(_w: Self, _which: u32, _me: Who, _: Step, mut _out: Vec<Rec>) {}
+    fn screen_kinds() -> Vec<Kind> { [] }
+    fn asks() -> Vec<str> { ["Open", "Ring"] }
+    fn about(_ask: str) -> str { "Hatch" }
+    fn upgrade(_from: u32, mut _old: Saved) {}
+    fn grow(_model: Rec, mut _out: Vec<Rec>) {}
+}
+
+/// Ada stands at the hatch and Ben far from it, on a line of a quarter of a second each way.
+fn lane() -> (Stage<Lane>, u64, u64) needs { std.test.Asserts } {
+    let s = Stage.open<Lane>(LANE, Net { delay: 5 }, 1)
+    let (ada, ben) = (s.join("Ada"), s.join("Ben"))
+    s.run(1.0)
+    assert s.walk(ada, Vector3 { y: 3.0, z: -16.0 })
+    s.run(1.0)
+    (move s, ada, ben)
+}
+
+test "who is near a thing has it open at once, and who is far sees it when the server has done it" {
+    let (s, ada, ben) = lane()
+    assert s.use(ada, "Front", "Open") == ""
+    s.run(0.05)
+    assert s.get_on(ada, "Front", "Open") == .Flag(true)
+    assert s.get("Front", "Open") == .Flag(false) && s.get_on(ben, "Front", "Open") == .Flag(false)
+    // They walk on at once: the box of the leaf went down with it, on their device and on the server.
+    let before = s.devices[ada].corrected
+    assert s.walk(ada, Vector3 { y: 3.0, z: -26.0 })
+    assert s.devices[ada].corrected == before && s.get_on(ben, "Front", "Open") == .Flag(true)
+}
+
+test "what a device guessed wrong of a thing near it is put right" {
+    let (s, ada, _) = lane()
+    // The device does not know yet that somebody locked it.
+    s.set("Front", "Locked", .Flag(true))
+    assert s.use(ada, "Front", "Open") == ""
+    s.run(0.05)
+    assert s.get_on(ada, "Front", "Open") == .Flag(true)
+    s.run(1.0)
+    assert s.get_on(ada, "Front", "Open") == .Flag(false) && s.get("Front", "Open") == .Flag(false)
+    assert !s.walk(ada, Vector3 { y: 3.0, z: -26.0 }) && s.use(ada, "Front", "Open") == "Locked"
+}
+
+test "of two prompts on one thing the one that was used counts" {
+    let (s, ada, _) = lane()
+    assert s.use(ada, "Front", "Ring") == ""
+    s.run(1.0)
+    assert s.num("Front", "Rung") == 1.0 && s.get("Front", "Open") == .Flag(false)
+}

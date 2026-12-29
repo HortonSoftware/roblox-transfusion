@@ -1,7 +1,7 @@
 /// The verbs that play a game or ask it something: quick, test, diff, fields, release.
 namespace plays
 
-/// A game and what is made on the way for it. `at` is its folder as messages name it, `games/gym` or `framework/place`.
+/// A game and what is made on the way for it. `at` is its folder as messages name it, `games/gym` or `framework`.
 pub struct Game { w: parts.Where, name: str, at: str, cache: str }
 /// The verb ends here with exit code 1, and these are its last words.
 priv struct Over { said: str }

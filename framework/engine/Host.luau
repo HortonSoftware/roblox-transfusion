@@ -3,7 +3,6 @@
 -- prompt or a button; and what brings back a device that guessed wrong.
 local PhysicsService = game:GetService("PhysicsService")
 local Players = game:GetService("Players")
-local ProximityPromptService = game:GetService("ProximityPromptService")
 local RunService = game:GetService("RunService")
 local StarterPlayer = game:GetService("StarterPlayer")
 local Hands = require(script.Parent.Hands)
@@ -21,7 +20,7 @@ Host.__index = Host
 
 function Host.new(side: any): any
 	local host: any = setmetatable({
-		side = side, saves = Saves.new(side.code, RunService:IsStudio()), asks = {}, outside = {}, used = {}, pressed = {}, asked = {},
+		side = side, saves = Saves.new(side.code, RunService:IsStudio()), asks = {}, outside = {}, pressed = {}, asked = {},
 		refused = {}, touches = 0, touched = 0, closing = false,
 	}, Host)
 	side.on_body = function(row) host:fit(row) end
@@ -40,21 +39,20 @@ end
 
 -- ------------------------------------------------------------ bodies
 
-local function group_of(side: any, row: any): string
+local function group_of(row: any): string
 	if #row.kind.seats > 0 then
 		for _, seat in row.kind.seats do if (row.raw[seat.k] or 0) ~= 0 then return AHEAD end end
 		return ALL
 	end
-	-- The few big things that every device near them works out ahead too, with their rules.
-	if Settings.get("GuessNear") and side:count(row.tag) <= Settings.get("GuessFew") then return ALL end
-	return SHOWN
+	-- What the devices near it work out ahead too, with its rules, may stand in their players' way.
+	return if row.kind.near > 0 then ALL else SHOWN
 end
 local function group(inst: any, name: string)
 	for _, p in inst:GetDescendants() do if p:IsA("BasePart") then p.CollisionGroup = name end end
 end
---- Somebody got in or out, or a setting changed.
-local function regroup(side: any, row: any)
-	local name = group_of(side, row)
+--- Somebody got in or out.
+local function regroup(row: any)
+	local name = group_of(row)
 	if row.group ~= name then row.group = name; group(row.inst, name) end
 end
 --- What Roblox has to know about a body that moves: it stays upright, it is what the others hang on, and what it bumps into.
@@ -70,7 +68,7 @@ function Host.fit(host: any, row: any)
 	local fast = if row.away then row.anchored else part.Anchored
 	if fast or side.carried(side, row) then return end
 	row.moves = true
-	regroup(side, row)
+	regroup(row)
 	-- Only an ask seats somebody. Roblox would seat whoever touches it.
 	for _, seat in row.kind.seats do
 		local on = Key.child_of(row, seat.k, string.match(row.kind.keys[seat.k].name, "^(.*):"), "Seat")
@@ -122,7 +120,7 @@ function Host.come(host: any, player: any)
 end
 function Host.go(host: any, player: any)
 	if host.closing then return end
-	host.outside[player], host.used[player], host.pressed[player], host.asked[player] = nil, nil, nil, nil
+	host.outside[player], host.pressed[player], host.asked[player] = nil, nil, nil
 	if not host.side.kinds.Player then return end
 	host.saves:left(host.side.world, Key.user(player), Saves.wall() - host.side.now)
 	host.side:leave(player)
@@ -133,7 +131,7 @@ function Host.after(host: any)
 	if host.closing then return end
 	local started = Saves.wall() - side.now
 	saves:step(side.world, side.now, started)
-	for _, row in side.order do if row.moves and (#row.kind.seats > 0 or side.steps % 60 == 0) then regroup(side, row) end end
+	for _, row in side.order do if row.moves and #row.kind.seats > 0 then regroup(row) end end
 	for _, row in table.clone(side.order) do
 		if row.tag ~= "Player" or saves:state(row.id) ~= "away" then continue end
 		-- Their save was opened somewhere else: whatever they do here would be lost.
@@ -162,11 +160,10 @@ local function heard(host: any, player: any, name: any)
 	host.pressed[player] = all
 	if not table.find(all, name) then table.insert(all, name) end
 end
---- In a step: what came by a prompt or a button since the last one.
+--- In a step: what came by a button since the last one.
 function Host.add(host: any, player: any, hand: any)
-	hand.used = host.used[player] or 0
 	for _, name in host.pressed[player] or {} do if not table.find(hand.new, name) then table.insert(hand.new, name) end end
-	host.used[player], host.pressed[player] = nil, nil
+	host.pressed[player] = nil
 end
 
 -- ------------------------------------------------------------ a device that guessed wrong
@@ -175,12 +172,14 @@ end
 function Host.before(host: any, step: any)
 	if not Settings.get("TouchAfterRefusal") then return end
 	local side = host.side
+	local function judge(hand: any, name: string)
+		if host.asks[name] and side.code.why(side.world, hand, name, step, side.stopped) ~= "" then host.refused[hand.who.user] = true end
+	end
 	for _, hand in step.hands.all do
+		if hand.used ~= 0 then judge(hand, hand.wants) end
 		local one = table.clone(hand)
 		one.used = 0
-		for _, name in hand.new do
-			if host.asks[name] and side.code.why(side.world, one, name, step, side.stopped) ~= "" then host.refused[hand.who.user] = true end
-		end
+		for _, name in hand.new do judge(one, name) end
 	end
 end
 --- At the end of a step. Roblox compares a device with the server only where something changes. So something harmless is
@@ -190,10 +189,15 @@ function Host.touch(host: any)
 	local all = every > 0 and side.now - host.touched >= every
 	if all then host.touched = side.now elseif not next(host.refused) then return end
 	host.touches += 1
+	-- The players come first in the order.
+	local eyes = {}
 	for _, row in side.order do
 		if row.tag == "Player" then
-			if row.on and (all or host.refused[row.id]) then row.on:SetAttribute("Touch", host.touches) end
+			if row.on and (all or host.refused[row.id]) then row.on:SetAttribute("Touch", host.touches); table.insert(eyes, row.part.Position) end
 			continue
+		end
+		if row.kind.near > 0 and row.part then
+			for _, eye in eyes do if (row.part.Position - eye).Magnitude <= row.kind.near + 8 then row.inst:SetAttribute("Touch", host.touches); break end end
 		end
 		for _, seat in row.kind.seats do
 			local user = row.raw[seat.k]
@@ -210,7 +214,6 @@ function Host.start(host: any)
 	local ask = Instance.new("RemoteEvent")
 	ask.Name, ask.Parent = "Ask", script.Parent
 	ask.OnServerEvent:Connect(function(player, name) heard(host, player, name) end)
-	ProximityPromptService.PromptTriggered:Connect(function(prompt, player) host.used[player] = side:thing_of(prompt) end)
 	-- A part that a film looks from can be far away from a player, and then it is not on their device.
 	local shots = workspace:FindFirstChild("Shots")
 	for _, shot in if shots then shots:GetChildren() else {} do if shot:IsA("BasePart") then shots:SetAttribute(shot.Name, shot.CFrame) end end

@@ -29,10 +29,10 @@ function Side.new(made: any, me: Player?): any
 	return side
 end
 function Side.learn(side: any, made: any)
-	side.code, side.world, side.kinds, side.list = made.code, made.code.new_place(), {}, {}
+	side.code, side.world, side.kinds, side.list, side.asks = made.code, made.code.new_place(), {}, {}, made.code.asks()
 	for _, k in made.code.kinds() do
 		local own = made.rows[k.tag]
-		local kind = { tag = k.tag, keys = k.keys, field = k.field, one = k.one, blank = k.blank, access = {}, cues = {}, children = {}, long = false, at = own.at, here = own.here, body = own.body, seats = own.seats, store = own.store }
+		local kind = { tag = k.tag, keys = k.keys, field = k.field, one = k.one, near = k.near, blank = k.blank, access = {}, cues = {}, children = {}, long = false, at = own.at, here = own.here, body = own.body, seats = own.seats, store = own.store }
 		for i, key in k.keys do
 			kind.access[i] = Key.access(key, i, k.tag == "Player" and key.saved > 0, own.now[i] == true)
 			if key.cue ~= "" then table.insert(kind.cues, i) end
@@ -108,12 +108,6 @@ function Side.stand(side: any, row: any): boolean
 	row.single = part ~= nil and #part:GetConnectedParts(true) <= 1
 	if part and side.on_body then side.on_body(row) end
 	return true
-end
---- How many there are of a kind.
-function Side.count(side: any, tag: string): number
-	local n = 0
-	for _, row in side.order do if row.tag == tag then n += 1 end end
-	return n
 end
 --- Whether it hangs on the body of another thing, as a plate does on a kaiju: then that one moves it, and nobody else.
 local function carried(side: any, row: any): boolean?
@@ -341,8 +335,8 @@ function Side.look(side: any, again: boolean)
 		for _, row in side.order do if side.ahead[row] then side:take(row, false) end end
 	end
 end
---- Which rules this device runs ahead: those for its own player and for the thing in whose first seat they sit, as far as
---- Roblox guesses it here. Of parts that hang together Roblox names only the root part, and the model.
+--- Which rules this device runs ahead: those for its own player, for the thing in whose first seat they sit and for what is near
+--- them, as far as Roblox guesses it here. Of parts that hang together Roblox names only the root part, and the model.
 function Side.mark(side: any)
 	local ahead = {}
 	side.code.mine(side.world, if side.guesses then Key.user(side.me) else Key.NOBODY)

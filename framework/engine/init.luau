@@ -25,7 +25,7 @@ local function step(dt: number)
 	local all = {}
 	for _, row in side.order do
 		if row.tag ~= "Player" or (device and row.inst ~= side.me) then continue end
-		local hand = Hands.of(side.code, row, side.now, dt)
+		local hand = Hands.of(side, row, side.now, dt)
 		if host then host:add(row.inst, hand) end
 		table.insert(all, hand)
 	end
@@ -80,7 +80,7 @@ function Blood.start()
 		device:start()
 	end
 	if (workspace :: any).AuthorityMode ~= Enum.AuthorityMode.Server then
-		if side.server then warn("Blood: Server Authority is off in this place, so no device runs ahead, and keys do not reach the server. Switch it on in Studio, once: click Workspace in the Explorer, and in Properties set AuthorityMode to Server.") end
+		if side.server then warn("Blood: Server Authority is off in this place, so no device runs ahead, and neither keys nor prompts reach the server. Switch it on in Studio, once: click Workspace in the Explorer, and in Properties set AuthorityMode to Server.") end
 	end
 	script.ChildAdded:Connect(function(child) if child:IsA("Folder") then take_new(child) end end)
 	local hz = Settings.get("StepsASecond");

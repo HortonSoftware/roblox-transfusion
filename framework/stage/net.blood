@@ -18,7 +18,7 @@ pub fn Net.arrives(n: Net, at: u32, mut dice: Dice) -> u32 {
 /// A box that stops what moves, from the place's parts that have a size. One that belongs to a thing, `of`, goes, turns and is
 /// put away with it, as the leaf of a door does: then `at` is how far to the right, up and to the front of the thing it is.
 @derive(Copy) pub struct Wall { at: Vector3, half: Vector3, of: u64 = 0, facing: Vector3 = Vector3 { z: -1.0 } }
-fn right_of(facing: Vector3) -> Vector3 { Vector3 { x: 0.0 - facing.z, z: facing.x } }
+fn right_of(facing: Vector3) -> Vector3 { Vector3 { x: 0.0 - facing.z, y: 0.0, z: facing.x } }
 pub fn Wall.has(w: Wall, p: Vector3) -> bool {
     let way = p.sub(w.at)
     let (side, front) = (way.dot(right_of(w.facing)).abs(), way.dot(w.facing).abs())
