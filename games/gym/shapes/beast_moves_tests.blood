@@ -68,8 +68,9 @@ test "what carries the kaiju stands still, and nothing of it goes into the floor
             let l = moves.legs[i]
             let hand = now.at.add(Turned.of_bend(Bend { spin: now.faces }).of(stands[l.upper + 4].of(limbs[l.upper + 4].hinge)))
             let key = "${beast_word(now.temper)} ${limbs[l.upper + 4].name}"
-            if was[i] is .Some(before) { if l.air == 0.0 { slides.insert(key.clone(), std.f32.max(hand.sub(before).length(), slides.get(key) ?? 0.0)) } }
-            was[i] = if l.air == 0.0 { .Some(hand) } else { .None }
+            let carries = l.air == 0.0
+            if was[i] is .Some(before) { if carries { slides.insert(key.clone(), std.f32.max(hand.sub(before).length(), slides.get(key) ?? 0.0)) } }
+            was[i] = if carries { .Some(hand) } else { .None }
         }
     }
     let words: Vec<str> = []
@@ -88,9 +89,8 @@ test "the kaiju's bends are numbers, and the same for the same fight" {
         other.see(now, 0.043)
         for i in 0..one.bends.len() {
             let (a, b) = (one.bends[i], other.bends[i])
-            for (x, y) in [(a.nod, b.nod), (a.spin, b.spin), (a.lean, b.lean), (a.shift.x, b.shift.x), (a.shift.y, b.shift.y), (a.shift.z, b.shift.z)] {
-                assert x == y && std.f32.abs(x) < 100.0
-            }
+            assert a.nod == b.nod && a.spin == b.spin && a.lean == b.lean && a.shift == b.shift
+            assert std.f32.abs(a.nod) + std.f32.abs(a.spin) + std.f32.abs(a.lean) + a.shift.length() < 100.0
         }
     }
 }

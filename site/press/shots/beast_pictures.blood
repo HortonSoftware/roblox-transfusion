@@ -1,0 +1,156 @@
+//! The kaiju: as it stands, in its great moments, and in strips that show how it moves.
+namespace shots
+
+fn beast_names() -> Vec<str> {
+    [
+        "beast", "beast-front", "beast-side", "beast-back", "beast-head", "beast-low", "beast-player", "beast-bare", "beast-around"
+        "beast-roaring", "beast-striking", "beast-running", "beast-sitting", "beast-fallen"
+        "beast-walk", "beast-roar", "beast-charge", "beast-stomp", "beast-stunned", "beast-hurt", "beast-dies"
+    ]
+}
+
+/// Prints the picture `name`, which is one of `beast_names()`.
+fn beast_picture(mut p: press.Print, name: str) {
+    if beast_strip_times(name) is .Some(when) { beast_strip(mut p, name, when); return }
+    if name == "beast-around" { beast_around(mut p); return }
+    // From where to where one looks, how wide, and which moment of which strip it is.
+    let (from, to, fov, strip, when): (press.V3, press.V3, f32, str, f32) = match name {
+        "beast-front" => (press.v3(0.0, 9.0, -41.0), press.v3(0.0, 9.0, 0.0), 34.0, "", 0.0)
+        "beast-side" => (press.v3(-48.0, 9.0, 4.0), press.v3(0.0, 7.6, 4.0), 32.0, "", 0.0)
+        "beast-back" => (press.v3(-22.0, 15.0, 42.0), press.v3(0.0, 6.4, 3.0), 34.0, "", 0.0)
+        "beast-head" => (press.v3(-11.0, 10.4, -26.0), press.v3(-0.8, 11.4, -7.0), 38.0, "", 0.0)
+        "beast-low" => (press.v3(-13.0, 1.4, -25.0), press.v3(0.2, 9.4, -2.0), 56.0, "", 0.0)
+        // As the one who plays sees it.
+        "beast-player" => (press.v3(5.0, 14.0, -42.0), press.v3(0.0, 7.0, 0.0), 46.0, "", 0.0)
+        // All its crags are broken off.
+        "beast-bare" => (press.v3(-22.0, 17.0, 38.0), press.v3(0.0, 7.4, 1.0), 34.0, "beast-bare", 0.0)
+        "beast-roaring" => (press.v3(-17.0, 4.0, -38.0), press.v3(0.0, 11.4, 0.0), 40.0, "beast-roar", 1.0)
+        "beast-striking" => (press.v3(-17.0, 4.0, -42.0), press.v3(0.0, 13.0, 0.0), 44.0, "beast-stomp", 0.46)
+        "beast-running" => (press.v3(-30.0, 6.0, -26.0), press.v3(0.0, 7.0, 1.0), 38.0, "beast-charge", 0.84)
+        "beast-sitting" => (press.v3(-24.0, 8.0, -33.0), press.v3(0.0, 7.4, 1.0), 36.0, "beast-stunned", 1.0)
+        "beast-fallen" => (press.v3(-26.0, 12.0, -31.0), press.v3(1.0, 5.0, 1.0), 38.0, "beast-dies", 2.8)
+        _ => (press.v3(-25.0, 9.0, -32.0), press.v3(0.6, 8.3, 1.0), 35.0, "", 0.0)
+    }
+    let body = press.Body.new(shapes.beast())
+    if strip != "" {
+        let moves = shapes.BeastMoves.new()
+        beast_until(mut moves, strip, -1.0, when)
+        body.bend(press.Pose {}, moves.bends())
+    }
+    beast_alone(mut p, body, from, to, fov)
+}
+priv fn beast_alone(mut p: press.Print, body: press.Body, from: press.V3, to: press.V3, fov: f32) {
+    p.begin(press.Eye { at: from, look: to, fov, clear: 90.0, dark: 260.0 })
+    p.spot_floor(press.v3(0.0, 0.0, 0.0), 30.0)
+    body.put(mut p)
+}
+/// Six of it, each turned a little more: what it is as a black shape, from everywhere.
+priv fn beast_around(mut p: press.Print) {
+    let body = press.Body.new(shapes.beast())
+    p.begin(press.Eye { at: press.v3(0.0, 30.0, -250.0), look: press.v3(0.0, -2.0, 0.0), fov: 14.5, clear: 400.0, dark: 700.0 })
+    for i in 0u32..6 {
+        let here = press.v3(-44.0 + (i % 3).to_f32() * 44.0, if i < 3 { 9.0 } else { -20.0 }, 0.0)
+        body.bend(press.Pose { at: here, turn: press.Turn.spin(i.to_f32() * std.f32.PI / 3.0) }, [])
+        body.put(mut p, false)
+    }
+}
+
+/// The seconds that a strip shows, from the left to the right and then the row below; .None for a picture that is no strip.
+priv fn beast_strip_times(name: str) -> Option<[f32; 8]> {
+    match name {
+        // One round of steps, in eight parts.
+        "beast-walk" => .Some([2.0, 2.125, 2.25, 2.375, 2.5, 2.625, 2.75, 2.875])
+        "beast-charge" => .Some([0.7, 0.746, 0.793, 0.839, 0.886, 0.932, 0.979, 1.025])
+        "beast-roar" => .Some([0.0, 0.2, 0.32, 0.45, 0.65, 1.0, 1.4, 1.6])
+        "beast-stomp" => .Some([0.0, 0.18, 0.34, 0.5, 0.57, 0.64, 0.9, 1.4])
+        "beast-stunned" => .Some([0.0, 0.08, 0.2, 0.5, 1.0, 1.7, 2.5, 3.0])
+        "beast-hurt" => .Some([0.0, 0.05, 0.1, 0.17, 0.27, 0.4, 0.6, 1.0])
+        "beast-dies" => .Some([0.0, 0.5, 0.9, 1.15, 1.35, 1.5, 1.7, 2.6])
+        _ => .None
+    }
+}
+/// What the game would say `t` seconds after the strip begins. Before that it stands, or runs up to the wall.
+priv fn beast_scene(name: str, t: f32) -> shapes.BeastSeen {
+    let now = shapes.BeastSeen { since: std.f32.max(0.0, t), prey: .Some(shapes.at(6.0, 0.0, -400.0)) }
+    let ahead = std.f32.max(0.0, t)
+    match name {
+        "beast-walk" => now.at.z = -10.0 * t
+        "beast-charge" => {
+            now.at.z = -70.0 * ahead
+            if t >= 0.0 { now.temper = .Charging }
+        }
+        "beast-roar" => {
+            if t >= 0.0 { now.temper = .Roaring }
+            if t >= 1.5 { now.temper = .Charging; now.since = t - 1.5; now.at.z = -70.0 * now.since }
+        }
+        "beast-stomp" => if t >= 0.0 { now.stomped = t }
+        "beast-stunned" => {
+            now.at.z = -70.0 * std.f32.min(t, 0.0)
+            now.temper = if t < 0.0 { .Charging } else { .Stunned }
+        }
+        "beast-hurt" => {
+            now.health = if t < 0.0 { 0.45 } else { 0.35 }
+            if t >= 0.0 { now.hurt = t }
+        }
+        "beast-bare" => now.health = 0.0
+        _ => {
+            now.health = if t < 0.0 { 0.1 } else { 0.0 }
+            if t >= 0.0 { now.temper = .Dead }
+        }
+    }
+    now
+}
+/// Shows it the scene `name` in pictures of a sixtieth of a second, and says when it stopped.
+priv fn beast_until(mut moves: shapes.BeastMoves, name: str, from: f32, to: f32) -> f32 {
+    let t = from
+    while t <= to + 0.001 {
+        moves.see(beast_scene(name, t), 1.0 / 60.0)
+        t += 1.0 / 60.0
+    }
+    t
+}
+/// Eight moments of a movement side by side, seen from its left and from so low that one sees what goes into the floor.
+priv fn beast_strip(mut p: press.Print, name: str, when: [f32; 8]) {
+    p.begin(press.Eye { at: press.v3(-300.0, 12.0, -52.0), look: press.v3(0.0, -4.0, 3.0), fov: 16.4, clear: 500.0, dark: 900.0 })
+    let body = press.Body.new(shapes.beast())
+    let moves = shapes.BeastMoves.new()
+    let slab: [press.Block; 1] = [press.Block { size: press.v3(18.0, 0.2, 32.0), at: press.v3(0.0, -0.1, 5.0), shade: 0.05 }]
+    // It has a second to come to rest, or into its stride.
+    let t: f32 = -1.0
+    for i in 0u64..8 {
+        t = beast_until(mut moves, name, t, when[i])
+        let here = press.v3(0.0, if i < 4 { 7.0 } else { -29.0 }, -56.0 + (i % 4).to_f32() * 37.0)
+        // What is far under the floor would stand in the row below.
+        let bends = [if b.shift.y < -50.0 { shapes.Bend { shift: shapes.at(0.0, -900.0, 0.0) } } else { b } for b in moves.bends()]
+        body.bend(press.Pose { at: here }, bends)
+        p.put(slab, press.Pose { at: here }, false)
+        body.put(mut p, false)
+    }
+}
+
+/// The kaiju by itself, on the run: its moves, its bends and its stones.
+pub fn bench_beast(mut b: std.perf.Bencher) -> u64 {
+    let p = press.Print.new(600, 330)
+    let body = press.Body.new(shapes.beast())
+    let moves = shapes.BeastMoves.new()
+    let ink: u64 = 0
+    let t: f32 = 0.0
+    while b.step() {
+        moves.see(beast_scene("beast-charge", t), 0.016)
+        body.bend(press.Pose {}, moves.bends())
+        beast_alone(mut p, body, press.v3(-25.0, 9.0, -32.0), press.v3(0.6, 8.3, 1.0), 35.0)
+        ink ^= p.finish()[4001].to_u64()
+        t += 0.016
+    }
+    ink
+}
+/// Its moves without the picture.
+pub fn bench_beast_moves(mut b: std.perf.Bencher) -> u64 {
+    let moves = shapes.BeastMoves.new()
+    let t: f32 = 0.0
+    while b.step() {
+        moves.see(beast_scene("beast-charge", t), 0.016)
+        t += 0.016
+    }
+    moves.bends().len()
+}
