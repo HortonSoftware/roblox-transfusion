@@ -19,10 +19,19 @@ pub fn main() -> u8 {
     }
 }
 priv struct NoPicture { name: str }
+/// The top of the repo, seen from wherever in it this runs.
+pub fn top() -> str needs { std.sys.Fs } {
+    let at = "."
+    for _ in 0u64..6 {
+        if std.sys.Fs.exists("$at/games/gym") ?? false { return at }
+        at.push("/..")
+    }
+    "."
+}
 
 priv fn draw(names: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { NoPicture, std.sys.IoError } {
     for n in names { if !all().contains(n) { fail NoPicture { name: n.clone() } } }
-    let to = "../../.cache/stills"
+    let to = "${top()}/site/.cache/stills"
     std.sys.Fs.make_dir_all(to)?
     let models = Models.new()
     for n in all() {

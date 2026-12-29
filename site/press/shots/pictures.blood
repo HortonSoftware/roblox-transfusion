@@ -135,3 +135,23 @@ fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {
         }
     }
 }
+
+/// `blood bench`: so long the press takes for one picture, here and not in a browser. What an exhibit really takes there, its look in site/eyes
+/// tells. `--save before`, then a change, then `--compare before` says what the change was worth.
+pub fn bench_all(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "all", 600, 330) }
+pub fn bench_all_on_a_phone(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "all", 195, 170) }
+pub fn bench_mech(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "mech", 600, 330) }
+pub fn bench_fight(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "fight", 600, 330) }
+pub fn bench_plate(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "plate", 600, 330) }
+priv fn drawn(mut b: std.perf.Bencher, name: str, w: u32, h: u32) -> u64 {
+    let p = press.Print.new(w, h)
+    let models = Models.new()
+    let t: f32 = 0.0
+    let ink: u64 = 0
+    while b.step() {
+        models.print(mut p, name, t)
+        ink ^= p.finish()[4001].to_u64()
+        t += 0.02
+    }
+    ink
+}

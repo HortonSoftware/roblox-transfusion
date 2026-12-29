@@ -3,15 +3,15 @@
 //! except the hall, which stays where it is. Letters and the light of lamps are no blocks and stay out.
 namespace models
 
-const UNITS: str = "../../../games/gym/world/units"
-const TO: str = "../models.blood"
+const UNITS: str = "games/gym/world/units"
+const TO: str = "site/press/models.blood"
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         try {
-            let made = text(models_of(UNITS)?)?
-            std.sys.write_text(TO, made)?
-            std.sys.Stdio.write_out("site/press/models.blood, ${made.len()} bytes\n")?
+            let made = text(models_of("${shots.top()}/$UNITS")?)?
+            std.sys.write_text("${shots.top()}/$TO", made)?
+            std.sys.Stdio.write_out("$TO, ${made.len()} bytes\n")?
             0
         } catch {
             Empty { name } => {
@@ -19,7 +19,7 @@ pub fn main() -> u8 {
                 1
             }
             std.sys.IoError { path, .. } => {
-                std.sys.Stdio.eprintln("cannot open $path: this runs in site/press/shots")
+                std.sys.Stdio.eprintln("cannot open $path")
                 1
             }
         }
