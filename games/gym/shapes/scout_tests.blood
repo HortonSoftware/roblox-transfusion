@@ -100,3 +100,26 @@ test "scout: the same game is the same picture" {
     for i in 0..x.len() { if x[i].nod != y[i].nod || x[i].spin != y[i].spin || x[i].shift != y[i].shift { same = false } }
     assert same
 }
+
+/// The farthest that a fist comes in the blow `swing`, how high it is there, and the lowest that anything of it comes.
+priv fn scout_reach(swing: u32, name: str) -> (f32, f32, f32) {
+    let limbs = scout()
+    let m = ScoutMoves.new()
+    let i = scout_index([l.name.clone() for l in limbs], name)
+    let (far, high, low) = (0.0f32, 0.0f32, 100.0f32)
+    for k in 0u32..80 {
+        let t = k.to_f32() / 80.0
+        let seen = ScoutSeen { manned: true, swung: if t < 0.1 { 1000.0 } else { t - 0.1 }, swing }
+        m.see(seen, 1.0 / 80.0)
+        let now = scout_where(limbs, m.bends(), seen)[i]
+        if now.1.z < far { far = now.1.z; high = now.1.y }
+        low = std.f32.min(low, scout_lowest(limbs[i], now))
+    }
+    (-far, high, low)
+}
+
+test "scout: a blow reaches out, and the heavy one comes down to the floor and not under it" {
+    let (jab, right, heavy) = (scout_reach(0, "LeftFist"), scout_reach(1, "RightFist"), scout_reach(2, "RightFist"))
+    assert jab.0 > 8.0 && jab.1 > 7.0 && right.0 > 11.0 && right.1 > 6.0
+    assert heavy.0 > 9.0 && std.f32.abs(heavy.2) < 0.25
+}

@@ -251,8 +251,8 @@ priv fn scout_leg() -> Vec<Limb> {
             rod(.Steel, at(1.0, 3.5, 0.2), at(3.05, 3.5, 0.2), 1.3)
             block(.Shell, at(1.6, 1.05, 0.5), at(2.0, 3.6, -0.9))
             block(.Frame, at(1.1, 2.4, 1.1), at(2.0, 2.2, 0.3))
-            wedge(.Shell, at(2.1, 2.05, 1.25), at(2.0, 1.95, -0.95))
-            block(.Shell, at(0.42, 2.1, 1.7), at(3.15, 1.9, 0.35), at(0.0, 0.0, 5.0))
+            wedge(.Shell, at(2.1, 1.55, 1.1), at(2.0, 2.4, -0.88))
+            block(.Shell, at(0.42, 1.85, 1.7), at(3.15, 2.1, 0.35), at(0.0, 0.0, 5.0))
             block(.Trim, at(0.36, 1.8, 1.5), at(0.9, 2.0, 0.3))
             block(.Trim, at(1.5, 1.1, 0.45), at(2.0, 1.6, 1.2))
         ] }
@@ -261,7 +261,7 @@ priv fn scout_leg() -> Vec<Limb> {
             block(.Rubber, at(2.75, 0.36, 3.2), at(2.0, -0.22, 0.5))
             block(.Shell, at(2.45, 0.75, 1.2), at(2.0, 0.4, -0.95))
             block(.Trim, at(2.3, 0.8, 1.0), at(2.0, 0.42, 1.5))
-            scout_stud(.Shell, at(1.4, 0.77, -0.98)), scout_stud(.Shell, at(2.6, 0.77, -0.98))
+            scout_stud(.Trim, at(1.42, 0.82, 1.5)), scout_stud(.Trim, at(2.58, 0.82, 1.5))
         ] }
         Limb { name: "RightToes", on: "RightFoot", hinge: at(2.0, -0.1, -1.3), pieces: [
             wedge(.Shell, at(1.2, 0.8, 1.6), at(1.35, 0.3, -2.45)), wedge(.Shell, at(1.2, 0.8, 1.6), at(2.65, 0.3, -2.45))
@@ -291,7 +291,7 @@ priv fn scout_claw_arm() -> Vec<Limb> {
                 rod(.Steel, at(-3.6, 7.3, 0.2), at(-5.0, 7.3, 0.2), 1.05)
                 rod(.Frame, at(-4.3, 7.3, 0.7), at(-4.3, 7.3, -3.0), 0.9)
                 block(.Shell, at(1.15, 0.3, 1.9), at(-4.3, 7.95, -1.75))
-                block(.Shell, at(0.3, 1.05, 2.2), at(-5.0, 7.3, -1.6)), wedge(.Shell, at(0.3, 1.05, 1.5), at(-5.0, 7.3, 0.25), at(0.0, 180.0, 0.0))
+                block(.Shell, at(0.3, 1.05, 2.7), at(-5.0, 7.3, -1.35)), wedge(.Shell, at(0.3, 1.05, 0.7), at(-5.0, 7.3, 0.35), at(0.0, 180.0, 0.0))
             ]
             scout_hose(.Rubber, 0.24, [at(-3.7, 7.5, 0.6), at(-3.45, 6.9, -0.9), at(-3.8, 7.0, -2.8)])
         ]) }
@@ -338,7 +338,7 @@ priv fn scout_fist_arm() -> Vec<Limb> {
             rod(.Frame, at(4.6, 7.3, 1.2), at(4.6, 7.3, -2.4), 2.0)
             rod(.Steel, at(4.6, 7.3, -2.35), at(4.6, 7.3, -2.75), 2.56), rod(.Frame, at(4.6, 7.3, 1.0), at(4.6, 7.3, 1.45), 1.4)
             block(.Shell, at(2.0, 0.42, 1.65), at(4.6, 8.5, -1.45))
-            block(.Shell, at(0.42, 1.9, 2.3), at(5.95, 7.3, -1.1)), wedge(.Shell, at(0.42, 1.9, 1.9), at(5.95, 7.3, 1.0), at(0.0, 180.0, 0.0))
+            block(.Shell, at(0.42, 1.9, 2.7), at(5.95, 7.3, -0.9)), wedge(.Shell, at(0.42, 1.9, 1.3), at(5.95, 7.3, 1.1), at(0.0, 180.0, 0.0))
             block(.Shell, at(0.42, 1.6, 1.8), at(3.25, 7.3, -1.35))
             block(.Trim, at(1.9, 0.42, 2.3), at(4.6, 6.1, -1.15))
             // How much blood is behind the blow.

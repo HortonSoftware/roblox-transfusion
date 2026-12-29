@@ -2,11 +2,17 @@
 namespace shots
 
 fn scout_names() -> Vec<str> {
-    ["scout", "scout-front", "scout-side", "scout-right", "scout-back", "scout-game", "scout-below", "scout-cockpit", "scout-fist", "scout-claw", "scout-foot", "scout-column", "scout-head", "scout-all"
-        "scout-walk", "scout-start", "scout-aside", "scout-left", "scout-right-fist", "scout-heavy", "scout-boost", "scout-falls", "scout-hurt", "scout-rest", "scout-wreck"]
+    [
+        "scout", "scout-front", "scout-side", "scout-right", "scout-back", "scout-game", "scout-below", "scout-cockpit", "scout-fist", "scout-claw"
+        "scout-foot", "scout-column", "scout-head", "scout-all", "scout-wreck", "scout-walk", "scout-start", "scout-aside", "scout-left"
+        "scout-right-fist", "scout-heavy", "scout-boost", "scout-falls", "scout-hurt", "scout-rest"
+        "scout-walk-game", "scout-aside-game", "scout-left-game", "scout-right-fist-game", "scout-heavy-game", "scout-boost-game"
+    ]
 }
 /// Pictures of eight moments, four over four.
-fn is_strip(name: str) -> bool { name == "scout-all" || name == "scout-wreck" || scout_scene(name, 0.0).is_some() }
+fn is_strip(name: str) -> bool { name == "scout-all" || name == "scout-wreck" || scout_scene(film_of(name), 0.0).is_some() }
+/// The same movement, as one sees it in the game: from behind.
+priv fn film_of(name: str) -> str { if name == "scout-game" { name.clone() } else { std.text.replace(name, "-game", "") } }
 
 /// Where one looks from in the picture `name`.
 priv fn scout_eye(name: str, sway: f32) -> press.Eye {
@@ -40,7 +46,7 @@ fn Models.scout_picture(mut m: Models, mut p: press.Print, name: str, sway: f32)
 
 /// Moment `k` of the strip `name`, from 0 to 7.
 fn Models.moment(mut m: Models, mut p: press.Print, name: str, k: u32) {
-    if scout_scene(name, 0.0).is_some() { m.scout_moment(mut p, name, k); return }
+    if scout_scene(film_of(name), 0.0).is_some() { m.scout_moment(mut p, film_of(name), name.ends_with("-game"), k); return }
     if name == "scout-wreck" {
         let moves = shapes.ScoutMoves.new()
         moves.see(shapes.ScoutSeen { health: 0.0 }, 0.02)
@@ -75,7 +81,7 @@ fn sitting() -> Vec<press.Block> {
 priv fn scout_when(name: str) -> (f32, f32, press.V3) {
     match name {
         "scout-walk" => (1.4, 0.062, press.v3(30.0, 7.0, 0.0)), "scout-start" => (0.95, 0.17, press.v3(30.0, 7.0, 0.0)), "scout-aside" => (1.4, 0.075, press.v3(6.0, 9.0, -30.0))
-        "scout-left" => (0.98, 0.06, press.v3(-24.0, 9.0, -19.0)), "scout-right-fist" => (1.0, 0.06, press.v3(25.0, 9.0, -19.0)), "scout-heavy" => (1.02, 0.075, press.v3(28.0, 8.0, -13.0))
+        "scout-left" => (0.98, 0.055, press.v3(-26.0, 9.0, -22.0)), "scout-right-fist" => (1.0, 0.065, press.v3(27.0, 9.0, -22.0)), "scout-heavy" => (1.02, 0.085, press.v3(33.0, 9.0, -14.0))
         "scout-boost" => (0.98, 0.065, press.v3(30.0, 8.0, -6.0)), "scout-falls" => (1.05, 0.17, press.v3(23.0, 9.0, -21.0)), "scout-hurt" => (0.98, 0.05, press.v3(25.0, 9.0, -19.0))
         _ => (1.0, 0.9, press.v3(14.0, 9.0, -28.0))
     }
@@ -101,8 +107,9 @@ priv fn scout_scene(name: str, t: f32) -> Option<shapes.ScoutSeen> {
 /// Lines on the floor, four studs apart, to see whether a foot slides.
 priv const SCOUT_LINES: [f32; 9] = [-16.0, -12.0, -8.0, -4.0, 0.0, 4.0, 8.0, 12.0, 16.0]
 
-fn Models.scout_moment(mut m: Models, mut p: press.Print, name: str, k: u32) {
-    let (first, each, from) = scout_when(name)
+fn Models.scout_moment(mut m: Models, mut p: press.Print, name: str, behind: bool, k: u32) {
+    let (first, each, side) = scout_when(name)
+    let from = if behind { press.v3(4.0, 17.0, 27.0) } else { side }
     let moves = shapes.ScoutMoves.new()
     let seen = shapes.ScoutSeen {}
     let t: f32 = 0.0
@@ -113,7 +120,7 @@ fn Models.scout_moment(mut m: Models, mut p: press.Print, name: str, k: u32) {
     }
     let pose = press.Pose { at: press.v3(seen.at.x, seen.at.y, seen.at.z), turn: press.Turn.spin(seen.faces) }
     m.scout.bend(pose, moves.bends())
-    p.begin(press.Eye { at: pose.at.add(from), look: pose.at.add(press.v3(0.0, 6.4, 0.0)), fov: 38.0, clear: 70.0, dark: 200.0 })
+    p.begin(press.Eye { at: pose.at.add(from), look: pose.at.add(press.v3(0.0, 6.4, -2.2)), fov: 40.0, clear: 70.0, dark: 200.0 })
     p.paint(true)
     let pool: [press.Pool; 1] = [press.Pool { x: pose.at.x, z: pose.at.z, wide: 24.0, light: 0.42 }]
     // The lines go along with the mech, by whole steps of four.
