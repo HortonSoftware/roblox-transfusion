@@ -3,6 +3,11 @@ namespace eyes
 
 /// Text as JavaScript writes it, with its quotes: `document.querySelector(${js("#shop .buy")})`.
 pub fn js(text: str) -> str { std.json.encode(text) }
+/// A number as one writes it: `8`, where Blood says `8.0`.
+pub fn num(x: f64) -> str {
+    let said = "$x"
+    if said.ends_with(".0") { said.replace(".0", "") } else { said }
+}
 
 /// Runs JavaScript in the page and gives back its value as what the look wants: `let n: u64 = p.eval("document.images.length")?`.
 /// A promise is waited for. For several values at once derive `std.Json` on a struct with the same names.
@@ -29,7 +34,7 @@ pub fn Page.until(mut p: Page, code: str, ms: u64 = 8000) needs { Here } fails {
         if p.eval<bool>("!!($code)") ?? false { return }
         rest(40)
     }
-    p.wrong.push("never came true in ${ms.to_f64() / 1000.0} s: $code")
+    p.wrong.push("never came true in ${num(ms.to_f64() / 1000.0)} s: $code")
 }
 pub fn rest(ms: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
 
@@ -83,6 +88,14 @@ pub fn Page.press(mut p: Page, at: Spot) needs { Here } fails { Stop } {
     if p.kind == .Phone {
         let _ = p.send("Input.dispatchTouchEvent", "{\"type\":\"touchStart\",\"touchPoints\":[{\"x\":${at.x},\"y\":${at.y}}]}")?
     } else { p.mouse("mousePressed", at)? }
+}
+/// The mouse or the finger goes on to `at` while it is held down: `p.press(a)?`, `p.drag(b)?`, `p.let_go(b)?`.
+pub fn Page.drag(mut p: Page, at: Spot) needs { Here } fails { Stop } {
+    if p.kind == .Phone {
+        let _ = p.send("Input.dispatchTouchEvent", "{\"type\":\"touchMove\",\"touchPoints\":[{\"x\":${at.x},\"y\":${at.y}}]}")?
+    } else {
+        let _ = p.send("Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":${at.x},\"y\":${at.y},\"button\":\"left\",\"buttons\":1}")?
+    }
 }
 pub fn Page.let_go(mut p: Page, at: Spot) needs { Here } fails { Stop } {
     if p.kind == .Phone {

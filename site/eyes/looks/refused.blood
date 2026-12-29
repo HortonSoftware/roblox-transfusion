@@ -1,0 +1,7 @@
+/// Not written in Blood yet: what it has to try stands in site/looks/refused.ts.
+namespace look.refused
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.picture("", "#refused")?
+    p.wrong.push("this look is not written in Blood yet; site/looks/refused.ts has it")
+}

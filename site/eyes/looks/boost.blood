@@ -1,0 +1,7 @@
+/// Not written in Blood yet: what it has to try stands in site/looks/boost.ts.
+namespace look.boost
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.picture("", "#boost")?
+    p.wrong.push("this look is not written in Blood yet; site/looks/boost.ts has it")
+}

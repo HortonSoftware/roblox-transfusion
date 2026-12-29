@@ -61,9 +61,9 @@ pub fn Page.send(mut p: Page, method: str, params: str = "{}") -> std.json.Value
 }
 /// `a.b.c` in a JSON value; null when there is no such place.
 priv fn dig(v: std.json.Value, way: str) -> std.json.Value {
-    let at = v.clone()
-    for key in way.split(".") { at = at.get(key) ?? .Null }
-    at
+    let dot = way.find(".") ?? way.len()
+    let .Some(inside) = v.get_view(way[..dot]) else { return .Null }
+    if dot == way.len() { inside.to_owned() } else { dig(inside, way[dot + 1..]) }
 }
 priv fn words(v: std.json.Value, way: str) -> str { dig(v, way).as_str() ?? "" }
 

@@ -28,10 +28,10 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     eyes.rest(1300)
     let _ = holds(mut p, "at the top")?
     let high: f64 = p.eval("document.documentElement.scrollHeight - innerHeight")?
-    for (part, name) in [(0.3f64, "1"), (0.65f64, "2")] {
-        p.scroll(high * part)?
+    for (part, name) in [(30.0f64, "1"), (65.0f64, "2")] {
+        p.scroll(high * part / 100.0)?
         eyes.rest(1300)
-        let _ = holds(mut p, "at ${part * 100.0} percent")?
+        let _ = holds(mut p, "at ${eyes.num(part)} percent")?
         p.picture(name)?
     }
     grows(mut p)?

@@ -1,0 +1,12 @@
+namespace eyes
+
+test "what the words of the call ask for" {
+    let one = plan_of(["fresh,newer", "--phone"], "C:/repo/site")?
+    assert one.looks == ["fresh", "newer"] && one.kinds == [.Phone] && !one.keep
+    assert one.dist == "C:/repo/site/.cache/dev/fresh/dist"
+    let whole = plan_of(["all"], "C:/repo/site")?
+    assert whole.looks == all_looks() && whole.kinds == [.Desktop, .Phone, .Calm] && whole.dist == "C:/repo/site/../docs"
+    assert plan_of(["yet", "--in", "D:\\page", "--keep"], "C:/repo/site")?.dist == "D:/page"
+    assert (try plan_of(["yett"], "C:/repo/site")) is .Err(Stop { why }) && why.starts_with("there is no look `yett`; there are: drip, hero")
+    assert (try plan_of([], "C:/repo/site")) is .Err(Stop { why }) && why.starts_with("blood run -- drip ")
+}

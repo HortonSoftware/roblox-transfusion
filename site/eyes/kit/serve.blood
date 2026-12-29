@@ -5,8 +5,8 @@ namespace eyes
 pub const BASE: str = "roblox-transfusion"
 
 /// One file, ready to go out: `path` is its way from the top of the site.
-priv struct Paper { path: str, kind: str, body: Vec<u8>, zipped: bool }
-priv struct Shelf { papers: Vec<Paper> }
+struct Paper { path: str, kind: str, body: Vec<u8>, zipped: bool }
+struct Shelf { papers: Vec<Paper> }
 
 /// Reads everything at once: the server itself never opens a file.
 priv fn shelf_of(dist: str) -> Shelf needs { std.sys.Fs } fails { Stop } {
@@ -41,21 +41,11 @@ priv fn paper(path: str, move body: Vec<u8>) -> Paper {
         ".woff2" => ("font/woff2", false)
         _ => ("application/octet-stream", false)
     }
-    Paper { path: path.clone(), kind, body: if zips { gzip(body) } else { move body }, zipped: zips }
-}
-/// Ten bytes in front, the packed bytes, and what the reader checks them with.
-priv fn gzip(raw: [u8]) -> Vec<u8> {
-    let out: Vec<u8> = b"\x1f\x8b\x08\x00\x00\x00\x00\x00\x00\xff"
-    std.compress.deflate.deflate_level_into(raw, 1, mut out)
-    let end = std.bytes.Bytes.new()
-    end.push_u32_le(std.hash.crc32(raw))
-    end.push_u32_le(raw.len().to_u32())
-    out.append_move(std.bytes.Bytes.into_vec(move end))
-    out
+    Paper { path: path.clone(), kind, body: if zips { std.compress.gzip.compress_level(body, 1) } else { move body }, zipped: zips }
 }
 
 /// What the site says to a path.
-priv fn Shelf.answer(s: Shelf, path: str) -> http.Response {
+fn Shelf.answer(s: Shelf, path: str) -> http.Response {
     if path == "/$BASE" { return http.Response.empty(301).with_header("Location", "/$BASE/") }
     if !path.starts_with("/$BASE/") { return http.Response.text(404, "not this site") }
     let named: str = path[BASE.len() + 2..]
@@ -77,7 +67,14 @@ impl http.Handler for Shelf {
     }
 }
 /// Serves the folder `dist` until its task is cancelled.
-priv fn serve(door: std.os.Fd, dist: str) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Stop } {
+fn serve(door: std.os.Fd, dist: str) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Stop } {
     let shelf = shelf_of(dist)?
     try { http.serve_handler(door, mut shelf, http.Config {}, 64)? } catch { _ => stop<()>("the server stopped")? }
+}
+/// Serves it for a browser of your own, until somebody ends this program.
+fn keep(dist: str) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { Stop } {
+    let door = try { http.listen(0)? } catch { _ => stop("cannot listen on 127.0.0.1")? }
+    defer std.sys.Net.close_quiet(move door)
+    std.sys.Stdio.write_out("http://127.0.0.1:${std.sys.Net.local_port(door) ?? 0}/$BASE/\n") ?? ()
+    serve(door, dist)?
 }

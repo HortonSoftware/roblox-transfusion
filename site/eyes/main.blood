@@ -8,6 +8,7 @@ blood run -- drip --desktop    only there; also --phone, --calm
 blood run -- drip,yet          both looks, on a page that was built with both
 blood run -- all               every look, on the finished site in docs/
 blood run -- drip --in FOLDER  this look on a finished site that lies elsewhere
+blood run -- drip --keep       plays nothing: leaves the page up and says its address, for a browser of your own
 """
 
 /// Every look, in the order of the page.
@@ -17,9 +18,22 @@ fn all_looks() -> Vec<str> {
 priv fn play(mut p: Page) needs { Here } fails { Stop } {
     match p.name {
         "drip" => look.drip.play(mut p)?
+        "hero" => look.hero.play(mut p)?
+        "inside" => look.inside.play(mut p)?
+        "thing" => look.thing.play(mut p)?
+        "lamp" => look.lamp.play(mut p)?
+        "shop" => look.shop.play(mut p)?
+        "boost" => look.boost.play(mut p)?
+        "saves" => look.saves.play(mut p)?
+        "scenes" => look.scenes.play(mut p)?
+        "fresh" => look.fresh.play(mut p)?
         "newer" => look.newer.play(mut p)?
+        "wild" => look.wild.play(mut p)?
+        "why" => look.why.play(mut p)?
+        "refused" => look.refused.play(mut p)?
+        "luau" => look.luau.play(mut p)?
         "yet" => look.yet.play(mut p)?
-        _ => p.picture("", "#${p.name}")?
+        _ => look.gym.play(mut p)?
     }
 }
 
@@ -33,25 +47,27 @@ pub fn main() -> u8 {
         }
     }
 }
-priv bundle All = { Here, std.sys.Process, std.sys.Env, std.tasks.Tasks }
 
 /// What the words of the call ask for.
-priv struct Plan { looks: Vec<str>, kinds: Vec<Kind>, dist: str }
+priv struct Plan { looks: Vec<str>, kinds: Vec<Kind>, dist: str, keep: bool }
 priv fn plan_of(words: Vec<str>, site: str) -> Plan fails { Stop } {
-    let plan = Plan { looks: [], kinds: [], dist: "" }
+    let plan = Plan { looks: [], kinds: [], dist: "", keep: false }
     let i: u64 = 0
     while i < words.len() {
         match words[i] {
             "--desktop" => plan.kinds.push(.Desktop)
             "--phone" => plan.kinds.push(.Phone)
             "--calm" => plan.kinds.push(.Calm)
+            "--keep" => plan.keep = true
             "--in" if i + 1 < words.len() => {
                 i += 1
                 plan.dist = words[i].replace("\\", "/")
             }
             "all" => plan.looks = all_looks()
             _ => for name in words[i].split(",") {
-                if !all_looks().contains(name) { stop<()>("there is no look \"$name\"; there are: ${std.text.join(all_looks(), ", ")}\n\n${USAGE.trim()}")? }
+                if !all_looks().contains(name) {
+                    stop<()>("there is no look `$name`; there are: ${std.text.join(all_looks(), ", ")}\n\n${USAGE.trim()}")?
+                }
                 plan.looks.push(name.clone())
             }
         }
@@ -72,49 +88,34 @@ priv fn built_as(looks: [str]) -> str {
     std.text.join(bands, ",")
 }
 
+/// Does what the words say, and answers the exit code: 0 all is well, 1 something is wrong with the page, 2 no look was played.
 priv fn go(words: Vec<str>) -> u8 needs { All } fails { Stop } {
     let site = try { std.sys.Fs.resolve("..")?.replace("\\", "/") } catch { _ => stop("cannot tell in which folder this runs")? }
     let plan = plan_of(words, site)?
     if !(std.sys.Fs.exists("${plan.dist}/index.html") ?? false) {
         stop<()>("${plan.dist} holds no site: first, at the top of the repo, blood run start.page.main -- --only ${built_as(plan.looks)}")?
     }
-    let door = try { http.listen(0)? } catch { _ => stop("cannot listen on 127.0.0.1")? }
-    defer std.sys.Net.close_quiet(move door)
-    let url = "http://127.0.0.1:${std.sys.Net.local_port(door) ?? 0}/$BASE/"
-    let bad: u64 = 0
-    scope {
-        let server = fork { serve(door, plan.dist)? }
-        defer std.tasks.Task.cancel(move server)
-        bad = visit(plan, url, "$site/.cache")?
-    }
+    if plan.keep { keep(plan.dist)? }
+    let bad = with_page<u64, Stop>(plan.dist, "$site/.cache", { mut p, url => play_all(plan, mut p, url)? })?
     if bad > 0 { 1 } else { 0 }
 }
 /// Plays every look for every kind of visitor, and answers how much was wrong.
-priv fn visit(plan: Plan, url: str, cache: str) -> u64 needs { All } fails { Stop } {
-    let profile = "$cache/chrome/${std.sys.Process.pid()}"
-    let chrome = start_chrome(profile)?
-    defer end_chrome(move chrome, profile)
-    let p = connect(profile, "$cache/looks")?
-    defer Page.leave(move p)
+priv fn play_all(plan: Plan, mut p: Page, url: str) -> u64 needs { Here } fails { Stop } {
     let bad: u64 = 0
     for name in plan.looks {
         for kind in plan.kinds {
             p.open(url, name, kind)?
             try { play(mut p)? } catch { Stop { why } => p.wrong.push(why) }
-            bad += p.verdict()?
+            p.judge()?
+            say_all(p)
+            bad += p.wrong.len()
             p.shut()?
         }
     }
     bad
 }
-/// Says how the look went, and answers how much was wrong.
-priv fn Page.verdict(mut p: Page) -> u64 needs { Here } fails { Stop } {
-    // Nothing may be wider than the window: it would make the whole page slide sideways.
-    let wide: f64 = p.eval("document.documentElement.scrollWidth - document.documentElement.clientWidth")?
-    if wide > 0.0 { p.wrong.push("the page is $wide px wider than the window") }
-    for l in p.log { p.wrong.push("the page says $l") }
-    let lines: Vec<str> = ["${if p.wrong.is_empty() { "  ok " } else { "WRONG" }}  ${p.name}, ${p.kind.word()}"]
-    for w in p.wrong { lines.push("       $w") }
-    std.sys.Stdio.write_out("${std.text.join(lines, "\n")}\n") ?? ()
-    p.wrong.len()
+priv fn say_all(p: Page) needs { std.sys.Stdio } {
+    let lines: Vec<str> = ["${if p.wrong.is_empty() { "  ok " } else { "WRONG" }}  ${p.name}, ${p.kind.word()}\n"]
+    for w in p.wrong { lines.push("       $w\n") }
+    std.sys.Stdio.write_out(std.text.join(lines, "")) ?? ()
 }
