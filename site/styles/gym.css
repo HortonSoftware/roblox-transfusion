@@ -1,7 +1,7 @@
 /* The end of the page: one picture as wide as the column, with the words over its dark left side. */
-#gym { --high:620px; position:relative; padding:var(--pad) 0; scroll-margin-top:28px; display:grid; grid-template-columns:var(--rail) minmax(0,1fr); column-gap:var(--gap) }
+#gym { --high:clamp(340px,100svh - 130px,620px); position:relative; padding:var(--pad) 0; scroll-margin-top:28px; display:grid; grid-template-columns:var(--rail) minmax(0,1fr); column-gap:var(--gap) }
 #gym .rail { grid-area:1/1; position:relative; z-index:2 }
-#gym .say { grid-area:1/2; position:relative; z-index:2; pointer-events:none }
+#gym .say { grid-area:1/2; position:relative; z-index:2; pointer-events:none; scroll-margin-top:20px }
 #gym .say .try { margin-bottom:0 }
 #gym .get { margin-top:1.5em; pointer-events:auto }
 #gym .get .stamp { font-size:1.3em }
@@ -15,7 +15,7 @@
 #gym.plays .stage .floor { cursor:crosshair; outline:none }
 
 /* the line of blood ends here: over the arm, before the first picture says exactly where */
-#gym .inlet { position:absolute; left:0; top:0; width:0; height:0; translate:67cqw 50cqh }
+#gym .inlet { position:absolute; left:0; top:0; width:0; height:0; translate:63.5cqw 41.7cqh }
 
 #gym .pin { pointer-events:none } #gym .pin[hidden] { display:none }
 #gym .near { pointer-events:auto; color:#fff; padding:.1em .8ch; background:var(--ground) }
@@ -38,15 +38,20 @@
 #gym .does-3 { min-width:9ch; text-align:left } #gym .keys .idle { color:var(--ink-3) }
 #gym .honest { margin:0; color:var(--quiet) }
 
-@media (max-width:1024px) {
-  #gym { display:block }
+@media (max-width:1100px) {
+  #gym { --high:clamp(340px,100svh - 250px,620px); display:block } #gym .inlet { translate:calc(50cqw - 125px) 36.6cqh }
   #gym .say { margin-top:1.6em } #gym .stage { margin-top:1.2em }
 }
 @media (max-width:640px) {
-  #gym { --high:520px }
+  #gym { --high:clamp(340px,100svh - 230px,520px) } #gym .inlet { translate:25.2cqw 38cqh }
   #gym .state { flex-wrap:wrap; gap:0 2.4ch } #gym .answer { flex-basis:100%; min-height:1lh }
-  #gym .keys { justify-content:space-between; gap:0 } #gym .keys button { min-height:40px } #gym .keys .key, #gym .does-0, #gym .does-1, #gym .does-3 { display:none }
+  #gym .keys { justify-content:space-between; gap:0 }
 }
+/* the thumbs have the rest on the picture */
+@media (max-width:640px), (pointer:coarse) { #gym .keys button { min-height:40px } #gym .keys .key, #gym .does-0, #gym .does-1, #gym .does-3 { display:none } }
+@media (max-height:480px) { #gym { --high:max(300px,100svh - 24px) } }
+/* nobody can play without the program */
+@media (scripting:none) { #gym .say > * { display:none } #gym .say::before { content:"the gym needs JavaScript."; color:var(--try) } }
 
 /* a stick under the left thumb and three keys under the right one; between them the page still scrolls */
 #gym .stick { position:absolute; left:18px; bottom:24px; width:120px; height:120px; border-radius:50%; touch-action:none }

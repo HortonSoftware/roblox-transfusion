@@ -107,6 +107,7 @@ priv fn gym_line(s: GymState) -> u32 {
 pub fn GymState.leave(mut s: GymState, mut cmds: web.Cmds<GymMsg>) {
     if !s.playing && !s.wants { return }
     s.let_go()
+    if s.monster <= 0.0 || s.health <= 0.0 { s.again() }
     s.playing = false; s.wants = false; s.boards = false; s.came = 1.0
     s.words.line = gym_line(s)
     cmds.broadcast("gym", "out")

@@ -306,7 +306,7 @@ pub fn saves_draw(s: SavesState, mut v: web.View<SavesMsg>) {
     let (no, gone, dead) = (s.no.clone(), s.gone, s.dead > 0.0)
     panel(mut v, "saves", s.at) { v =>
         one_of(mut v, s.at, 3) { v, i => try_line(mut v, "${SAVES_TRY[i.to_u64()].0} ${clock}", SAVES_TRY[i.to_u64()].1) }
-        sheet_with(mut v, "line", "On the left the game with you in it, on the right the data store, and a line between them") { v =>
+        sheet_with(mut v, s.sheet, "line", "On the left the game with you in it, on the right the data store, and a line between them") { v =>
             v.span { v => v.class("pin when"); v.aria_hidden() }
             // Whoever points hits the cabinet itself; the keyboard has the three keys below.
             v.button { v => v.type_attr("button"); v.class("bang"); v.attr("tabindex", "-1"); v.aria_hidden(); v.on_click(SavesMsg.Way((s.way_of + 2) % 3)) }
@@ -372,7 +372,7 @@ priv fn SavesState.story(mut s: SavesState, at: u32) {
 }
 
 pub fn saves_notify(mut s: SavesState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<SavesMsg>) -> bool {
-    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return false }
+    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return s.sheet.turns() }
     let changed = false
     if s.sheet.calm() != s.calm { s.calm = s.sheet.calm(); if s.calm { s.settle() }; changed = true }
     if !s.calm { changed = s.play(dt) || changed }

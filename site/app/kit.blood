@@ -172,9 +172,10 @@ void main() {
 /// says how big the picture is.
 ///
 ///     state     sheet: Sheet                                       Sheet.new(".x-shop .floor")
-///     draw      sheet_of(mut v, "floor", "The shop from above")
+///     draw      sheet_of(mut v, s.sheet, "floor", "The shop from above")
 ///     init      s.sheet.begin(mut cmds)
-///     notify    if s.sheet.heard(ev, mut cmds) is .Some(dt) { ..step by dt..; ..print into s.sheet.ink..; s.sheet.show(mut cmds) }
+///     notify    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return s.sheet.turns() }
+///               ..step by dt..; ..print into s.sheet.ink..; s.sheet.show(mut cmds)
 ///
 /// `heard` gives the seconds since the last picture whenever one is due: 0 after a change of size, and also when nothing may move. It asks
 /// for the next frame by itself as long as `still` is false, somebody can see the canvas and wants things to move.
@@ -190,10 +191,14 @@ pub struct Sheet {
     /// Whether the graphics card has the program, and for how many cells it has a texture.
     priv made: bool
     priv cells: (u64, u64)
+    /// Which canvas the box has by now. A phone's browser keeps only eight pictures and takes the card away from the oldest for good.
+    priv turn: u32
+    priv gone: bool
+    priv turned: bool
 }
 
 pub fn Sheet.new(box: str) -> Sheet {
-    Sheet { ink: press.Print.new(8, 8), port: web.Viewport.new(), still: false, fade: (80.0, 48.0), box: box.clone(), asked: false, made: false, cells: (0, 0) }
+    Sheet { ink: press.Print.new(8, 8), port: web.Viewport.new(), still: false, fade: (80.0, 48.0), box: box.clone(), asked: false, made: false, cells: (0, 0), turn: 0, gone: false, turned: false }
 }
 pub fn Sheet.begin<M>(s: Sheet, mut cmds: web.Cmds<M>) { cmds.observe_viewport(SHEET_PORT, s.box, s.box) }
 /// Whether the visitor wants nothing to move by itself.
@@ -206,10 +211,13 @@ pub fn Sheet.heard<M>(mut s: Sheet, ev: web.HostEvent, mut cmds: web.Cmds<M>) ->
         // The first frame after a rest says 0 ms, one after a stall says a lot.
         due = .Some(std.f32.clamp(frame.dt_ms.to_f32() / 1000.0, 0.0, 0.05))
     } else if ev is .GpuContextLost(_, lost) {
-        // The browser took the card away, and gives it back later without anything on it.
-        s.made = false; s.cells = (0, 0)
+        // The browser took the card away. Most of the time it gives it back, without anything on it; until then the canvas shows a broken picture.
+        s.made = false; s.cells = (0, 0); s.gone = lost
+        cmds.set_style_sel("${s.box} canvas", "visibility", if lost { "hidden" } else { "visible" })
         if !lost { due = .Some(0.0) }
     } else if s.port.apply(SHEET_PORT, ev) {
+        // It has not come back, and somebody looks again.
+        if s.gone && s.port.is_active() { s.gone = false; s.turned = true; s.turn += 1; s.wake(mut cmds); return .None }
         let (w, h) = ((s.port.size.width.to_f32() / PITCH).to_u64() + 1, (s.port.size.height.to_f32() / PITCH).to_u64() + 1)
         if w > 8 && h > 8 && (w != s.ink.w || h != s.ink.h) { s.ink = press.Print.new(w.to_u32(), h.to_u32()) }
         due = .Some(0.0)
@@ -218,6 +226,9 @@ pub fn Sheet.heard<M>(mut s: Sheet, ev: web.HostEvent, mut cmds: web.Cmds<M>) ->
     if due.is_some() && !s.still && !s.port.reduced { s.wake(mut cmds) }
     due
 }
+
+/// Whether the island has to draw itself again, because its box needs a new canvas. True once.
+pub fn Sheet.turns(mut s: Sheet) -> bool { let now = s.turned; s.turned = false; now }
 
 /// Asks for one picture, unless one is on its way or nobody would see it.
 pub fn Sheet.wake<M>(mut s: Sheet, mut cmds: web.Cmds<M>) {
@@ -284,8 +295,8 @@ pub fn Sheet.floor(s: Sheet, ev: web.Event) -> Option<press.V3> {
 }
 
 /// The box and its canvas. `label` tells somebody who cannot see it what it shows.
-pub fn sheet_of<M: std.Storable>(mut v: web.View<M>, name: str, label: str) { sheet_with(mut v, name, label) { _ => } }
+pub fn sheet_of<M: std.Storable>(mut v: web.View<M>, s: Sheet, name: str, label: str) { sheet_with(mut v, s, name, label) { _ => } }
 /// The same with labels over it: elements with the class `pin`, moved by `Sheet.pin`, or placed by the style sheet.
-pub fn sheet_with<M: std.Storable>(mut v: web.View<M>, name: str, label: str, over: (mut web.View<M>) -> ()) {
-    v.div { v => v.class("sheet-of $name"); v.canvas { v => v.role("img"); v.aria_label(label) }; over(mut v) }
+pub fn sheet_with<M: std.Storable>(mut v: web.View<M>, s: Sheet, name: str, label: str, over: (mut web.View<M>) -> ()) {
+    v.div { v => v.class("sheet-of $name"); v.canvas { v => v.key("canvas ${s.turn}"); v.role("img"); v.aria_label(label) }; over(mut v) }
 }

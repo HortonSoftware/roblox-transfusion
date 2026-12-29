@@ -185,7 +185,7 @@ priv fn luau_thread(s: LuauState, mut cmds: web.Cmds<LuauMsg>) {
     if s.spots.len() < many * 2 { return }
     let (a, b) = (s.spots[i], s.spots[many + i])
     let (from, to) = ((a.0 + a.1) * 0.5, (b.0 + b.1) * 0.5)
-    let side = if s.narrow { "-13" } else { "-30" }
+    let side = if s.narrow { "-5" } else { "-17" }
     let bend = std.f32.min(60.0, (to - from) * 0.25)
     cmds.set_attr_sel(".x-luau .now .thread path", "d", "M1 ${luau_n(a.0 + 3.0)}V${luau_n(a.1 - 3.0)}M1 ${luau_n(from)}C$side ${luau_n(from + bend)} $side ${luau_n(to - bend)} 1 ${luau_n(to)}M1 ${luau_n(b.0 + 3.0)}V${luau_n(b.1 - 3.0)}")
 }

@@ -9,7 +9,7 @@ export default async (p: Page) => {
     await p.until(`${img(n)}.complete && ${img(n)}.naturalWidth === 1200 && ${img(n)}.naturalHeight === 568`)
   }
   const ink = `getComputedStyle(${img(0)}).filter`
-  if (p.kind === "phone") p.equal(await p.eval(ink), "none", "the ink of a picture on a phone")
+  if (p.kind === "phone") p.equal(await p.eval(ink), "grayscale(1) brightness(0.85) contrast(1.15)", "the ink of a picture on a phone")
   else {
     p.equal((await p.eval<string>(ink)).startsWith("grayscale(1)"), true, "a picture at rest is grey")
     await p.picture("", "#yet")

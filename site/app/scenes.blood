@@ -146,7 +146,7 @@ pub fn scenes_draw(s: ScenesState, mut v: web.View<ScenesMsg>) {
             if i == 0 { try_line(mut v, if s.both { "both stand at the desk. both cameras follow. both may vote." } else { "Ada stands at the desk, Ben does not. only her camera follows. both may vote." }, "press begin, or a line.") }
             else { try_line(mut v, "every line that is over is written on the scene, with its answer. so it goes on after new code.", "press new code.") }
         }
-        sheet_with(mut v, "two", "Two screens of the gym: Ada's, and Ben's") { v =>
+        sheet_with(mut v, s.sheet, "two", "Two screens of the gym: Ada's, and Ben's") { v =>
             for i in 0u32..2u32 { scenes_keys(s, i, mut v) }
         }
         one_of(mut v, s.at, 2) { v, i => if i == 0 { scenes_code(s, mut v) } else { scenes_memory(s, mut v) } }
@@ -245,7 +245,7 @@ pub fn scenes_on(mut s: ScenesState, move msg: ScenesMsg, ev: web.Event, mut cmd
 }
 
 pub fn scenes_notify(mut s: ScenesState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<ScenesMsg>) -> bool {
-    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return false }
+    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return s.sheet.turns() }
     s.owed += dt * 60.0
     let new = false
     while s.owed >= 1.0 {

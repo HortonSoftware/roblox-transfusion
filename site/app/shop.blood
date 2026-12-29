@@ -87,7 +87,7 @@ pub fn shop_draw(s: ShopState, mut v: web.View<ShopMsg>) {
             if i == 0 { try_line(mut v, "you are the red one, and begin with 200 credits. the ring is as far as the terminal reaches.", "press the floor, then buy.") }
             else { try_line(mut v, "a changed game sends the ask from anywhere. only its name can be sent. what is too fast or too far, your function has to say.", "send it anyway.") }
         }
-        sheet_with(mut v, "bay", "The shop of the gym from above, and you in it") { v => v.button { v => v.type_attr("button"); v.class("floor"); v.aria_label("Walk to the terminal"); v.on_pointer_down(.Walk); v.on_keydown(.Near) } }
+        sheet_with(mut v, s.sheet, "bay", "The shop of the gym from above, and you in it") { v => v.button { v => v.type_attr("button"); v.class("floor"); v.aria_label("Walk to the terminal"); v.on_pointer_down(.Walk); v.on_keydown(.Near) } }
         v.div { v =>
             v.class("counter"); v.aria("live", "polite")
             v.p { v => v.text("credits"); v.strong { v => v.text(s.credits) } }
@@ -139,7 +139,7 @@ pub fn shop_on(mut s: ShopState, move msg: ShopMsg, ev: web.Event, mut cmds: web
 }
 
 pub fn shop_notify(mut s: ShopState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<ShopMsg>) -> bool {
-    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return false }
+    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return s.sheet.turns() }
     s.owed += dt * 60.0
     while s.owed >= 1.0 { s.a.step(); s.owed -= 1.0 }
     let was = s.bought < 2.0

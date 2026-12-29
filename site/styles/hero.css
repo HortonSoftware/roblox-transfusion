@@ -51,9 +51,9 @@
   .what { margin-top:1.8em }
   .box { padding:1.1em } .box .copy { right:1.1em } .box .copied { right:.8em }
   .x-hero .under { display:flow-root; position:relative; min-height:462px }
-  .x-hero .needs { padding-left:1.1em }
+  .x-hero .needs { padding-left:1.1em; max-width:calc(100% - 180px) }
   .bag { right:-38px; top:-2px }
-  .keys { flex-direction:column; align-items:flex-start; gap:.4em }
+  .x-hero .keys { flex-direction:column; align-items:flex-start; gap:.4em }
 }
 @media (max-width:415px) { .box, .key, .keys .red, .x-hero .needs { font-size:14px } .x-hero .needs { max-width:22ch } .key { padding-inline:.8em } }
 @media (prefers-reduced-motion:reduce) { .box .copied { rotate:none } }

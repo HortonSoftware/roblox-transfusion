@@ -59,6 +59,8 @@ main { padding-top:22px }
 .rail h2 { font:500 calc(1.3*var(--fs))/calc(1.62*var(--fs)) var(--head); letter-spacing:.04em; text-transform:uppercase; color:var(--title); text-wrap:balance; margin-block:calc((var(--lh) - 1.62)*var(--fs)/2) }
 .rail p { color:var(--ink-2); text-wrap:balance }
 .rail code { color:#e6e6e6; white-space:nowrap }
+/* no word alone in the last line */
+.x-hero .needs, #refused .rail p, .x-yet .counts dd, .x-yet li, .x-yet .seen figcaption, .x-luau .honest, #gym .honest, .x-refused .says { text-wrap:pretty }
 .red { color:#ee3550; transition:color .15s }
 .red:hover { color:#fff }
 .body { min-width:0; max-width:880px }
@@ -117,6 +119,7 @@ button.stamp::after, .act::after { content:""; position:absolute; inset:-8px } .
 /* ---------- a picture in three inks: the box says how big it is ---------- */
 .sheet-of { position:relative; overflow:hidden }
 .sheet-of canvas { position:absolute; inset:0; width:100%; height:100% }
+.sheet-of:has(> canvas[data-bw-gpu=none])::after { content:"no picture: this browser has no WebGL 2"; position:absolute; right:0; bottom:0; color:var(--quiet) }
 .sheet-of .floor { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; touch-action:manipulation }
 .pin { position:absolute; left:0; top:0; translate:-999px -999px; transform:translate(-50%,-100%); white-space:nowrap; pointer-events:none }
 
@@ -135,14 +138,14 @@ footer a { color:#a5a5a5; transition:color .15s } footer a:hover { color:#e6e6e6
 .stamp:focus-visible::before { --i:var(--red-lit) }
 .tabs [role=tab]:focus-visible { --dim:#e4e4e4 }
 
-/* ---------- narrow: at 1180 the rail gives way, at 1024 one column, at 640 a phone ---------- */
+/* ---------- narrow: at 1180 the rail gives way, at 1100 one column, at 640 a phone ---------- */
 @media (max-width:1180px) { :root { --rail:clamp(216px,28vw - 70.4px,260px); --gap:clamp(28px,12vw - 94.4px,47.2px) } }
-@media (max-width:1024px) {
+@media (max-width:1100px) {
   :root { --pad:calc(clamp(64px,12vw,104px)*.5) }
   .band { grid-template-columns:minmax(0,1fr); gap:1.6em }
   .corner { position:absolute; right:var(--gutter); top:22px }
 }
-@media (min-width:700px) and (max-width:1024px) {
+@media (min-width:700px) and (max-width:1100px) {
   .rail { grid-template-columns:minmax(0,15em) minmax(0,1fr); gap:1em var(--gap) }
   .rail > :not(:first-child) { grid-column:2; max-width:60ch }
 }
@@ -154,10 +157,10 @@ footer a { color:#a5a5a5; transition:color .15s } footer a:hover { color:#e6e6e6
   .tabs { margin-inline:calc(-1*var(--gutter)); padding-inline:var(--gutter); scroll-padding-inline:var(--gutter) }
   footer { padding-block:80px 16px }
 }
-@media (pointer:coarse) { .corner { gap:22px } .corner a { padding:12px; margin:-12px } .tabs [role=tab] { padding-top:.5em; margin-top:-.5em } }
+@media (pointer:coarse) { .corner a { padding:12px; margin:-12px } .tabs [role=tab] { padding-top:.5em; margin-top:-.5em } }
 @media (prefers-reduced-motion:reduce) { :not(.tabs, .runs), ::before, ::after { animation:none !important } *, ::before, ::after { transition:none !important; scroll-behavior:auto !important } }
 /* where the browser paints with a few colours of the visitor's own, lines have to be lines */
 @media (forced-colors:active) {
   .tabs [role=tab] { color:ButtonText; background:none } .tabs [role=tab]::before { background:none; border-bottom:1px solid ButtonText } .tabs [aria-selected=true]::before { border-bottom:3px solid Highlight }
-  .stamp, .code mark { outline:1px solid }
+  .stamp, .code mark { outline:1px solid } .code mark { color:CanvasText }
 }

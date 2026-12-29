@@ -212,7 +212,7 @@ pub fn boost_draw(s: BoostState, mut v: web.View<BoostMsg>) {
         one_of(mut v, s.at, 3) { v, i =>
             try_line(mut v, match i { 0 => "the server is one step behind her.", 1 => "the server is four steps behind. her boost starts as soon as before.", _ => "her Coolant is gone, and her device does not know it yet. it runs ahead, then it is put right." }, "press boost.")
         }
-        sheet_with(mut v, "track", "Her mech from the side, and the outline of where the server has it") { v =>
+        sheet_with(mut v, s.sheet, "track", "Her mech from the side, and the outline of where the server has it") { v =>
             v.button { v => v.type_attr("button"); v.class("floor"); v.tabindex("-1"); v.aria_label("Boost"); v.on_pointer_down(.Boost) }
             v.span { v => v.class("pin her"); v.text("her device") }
             v.span { v => v.class("pin srv"); v.text("the server") }
@@ -289,7 +289,7 @@ priv fn boost_farthest(mut s: BoostState) {
 }
 
 pub fn boost_notify(mut s: BoostState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<BoostMsg>) -> bool {
-    let .Some(real) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return false }
+    let .Some(real) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return s.sheet.turns() }
     let said = boost_says(s)
     // Slow is only what is over in a moment, and not the wait for the next boost.
     let dt = if s.slow && s.since != NONE && (s.since == WAITS || s.since < 16) { real * 0.25 } else { real }

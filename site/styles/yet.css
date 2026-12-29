@@ -15,6 +15,10 @@
   .x-yet .seen a:not(:hover,:focus-visible) { --run:44px }
   .x-yet .seen a:not(:hover,:focus-visible) img { filter:grayscale(1) brightness(.62) contrast(1.25) }
 }
+@media (hover:none) {
+  .x-yet .seen a { --run:28px }
+  .x-yet .seen img { filter:grayscale(1) brightness(.85) contrast(1.15) }
+}
 @media (max-width:640px) {
   .x-yet .nots, .x-yet .seen { grid-template-columns:minmax(0,1fr) }
   .x-yet .counts { grid-template-columns:minmax(0,1fr); gap:0 } .x-yet .counts dt { text-align:left } .x-yet .counts dd { margin-bottom:.8em }

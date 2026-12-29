@@ -79,11 +79,11 @@ priv fn hero_still() -> web.SafeHtml {
 }
 
 /// The bag, its label over it, and a button of the pouch's size.
-priv fn hero_hung(mut v: web.View<HeroMsg>) {
+priv fn hero_hung(s: HeroState, mut v: web.View<HeroMsg>) {
     v.div { v =>
         v.class("bag")
         v.div { v => v.class("still"); v.raw_html(hero_still()) }
-        sheet_of(mut v, "print", "A bag of blood on a cord. Its line runs down the page.")
+        sheet_of(mut v, s.sheet, "print", "A bag of blood on a cord. Its line runs down the page.")
         v.svg_el("svg") { v => v.class("tube"); v.aria_hidden(); for part in ["sheath", "bore", "flow"] { v.svg_path_with("M118 311V344") { v => v.class(part) } } }
         v.div { v =>
             v.class("label")
@@ -127,7 +127,7 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
                     v.a("#gym") { v => v.class("key"); v.text("Play the gym") }
                     v.a("$HERO_REPO/blob/main/framework/GUIDE.md") { v => v.class("red"); v.text("the guide") }
                 }
-                hero_hung(mut v)
+                hero_hung(s, mut v)
             }
         }
         v.p { v => v.class("unseen"); v.aria("live", "polite"); v.text(s.said) }
@@ -186,7 +186,7 @@ pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut c
     }
     // `window`: left and top are how far it is scrolled, and the last number is how high the page is.
     if ev is .Measure(id, r) && id == HERO_READ { s.read = (r.top / std.f64.max(1.0, r.dpr - r.height)).to_f32(); s.top = r.top; s.level.x = hero_level(s); return false }
-    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return false }
+    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return s.sheet.turns() }
     let (calm, level) = (s.sheet.calm(), hero_level(s))
     if calm { s.level.x = level; s.bag.rest() } else { let _ = s.level.step(level, 0.4, dt); s.bag.step(dt) }
     s.bag.full = s.level.x

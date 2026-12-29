@@ -76,7 +76,7 @@ pub fn gym_draw(s: GymState, mut v: web.View<GymMsg>) {
                 v.button { v => v.type_attr("button"); v.class("stamp"); if playing && !over { v.attr("disabled", "") }; v.on_click(if over { .Again } else { .In }); v.text(if over { "play again" } else { "get in" }) }
             }
         }
-        sheet_with(mut v, "stage", "The gym's mech on a plate. Once you are in, the gym from behind it.") { v =>
+        sheet_with(mut v, s.sheet, "stage", "The gym's mech on a plate. Once you are in, the gym from behind it.") { v =>
             v.div { v =>
                 v.class("floor"); v.role("application"); v.aria_label("The gym. W A S D or the arrows drive, Q boosts, R punches, F flares, E uses what is near, Escape leads back to the page.")
                 v.tabindex(if playing { "0" } else { "-1" })
@@ -174,7 +174,9 @@ pub fn gym_on(mut s: GymState, move msg: GymMsg, ev: web.Event, mut cmds: web.Cm
             s.wants = true
             cmds.broadcast("gym", "in")
             cmds.focus_sel_no_scroll("#gym .floor")
-            cmds.scroll_to_sel("#gym .stage", !s.sheet.calm())
+            // A phone on its side has no room for the words above the picture.
+            let (wide, high) = (s.sheet.port.size.width, s.sheet.port.size.height)
+            cmds.scroll_to_sel(if high < 400.0 && wide > high * 1.5 { "#gym .stage" } else { "#gym .say" }, !s.sheet.calm())
             s.wake(mut cmds)
             false
         }
@@ -217,6 +219,6 @@ pub fn gym_notify(mut s: GymState, kind: u32, req_id: u32, payload: str, mut cmd
         return s.comes(std.f32.max(s.came, ((e.top + e.client_h) / e.scroll_h).to_f32()), mut cmds)
     }
     if ev is .Media(id, on) && id == 12 { s.touch = on; return true }
-    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return false }
+    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return s.sheet.turns() }
     s.picture(dt, mut cmds)
 }

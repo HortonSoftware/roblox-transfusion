@@ -165,7 +165,7 @@ pub fn thing_draw(s: ThingState, mut v: web.View<ThingMsg>) {
         }
         v.div { v =>
             v.class("wired")
-            sheet_with(mut v, "plate", "The ${THING_TABS[s.at.to_u64()]} of the gym on a plate with studs") { v =>
+            sheet_with(mut v, s.sheet, "plate", "The ${THING_TABS[s.at.to_u64()]} of the gym on a plate with studs") { v =>
                 v.button { v =>
                     v.type_attr("button"); v.class("grab"); v.aria_label("Turn it with the arrow keys")
                     v.on_pointer_down(.Grab); v.on_pointer_move(.Drag); v.on_pointer_up(.Drop); v.on_pointer_cancel(.Drop); v.on_keydown(.Arrow)
@@ -361,7 +361,7 @@ pub fn thing_notify(mut s: ThingState, kind: u32, req_id: u32, payload: str, mut
     if ev is .MeasureAll(id, said) && id == THING_MEASURE { thing_measured(mut s, said); s.sheet.wake(mut cmds); return false }
     if ev is .FontsReady(_) { cmds.measure_all(THING_MEASURE, ".wired, .fields button"); return false }
     let sized = ev is .Resize(_, _)
-    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return false }
+    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return s.sheet.turns() }
     if sized { cmds.measure_all(THING_MEASURE, ".wired, .fields button") }
     let was = (thing_name(s), s.typed.clone())
     if !s.sheet.calm() { s.now += dt }

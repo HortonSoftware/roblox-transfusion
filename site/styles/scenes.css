@@ -19,6 +19,8 @@
 .x-scenes .log .at { display:inline-block; min-width:7ch; padding-right:1ch; text-align:right; color:#8d8a84 } .x-scenes .log .beat { color:var(--ink) } .x-scenes .log .answer { color:#fff }
 .x-scenes .log .row { white-space:pre-wrap; padding-left:9ch; text-indent:-9ch }
 .x-scenes .log .row > * { text-indent:0 }
+/* in one column the page's own line runs there */
+@media (max-width:1100px) { .x-scenes .row.here::before { left:0 } }
 @media (max-width:640px) {
   .x-scenes .two { height:560px }
   .x-scenes .screen { width:100%; bottom:auto; height:50% }

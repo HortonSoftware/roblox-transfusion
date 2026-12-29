@@ -175,7 +175,7 @@ pub fn newer_draw(s: NewerState, mut v: web.View<NewerMsg>) {
         v.class(if plays { "$NEWER_ME-it" } else { "$NEWER_ME-it away" })
         if !plays { v.aria_hidden() }
         try_line(mut v, "Ada drives, and a mark falls every quarter of a second.", "set WALK to $there and send it.")
-        sheet_of(mut v, "track", "A mech walks in a loop and leaves marks on the floor, ${if s.fast > 36 { "twelve" } else { "six" }} studs apart")
+        sheet_of(mut v, s.sheet, "track", "A mech walks in a loop and leaves marks on the floor, ${if s.fast > 36 { "twelve" } else { "six" }} studs apart")
         v.div { v =>
             v.class("kept")
             for (what, says) in [("speed", "${s.fast} studs a second"), ("in the seat", s.seat.clone()), ("credits", s.credits.clone()), ("mission", s.mission.clone())] {
@@ -312,7 +312,7 @@ pub fn newer_notify(mut s: NewerState, kind: u32, req_id: u32, payload: str, mut
         } else if b.topic == "$NEWER_ME.game" { newer_takes(mut s, b.data, mut cmds); return true }
         return false
     }
-    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return false }
+    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return s.sheet.turns() }
     if s.a.len() == 0 {
         // Nothing plays here. One empty picture, so that the graphics card has the program when it does.
         s.sheet.still = true

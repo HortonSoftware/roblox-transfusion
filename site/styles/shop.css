@@ -4,6 +4,8 @@
 .x-shop .counter strong { display:block; font-weight:400; color:#fff }
 .x-shop .counter .buy { margin-top:.35em }
 .x-shop .buy[aria-disabled=true] { color:var(--hot) }
+/* the longest refusal has its room before it is said */
+@media (max-width:1180px) { .x-shop .counter > :not(:first-child) { min-height:calc(3lh + .35em) } }
 @media (max-width:640px) {
   .x-shop .bay { height:300px }
   .x-shop .counter { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1em 2ch } .x-shop .counter > :first-child { grid-column:1/-1; display:flex; gap:1ch }

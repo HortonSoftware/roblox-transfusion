@@ -169,7 +169,7 @@ pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
             if i == 0 { try_line(mut v, "a test written to fail, for this page: a mech that stands still should keep its health.", "press a line below the picture.") }
             else { try_line(mut v, "the kaiju hits for 30 instead of 25. both versions play the same tests. here they part.", "play both.") }
         }
-        sheet_with(mut v, "scene", "The hall in the dark. A kaiju runs into a mech that stands still.") { v =>
+        sheet_with(mut v, s.sheet, "scene", "The hall in the dark. A kaiju runs into a mech that stands still.") { v =>
             v.attr("data-seconds", s.seconds)
             v.span { v => v.class("pin kaiju"); v.text(if s.hurt { "" } else { WHY_MOODS[s.mood.to_u64()] }) }
             v.span { v => v.class("pin ada"); v.text("Ada") }
@@ -271,7 +271,7 @@ priv fn WhyState.film_at(s: WhyState, t: f32) -> arena.Look {
 }
 
 pub fn why_notify(mut s: WhyState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<WhyMsg>) -> bool {
-    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return false }
+    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return s.sheet.turns() }
     let changed = false
     if s.gone < 1.0 {
         s.gone = std.f32.min(1.0, s.gone + dt / 0.75)

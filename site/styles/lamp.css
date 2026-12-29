@@ -4,6 +4,7 @@
 .x-lamp .top .try { margin-bottom:0 }
 .x-lamp .acts { display:flex; flex:none; gap:3ch }
 .x-lamp :is(.you,.ben) { -webkit-text-stroke:5px var(--ground); paint-order:stroke } /* a name can be read on the lit floor too */
+@media (forced-colors:active) { .x-lamp :is(.you,.ben) { -webkit-text-stroke:0 } }
 .x-lamp .ben { color:#a2a2a2 }
 .x-lamp .you { color:var(--hot) }
 .x-lamp .prompt { pointer-events:auto }

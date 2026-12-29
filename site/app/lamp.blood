@@ -168,7 +168,7 @@ pub fn lamp_draw(s: LampState, mut v: web.View<LampMsg>) {
             act(mut v, "another server", .Next, s.way >= 0.0)
         }
     }
-    sheet_with(mut v, "night", "You and Ben at a lamp, ${if s.lit { "lit" } else { "dark" }}") { v =>
+    sheet_with(mut v, s.sheet, "night", "You and Ben at a lamp, ${if s.lit { "lit" } else { "dark" }}") { v =>
         v.button { v => v.type_attr("button"); v.class("floor"); v.aria_label("Walk around the lamp"); v.on_pointer_down(.Walk); v.on_keydown(.Round) }
         v.span { v => v.class("pin you"); v.text("you") }
         v.span { v => v.class("pin ben"); v.text("Ben") }
@@ -333,7 +333,7 @@ pub fn lamp_notify(mut s: LampState, kind: u32, req_id: u32, payload: str, mut c
         s.sheet.wake(mut cmds)
         return true
     }
-    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return false }
+    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return s.sheet.turns() }
     s.owed += dt * 60.0
     let n = s.owed.to_u32()
     s.owed -= n.to_f32()

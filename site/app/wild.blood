@@ -202,7 +202,7 @@ priv fn wild_panel(s: WildState, mut v: web.View<WildMsg>) {
         if i == 0 { try_line(mut v, "three made-up players press whatever they find, for half a minute. after every step the law is checked: nobody sits in two mechs.", "press play.") }
         else { try_line(mut v, "whoever came in last has a changed device. it asks for anything, from anywhere, and steers as it likes. the same law is checked.", "press play.") }
     }
-    sheet_with(mut v, "town", "The town from high above, with three players, their mechs and a kaiju") { v =>
+    sheet_with(mut v, s.sheet, "town", "The town from high above, with three players, their mechs and a kaiju") { v =>
         let names = wild_names(s.at)
         let cheat = if s.at == 0 { "" } else { s.a.stage.devices[s.a.stage.devices.len() - 1].name.clone() }
         for i in 0u64..3 { v.span { v => v.class(if names[i] == cheat { "pin cheat" } else { "pin" }); v.id("wild-$i"); v.text(names[i]) } }
@@ -277,7 +277,7 @@ const WILD_POOLS: [press.Pool; 12] = [
 const WILD_SLABS: [f32; 17] = [-200.0, -180.0, -160.0, -140.0, -120.0, -100.0, -80.0, -60.0, -40.0, -20.0, 0.0, 20.0, 40.0, 60.0, 80.0, 100.0, 120.0]
 
 pub fn wild_notify(mut s: WildState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<WildMsg>) -> bool {
-    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return false }
+    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return s.sheet.turns() }
     let changed = false
     if s.running {
         s.owed += dt * 20.0 * (if s.fast { 4.0 } else { 1.0 })
