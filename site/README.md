@@ -9,7 +9,7 @@ this folder builds, and GitHub serves it as it is.
 | `bun site/build.ts` | builds the page into `docs/` |
 | `bun site/build.ts --only shop,why --dev` | only these exhibits, fast, into `site/.cache/dev` |
 | `bun site/look.ts shop` | plays the exhibit like a visitor, on a desktop, on a phone and for somebody who wants no motion, and takes pictures. It needs Chrome |
-| `bun site/look.ts --serve` | serves the page on this computer |
+| `bun site/look.ts shop --keep` | the same, and leaves the page up for a browser of your own: it prints the address |
 
 It fetches blood-web at one commit, and needs what `bun blood.ts test` needs (`README.md` at the top).
 
