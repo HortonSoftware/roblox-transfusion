@@ -19,7 +19,7 @@ Workspace :AuthorityMode="Server"
 
 impl Game for Pool {
     fn rules() -> Vec<str> { ["pool.drift"] }
-    fn run(mut b: Self, _rule: u32, step: Step) { b.floats.run_each { mut f => f.body.at = f.body.at.add(Vector3 { x: (6.0 * step.dt).to_f32() }) } }
+    fn run(mut b: Self, _rule: u32, step: Step) { b.floats.run_each { mut f => f.body.at = f.body.at.add(Vector3.new(6.0 * step.dt, 0.0, 0.0)) } }
     fn draws() -> Vec<str> { ["pool.bob"] }
     fn draw(mut b: Self, _rule: u32, frame: Frame) {
         b.joints.keep(b.floats, { => Joints.new() })
