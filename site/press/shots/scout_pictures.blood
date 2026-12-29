@@ -3,10 +3,10 @@ namespace shots
 
 fn scout_names() -> Vec<str> {
     ["scout", "scout-front", "scout-side", "scout-right", "scout-back", "scout-game", "scout-below", "scout-cockpit", "scout-fist", "scout-claw", "scout-foot", "scout-column", "scout-head", "scout-all"
-        "scout-walk", "scout-start", "scout-aside", "scout-left", "scout-right-fist", "scout-heavy", "scout-boost", "scout-falls", "scout-hurt", "scout-rest"]
+        "scout-walk", "scout-start", "scout-aside", "scout-left", "scout-right-fist", "scout-heavy", "scout-boost", "scout-falls", "scout-hurt", "scout-rest", "scout-wreck"]
 }
 /// Pictures of eight moments, four over four.
-fn is_strip(name: str) -> bool { name == "scout-all" || scout_scene(name, 0.0).is_some() }
+fn is_strip(name: str) -> bool { name == "scout-all" || name == "scout-wreck" || scout_scene(name, 0.0).is_some() }
 
 /// Where one looks from in the picture `name`.
 priv fn scout_eye(name: str, sway: f32) -> press.Eye {
@@ -40,6 +40,12 @@ fn Models.scout_picture(m: Models, mut p: press.Print, name: str, sway: f32) {
 /// Moment `k` of the strip `name`, from 0 to 7.
 fn Models.moment(mut m: Models, mut p: press.Print, name: str, k: u32) {
     if scout_scene(name, 0.0).is_some() { m.scout_moment(mut p, name, k); return }
+    if name == "scout-wreck" {
+        let moves = shapes.ScoutMoves.new()
+        moves.see(shapes.ScoutSeen { health: 0.0 }, 0.02)
+        moves.see(shapes.ScoutSeen { health: 0.0 }, 0.02)
+        m.scout.bend(press.Pose {}, moves.bends())
+    } else { m.scout.bend(press.Pose {}, []) }
     let views = ["scout", "scout-front", "scout-side", "scout-right", "scout-back", "scout-game", "scout-below", "scout-column"]
     let eye = scout_eye(views[k.to_u64()], 0.0)
     p.begin(press.Eye { fov: eye.fov * 1.12, ..eye })

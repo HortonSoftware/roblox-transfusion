@@ -389,7 +389,7 @@ pub fn ScoutMoves.bends(m: ScoutMoves) -> Vec<Bend> {
     let hips = Turned.of_bend(Bend {
         nod: (m.nod.x * 0.45 + 0.1 * jolt) * up - 0.12 * kneel, spin: m.yaw.x + (0.13 * swung * speed) * up, lean: (m.lean.x * 0.5 - 0.05 * std.f32.sin(round - 0.5) * speed) * up
     })
-    let place = rig.places[0].add(at(-0.34 * std.f32.cos(round - 1.3) * speed * up, (m.sink.x + bob + 0.05 * breath - 0.3 * std.f32.abs(jolt) - left[8] - right[8]) * up - 2.35 * kneel, 0.45 * jolt - (left[7] + right[7]) * up + 0.35 * kneel))
+    let place = rig.places[0].add(at(-0.34 * std.f32.cos(round - 1.3) * speed * up, (m.sink.x + bob + 0.05 * breath - 0.3 * std.f32.abs(jolt) - left[8] - right[8]) * up - 1.82 * kneel, 0.45 * jolt - (left[7] + right[7]) * up + 0.35 * kneel))
     let stands = [m.stand(0), m.stand(1)]
     // No higher than the legs reach that carry.
     for side in 0u64..2 {
@@ -458,10 +458,10 @@ priv fn ScoutMoves.put_fist(m: ScoutMoves, mut p: ScoutPose, blow: [f32; 9], swi
     let rig = m.rig
     let i = p.turns.len()
     let lag = -0.6 * m.nod.x - 0.5 * m.nod.v * 0.1
-    let nod = blow[0] / DEGREE + 0.24 * swing + lag + 0.015 * breath + 0.42 * slump
+    let nod = blow[0] / DEGREE + 0.24 * swing + lag + 0.015 * breath + 0.75 * slump
     p.hang(rig, Turned.of_bend(Bend { nod: 0.36 * nod }))
     p.hang(rig, scout_more(rig, i + 1, nod, 0.0, blow[1] / DEGREE))
-    p.hang(rig, scout_more(rig, i + 2, blow[2] / DEGREE - 0.12 * (1.0 - m.awake.x) - 0.42 * slump, blow[3] / DEGREE))
+    p.hang(rig, scout_more(rig, i + 2, blow[2] / DEGREE - 0.12 * (1.0 - m.awake.x) - 0.3 * slump, blow[3] / DEGREE))
     p.hang(rig, scout_more(rig, i + 3), at(0.0, 0.0, -blow[4]))
     p.ram(rig)
 }
