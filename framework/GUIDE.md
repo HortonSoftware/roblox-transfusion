@@ -125,12 +125,12 @@ To write one, put everything below `namespace doors`:
     @derive(Cell) pub struct Keys { ring: str }
 
     /// Open.
-    pub fn open(by: Body, keys: Keys, mut door: Door, step: Step) fails { No } {
-        if door.lock != "" && keys.ring != door.lock { fail because("You need the ${door.lock}") }
+    pub fn open(by: Keys, mut door: Door, step: Step) fails { No } {
+        if door.lock != "" && by.ring != door.lock { fail because("You need the ${door.lock}") }
         door.leaf.go(.Opening, step)
     }
 
-- `by` is a part of whoever asks, and so is every other part in that head. In `fn show(mut panel: Panel, me: Choices)` it is a part of whoever looks.
+- `by` is a part of whoever asks, and more of them may stand beside it: `open(by: Body, mut keys: Keys, ..)`. In `fn show(mut panel: Panel, me: Choices)` it is a part of whoever looks.
 - A scene is written for any world: `pub fn knock<W: Place>(mut s: Story<W>, step: Step) fails { Later }`. It plays where a place has `Knock Configuration #Scene`, and a scene of a game can call it: `doors.knock(mut s, step)?`.
 - Of a class of Roblox it writes down what it touches: `@derive(Cell) @Cell(class: "SpotLight") pub struct SpotLight { brightness: f64 }`. For a game the build does that.
 - Tools do not name each other. What two of them share, like `Noise`, stands in a third one without a `namespace`, with `@Cell(under: true)`, and the package.blood of both names it: `doors` makes noises, `ears` hears them, and the game's own drum is heard too.
