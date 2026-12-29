@@ -78,12 +78,11 @@ gets wrong.
 | `tree/` | the typed tree: the one thing both halves know |
 | `luau/` | the printer: reads the tree, writes Luau |
 | `runtime/rt.luau` | what the printed Luau needs when it runs |
-| `shim/forward.c` | a C compiler and a linker under the names Blood looks for; both are zig's |
 | `checks/` | small programs with Blood's answers |
 
 ## What it needs, and where that comes from
 
-On the computer: Blood, clang or zig 0.17, and Microsoft's C++ build tools. The rest comes by itself, and nothing is installed:
+On the computer: Blood, Clang, and Microsoft's C++ build tools. The rest comes by itself, and nothing is installed:
 
 | Where | What | From |
 |---|---|---|
@@ -95,5 +94,5 @@ On the computer: Blood, clang or zig 0.17, and Microsoft's C++ build tools. The 
 Blood refuses a cache inside a git checkout, unless it is where this user keeps their app data. `parts.env_for` in `command/parts.blood`
 therefore gives it `.cache/home` as that place. Whatever else in this repo starts `blood.exe` can use the same function.
 
-A new version of Blood means: the two releases and the commit in `command/tools.blood`, `toolchain` in `package.blood`, a build,
+A new version of Blood means: its release in `command/tools.blood`, the commit of its sources in `command/compiler.blood`, a build,
 and `blood run start.checks.main`.

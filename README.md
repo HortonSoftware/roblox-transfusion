@@ -41,7 +41,7 @@ winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passi
 
 The first command fetches Blood 0.0.25 and Luau, 127 MB, into `~/.cache/roblox-blood`. That is enough for `new`, `check`, `list` and
 `quick`. `test` and `build` turn Blood into Luau. The compiler for that is built on your computer when you first ask for it: once, in
-about a quarter of an hour, with 6 GB of memory and 2 GB of disk. It takes clang, or zig 0.17, and the same build tools.
+about a quarter of an hour, with 6 GB of memory and 2 GB of disk.
 
 To play a game in Roblox you also need Studio and [gate](https://github.com/StephenSHorton/gate).
 
