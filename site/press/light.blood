@@ -28,6 +28,8 @@ priv const KEY: f32 = 1.65
 priv const DUSK: f32 = 0.09
 priv const FILL_LIGHT: f32 = 0.24
 priv const RIM: f32 = 1.5
+/// So many studs wide is the rim that a thing has before the dark.
+priv const BRIM: f32 = 0.16
 /// How much of the light in the air one sees, and how much of it falls on what is as near as that which glows.
 priv const AIR: f32 = 0.9
 priv const NEARBY: f32 = 0.6
@@ -79,6 +81,13 @@ priv fn light_row(
                 tone = pick(mine, lit(k, sunny, f, word, words, here, x, around), tone)
                 paint = pick(mine, f4(f.paint), paint)
                 left = left & ~std.simd.boolx4.bitmask(mine)
+            }
+            // Behind everything stands a light, high and to the right: where a thing ends four studs before what is behind it, it has a rim.
+            if around.taps.len() > 0 {
+                let thick = std.num.clamp((lane(here, 0) * l.sharp * BRIM).to_u64(), 1, ring)
+                let there = load(all, at + i + thick - thick * l.wide)
+                let rim = share((here - there) / (here * there * f4(4.0) + f4(0.000_001)))
+                tone = tone + pick((words & u4(GLOW | FLAT)) == none, rim * (f4(0.55) + paint * f4(0.35)), zero)
             }
             // Blood that stands in something is red. Lower than its level is: climb / near < level - eye.
             is_red = is_red | ((words & u4(FILL) != none) & (f4(k.d0.y) < f4(k.level) * here))

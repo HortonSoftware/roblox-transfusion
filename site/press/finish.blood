@@ -133,10 +133,7 @@ priv fn edges_of(
     // 1 / distance is a plane over every face, so where two of them meet it bends. Edges are worn there: they catch light where they stand
     // out, the brighter the lighter their face is.
     let bent = larger(zero, near + near - smaller(nears[0] + nears[1], nears[2] + nears[3])) * f4(p.cells.sharp * 0.4) * by
-    // Behind everything stands a light, high and to the right: where a thing ends against the dark, there it has a bright rim.
-    let rim = (larger(zero, near - nears[0]) + larger(zero, near - nears[3]) * f4(0.6)) * by
-    let more = smaller(f4(1.0), bent) * (tone * f4(0.6) + fade * f4(0.13)) + smaller(f4(1.0), rim) * fade * f4(0.4)
-    (pick(close, tone + more, tone), edge & close)
+    (pick(close, tone + smaller(f4(1.0), bent) * (tone * f4(0.6) + fade * f4(0.13)), tone), edge & close)
 }
 
 /// How much of the light of a place has to be red for its dot to be red, for four rows of four.
