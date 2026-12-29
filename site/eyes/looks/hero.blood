@@ -127,7 +127,7 @@ priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     }
     let b = p.busy()?
     eyes.say("the name, while blood runs through: ${b.told()}")
-    if b.script_ms() > 8.0 { p.wrong.push("the name needs ${std.text.fmt_f64_fixed(b.script_ms(), 1)} ms of script a picture") }
+    if b.script_ms() > 5.0 { p.wrong.push("the name needs ${std.text.fmt_f64_fixed(b.script_ms(), 1)} ms of script a picture") }
     // So long the bag swings.
     eyes.rest(5000)
     p.watch()?
