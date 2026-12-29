@@ -1,0 +1,14 @@
+/// `diff`: all tests on two versions of a game, and where they begin to go another way.
+namespace plays
+
+/// All tests on two versions of the game: where they begin to differ, and why. `other` is another folder of this repo.
+pub fn diff(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+    try { compared(g, other)? } catch { Over { said } => last_words(said), _ => ? }
+}
+priv fn compared(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop, Over } {
+    let sides = [Side { name: "before", w: parts.Where { root: other.clone(), home: other.clone() }, game: "$other/${g.at}", dir: "${g.cache}/before" }, as_it_stands(g)]
+    let r = weave.write(g.w.root, sides[0].game)?
+    if !r.ok { fail Over { said: "the build stops here; nothing was written\n${r.said}" } }
+    for s in sides { let _ = in_luau(g, s)? }
+    0
+}

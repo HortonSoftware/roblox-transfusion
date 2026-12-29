@@ -1,0 +1,186 @@
+/// `test`: the plays of all tests as Luau, and an explanation of each one that fails.
+namespace plays
+
+/// So many processes play at the same time.
+const JOBS: u64 = 4
+
+/// One play of one test, as framework/tools/play.luau tells of it. A test that takes a seed is played with eight.
+priv struct Play {
+    which: u64
+    seed: u64
+    ms: u64
+    ok: bool
+    name: str
+    err: Vec<str> = []                    // why it failed, and from where in the Luau it was called
+    stand: Vec<str> = []                  // where every scene stood then
+    lines: Vec<str> = []                  // everything that changed, `STEP PATH KEY VALUE` with tabs between them, when that was asked for
+    told: Option<(u64, bool)> = .None     // how many lines it wrote down, and whether it had a stage at all
+    whys: Vec<str> = []                   // an answer to each `Ask`
+}
+/// Why was this value of this thing what it was, after so many steps?
+priv struct Ask { thing: str, key: str, steps: u64 }
+/// All plays in the order of the tests, and what they have seen of the game: `rule TAB lamp.shine`.
+priv struct Played { plays: Vec<Play>, seen: Vec<str> }
+
+/// Plays the tests with `words` in their name. `record`: they write down everything that changes.
+priv fn play(g: Game, s: Side, words: str, record: bool, asks: Vec<Ask>) -> Played needs { sys.Here } fails { sys.Stop, Over } {
+    told_by(s, sys.run_all(calls(g, s, words, record, asks)?, JOBS)?)?
+}
+/// Each process plays its part of the seeds.
+priv fn calls(g: Game, s: Side, words: str, record: bool, asks: Vec<Ask>) -> Vec<sys.Call> needs { sys.Here } fails { sys.Stop } {
+    let all: Vec<sys.Call> = []
+    for i in 0..JOBS {
+        let w: Vec<str> = ["$i", "$JOBS", words.clone(), if record { "record" } else { "-" }]
+        for a in asks { for one in [a.thing.clone(), a.key.clone(), "${a.steps}"] { w.push(one.clone()) } }
+        all.push(luau(g, s, w)?)
+    }
+    all
+}
+priv fn told_by(s: Side, ran: [sys.Ran]) -> Played fails { Over } {
+    let (plays, seen): (Vec<Play>, Vec<str>) = ([], [])
+    for r in ran { if !r.ok { fail Over { said: "the plays of ${s.game} stopped: ${tail(r.out, 900)}" } } }
+    for r in ran {
+        for p in move plays_in(r.out) { plays.push(move p) }
+        for l in r.out.split("\n") { if l.starts_with("%% ") { seen.push(l[3..l.len()].clone()) } }
+    }
+    plays.sort_by { a, b => if a.which == b.which { a.seed.cmp(b.seed) } else { a.which.cmp(b.which) } }
+    Played { plays: move plays, seen: move seen }
+}
+/// The end of a text, so many bytes of it or a few less.
+priv fn tail(text: str, bytes: u64) -> str {
+    let from = if text.len() > bytes { text.len() - bytes } else { 0 }
+    while !text.is_char_boundary(from) { from += 1 }
+    text[from..text.len()].clone()
+}
+
+/// `@@ 12 0 35 ok it rains` begins a play, and what the test left to say stands in the lines behind it.
+priv fn plays_in(out: str) -> Vec<Play> {
+    let all: Vec<Play> = []
+    for part in "\n$out".split("\n@@ ").slice(1, "\n$out".split("\n@@ ").len()) { all.push(play_in(part)) }
+    all
+}
+priv fn play_in(part: str) -> Play {
+    let lines = part.split("\n")
+    let head = lines[0].splitn(" ", 5)
+    let number = [std.num.parse_u64(n) ?? 0 for n in head[0..3]]
+    let p = Play { which: number[0], seed: number[1], ms: number[2], ok: head[3] == "ok", name: head[4].strip_prefix("8 seeds: ") ?? head[4].clone() }
+    for l in lines[1..lines.len()] {
+        let what = if l.len() > 2 && l[2..3] == " " { l[0..2].clone() } else { "" }
+        // an answer has lines of its own, and goes on until the next one
+        if what == "??" { p.whys.push(l[3..l.len()].clone()) }
+        else if !p.whys.is_empty() { let last = p.whys.len() - 1; p.whys[last].push("\n$l") }
+        else if what == "!!" && p.err.is_empty() { p.err.push(l[3..l.len()].clone()) }
+        else {
+            if !p.err.is_empty() && what != "~~" && what != "%%" { p.err.push(l.clone()) }
+            if what == "~~" { p.stand.push(l[3..l.len()].clone()) }
+            if what == "##" && p.told.is_none() { p.told = told_in(l) }
+            if is_number(l[0..l.find("\t") ?? 0]) { p.lines.push(l.clone()) }
+        }
+    }
+    for i in 0..p.whys.len() { p.whys[i] = p.whys[i].trim_end() }
+    p
+}
+/// `## 312 stage`: so many lines were written down, and there was a stage.
+priv fn told_in(line: str) -> Option<(u64, bool)> {
+    let w = line.split(" ")
+    if w.len() != 3 || !(w[2] == "stage" || w[2] == "none") { return .None }
+    .Some((std.num.parse_u64(w[1]) ?? return .None, w[2] == "stage"))
+}
+
+priv fn tested(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop, Over } {
+    let s = as_it_stands(g)
+    let goes_nowhere = in_luau(g, s)?
+    let gone = lost_of_saves(g, s)?
+    if gone != "" { fail Over { said: "${g.at}/saves.lock: players would lose something:\n  ${indent(gone, "  ")}" } }
+    if goes_nowhere != "" { fail Over { said: goes_nowhere } }
+    let all = play(g, s, words, false, [])?
+    let by_name: Map<str, Vec<u64>> = Map.new()
+    for i in 0..all.plays.len() { by_name.push_entry(all.plays[i].name.clone(), i) }
+    let bad = 0u32
+    for i in 0..by_name.len() {
+        let (name, runs, ms, failed): (str, Vec<u64>, u64, Option<u64>) = (by_name.keys_view()[i].clone(), by_name.values_view()[i].clone(), 0, .None)
+        for r in runs {
+            ms += all.plays[r].ms
+            if !all.plays[r].ok && failed.is_none() { failed = .Some(r) }
+        }
+        let line = ""
+        line.push_pad_start("$ms", 6, std.text.Char(' '))
+        sys.say("$line ms  ${if failed.is_some() { "FAIL" } else { "pass" }}  $name${if runs.len() > 1 { " (${runs.len()} seeds)" } else { "" }}")
+        let .Some(f) = failed else { continue }
+        bad += 1
+        explain(g, s, all.plays[f], runs.len() > 1)?
+    }
+    if words == "" && bad == 0 {
+        let open = unproven(g, all.seen)?
+        sys.say(if open.is_empty() { "the tests have seen every ask, every refusal, every rule and every beat" } else { "no test has seen this yet:\n  ${std.text.join(open, "\n  ")}" })
+    }
+    sys.say("${by_name.len()} tests, $bad failed")
+    if bad == 0 { 0 } else { 1 }
+}
+
+/// What is said about a test stands below its name.
+const MARGIN: str = "           "
+priv fn below(text: str) needs { sys.Here } { sys.say("$MARGIN${indent(text, MARGIN)}") }
+
+/// Why a play failed: the sentence, the line of Blood, where the scenes stood, and why the values that the line speaks of are what they are.
+priv fn explain(g: Game, s: Side, p: Play, seeds: bool) needs { sys.Here } fails { sys.Stop, Over } {
+    // `played.luau:812: the sentence`, then the rest of the sentence, then who called: `played.luau:900 function run_test`
+    let (said, more, at): (str, Vec<str>, Vec<u64>) = ("", [], [])
+    for i in 0..p.err.len() {
+        let l = behind(p.err[i], "played.luau:")
+        if i == 0 {
+            let two = l.splitn(": ", 2)
+            said = if two.len() == 2 && is_number(two[0]) { at.push(std.num.parse_u64(two[0]) ?? 0); two[1].clone() } else { l }
+            continue
+        }
+        let number = l.split(" ")[0].clone()
+        if is_number(number) { at.push(std.num.parse_u64(number) ?? 0) } else if l != "" && !l.starts_with("[C]") { more.push(l) }
+    }
+    if said == "trap: assertion_failed" || said == "assertion failed!" { said = "this did not hold" }
+    let place = if at.is_empty() { "" } else { blame(g, s, at[0])? }
+    let lines: Vec<str> = ["${if seeds { "seed ${p.seed}: " } else { "" }}$said"]
+    lines.append_move(move more)
+    lines.push(place.clone())
+    lines.append_cloned(p.stand)
+    below(std.text.join(lines, "\n"))
+    // the same play once more, and it says why those values are what they are
+    let asks = spoken_of(place)
+    if asks.is_empty() { return }
+    for again in play(g, s, p.name, false, asks)?.plays {
+        if again.seed == p.seed && again.name == p.name { for w in again.whys { below(w) } }
+    }
+}
+/// What stands behind the first `mark` in a line, or all of it.
+priv fn behind(line: str, mark: str) -> str {
+    let at = line.find(mark) ?? return line.clone()
+    line[at + mark.len()..line.len()].clone()
+}
+/// A line of played.luau as the line of Blood that it comes from, `games/gym/play_tests.blood:12: assert ..`. As it is when none of the game's is there.
+priv fn blame(g: Game, s: Side, line: u64) -> str needs { sys.Here } fails { sys.Stop } {
+    let luau = sys.read("${s.dir}/played.luau")?.split("\n")
+    // `do -- door` stands in front of the first line of door.luau
+    let first = line - 1
+    while first > 0 && !(luau[first - 1].starts_with("do -- ") && is_word(luau[first - 1][6..luau[first - 1].len()])) { first -= 1 }
+    if first == 0 { return "" }
+    let module = luau[first - 1][6..luau[first - 1].len()].clone()
+    let from = tools.blood_line("${s.dir}/printed/$module.map", (line - first).to_u32())? ?? ""
+    let two = from.replace("_played.", "_tests.").split(":")
+    if two.len() == 2 && two[0].starts_with("game/") {
+        let file = two[0][5..two[0].len()].clone()
+        let n = std.num.parse_u64(two[1]) ?? 0
+        if sys.is_there("${s.game}/$file") { return "${g.at}/$file:$n: ${(sys.read("${s.game}/$file")?.split("\n").get(n - 1) ?? "").trim()}" }
+    }
+    "$module: ${luau[line - 1].trim()}"
+}
+/// The values that a line of a test speaks of: `s.num("MechA", "Health")`, `s.spot("MechA")`.
+priv fn spoken_of(code: str) -> Vec<Ask> {
+    let calls = regex.Matcher.compile("\\bs\\.(?:num|get|text|spot)\\(\"([\\w.]+)\"(?:, \"([:\\w]+)\")?\\)", regex.CompileOptions {}) ?? return []
+    let asks: Vec<Ask> = []
+    for c in calls.captures_all(code) {
+        let one = Ask { thing: c.text(code, 1) ?? "", key: c.text(code, 2) ?? "Position", steps: LAST_STEP }
+        if !(asks.any { a => a.thing == one.thing && a.key == one.key }) { asks.push(move one) }
+    }
+    asks
+}
+/// Later than any play goes on.
+const LAST_STEP: u64 = 1_000_000_000
