@@ -154,7 +154,7 @@ function Side.came(side: any, row: any)
 		side:settle(row)
 		side.code.mine(side.world, 0)
 		for _, c in row.kind.children do
-			if not Key.child_of(row, c[1], c[2], c[3]) then side:say(`{row.path} has no {if c[3] == "" then "child" else c[3]} "{c[2]}" in it, so nothing comes of {row.kind.keys[c[1]].name}`) end
+			if not row.kind.keys[c[1]].optional and not Key.child_of(row, c[1], c[2], c[3]) then side:say(`{row.path} has no {if c[3] == "" then "child" else c[3]} "{c[2]}" in it, so nothing comes of {row.kind.keys[c[1]].name}`) end
 		end
 		if row.kind.at > 0 and row.tag ~= "Player" and not row.part then side:say(`{row.path} has no PrimaryPart, so it stands nowhere`) end
 	end

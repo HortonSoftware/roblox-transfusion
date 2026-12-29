@@ -6,10 +6,11 @@
 /// state before it. `saved`: the version of the save it belongs to, 0 for what is not kept. `field`: where the value
 /// stands in the struct, `leaf.since`, so that the engine's side goes straight there. `time`: a time of this server's
 /// clock. `words`: the names that may stand there, one of them or, with `many`, any of them. `long`: it can have more
-/// letters than an attribute may, so it stands in a StringValue with this name under the instance.
+/// letters than an attribute may, so it stands in a StringValue with this name under the instance. `optional`: its child
+/// may be missing.
 pub struct Key {
     name: str, zero: Val, class: str = "", cue: str = "", saved: u32 = 0, time: bool = false
-    field: str = "", card: Vec<Key> = [], words: Vec<str> = [], many: bool = false, long: bool = false
+    field: str = "", card: Vec<Key> = [], words: Vec<str> = [], many: bool = false, long: bool = false, optional: bool = false
 }
 /// Why this value cannot stand at this key, empty when it can.
 pub fn Key.misfit(k: Key, v: Val) -> str {

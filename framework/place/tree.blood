@@ -266,7 +266,7 @@ priv fn first<T>(all: Vec<T>, fits: |T| -> bool) -> Option<view T> from { all } 
     .None
 }
 /// What of one instance does not fit its kind.
-priv fn thing_misfits(nodes: Vec<Node>, n: Node, k: Kind, mut out: Vec<str>) {
+fn thing_misfits(nodes: Vec<Node>, n: Node, k: Kind, mut out: Vec<str>) {
     for (name, v) in n.vals {
         // Whether a property fits is the business of the engine.
         if name.starts_with(":") { continue }
@@ -283,7 +283,10 @@ priv fn thing_misfits(nodes: Vec<Node>, n: Node, k: Kind, mut out: Vec<str>) {
         let (child, class) = (key.name[0..key.name.find(":") ?? 0].clone(), key.class.clone())
         match inside(nodes, n, child) {
             .Some(c) => if c.class != class { out.push("${c.path} is a ${c.class}; ${k.tag} wants a $class there") }
-            .None => out.push("${n.path}: ${k.tag} needs a $class called `$child`; add the line `$child $class` under it")
+            .None => {
+                let lacks = "${n.path}: ${k.tag} needs a $class called `$child`; add the line `$child $class` under it"
+                if !key.optional && !out.contains(lacks) { out.push(lacks) }
+            }
         }
     }
     // A list on a screen: the card that was laid out by hand has to hold what the code fills in.

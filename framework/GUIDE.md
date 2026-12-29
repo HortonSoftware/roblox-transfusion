@@ -30,7 +30,7 @@ The field `stay` is the attribute `Stay`. The type of a field says what it is:
 | `Body` | where it is and how it moves | `.at`, `.run(dir, speed)`, `.stop()`, `.stopped()`, `.near(point, studs)`, `.here` (false: put away), `.part_of(kaiju.body)` (stands inside its model, like a plate of its armour) |
 | `Seat` | a seat with the field's name | `.who` sits in it. A thing may have several; who sits in the first one drives |
 | `Hinge` | a hinge with the field's name | `.target_angle` |
-| any class of Roblox: `SpotLight`, `AudioPlayer` .. | the child with the field's name | its properties: `m.lamp.brightness = 8.0`, `m.motor.playback_speed = 1.5` |
+| any class of Roblox: `SpotLight`, `AudioPlayer` .. | the child with the field's name | its properties: `m.lamp.brightness = 8.0`, `m.motor.playback_speed = 1.5`. With `@Thing(optional: true)` in front of the field the child may be missing, and then nothing comes of it |
 
 `blood run -- fields gym` prints every thing with its attributes, what they may hold and who has them when.
 

@@ -1,7 +1,8 @@
 /// On a struct: the tag its instances carry (its own name when left
 /// out). On a field: another key than the field's name.
+/// `optional: true` on a field: the child that it stands for, a prompt or a light, may be missing. Then nothing comes of what is written there.
 /// `one: true`: a place has one of it, and a function takes it by its bare name. `many: "kaiju"`: how to call several.
-pub struct ThingAt { pub tag: str = "", pub at: str = "", pub one: bool = false, pub many: str = "" }
+pub struct ThingAt { pub tag: str = "", pub at: str = "", pub optional: bool = false, pub one: bool = false, pub many: str = "" }
 
 /// A struct that says what a tagged instance carries. Every field is an attribute, or a property of a child.
 @deriver(derive_thing, attrs: ThingAt)

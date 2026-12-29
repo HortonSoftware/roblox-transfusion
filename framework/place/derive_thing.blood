@@ -52,6 +52,8 @@ pub fn keys_at<T: Cell>(name: str, field: str, mut out: Vec<Key>) {
     Cell.keys<T>(name, mut out)
     for i in from..out.len() { out[i].field = if out[i].field == "" { field.clone() } else { "$field.${out[i].field}" } }
 }
+/// The child of this field may be missing.
+pub fn may_lack(field: str, mut out: Vec<Key>) { for k in mut out { if k.field.starts_with("$field.") { k.optional = true } } }
 /// A property of the child `Lamp`: `Lamp:Brightness`.
 pub fn of_child(child: str, property: str) -> str { "$child:$property" }
 
@@ -82,6 +84,7 @@ priv fn fields_of(
             _ => quote { $key }
         }
         keys.push(quote { keys_at::<$ty>($name, $field, mut $keys_out) })
+        if how == "thing" && std.meta.attr_bool(f.attrs, "optional")? { keys.push(quote { may_lack($field, mut $keys_out) }) }
         puts.push(quote { $cell.put::<$ty>($first.$field, mut $second) })
         let taken = quote { $cell.take::<$ty>(mut $first, $second.$field) }
         takes.push(std.meta.FieldInit { name: field.clone(), value: taken })
