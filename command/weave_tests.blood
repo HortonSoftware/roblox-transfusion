@@ -103,6 +103,21 @@ test "weave: what a player keeps is read on their own device only, and on the se
         assert refused("pub fn dim(mut x: Lamp,$rest")? == ""
     }
 }
+test "weave: what reads what a player keeps for somebody else is found too" {
+    provide { std.sys.MemFs } {
+        let ask = "pub fn dim(by: Person, mut persons: Things<Person>) fails { No }"
+        let worth = "fn Person.worth(p: Person) -> u32 { p.kept.coins + 1 }\n"
+        let rich = "fn rich(p: Person, least: u32) -> bool { p.worth() > least }\n"
+        let said = "lamp.blood:17: `lamp.dim` runs on a player's device, and what others keep does not come there:"
+        let by_method = "$ask {\n    if persons.any { p => p.worth() > 3 } { fail because(\"No\") }\n}\n$worth"
+        assert refused(by_method)?.starts_with("$said `p.worth()` reads it as on their first day.")
+        let by_helper = "$ask {\n    for q in persons.all() { if rich(q, 3) { fail because(\"No\") } }\n}\n$worth$rich"
+        assert refused(by_helper)?.starts_with("$said `rich(q, 3)` reads it")
+        // their own, and a word of the same name that something else has
+        let own = "$ask {\n    let day = by.bright\n    if by.worth() > 3 || rich(by, 3) || day.worth() { fail because(\"No\") }\n}\n$worth$rich"
+        assert refused(own)? == ""
+    }
+}
 test "weave: what a beat writes into must live longer than the beat" {
     provide { std.sys.MemFs } {
         let scene = """

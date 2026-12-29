@@ -127,16 +127,20 @@ fn Func.takes_step(f: Func) -> bool { f.params.any({ p => p.ty == "Step" }) }
 /// The kind that the function is about.
 fn Func.one(f: Func) -> Option<str> { if f.about is .Some(i) { .Some(f.params[i].ty.clone()) } else { .None } }
 
-fn fns_in(p: Page) -> Vec<Func> {
+fn fns_in(p: Page) -> Vec<Func> { heads_in(p, false) }
+/// `fn Person.worth(p: Person)` and its like; `ns` is the type then.
+fn methods_in(p: Page) -> Vec<Func> { heads_in(p, true) }
+fn heads_in(p: Page, methods: bool) -> Vec<Func> {
     let out: Vec<Func> = []
     let lines = p.lines.view_of()
     for n in 0..lines.len() {
         let public = lines[n].text.starts_with("pub fn ")
         if !public && !lines[n].text.starts_with("fn ") { continue }
         let named = lines[n].at + if public { 7 } else { 3 }
-        let name = word_at(p.text, named)
-        let open = named + name.len()
-        if name.is_empty() || !p.text.matches_at(open, "(") { continue }
+        let of = if methods { "${word_at(p.text, named)}." } else { "" }
+        let name = word_at(p.text, std.num.min(named + of.len(), p.text.len()))
+        let open = named + of.len() + name.len()
+        if name.is_empty() || !p.text.matches_at(named, of) || !p.text.matches_at(open, "(") { continue }
         let first = n
         while first > 0 && lines[first - 1].text.starts_with("///") { first -= 1 }
         let shut = closes(p.text, open)
@@ -148,7 +152,7 @@ fn fns_in(p: Page) -> Vec<Func> {
             from: tail.body
             to: closes(p.text, tail.body)
             public
-            ns: p.ns.clone()
+            ns: if methods { of[0..of.len() - 1].clone() } else { p.ns.clone() }
             name
             doc: first_words([l.text.clone() for l in lines[first..n]])
             params: [param(q) for q in split(without_notes(p.text[open + 1..std.num.max(shut, open + 1)].clone()))]
