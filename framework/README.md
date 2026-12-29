@@ -41,4 +41,4 @@ not load in Roblox or does not fit the place.
 - **New code in a running game.** A folder like `Blood.game`, put beside it, with an attribute `Files` that says how many
   files are in it. Both sides take it between two steps.
 - **A look inside, only in Studio.** `Blood.Try:Invoke("cost")` on the server, `Blood.TryHere` on a device; also `"stopped"`.
-- **A newer Roblox.** `bun framework/tools/api.ts full.json` writes `tools/api.txt` anew from Roblox's own list.
+- **A newer Roblox.** `bun framework/tools/api.ts` fetches Roblox's own list of its classes and writes `tools/api.txt` anew.
