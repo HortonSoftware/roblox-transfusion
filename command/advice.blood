@@ -67,10 +67,17 @@ pub fn instead(why: str, library: str) -> str {
             return "of the library's containers `Vec`, `VecDeque`, `Map` and `Set` print: use those (maps and sets keep the order things went in), `sort_by`, and a u32 for flags"
         }
     }
-    let found = ""
-    for a in all() { if found == "" && for r in a.reasons { if fits(why, r) { break true } } else { false } { found = a.write.clone() } }
-    if library != "" && (found == "" || why.contains("past 2^53")) { return "this function of the library has no Luau yet: write in Blood what you need of it" }
-    if found == "" { "look it up in compiler/CANNOT.md" } else { found }
+    let found = first_that_fits(why)
+    if library != "" && (found.is_none() || why.contains("past 2^53")) {
+        return "this function of the library has no Luau yet: write in Blood what you need of it"
+    }
+    found ?? "look it up in compiler/CANNOT.md"
+}
+priv fn first_that_fits(why: str) -> Option<str> {
+    for a in all() {
+        for r in a.reasons { if fits(why, r) { return .Some(a.write.clone()) } }
+    }
+    .None
 }
 
 /// Whether a text is what `pattern` says, in which every `*` stands for any words or none.

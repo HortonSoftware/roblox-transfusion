@@ -2,7 +2,9 @@
 /// computer, Blood and Luau as they were released, and the last finished builds of the compiler (compiler.blood).
 namespace tools
 
-pub fn shared() -> str needs { std.sys.Env } { sys.slash(std.sys.Env.var("ROBLOX_BLOOD_SHARED") ?? "${std.sys.Env.var("USERPROFILE") ?? "."}/.cache/roblox-blood") }
+pub fn shared() -> str needs { std.sys.Env } {
+    sys.slash(std.sys.Env.var("ROBLOX_BLOOD_SHARED") ?? "${std.sys.Env.var("USERPROFILE") ?? "."}/.cache/roblox-blood")
+}
 pub fn blood() -> str needs { std.sys.Env } { "${shared()}/tools/blood-0.0.25/bin/blood.exe" }
 pub fn std_store() -> str needs { std.sys.Env } { "${shared()}/tools/blood-0.0.25/share/blood/std-store" }
 pub fn luau() -> str needs { std.sys.Env } { "${shared()}/tools/luau-0.751/luau.exe" }
@@ -53,7 +55,7 @@ priv fn need_release(r: Release) needs { sys.Here } fails { sys.Stop } {
     if sys.is_there("$at/${r.has}") { return }
     let making = "$at.${std.sys.Process.pid()}.new"
     sys.remove(making)?
-    unpack(r.url, r.sha, making, [])?
+    unpack(r.url, r.sha, making, [], { line => sys.say(line) })?
     // a release may hold everything in one folder of its own
     let inside = if sys.is_there("$making/${r.has}") { making.clone() } else { "$making/${std.text.join(sys.names(making), "")}" }
     if !sys.is_there("$inside/${r.has}") { fail sys.Stop { why: "${r.name} has no ${r.has}" } }
@@ -71,8 +73,9 @@ pub fn copy(from: str, to: str) needs { std.sys.Fs } fails { sys.Stop } {
 pub fn same(one: str, other: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.read(one) ?? return false) == (std.sys.Fs.read(other) ?? return false) }
 
 /// Fetches an archive, holds it against its sha256 if there is one, and opens it in the new folder `to`: the parts that `only` names, or all of it.
-pub fn unpack(url: str, sha: str, to: str, only: [str]) needs { sys.Here } fails { sys.Stop } {
-    sys.say("fetching $url")
+/// `tell` gets the line that says so.
+pub fn unpack(url: str, sha: str, to: str, only: [str], tell: str -> ()) needs { sys.Here } fails { sys.Stop } {
+    tell("fetching $url")
     sys.folder(to)?
     errdefer { let _ = try sys.remove(to) }
     let packed = "$to${if url.ends_with(".zip") { ".zip" } else { ".tar.gz" }}"
@@ -89,7 +92,8 @@ pub fn unpack(url: str, sha: str, to: str, only: [str]) needs { sys.Here } fails
 }
 priv fn fetch(url: str, file: str, at: str) needs { sys.Here } fails { sys.Stop } {
     // the first line is the server's number, or 000; after it stands what went wrong on the way
-    let r = sys.run(sys.Call { words: ["$SYSTEM/curl.exe", "-sSL", "-w", "%{http_code}\n", "-o", sys.win(file), url.clone()], at: at.clone(), env: [] })?
+    let words: Vec<str> = ["$SYSTEM/curl.exe", "-sSL", "-w", "%{http_code}\n", "-o", sys.win(file), url.clone()]
+    let r = sys.run(sys.Call { words, at: at.clone(), env: [] })?
     let status = r.out.split("\n")[0].clone()
     if !r.ok {
         let why = r.out[status.len()..].trim()
