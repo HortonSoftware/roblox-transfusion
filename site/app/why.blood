@@ -125,11 +125,13 @@ pub fn why_new(_init: str) -> WhyState {
         if x.sort is .Kaiju { if roars == 0.0 && x.state == 1 { roars = l.now }; if charges == 0.0 && x.state == 2 { charges = l.now } }
     } }
     let shot = why_shot(0)
-    WhyState {
+    let s = WhyState {
         lines: move story.lines, film: move film, seconds: "${why_two(sits)} ${why_two(roars)} ${why_two(charges)} ${why_two(hurts)}"
         tab: 0, link: 0, t: shot.to, mood: 2, hurt: true, sits: true, was: shot.eye, to: shot.eye, was_t: shot.to, was_wide: 22.0, to_wide: 22.0, gone: 1.0, playing: false, shake: 0.0
         sheet: Sheet.new(".x-why .scene"), cast: Cast.new()
     }
+    s.lives()
+    s
 }
 priv fn why_two(x: f64) -> str { std.text.fmt_f64_fixed(x, 2) }
 
@@ -217,7 +219,7 @@ priv fn why_go(mut s: WhyState, link: u32, mut cmds: web.Cmds<WhyMsg>) {
     s.to_wide = why_wide(link)
     s.was_t = s.t
     s.gone = 0.0
-    if s.sheet.calm() { s.gone = 1.0; s.t = why_shot(link).to }
+    if s.sheet.calm() { s.gone = 1.0; s.t = why_shot(link).to; s.lives() }
     s.said()
     s.sheet.wake(mut cmds)
 }
@@ -248,6 +250,12 @@ priv fn WhyState.said(mut s: WhyState) -> bool {
     let new = mood != s.mood || hurt != s.hurt || sits != s.sits
     s.mood = mood; s.hurt = hurt; s.sits = sits
     new
+}
+
+/// How somebody holds themselves comes from what was before. A picture out of the middle lives through a second and a half of it unseen.
+priv fn WhyState.lives(mut s: WhyState) {
+    s.cast = Cast.new()
+    for i in 0u32..45 { let l = s.film_at(s.t - 1.5 + (i + 1).to_f32() / 30.0); s.cast.walk(l, 1.0 / 30.0) }
 }
 
 /// The moment between two steps of the test.
@@ -299,11 +307,10 @@ pub fn why_notify(mut s: WhyState, kind: u32, req_id: u32, payload: str, mut cmd
     s.sheet.ink.begin(eye)
     s.sheet.ink.hall_floor()
     let struck = false
-    let lamp: Option<press.Pose> = .None
     let others: Vec<arena.Shape> = []
     let mechs: Vec<arena.Shape> = []
     for x in l.shapes {
-        if x.sort is .Mech { struck = x.d < 0.35; lamp = if x.state == 1 { .Some(press.Pose.facing(on_floor(x.at), on_floor(x.at.add(x.facing)))) } else { .None }; mechs.push(x) } else { others.push(x) }
+        if x.sort is .Mech { struck = x.d < 0.35; mechs.push(x) } else { others.push(x) }
         let at = on_floor(x.at)
         match x.sort {
             .Mech => s.sheet.pin(".mech", at.add(press.v3(0.0, if s.link == 1 && !s.playing { 19.6 } else { 17.0 }, 0.0)), mut cmds)
@@ -311,15 +318,9 @@ pub fn why_notify(mut s: WhyState, kind: u32, req_id: u32, payload: str, mut cmd
                 s.sheet.pin(".kaiju", at.add(press.v3(0.0, if x.state == 1 { 16.0 + 4.0 * smooth(x.age.to_f32() / 0.35) } else if s.link == 2 && !s.playing { 19.4 } else { 16.5 }, 0.0)), mut cmds)
                 // Where it was two, four, six steps ago, and so on: only its outline.
                 if !s.playing && s.link == 1 && s.gone >= 1.0 {
-                    let feet = press.Pose.facing(at, at.add(press.v3(x.facing.x, 0.0, x.facing.z)))
                     let past = s.t - 0.1
                     while past > 4.1 {
-                        for y in s.film_at(past).shapes {
-                            if !(y.sort is .Kaiju) { continue }
-                            s.sheet.ink.ghost()
-                            s.cast.kaiju.put(mut s.sheet.ink, press.Pose { at: on_floor(y.at), turn: feet.turn }, press.KaijuMove { rear: 0.25 })
-                            s.sheet.ink.solid(.Paper)
-                        }
+                        for y in s.film_at(past).shapes { if y.sort is .Kaiju { s.cast.outline(mut s.sheet.ink, y, .Paper) } }
                         past -= 0.1
                     }
                 }
@@ -340,7 +341,7 @@ pub fn why_notify(mut s: WhyState, kind: u32, req_id: u32, payload: str, mut cmd
         s.sheet.ink.tint(.Paper)
     }
     // It is on while somebody sits in it.
-    if lamp is .Some(pose) { s.cast.mech.beam(mut s.sheet.ink, pose, s.t) }
+    s.cast.beams(mut s.sheet.ink, l)
     let h = (s.t * 100.0 + 0.5).to_u32()
     cmds.set_style_sel(".x-why .clock", "counter-reset", "s ${h / 100} h ${h % 100}")
     s.sheet.show(mut cmds)

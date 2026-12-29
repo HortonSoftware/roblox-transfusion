@@ -11,16 +11,15 @@ pub fn boost_rail(mut v: web.View<web.NoMsg>) {
 pub enum BoostMsg { Tab(u32), Key, Boost, Slow }
 
 /// One of the two mechs: the one on her device, or the one on the server. Where it was a step ago and where it is, in studs along the
-/// picture; whether it boosts; and how it walks and leans.
-@derive(Copy)
-priv struct BoostSide { was: f32 = 0.0, x: f32 = 0.0, fast: bool = false, step: f32 = 0.0, stride: f32 = 1.0, lean: Spring = Spring {} }
+/// picture; whether it boosts, and for how many seconds.
+priv struct BoostSide { was: f32 = 0.0, x: f32 = 0.0, fast: bool = false, ago: f32 = 1000.0, mech: CastMech }
 /// A crumb of dust.
 @derive(Copy)
 priv struct BoostCrumb { at: press.V3, v: press.V3, age: f32, life: f32, size: f32 }
 
 pub struct BoostState {
     pub sheet: Sheet
-    mech: press.Mech
+    rider: Vec<press.Block>
     column: Vec<press.Block>
     pub at: u32
     slow: bool
@@ -121,10 +120,12 @@ pub fn boost_new(_init: str) -> BoostState {
     // One column of the hall, with its lamp.
     let column = [b for b in press.hall() if b.at.x > 46.0 && b.at.x < 56.0 && b.at.z > -12.0 && b.at.z < -5.0 && b.size.z < 20.0]
     let s = BoostState {
-        sheet: Sheet.new(".x-boost .track"), mech: press.Mech.new(), column, at: 0, slow: false, rig: a.clone(), a: move a, luck: 1, base: 0.0, owed: 0.0, hers: BoostSide {}, theirs: BoostSide {}
+        sheet: Sheet.new(".x-boost .track"), rider: press.sitting(.Red), column, at: 0, slow: false, rig: a.clone(), a: move a, luck: 1, base: 0.0, owed: 0.0, hers: BoostSide { mech: CastMech.new() }, theirs: BoostSide { mech: CastMech.new() }
         since: NONE, starts: NONE, follows: NONE, right: NONE, far: 0.0, far_at: (0.0, 0.0), lies: 99.0, why: "", no: "", camera: Spring {}, zoom: Spring {}, lamp: Spring { x: 0.3 }, dust: [], crumbs: 0.0, dice: 77
     }
     boost_stand(mut s)
+    boost_runs_up(mut s.hers)
+    boost_runs_up(mut s.theirs)
     s
 }
 /// Another game goes on where the last one was in the picture.
@@ -150,6 +151,8 @@ priv fn boost_tick(mut s: BoostState) {
     let now = boost_read(s.a)
     s.hers.was = s.hers.x; s.theirs.was = s.theirs.x
     s.hers.x = (now.0 - s.base).to_f32(); s.theirs.x = (now.1 - s.base).to_f32()
+    if now.2 && !s.hers.fast { s.hers.ago = 0.0 }
+    if now.3 && !s.theirs.fast { s.theirs.ago = 0.0 }
     s.hers.fast = now.2; s.theirs.fast = now.3
     s.why = s.a.why_not(0, "Boost")
     if s.since == NONE { return }
@@ -283,7 +286,9 @@ priv fn boost_farthest(mut s: BoostState) {
     for _ in 0u32..12u32 { boost_tick(mut s) }
     s.hers.x = s.far_at.1; s.hers.was = s.hers.x; s.theirs.x = s.far_at.0; s.theirs.was = s.theirs.x
     s.hers.fast = true; s.theirs.fast = s.at == 0
-    s.hers.lean.x = 0.24; s.theirs.lean.x = if s.at == 0 { 0.2 } else { 0.03 }; s.lamp.x = 1.0
+    s.hers.ago = 0.2; s.theirs.ago = if s.at == 0 { 0.15 } else { 1000.0 }; s.lamp.x = 1.0
+    boost_runs_up(mut s.hers)
+    boost_runs_up(mut s.theirs)
     s.why = ""
     s.owed = 0.0
 }
@@ -313,18 +318,29 @@ priv fn boost_crumbs(mut s: BoostState, x: f32, many: u32, hard: f32) {
         s.dust.push(BoostCrumb { at, v, age: 0.0, life: 0.25 + 0.8 * boost_roll(mut s), size: 0.1 + 0.34 * small * small })
     }
 }
-priv fn boost_side_moves(mut one: BoostSide, dt: f32) {
-    let speed = (one.x - one.was) * BOOST_HZ
-    one.step += std.f32.min(std.f32.max(speed, 0.0), 30.0) * dt / 8.0
-    one.stride += ((if one.fast { 0.35 } else { 1.0 }) - one.stride) * (1.0 - std.f32.exp(-14.0 * dt))
-    let _ = one.lean.step(if one.fast { 0.3 } else { 0.03 }, if one.fast { 0.13 } else { 0.4 }, dt)
+/// It is at `x` now, `dt` seconds after the last picture.
+priv fn boost_side_moves(mut one: BoostSide, x: f32, dt: f32) {
+    one.ago += dt
+    one.mech.see(boost_seen(x, one.ago), dt)
 }
-/// How they walk and lean, the camera, the lamp and the dust. `dt` is the game's time.
+priv fn boost_seen(x: f32, ago: f32) -> shapes.ScoutSeen {
+    shapes.ScoutSeen { at: shapes.at(x, 0.0, 0.0), faces: -std.f32.HALF_PI, manned: true, boosted: ago, prey: .Some(shapes.at(x + 60.0, 8.0, 0.0)) }
+}
+/// Before the first picture, and before one that does not move, it has run for a second and a half already.
+priv fn boost_runs_up(mut one: BoostSide) {
+    let fast = std.f32.min(one.ago, 0.3)
+    for i in 0u32..60 {
+        let left = 1.5 * (59 - i).to_f32() / 60.0
+        let x = one.x - (if one.ago > 1.0 { 24.0 * left } else { 80.0 * std.f32.min(left, fast) + 24.0 * std.f32.max(0.0, left - fast) })
+        one.mech.see(boost_seen(x, if one.ago > 1.0 || left > fast { 1000.0 } else { one.ago - left }), 1.0 / 40.0)
+    }
+}
+/// How they walk, the camera, the lamp and the dust. `dt` is the game's time.
 priv fn boost_moves(mut s: BoostState, dt: f32) {
     if s.sheet.calm() { s.camera.x = (s.hers.x + s.theirs.x) * 0.5 - 3.8; s.zoom.x = std.f32.abs(s.hers.x - s.theirs.x); return }
-    boost_side_moves(mut s.hers, dt)
-    boost_side_moves(mut s.theirs, dt)
     let (hers, theirs) = (mix(s.hers.was, s.hers.x, s.owed), mix(s.theirs.was, s.theirs.x, s.owed))
+    boost_side_moves(mut s.hers, hers, dt)
+    boost_side_moves(mut s.theirs, theirs, dt)
     let _ = s.camera.step((hers + theirs) * 0.5, 0.42, dt)
     let apart = std.f32.abs(hers - theirs)
     let _ = s.zoom.step(apart, if apart > s.zoom.x { 0.22 } else { 0.8 }, dt)
@@ -381,23 +397,20 @@ priv fn boost_print(mut s: BoostState, mut cmds: web.Cmds<BoostMsg>) {
     let cell = wide / s.sheet.ink.w.to_f32()
     boost_ruler(mut s.sheet.ink, theirs, hers, cell)
     if s.lies < 1.6 && s.since > 8 && s.since < 100 { boost_ruler(mut s.sheet.ink, s.far_at.0, s.far_at.1, cell) }
-    s.mech.put(mut s.sheet.ink, boost_pose(hers, s.hers), press.MechMove { step: s.hers.step, stride: s.hers.stride })
+    s.hers.mech.body.put(mut s.sheet.ink)
+    s.hers.mech.seat(mut s.sheet.ink, s.rider)
     if s.dust.len() > 0 {
         let crumbs = [press.Block { size: press.v3(1.0, 1.0, 1.0).mul(d.size * (1.0 - 0.6 * d.age / d.life)), at: d.at, shade: 0.8 * (1.0 - 0.8 * d.age / d.life), glow: true } for d in s.dust]
         s.sheet.ink.put(crumbs, press.Pose {}, false)
     }
-    s.sheet.ink.ghost()
-    s.mech.put(mut s.sheet.ink, boost_pose(theirs, s.theirs), press.MechMove { step: s.theirs.step, stride: s.theirs.stride })
-    s.sheet.ink.solid(.Red)
+    s.theirs.mech.outline(mut s.sheet.ink, on_feet(shapes.at(theirs, 0.0, 0.0), -std.f32.HALF_PI), .Red)
+    s.hers.mech.beam(mut s.sheet.ink, s.camera.x / 24.0)
     // Far ahead, her label begins over the mech, or it would run out of a narrow picture.
     s.sheet.pin(".her", press.v3(hers + 0.6 - std.f32.clamp(apart - 8.0, 0.0, 8.0) * 0.3, 15.6, 0.0), mut cmds)
     s.sheet.pin(".srv", press.v3(theirs - 0.6, 15.6, 0.0), mut cmds)
     s.sheet.pin(".apart", press.v3((hers + theirs) * 0.5, 0.0, 10.6), mut cmds)
     cmds.set_attr_sel(".x-boost .apart", "data-say", studs(std.f32.abs(s.hers.x - s.theirs.x)))
     s.sheet.show(mut cmds)
-}
-priv fn boost_pose(x: f32, one: BoostSide) -> press.Pose {
-    press.Pose.facing(press.v3(x, 0.0, 0.0), press.v3(x + 10.0, 0.0, 0.0)).with(press.Pose { turn: press.Turn.nod(-one.lean.x) })
 }
 /// A ruler on the floor from one to the other: a tick for each stud, a longer one for every fifth. `cell`: how many studs a dot of the
 /// picture is wide, so that no line is thinner than a dot.

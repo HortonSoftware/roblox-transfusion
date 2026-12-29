@@ -82,12 +82,11 @@ const SAVES_UP: press.Turn = press.Turn { x: press.V3 { y: 1.0 }, y: press.V3 { 
 priv fn saves_box(x: f32, y: f32, z: f32, wide: f32, high: f32, deep: f32, shade: f32) -> press.Block { press.Block { size: press.v3(wide, high, deep), at: press.v3(x, y, z), shade } }
 priv fn saves_post(x: f32, z: f32, from: f32, to: f32, wide: f32, shade: f32) -> press.Block { press.Block { shape: .Rod, size: press.v3(to - from, wide, wide), at: press.v3(x, (from + to) * 0.5, z), turn: SAVES_UP, shade } }
 
-/// A power fist: a block with four fingers and a cuff.
+/// A power fist: the right one of the mech, on its wrist, with its knuckles up.
 pub fn saves_fist() -> Vec<press.Block> {
-    let out = [saves_box(0.0, 0.35, 0.0, 2.0, 0.7, 2.0, 0.25), saves_box(0.0, 1.7, 0.0, 2.3, 2.0, 2.2, 0.8)]
-    for i in 0u32..4u32 { out.push(saves_box(i.to_f32() * 0.57 - 0.86, 1.9, 1.2, 0.5, 1.5, 0.5, 1.1)) }
-    out.push(saves_box(1.3, 1.5, 0.5, 0.5, 0.6, 1.4, 1.0))
-    out
+    let mech = press.Body.new(shapes.scout())
+    let up = press.Pose { at: press.v3(0.0, 1.75, 0.0), turn: press.Turn.nod(std.f32.HALF_PI) }
+    [press.Block { at: up.of(b.at), turn: up.turn.with(b.turn), ..b } for b in mech.model(mech.limb("RightFist"), 0.8)]
 }
 /// The plate that is the game: with studs along its front, and the tap that the hose begins at. `light` goes to 0 when its server dies.
 priv fn saves_plate(light: f32) -> Vec<press.Block> {

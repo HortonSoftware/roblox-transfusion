@@ -1,0 +1,255 @@
+/// The picture of the exhibit `thing`: what the picked field is, or what it is about, again and again.
+namespace site
+
+/// How one looks at a thing: its middle, how high it is, how many studs of height and width the picture shows, the plate, and how far the
+/// thing stands to the right of the struct.
+priv struct ThingView { mid: press.V3, tall: f32, sees: f32, wide: f32, plate: (f32, f32), right: f32 }
+fn thing_view(at: u32) -> ThingView {
+    match at {
+        0 => ThingView { mid: press.v3(0.0, 6.9, -0.6), tall: 14.7, sees: 18.6, wide: 19.4, plate: (9.5, 9.0), right: 6.4 }
+        1 => ThingView { mid: press.v3(0.0, 8.4, 2.0), tall: 17.6, sees: 27.0, wide: 33.0, plate: (15.0, 21.0), right: 8.6 }
+        2 => ThingView { mid: press.v3(0.0, 8.6, 0.0), tall: 14.2, sees: 30.0, wide: 34.0, plate: (20.0, 14.0), right: 9.0 }
+        _ => ThingView { mid: press.v3(0.0, 1.0, 0.0), tall: 2.0, sees: 4.6, wide: 5.0, plate: (3.4, 3.4), right: 1.5 }
+    }
+}
+/// How much farther away one stands while more than the thing itself is to be seen: a flare over it, a seat lifted out of it, a roar.
+fn thing_zoom(name: str) -> f32 { match name { "flared" => 1.42, "seat" => 1.1, "mood" => 1.16, _ => 1.0 } }
+
+/// The mech's fields that are parts of it: the number of the field, the limb, and the way it is drawn out of the machine.
+priv struct ThingPart { field: u64, name: str, limb: str, way: shapes.At }
+fn thing_parts() -> Vec<ThingPart> {
+    [
+        ThingPart { field: 1, name: "seat", limb: "Seat", way: shapes.at(0.0, 4.6, -0.6) }, ThingPart { field: 2, name: "lamp", limb: "Lamp", way: shapes.at(0.0, 0.0, -1.5) }
+        ThingPart { field: 3, name: "motor", limb: "Motor", way: shapes.at(0.0, 0.0, 2.6) }
+    ]
+}
+
+/// Up within the first `up` seconds, and down again until `down`.
+priv fn bump(ago: f32, up: f32, down: f32) -> f32 { if ago < up { smooth(ago / up) } else { 1.0 - smooth((ago - up) / (down - up)) } }
+
+/// What one sees of the mech so many seconds after what the picked field is about.
+priv fn thing_mech_seen(s: ThingState, name: str, ago: f32) -> shapes.ScoutSeen {
+    let seen = shapes.ScoutSeen { manned: name != "seat" && s.level.x > 0.004, health: s.level.x, prey: .Some(shapes.at(-2.6, 9.0, -60.0)) }
+    match name {
+        "boosted" => shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -5.2 * bump(ago, 0.3, 1.9)), boosted: ago, ..seen }
+        "hurt" => shapes.ScoutSeen { at: shapes.at(0.0, 0.0, 1.6 * bump(ago, 0.12, 1.5)), hurt: ago, health: if ago < 2.2 { 0.8 } else { 1.0 }, ..seen }
+        "swung" => shapes.ScoutSeen { swung: ago, swing: 1, ..seen }
+        "flared" => shapes.ScoutSeen { flared: ago, ..seen }
+        _ => seen
+    }
+}
+/// The mech `dt` seconds later, with the parts drawn out of it as far as their springs are.
+priv fn thing_pose(mut s: ThingState, now: shapes.ScoutSeen, dt: f32) {
+    s.mech.moves.see(now, dt)
+    s.mech.now = now
+    let bends = s.mech.moves.bends()
+    let parts = thing_parts()
+    for i in 0..parts.len() { let limb = s.mech.body.limb(parts[i].limb); bends[limb].shift = bends[limb].shift.add(parts[i].way.mul(s.out[i].x)) }
+    s.mech.body.bend(on_feet(now.at, now.faces), bends)
+}
+/// The picked part comes out, the others go back; true while one of them moves.
+fn thing_draws_out(mut s: ThingState, dt: f32) -> bool {
+    let (name, parts, moves) = (thing_picked(s), thing_parts(), false)
+    for i in 0..parts.len() {
+        let to: f32 = if s.at == 0 && parts[i].name == name { 1.0 } else { 0.0 }
+        if s.sheet.calm() { s.out[i] = Spring { x: to } } else if s.out[i].step(to, 0.5, dt) { moves = true }
+    }
+    moves
+}
+
+/// What one sees of the kaiju.
+priv fn thing_kaiju_seen(s: ThingState, name: str, now: f32) -> shapes.BeastSeen {
+    let seen = shapes.BeastSeen { health: s.level.x, prey: .Some(shapes.at(-20.0, 8.0, -60.0)) }
+    if s.level.x < 0.002 { return shapes.BeastSeen { temper: .Dead, since: s.dead, ..seen } }
+    if name != "mood" { return seen }
+    let (mood, age) = thing_mood(now)
+    let ahead: f32 = if mood == 2 { -6.0 * bump(age, 0.45, 1.5) } else { 0.0 }
+    let temper: shapes.Temper = match mood { 0 => .Walking, 1 => .Roaring, 2 => .Charging, _ => .Stunned }
+    shapes.BeastSeen { at: shapes.at(0.0, 0.0, ahead), temper, since: age, ..seen }
+}
+
+/// Somebody who wants nothing to move sees one picture out of the middle of it. What came before that is lived through unseen.
+fn thing_settle(mut s: ThingState) {
+    let (name, dt) = (thing_picked(s), 1.0f32 / 30.0)
+    s.mech.moves = shapes.ScoutMoves.new()
+    s.kaiju.moves = shapes.BeastMoves.new()
+    let ago: f32 = -1.5
+    while ago < thing_calm(s) {
+        if s.at == 1 { s.kaiju.see(thing_kaiju_seen(s, name, std.f32.max(0.0, ago)), dt) } else { let now = thing_mech_seen(s, name, if ago < 0.0 { 1000.0 } else { ago }); thing_pose(mut s, now, dt) }
+        ago += dt
+    }
+}
+
+/// Prints one picture, `dt` seconds after the last one, and lays the wires over it.
+fn thing_paint(mut s: ThingState, dt: f32, mut cmds: web.Cmds<ThingMsg>) {
+    let view = thing_view(s.at)
+    let narrow = s.sheet.port.size.width < 700.0
+    let (name, ago) = (thing_picked(s), s.now - s.last)
+    s.sheet.fade = if narrow { (24.0, 24.0) } else { (60.0, 40.0) }
+    let eye = thing_eye(s, view, narrow)
+    s.sheet.ink.begin(eye)
+    s.sheet.ink.plate_floor(press.v3(0.0, 0.0, view.mid.z), view.plate.0, view.plate.1)
+    let mark: press.V3 = match s.at {
+        0 => thing_mech(mut s, name, ago, dt)
+        1 => thing_kaiju(mut s, name, dt)
+        2 => thing_door(mut s, name)
+        _ => thing_crawler(mut s, name, ago, dt)
+    }
+    let end = s.sheet.place(mark)
+    let ghosts = if narrow { [] } else { thing_ends(s) }
+    let (low, top) = (s.sheet.place(press.v3(0.0, 0.0, 0.0)), s.sheet.place(press.v3(0.0, view.tall, 0.0)))
+    s.sheet.show(mut cmds)
+    thing_wires(s, end, low, top, narrow, mut cmds)
+    thing_ghosts(s, ghosts, mut cmds)
+}
+/// It goes round the thing. On a wide sheet it looks past it, so that the struct has room on the left. The light goes with it, from the left.
+priv fn thing_eye(s: ThingState, view: ThingView, narrow: bool) -> press.Eye {
+    let fov: f32 = 24.0
+    let far = view.sees * s.zoom.x * 0.5 / std.f32.tan(fov * std.f32.PI / 360.0)
+    let ((sin, cos), (up, level)) = (std.f32.sin_cos(s.round.x), std.f32.sin_cos(s.high.x))
+    let left = press.v3(cos, 0.0, sin)
+    let look = view.mid.add(press.v3(0.0, view.sees * 0.5 * (s.zoom.x - 1.0), 0.0)).add(left.mul(if narrow { 0.0 } else { view.right * s.zoom.x }))
+    let sun = left.mul(0.8).add(press.v3(0.24 * sin, 0.7, -0.24 * cos))
+    let eye = press.Eye { at: look.add(press.v3(sin * level, up, -cos * level).mul(far)), look, fov, clear: far * 1.5, dark: far * 4.0, sun: .Some(sun) }
+    if narrow { s.sheet.fit(eye, view.wide) } else { eye }
+}
+
+/// Prints the mech as the picked field wants it, and says where the wire ends.
+priv fn thing_mech(mut s: ThingState, name: str, ago: f32, dt: f32) -> press.V3 {
+    let now = thing_mech_seen(s, name, ago)
+    thing_pose(mut s, now, dt)
+    let limb = s.mech.body.limb(match name { "seat" => "Seat", "lamp" => "Lamp", "motor" => "Motor", "swung" => "RightFist", _ => "Chest" })
+    let mark = s.mech.body.facing(s.sheet.ink, limb)
+    if name == "heat" && ago > 5.0 {
+        // Burnt down: only where it stood.
+        s.sheet.ink.ghost(); s.mech.body.put(mut s.sheet.ink); s.sheet.ink.solid(.Paper)
+        return mark
+    }
+    s.mech.body.put(mut s.sheet.ink)
+    if now.manned { s.mech.seat(mut s.sheet.ink, s.rider) }
+    match name {
+        "body" => { s.sheet.ink.ghost(); s.mech.body.put(mut s.sheet.ink); s.sheet.ink.solid(.Red) }
+        "seat" | "lamp" | "motor" | "swung" => {
+            s.sheet.ink.tint(.Red)
+            s.mech.body.put_limb(mut s.sheet.ink, limb, 0.34)
+            if name == "motor" { s.mech.body.put_limb(mut s.sheet.ink, s.mech.body.limb("Blood")) }
+            s.sheet.ink.tint(.Paper)
+            if name == "lamp" { s.mech.beam(mut s.sheet.ink, s.now) }
+        }
+        // Where it was.
+        "boosted" => s.mech.outline(mut s.sheet.ink, press.Pose {}, .Red)
+        "hurt" => if ago < 0.2 { s.sheet.ink.tint(.Red); s.mech.body.put(mut s.sheet.ink); s.sheet.ink.tint(.Paper) }
+        "flared" => {
+            let at = s.mech.flare_at(23.0)
+            if ago < 5.0 { s.sheet.ink.put(s.flare, press.Pose { at }, false) }
+            return at
+        }
+        "heat" => thing_fire(mut s, press.v3(0.0, 0.0, -0.6), 5.6, 13.5, ago)
+        // The ring floats on its blood.
+        "health" => return s.mech.body.spot(s.mech.body.limb("Blood"), shapes.at(0.0, 9.35 + 4.0 * s.level.x, 3.7))
+        _ => {}
+    }
+    mark
+}
+
+/// Flames of red cubes: tongues all around it, wide at the foot, that lick up, grow thin and go out.
+priv fn thing_fire(mut s: ThingState, at: press.V3, wide: f32, tall: f32, ago: f32) {
+    let k = smooth(ago / 1.4) * (1.0 - smooth((ago - 4.5) / 0.5))
+    if k <= 0.0 { return }
+    let cubes: Vec<press.Block> = []
+    for i in 0u32..210u32 {
+        let n = i.to_f32()
+        let (one, two) = (std.f32.fract(n * 0.754_9), std.f32.fract(n * 0.569_8))
+        let up = std.f32.fract(ago * (0.65 + 0.5 * one) + n * 0.618)
+        // Eleven tongues, each as high as it likes at this moment.
+        let tongue = i % 11
+        let high = tall * k * (0.45 + 0.3 * one + 0.25 * std.f32.sin(ago * 5.0 + tongue.to_f32() * 2.4))
+        let a = (tongue.to_f32() + 0.5 * (two - 0.5) * (1.0 - up)) * std.f32.TAU / 11.0
+        let r = wide * (0.8 + 0.25 * two) * (1.0 - 0.42 * up * up)
+        let size = wide * 0.24 * (1.0 - up) * (0.55 + 0.45 * one) * (0.4 + 0.6 * k)
+        if size < 0.02 * wide { continue }
+        cubes.push(press.Block { size: press.v3(size, size, size), at: press.v3(r * std.f32.cos(a), 0.5 * size + up * high, r * std.f32.sin(a)), turn: press.Turn.spin(n + ago * 2.0), ink: .Red, shade: 0.7, glow: true })
+    }
+    s.sheet.ink.put(cubes, press.Pose { at }, false)
+}
+
+/// The ring stands at the crag that breaks off next: at each fifth of its health it loses one.
+priv fn thing_kaiju(mut s: ThingState, name: str, dt: f32) -> press.V3 {
+    s.kaiju.see(thing_kaiju_seen(s, name, s.now), dt)
+    s.kaiju.body.put(mut s.sheet.ink)
+    if name == "body" { s.sheet.ink.ghost(); s.kaiju.body.put(mut s.sheet.ink); s.sheet.ink.solid(.Red) }
+    let limb = match name {
+        "health" | "spare" => { let gone = std.num.min((5.0 * (1.0 - s.level.x) + 0.01).to_u64(), 4); "Plate${gone + 1}" }
+        "full" => "Plate2", "mood" => "Head", _ => "Chest"
+    }
+    s.kaiju.body.facing(s.sheet.ink, s.kaiju.body.limb(limb))
+}
+
+priv fn thing_door(mut s: ThingState, name: str) -> press.V3 {
+    let pose = press.Pose {}
+    let open: f32 = if name == "body" { 0.0 } else {
+        let (leaf, age) = thing_leaf(s.now, if name == "stay" { thing_value(s, "3") } else { 3.0 })
+        match leaf { 0 => 0.0, 1 => smooth(age / 0.5), 2 => 1.0, _ => 1.0 - smooth(age / 0.5) }
+    }
+    let part: press.DoorPart = match name { "hinge" => .Hinge, "leaf" | "stay" => .Leaf, _ => .Body }
+    let mark = s.door.point(s.sheet.ink, part, pose, open)
+    s.door.put(mut s.sheet.ink, pose, open)
+    match name {
+        "body" => { s.sheet.ink.ghost(); s.door.put(mut s.sheet.ink, pose, open); s.sheet.ink.solid(.Red) }
+        "hinge" | "leaf" => { s.sheet.ink.tint(.Red); s.door.put_part(mut s.sheet.ink, part, pose, open); s.sheet.ink.tint(.Paper) }
+        _ => {}
+    }
+    mark
+}
+
+priv fn thing_crawler(mut s: ThingState, name: str, ago: f32, dt: f32) -> press.V3 {
+    let pose = press.Pose {}
+    let mark = press.v3(0.0, 1.6, -0.3)
+    match name {
+        "body" => { s.sheet.ink.put(s.crawler, pose); s.sheet.ink.ghost(); s.sheet.ink.put(s.crawler, pose); s.sheet.ink.solid(.Red) }
+        "squashed" => {
+            // The foot of the mech comes down on it, stands there for a moment, and goes up again; a new crawler comes later.
+            let up = if ago < 0.6 { 0.0 } else if ago < 2.0 { smooth((ago - 0.6) / 0.9) } else { 1.0 - std.f32.min(1.0, std.f32.max(0.0, (ago - 2.75) / 0.25)) }
+            if ago > 2.1 { s.sheet.ink.put(s.crawler, pose) } else { thing_gone(mut s, pose) }
+            thing_pose(mut s, shapes.ScoutSeen { manned: true }, dt)
+            let bends = s.mech.moves.bends()
+            s.mech.body.bend(press.Pose { at: press.v3(-2.0, 0.3 + 11.0 * up, 0.2) }, bends)
+            s.mech.body.put(mut s.sheet.ink)
+        }
+        "heat" => {
+            if ago > 5.0 { thing_gone(mut s, pose) } else { s.sheet.ink.put(s.crawler, pose) }
+            thing_fire(mut s, press.v3(0.0, 0.0, 0.0), 1.25, 2.9, ago)
+        }
+        _ => {}
+    }
+    mark
+}
+/// Only the outline of the crawler, where it was. Without its ball, which a ghost cannot print.
+priv fn thing_gone(mut s: ThingState, pose: press.Pose) {
+    let edges: Vec<press.Block> = []
+    for b in s.crawler { if b.shape != .Ball { edges.push(b) } }
+    s.sheet.ink.ghost(); s.sheet.ink.put(edges, pose); s.sheet.ink.solid(.Red)
+}
+
+/// Where the thin wires end: at the children that are not picked, each with the number of its field.
+priv fn thing_ends(s: ThingState) -> Vec<(u64, f32, f32)> {
+    let at: Vec<(u64, press.V3)> = match s.at {
+        0 => [(p.field, s.mech.body.facing(s.sheet.ink, s.mech.body.limb(p.limb))) for p in thing_parts()]
+        2 => [(1, s.door.point(s.sheet.ink, .Hinge, press.Pose {}, 0.0))]
+        _ => []
+    }
+    let out: Vec<(u64, f32, f32)> = []
+    for a in at { if a.0 != s.picks[s.at.to_u64()].to_u64() && a.0 < s.ends.len() { if s.sheet.place(a.1) is .Some(p) { out.push((a.0, p.0, p.1)) } } }
+    out
+}
+priv fn thing_ghosts(s: ThingState, to: [(u64, f32, f32)], mut cmds: web.Cmds<ThingMsg>) {
+    let (thin, dots) = ("", "")
+    for p in to {
+        let (x, y) = (s.ends[p.0].0 + 9.0, s.ends[p.0].1)
+        let mid = x + (p.1 - x) * 0.42
+        thin = "${thin}M${px(x)} ${px(y)}C${px(mid)} ${px(y)} ${px(mid + 30.0)} ${px(p.2)} ${px(p.1)} ${px(p.2)}"
+        dots = "${dots}M${px(p.1)} ${px(p.2)}h.01"
+    }
+    cmds.set_attr_sel(".x-thing .ghosts", "d", if thin == "" { "M0 0" } else { thin })
+    cmds.set_attr_sel(".x-thing .ends", "d", if dots == "" { "M0 0" } else { dots })
+}
