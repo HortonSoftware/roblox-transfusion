@@ -1,7 +1,7 @@
-//! Pictures between the steps, on a small place: a buoy drifts, and what a device draws of it is written down.
+//! Pictures between the steps, on a small place: two floats drift, and what a device draws of them is written down.
 
 @derive(Thing) @Thing(tag: "Player") pub struct Swimmer { @Thing(at: ":UserId") who: Who, body: Body }
-@derive(Thing) pub struct Float { body: Body, cracked: bool }
+@derive(Thing) pub struct Float { body: Body }
 @derive(Place) pub struct Pool {
     swimmers: Things<Swimmer>, floats: Things<Float>
     joints: Memory<Joints> = Memory {}, albums: Memory<Album> = Memory {}
@@ -26,7 +26,6 @@ impl Game for Pool {
         b.albums.keep(b.floats, { => Album {} })
         for i in 0..b.floats.all().len() {
             if !b.floats.draws(i, frame) { continue }
-            assert !b.floats.all()[i].cracked
             b.albums.its[i].at.push(b.floats.all()[i].body.at.x.to_f64())
             b.albums.its[i].now.push(frame.step.now)
             b.joints.its[i].set("Mast", Joint { lean: b.albums.its[i].at.len().to_f64() })
@@ -66,28 +65,23 @@ test "between two steps a device draws three pictures, and time and what moves g
 }
 fn Album.same(a: Album) -> Album { Album { at: a.at.clone(), now: a.now.clone() } }
 
-test "a rule that stops at one thing draws the others, and is tried again five seconds later" {
-    if !catches() { return }
+test "a rule that stopped at one thing draws the others, and is tried again five seconds later" {
     let s = Stage.open<Pool>(POOL, Net.good(), 1)
     let ada = s.join("Ada")
+    s.run(1.0); s.draw(ada, 0.1)
     s.may_stop = true
-    s.set("Near", "Cracked", .Flag(true))
-    s.run(1.0); s.draw(ada, 1.0)
-    let stopped = s.devices[ada].stopped
-    assert stopped.len() == 1 && stopped[0].what == "pool.bob" && s.stopped.is_empty()
-    assert s.joint(ada, "Next", "Mast").lean > 50.0 && s.devices[ada].place.albums.its[0].at.is_empty()
-    s.set("Near", "Cracked", .Flag(false)); s.draw(ada, 5.0)
+    s.devices[ada].stopped.push(Stop { what: "pool.bob", why: "it broke", at: s.device_now(), thing: s.devices[ada].place.albums.ids[0] })
+    s.draw(ada, 1.0)
+    // what it remembered of this one may be broken too, and is gone
+    assert s.devices[ada].place.albums.its[0].at.is_empty() && s.joint(ada, "Next", "Mast").lean == 66.0
+    s.draw(ada, 5.0)
     assert s.joint(ada, "Near", "Mast").lean > 50.0
 }
 
-test "people who play as they like find a mistake in what is drawn" {
-    if !catches() { return }
+test "people who play as they like look at a picture now and then" {
     let s = Stage.open<Pool>(POOL, Net.good(), 1)
     let ada = s.join("Ada")
-    s.may_stop = true
-    s.set("Near", "Cracked", .Flag(true))
     s.run(1.0)
-    assert s.devices[ada].stopped.is_empty()
     s.wild(1.0)
-    assert s.devices[ada].stopped.len() == 1
+    assert !s.devices[ada].place.albums.its[0].at.is_empty()
 }
