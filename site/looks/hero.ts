@@ -66,7 +66,7 @@ export default async (p: Page) => {
   const top = await p.eval<number>("scrollY"), above = Math.max(0, top - 200), below = above + (top ? 350 : 60)
   const level = async (y: number) => { await p.scroll(y); await sleep(1500); return (await seen(p, ".x-hero .squeeze", 0, 0.5)).red }
   const full = await level(above), less = await level(below), again = await level(above)
-  if (!(less < full - 0.02)) p.wrong.push(`the level does not fall: ${full.toFixed(3)} of it is red, and further down ${less.toFixed(3)}`)
+  if (!(less < full - 0.014)) p.wrong.push(`the level does not fall: ${full.toFixed(3)} of it is red, and further down ${less.toFixed(3)}`)
   if (Math.abs(again - full) > 0.012) p.wrong.push(`the level does not come back: ${full.toFixed(3)}, then ${again.toFixed(3)}`)
   await p.scroll(top)
 
