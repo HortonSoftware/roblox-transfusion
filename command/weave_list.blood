@@ -52,11 +52,16 @@ fn whose(f: Func, k: Kinds) -> str {
 }
 fn has_seat(kind: str, k: Kinds) -> bool { !k.fields(kind, "Seat").is_empty() }
 
-/// When the one who asks sees it. A prompt is decided on the server; else their device works out ahead their own fields, but for the saved ones,
-/// and what they sit in.
+/// Whether the devices of the players near it work it out ahead: `@Thing(near: 24)`.
+fn runs_near(kind: str, k: Kinds) -> bool {
+    if k.find(kind) is .Some(t) { attribute(t.marks, "Thing").any { a => a.contains("near: ") } } else { false }
+}
+
+/// When the one who asks sees it. Their device works out ahead their own fields, but for the saved ones, what they sit in, and what runs ahead near
+/// them. Whoever uses a prompt does not sit in it yet.
 fn when_felt(f: Func, g: Game) -> str fails { sys.Stop } {
     let k = g.kinds
-    if g.prompts.any({ p => p == f.verb || (f.list.is_some() && p.starts_with(f.verb)) }) { return "after the server" }
+    let by_prompt = g.prompts.any({ p => p == f.verb || (f.list.is_some() && p.starts_with(f.verb)) })
     let (now, later): (Vec<str>, Vec<str>) = ([], [])
     for field in written_by(f, g)? {
         let saved = k.saves(field)
@@ -65,7 +70,8 @@ fn when_felt(f: Func, g: Game) -> str fails { sys.Stop } {
     }
     for kind in changed(f, k) {
         if kind == k.player { continue }
-        if f.one() == .Some(kind.clone()) && has_seat(kind, k) { now.push(kind.lower()) } else { later.push(kind.lower()) }
+        let sits = f.one() == .Some(kind.clone()) && has_seat(kind, k) && !by_prompt
+        if sits || runs_near(kind, k) { now.push(kind.lower()) } else { later.push(kind.lower()) }
     }
     if later.is_empty() { return "felt at once" }
     if now.is_empty() { return "after the server" }

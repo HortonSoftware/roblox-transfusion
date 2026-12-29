@@ -8,13 +8,6 @@ local Settings = {
 	--- guesses right after it refused its player something, and once every so many seconds without a reason; 0 is never.
 	TouchAfterRefusal = true,
 	TouchEvery = 1,
-	--- Whether a device also runs ahead the rules of the few big things near its player. Then these may bump into its player and
-	--- their machine; else they go through each other, because what is guessed must not bump into what is not.
-	GuessNear = false,
-	--- Of a kind with more things than this in the place, none counts as one of the few.
-	GuessFew = 8,
-	--- How near, in studs.
-	GuessWithin = 120,
 	--- Whether all places of a step are written in one call.
 	BulkMove = true,
 	--- So many asks by a button does the server take from one player in a second.

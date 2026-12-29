@@ -1,12 +1,15 @@
 /// On a struct: the tag its instances carry (its own name when left
 /// out). On a field: another key than the field's name.
 /// `one: true`: a place has one of it, and a function takes it by its bare name. `many: "kaiju"`: how to call several.
-pub struct ThingAt { pub tag: str = "", pub at: str = "", pub one: bool = false, pub many: str = "" }
+/// `near: 24`: the devices of the players within so many studs run its rules and asks ahead too, so a door opens at once.
+pub struct ThingAt { pub tag: str = "", pub at: str = "", pub one: bool = false, pub many: str = "", pub near: i64 = 0 }
 
 /// A struct that says what a tagged instance carries. Every field is an attribute, or a property of a child.
 @deriver(derive_thing, attrs: ThingAt)
 pub trait Thing {
     fn tag() -> str;
+    /// Within how many studs of it the players' devices run it ahead; 0: only for whoever sits in it.
+    fn near() -> u32;
     fn keys(mut out: Vec<Key>);
     fn blank() -> Self;
     fn put(t: Self, mut out: Vec<Val>);

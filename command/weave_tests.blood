@@ -139,6 +139,20 @@ test "weave: what a beat writes into must live longer than the beat" {
         assert said[3].starts_with("lamp.blood:16: no place has an instance `Convoy`")
     }
 }
+test "weave: the list says what of an ask by a prompt is felt at once" {
+    provide { std.sys.MemFs } {
+        folder("""
+        pub fn turn(by: Person, mut gate: Gate) fails { No } { gate.open = !gate.open }
+        pub fn light(by: Person, mut lamp: Lamp) fails { No } { lamp.lit = true }
+        @derive(Thing) @Thing(near: 24) pub struct Gate { body: Body, open: bool }
+        //    Handle ProximityPrompt Asks="Turn"
+        //    Button ProximityPrompt Asks="Light"
+
+        """)?
+        let said = write_list(weave("root", "game")?)?
+        assert said.contains("changes gate; felt at once\n") && said.contains("changes lamp; after the server\n")
+    }
+}
 test "weave: brackets, commas and names" {
     assert closes("f(a, \")\", [b]) // )", 1) == 13 && closes("{ // }", 0) == 6
     assert split("a: Set<X, Y>, b: (c, d), ") == ["a: Set<X, Y>", "b: (c, d)"]

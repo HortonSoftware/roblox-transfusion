@@ -29,6 +29,7 @@ The field `stay` is the attribute `Stay`. The type of a field says what it is:
 | `Moment` | when it last happened | `m.boosted.again(step, 3.0)?` happens now, or refuses with "Ready in 2"; `p.kept.gift.today(step)?` once a day, from midnight in UTC, or "Ready in 5 h"; `.mark(step)`; `.ago(step)` seconds; `.left(step, 3.0)` whole seconds until it may happen again, 0 when it may; `.just(step)`: it happened in the step before |
 | `Who` | a player | `.is_some()`, `.is_none()`, `Who.none()`. `Vec<Who>` holds several, and keeps those who left: who fought tonight. Not on a pilot or a mech |
 | `Body` | where it is and how it moves | `.at`, `.run(dir, speed)`, `.stop()`, `.stopped()`, `.near(point, studs)`, `.here` (false: put away), `.part_of(kaiju.body)` (stands inside its model, like a plate of its armour) |
+| `Home` | where the builder put it, and which way it faced there | `.at`, `.facing`. Write it behind the `Body`; the place fills it in and your rules read it: a door turns in its frame, a lift comes back to its floor |
 | `Seat` | a seat with the field's name | `.who` sits in it. A thing may have several; who sits in the first one drives |
 | `Hinge` | a hinge with the field's name | `.target_angle` |
 | any class of Roblox: `SpotLight`, `AudioPlayer` .. | the child with the field's name | its properties: `m.lamp.brightness = 8.0`, `m.motor.playback_speed = 1.5` |
@@ -55,7 +56,7 @@ What stands behind `namespace mech` other files reach by its name: `mech.REACH`,
 
 After the first one, take whatever you need, in any order: `mut mechs: Things<Mech>` is all of them, `mission: Mission` is the only one there is (its struct says `@Thing(one: true)`), `step: Step` is the time and what players hold (`step.push(who)`, `step.holds(who, Ask.Boost)`). `mut` when you change it.
 
-In an ask, one thing taken alone (`mech: Mech`) is the one whose prompt was used, else the one the player sits in. Without one the ask is refused before your code runs. An ask may also take one name from a list, like `item: Item` in `shop.buy`. Whoever takes one mech may take all of them too, without `mut`: `others: Things<Mech>` shows them as they stood before, this one among them.
+In an ask, one thing taken alone (`mech: Mech`) is the one whose prompt was used, else the one the player sits in. Without one the ask is refused before your code runs. A thing can have several prompts; each says in `Asks` what it is for. An ask may also take one name from a list, like `item: Item` in `shop.buy`. Whoever takes one mech may take all of them too, without `mut`: `others: Things<Mech>` shows them as they stood before, this one among them.
 
 **An ask first refuses, then does.** Say no with `fail because("Taken")`, in words for the player. Its button and its prompt show those words, and nobody can press them, for as long as it would refuse, so no rule is written twice. A player's device sends the name, and where its stick points: at most all the way, whatever it says. Refuse where nothing would happen, or the button is bright and does nothing.
 
@@ -75,6 +76,8 @@ Nothing waits: keep a `Moment` or a `Phase` and look at its age. What is not in 
 - On the **mission**: one for everybody.
 
 A player feels at once what happens to their own pilot and to the mech they sit in: their device works those two out ahead. What is in `Kept`, and everything else, they see when the server has done it, a moment later. You never ask where you are. Everybody can read what stands on an instance, so only what is in `Kept` is secret.
+
+**What people use with their own hands and walk through, a door or a lever, says `@Thing(near: 24)`.** Then the devices of all players within 24 studs work it out ahead as well, its rules and its asks: the leaf moves as soon as they use the prompt, and nobody bumps into one that is long open on the server. The studs count from where the thing stands now, so say more than it moves. Leave it away from what runs after people: what others do a device hears late, so it would be wrong all the time. A thing with a `Seat` cannot have it, and what somebody drives they feel at once anyway.
 
 ## Adding a control: a horn
 
@@ -167,8 +170,9 @@ A test plays like a person, by the names in the place.
         assert s.heard(ada, "Mech.Honked") == 1 && s.heard(ben, "Mech.Honked") == 1
     }
 
-- **Do:** `s.walk(p, point)`, `s.push(p, direction)`, `s.press(p, "punch")`, `s.use(p, "Door")` and `s.click(p, "Skip")` (both answer why not, `""` when it was done; on a card also what the card shows, `s.click(p, "Buy", "Coolant")`), `s.leave(p)`, `s.run_until(10.0) { s => .. }`.
+- **Do:** `s.walk(p, point)`, `s.push(p, direction)`, `s.press(p, "punch")`, `s.use(p, "Door")` and `s.click(p, "Skip")` (both answer why not, `""` when it was done; of several prompts on one thing name the ask, `s.use(p, "Door", "Ring")`; on a card also what the card shows, `s.click(p, "Buy", "Coolant")`), `s.leave(p)`, `s.run_until(10.0) { s => .. }`.
 - **Look:** `s.reads(p, "Radio")`, `s.sees(p)` (the shot of a film), `s.num("Ada", "Credits")`, `s.text("Door", "Leaf")`, `s.get("Crawler1", "Here") == .Flag(false)`, `s.spot("Kaiju")`.
+- **Walls:** a part with a size, `Leaf Part @0,3,-30 :Size=5,8,0.4`, stops people. Inside a thing it goes, turns and is put away with it, so `assert !s.walk(p, point)` says that a locked door keeps them out.
 - **Bend:** `s.set("Kaiju", "Health", .Num(10.0))` like a hand in Properties, `s.shelve("Ada", ..)` for an old save, `s.next_server(60.0)` for another server a minute later, `s.crash(60.0)` for one that dies, `s.store = .Fails` or `.Lies` for a bad data store, `s.forge(p, "BuyPower", "")` for a cheat, `s.swap()` for new code in the running game.
 - What somebody asks for reaches the server and the screen some tenths of a second later: `s.run(0.5)` before you look. A name that is not in the place fails the test and says which there are. With `(seed: u64)` behind its name a test plays eight times with other bad luck on the line.
 

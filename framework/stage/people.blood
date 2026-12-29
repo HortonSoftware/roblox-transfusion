@@ -19,12 +19,13 @@ fn Stage.enters_with<G: Place + Game>(mut s: Stage<G>, r: Rec) {
     d.inside = true
     s.devices.push(move d)
 }
-/// What a player did at the moment that is told: `Hands.Ada Press="Punch" Used="Workspace.Hangar.MechA"`.
+/// What a player did at the moment that is told: `Hands.Ada Press="Punch" Used="Workspace.Hangar.MechA" Wants="Board"`.
 fn hand_in(n: Node, who: Who, things: Vec<Rec>) -> Hand {
     let hand = Hand { who }
     if n.get("Press") is .Text(names) { hand.new = [x.clone() for x in names.split(", ")] }
     if n.get("Push") is .Spot(to) { hand.push = to }
     if n.get("Used") is .Text(path) { for r in things { if r.path == path { hand.used = r.id } } }
+    if n.get("Wants") is .Text(ask) { hand.wants = ask.clone() }
     hand
 }
 /// What a player who is not in the place yet reads there; empty for one who is in.
@@ -56,19 +57,27 @@ pub fn Stage.walk<G: Place + Game>(mut s: Stage<G>, p: u64, to: Vector3) -> bool
 }
 /// Holds the stick in a direction until told otherwise.
 pub fn Stage.push<G>(mut s: Stage<G>, p: u64, dir: Vector3) { s.devices[p].wish.push = dir }
-/// Uses the prompt on a thing. The answer is what the player reads there instead: why it cannot be used now,
-/// or that it is too far away. Empty when it was used.
-pub fn Stage.use<G: Place + Game>(mut s: Stage<G>, p: u64, thing: str) -> str needs { std.test.Asserts } {
-    for (id, ask) in s.prompts {
-        if !ends_on(s.nodes[id - FIRST_THING].path, thing) { continue }
-        if s.devices[p].place_of(id).distance(s.devices[p].at()) > 12.0 { return "Too far away" }
-        let why = s.refuses(p, id, ask)
-        if why == "" { s.devices[p].wish.used = id }
-        return why
+/// Uses the prompt on a thing; `wants` says which one when it has several. The answer is what the player reads there instead: why it
+/// cannot be used now, or that it is too far away. Empty when it was used.
+pub fn Stage.use<G: Place + Game>(mut s: Stage<G>, p: u64, thing: str, wants: str = "") -> str needs { std.test.Asserts } {
+    // The first thing with this name, and what its prompts ask for.
+    let (id, asks) = (0u64, Vec.new<str>())
+    for (i, ask) in s.prompts {
+        if id == 0 && ends_on(s.nodes[i - FIRST_THING].path, thing) { id = i }
+        if id == i && (wants == "" || wants == ask) { note_once(mut asks, ask) }
     }
-    std.test.fail_msg("no prompt with `Asks` in `$thing`")
-    ""
+    if asks.len() == 0 { std.test.fail_msg("no prompt with `Asks${if wants == "" { "" } else { "=\"$wants\"" }}` in `$thing`"); return "" }
+    if asks.len() > 1 {
+        std.test.fail_msg("`$thing` has prompts for ${listing(asks)}; say which: `s.use(ada, \"$thing\", \"${asks[0]}\")`")
+        return ""
+    }
+    if s.devices[p].place_of(id).distance(s.devices[p].at()) > 12.0 { return "Too far away" }
+    let why = s.refuses(p, id, asks[0])
+    if why == "" { s.devices[p].uses(id, asks[0]) }
+    why
 }
+/// In the next step this player uses the prompt of a thing.
+fn Device.uses<G>(mut d: Device<G>, thing: u64, ask: str) { d.wish.used = thing; d.wish.wants = ask.clone() }
 /// Why this player cannot ask for it now, as their own device knows it.
 fn Stage.refuses<G: Place + Game>(s: Stage<G>, p: u64, used: u64, ask: str) -> str {
     let d = s.devices[p]
@@ -265,7 +274,7 @@ priv fn Stage.whim<G: Place + Game>(mut s: Stage<G>, p: u64) needs { std.test.As
         if new.len() > 0 {
             let k = s.dice.roll(new.len().to_u32()).to_u64()
             if s.refuses(p, new[k].0, new[k].1) == "" {
-                if new[k].0 != 0 { s.devices[p].wish.used = new[k].0 } else { s.devices[p].wish.new.push(new[k].1.clone()) }
+                if new[k].0 != 0 { s.devices[p].uses(new[k].0, new[k].1) } else { s.devices[p].wish.new.push(new[k].1.clone()) }
                 return
             }
         }
@@ -284,7 +293,7 @@ priv fn Stage.whim<G: Place + Game>(mut s: Stage<G>, p: u64) needs { std.test.As
         let near = [(i, a.clone()) for (i, a) in s.prompts if s.devices[p].place_of(i).distance(s.devices[p].at()) <= 12.0]
         if near.len() == 0 { return }
         let k = s.dice.roll(near.len().to_u32()).to_u64()
-        if s.refuses(p, near[k].0, near[k].1) == "" { s.devices[p].wish.used = near[k].0 }
+        if s.refuses(p, near[k].0, near[k].1) == "" { s.devices[p].uses(near[k].0, near[k].1) }
     } else if what < 80 {
         let names = [n.name.clone() for n in s.nodes if n.class == "InputAction"]
         names.push("Jump")

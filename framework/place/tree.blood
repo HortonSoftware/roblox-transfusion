@@ -120,14 +120,17 @@ pub fn changes(kinds: Vec<Kind>, left: Vec<Rec>, now: Vec<Rec>) -> str {
     for l in left { if !(now.any { r => r.path == l.path }) { out.push("${l.path} gone\n") } }
     out
 }
-/// What the players do at this moment: `Hands.Ada Press="Punch" Push=0.0,0.0,-1.0`.
+/// What the players do at this moment: `Hands.Ada Press="Punch" Push=0.0,0.0,-1.0 Used="Workspace.Door" Wants="Open"`.
 pub fn hands_as_text(hands: Hands, now: Vec<Rec>) -> str {
     let out = ""
     for h in hands.all {
         let line = ""
         if h.new.len() > 0 { line.push(" Press=${written(.Text(listing(h.new)))}") }
         if h.push.magnitude() > 0.0 { line.push(" Push=${written(.Spot(h.push))}") }
-        if first(now, { r => r.id == h.used && h.used != 0 }) is .Some(r) { line.push(" Used=\"${r.path}\"") }
+        if first(now, { r => r.id == h.used && h.used != 0 }) is .Some(r) {
+            line.push(" Used=\"${r.path}\"")
+            if h.wants != "" { line.push(" Wants=\"${h.wants}\"") }
+        }
         if first(now, { r => r.id == h.who.user_id() }) is .Some(r) {
             if line != "" { out.push("Hands.${r.path[8..r.path.len()]}$line\n") }
         }
@@ -181,9 +184,9 @@ priv fn too_heavy(k: Kind) -> Option<str> {
 }
 /// A long text stands in a child of its own, and Roblox does not take that back when a device had guessed wrong.
 priv fn not_ahead(k: Kind) -> Option<str> {
-    let rides = k.keys.any { key => key.class == "Seat" }
+    let ahead = k.near > 0.0 || k.keys.any { key => key.class == "Seat" }
     for key in k.keys {
-        if key.long && (rides || (k.tag == "Player" && key.saved == 0)) {
+        if key.long && (ahead || (k.tag == "Player" && key.saved == 0)) {
             return .Some("${k.tag}.${key.name} can have more than $LETTERS letters, and a player's own device works it out ahead, which goes with short texts only; give it to another thing")
         }
     }
@@ -332,7 +335,9 @@ pub fn field_table<G: Place>() -> str {
     for k in kinds {
         let (rides, me, all, many) = (k.keys.any({ key => key.class == "Seat" }), k.tag == "Player", 0u64, 0u64)
         for key in k.keys { let n = weight(key); all += n; if n > 0 { many += 1 } }
-        let who = if rides { "; who sits in it feels it at once, the others after the server" } else if me { "" } else { "; after the server" }
+        let who = if rides { "; who sits in it feels it at once, the others after the server" }
+            else if k.near > 0.0 { "; who is within ${k.near.to_u32()} studs of it feels it at once, the others after the server" }
+            else if me { "" } else { "; after the server" }
         out.push("${k.tag}: $many attributes, $all of $BYTES bytes$who\n")
         let others: Vec<str> = []
         for key in k.keys {

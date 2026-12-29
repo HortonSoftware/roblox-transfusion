@@ -2,11 +2,11 @@
 -- What only a player's device does: which bodies Roblox works out ahead here, what the player pushes, and once a frame what
 -- they see and hear.
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local RunService = game:GetService("RunService")
 local Hands = require(script.Parent.Hands)
 local Key = require(script.Parent.Key)
 local Look = require(script.Parent.Look)
-local Settings = require(script.Parent.Settings)
 local Side = require(script.Parent.Side)
 
 local ON, OFF, LEFT_ALONE = Enum.PredictionMode.On, Enum.PredictionMode.Off, Enum.PredictionMode.Automatic
@@ -46,15 +46,14 @@ local function set_mode(inst: any, part: any, mode: any)
 	end
 end
 
---- What this device works out ahead: its player, and what they sit in. Left alone, Roblox would take everything near them that
---- moves, also the machine of somebody else. What it takes and no rule moves here jumps all the time, so everything else is
---- only shown. With the setting `GuessNear` the few big things near the player are worked out ahead too, with their rules.
+--- What this device works out ahead: its player, what they sit in, and what says that it is `near` them, with its rules. Left
+--- alone, Roblox would take everything near them that moves, also the machine of somebody else, and nothing that is anchored.
+--- What it takes and no rule moves here jumps all the time, so everything else is only shown.
 function Device.modes(device: any)
 	local side, me = device.side, Key.user(device.side.me)
 	device.turn += 1
-	local all, near = device.turn % 10 == 0, Settings.get("GuessNear")
-	local own = side.rows[me]
-	local at, few = own and own.part and own.part.Position, Settings.get("GuessFew")
+	local all, own = device.turn % 10 == 0, side.rows[me]
+	local at = own and own.part and own.part.Position
 	for _, row in side.order do
 		if row.kind.at == 0 or not row.part then continue end
 		if row.tag == "Player" then
@@ -62,13 +61,13 @@ function Device.modes(device: any)
 			if row ~= own and row.mode ~= figure then row.mode = figure; set_mode(figure, nil, OFF) end
 			continue
 		end
-		local seats = row.kind.seats
+		local seats, near = row.kind.seats, row.kind.near
 		if not all and #seats == 0 and row.mode then continue end
 		local want = OFF
 		if #seats > 0 then
 			for _, seat in seats do if row.raw[seat.k] == me then want = ON end end
-		elseif row.part.Anchored then continue
-		elseif near and at and (row.part.Position - at).Magnitude <= Settings.get("GuessWithin") and side:count(row.tag) <= few then want = ON end
+		elseif near > 0 then if at and (row.part.Position - at).Magnitude <= near then want = ON end
+		elseif row.part.Anchored then continue end
 		side.near[row] = if want == ON then true else nil
 		if row.mode ~= want or row.mode_of ~= row.part then row.mode, row.mode_of = want, row.part; set_mode(row.inst, row.part, want) end
 	end
@@ -78,6 +77,9 @@ function Device.start(device: any)
 	local side, me = device.side, device.side.me
 	side.guesses = (workspace :: any).AuthorityMode == Enum.AuthorityMode.Server
 	me.DescendantAdded:Connect(function() device.stale = true end)
+	ProximityPromptService.PromptTriggered:Connect(function(prompt) Hands.use(side, prompt) end)
+	-- A place comes piece by piece, and a prompt may come after its thing.
+	workspace.DescendantAdded:Connect(function(d) if d:IsA("ProximityPrompt") then side:find_prompts() end end)
 	side:find(function(row) side:came(row) end)
 	Players.PlayerAdded:Connect(function(player) follow(side, player) end)
 	Players.PlayerRemoving:Connect(function(player) side:leave(player) end)

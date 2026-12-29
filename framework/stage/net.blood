@@ -15,10 +15,28 @@ pub fn Net.arrives(n: Net, at: u32, mut dice: Dice) -> u32 {
     at + n.delay + dice.roll(n.jitter + 1) + (if dice.roll(100) < n.loss { n.delay * 2 + 1 } else { 0 })
 }
 
-/// A box that stops what moves, from the place's parts that have a size.
-@derive(Copy) pub struct Wall { at: Vector3, half: Vector3 }
+/// A box that stops what moves, from the place's parts that have a size. One that belongs to a thing, `of`, goes, turns and is
+/// put away with it, as the leaf of a door does: then `at` is how far to the right, up and to the front of the thing it is.
+@derive(Copy) pub struct Wall { at: Vector3, half: Vector3, of: u64 = 0, facing: Vector3 = Vector3 { z: -1.0 } }
+fn right_of(facing: Vector3) -> Vector3 { Vector3 { x: 0.0 - facing.z, y: 0.0, z: facing.x } }
 pub fn Wall.has(w: Wall, p: Vector3) -> bool {
-    (p.x - w.at.x).abs() <= w.half.x && (p.y - w.at.y).abs() <= w.half.y && (p.z - w.at.z).abs() <= w.half.z
+    let way = p.sub(w.at)
+    let (side, front) = (way.dot(right_of(w.facing)).abs(), way.dot(w.facing).abs())
+    side <= w.half.x.to_f64() && way.y.abs() <= w.half.y && front <= w.half.z.to_f64()
+}
+/// The box of a thing where that stands now. Here a person is only a point, so a thin leaf is a stud thicker on both sides.
+fn Wall.on(w: Wall, b: Body) -> Wall {
+    let at = b.at.add(right_of(b.facing).mul(w.at.x.to_f64())).add(b.facing.mul(w.at.z.to_f64()))
+    Wall { at: at.add(Vector3 { y: w.at.y }), half: w.half.add(Vector3 { z: 1.0 }), of: w.of, facing: b.facing }
+}
+/// All boxes as they stand in this step.
+fn stand_now(walls: Vec<Wall>, all: Vec<Moving>) -> Vec<Wall> {
+    let out: Vec<Wall> = []
+    for w in walls {
+        if w.of == 0 { out.push(w); continue }
+        for m in all { if m.id == w.of { out.push(w.on(m.body)) } }
+    }
+    out
 }
 
 /// Moves bodies for one step as the engine would: a wall stops them, a player on foot goes where they
@@ -28,6 +46,7 @@ pub fn physics(mut all: Vec<Moving>, walls: Vec<Wall>, hands: Hands, dt: f64, me
     for m in mut all {
         if m.mine { m.riders.retain { who => (me.is_some() && who != me) || hands.all.any { h => h.who == who && !h.new.contains("Jump") } } }
     }
+    let boxes = stand_now(walls, all)
     for m in mut all {
         if !m.mine { continue }
         if m.id < FIRST_THING {
@@ -39,7 +58,8 @@ pub fn physics(mut all: Vec<Moving>, walls: Vec<Wall>, hands: Hands, dt: f64, me
         if v.x == 0.0 && v.y == 0.0 && v.z == 0.0 { continue }
         let to = m.body.at.add(v.mul(dt))
         let free = true
-        for w in walls { if w.has(to) { free = false } }
+        // Nothing is stopped by itself, and whoever a leaf has come upon can walk out of it.
+        for w in boxes { if w.of != m.id && w.has(to) && (w.of == 0 || !w.has(m.body.at)) { free = false } }
         if free { m.body.at = to } else { m.body.vel = Vector3 {} }
     }
     for i in 0..all.len() {

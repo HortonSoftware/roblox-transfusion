@@ -2,13 +2,13 @@
 pub struct Rec { tag: str, id: u64, path: str, vals: Vec<Val>, of: u64 = 0 }
 
 /// What the place needs to know about a kind of thing: its tag, its keys, what those hold when nobody said anything,
-/// the field of the place it stands in, and whether there is at most one.
-pub struct Kind { tag: str, keys: Vec<Key>, blank: Vec<Val>, field: str, one: bool }
+/// the field of the place it stands in, whether there is at most one, and within how many studs a player's device runs it ahead.
+pub struct Kind { tag: str, keys: Vec<Key>, blank: Vec<Val>, field: str, one: bool, near: f64 = 0.0 }
 fn kind_of<T: Thing>(field: str, one: bool) -> Kind {
     let (keys, blank): (Vec<Key>, Vec<Val>) = ([], [])
     T.keys(mut keys)
     T.blank().put(mut blank)
-    Kind { tag: T.tag(), keys, blank, field: field.clone(), one }
+    Kind { tag: T.tag(), keys, blank, field: field.clone(), one, near: T.near().to_f64() }
 }
 
 /// Where a thing stands in the place, how the builder left it, and whether this side simulates it. The framework's own
@@ -144,6 +144,8 @@ pub trait Part {
     fn rows(p: Self, which: Which, mut out: Vec<Rec>);
     /// Says which rows this side simulates: all, or what `me` sits in.
     fn own(mut p: Self, me: Who);
+    /// And these too, because the player is near them.
+    fn own_too(mut p: Self, ids: Vec<u64>);
     fn bodies(p: Self, mut out: Vec<Moving>);
     /// The same bodies in the same order, after the engine moved them.
     fn moved(mut p: Self, to: Vec<Moving>, mut at: u64);
@@ -204,6 +206,7 @@ impl<T: Thing> Part for Things<T> {
             p.slots[i].mine = me.is_none() || p.its[i].rider() == me || (people && p.slots[i].id == me.user)
         }
     }
+    fn own_too(mut p: Self, ids: Vec<u64>) { for s in mut p.slots { if ids.contains(s.id) { s.mine = true } } }
     fn bodies(p: Self, mut out: Vec<Moving>) {
         for i in 0..p.its.len() {
             if p.its[i].here() {

@@ -62,7 +62,7 @@ pub fn doers<G: Game>(step: Step) -> Vec<Doer> {
     let turn = if n == 0 { 0u64 } else { (step.now / step.dt + 0.5).to_u64() % n }
     for k in 0..n {
         let h = step.hands.all[(k + turn) % n]
-        let by_prompt = step.hands.prompt(h.used)
+        let by_prompt = step.hands.prompt(h)
         if h.used != 0 && by_prompt != "" { out.push(.Asks { hand: h.same(), ask: by_prompt }) }
         for name in h.new { let hand = h.same(); hand.used = 0; out.push(.Asks { hand, ask: name.clone() }) }
     }

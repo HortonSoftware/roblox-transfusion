@@ -43,7 +43,7 @@ priv fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
         std.sys.Stdio.eprintln("blood run -- diff $name OLD\nOLD is a folder with the old version of this repo; `git worktree add --detach ../old` makes one of the last commit")
         return 2
     }
-    let g = plays.Game { at: if itself { "framework/place" } else { "games/$name" }, cache: w.cache(name), name: name.clone(), w: w.clone() }
+    let g = plays.Game { at: if itself { "framework" } else { "games/$name" }, cache: w.cache(name), name: name.clone(), w: w.clone() }
     let game = "${w.home}/${g.at}"
     if what == "list" { return said(weave.list(w.root, game)?) }
     if what == "check" || what == "quick" { tools.need_tools(w.root)? } else { tools.need_compiler(w.root)? }

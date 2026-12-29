@@ -50,7 +50,7 @@ impl Cell for Button {
 
 /// The hand that asks for this now: by a key or a button, or by the prompt of a thing.
 pub fn Step.asked(s: Step, hand: Hand, ask: str) -> Option<Hand> {
-    if hand.used != 0 && s.hands.prompt(hand.used) == ask { return .Some(hand.same()) }
+    if hand.used != 0 && s.hands.prompt(hand) == ask { return .Some(hand.same()) }
     for n in hand.new { if n == ask { let h = hand.same(); h.used = 0; return .Some(h) } }
     .None
 }
