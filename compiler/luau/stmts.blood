@@ -321,8 +321,40 @@ pub fn Page.look_up(mut o: Page, p: tree.Program, mut s: Shop, index: u32) {
     o.frame.known.insert(index, t)
 }
 
+/// Works out every index in a place once, for a place that is written down more than once.
+fn Page.pin(mut o: Page, p: tree.Program, mut s: Shop, place: u32) {
+    match p.defs[o.frame.def.to_u64()].exprs[place.to_u64()].node {
+        .Field { base, .. } | .Move { value: base } => o.pin(p, mut s, base)
+        .Item { base, index } => { o.pin(p, mut s, base); o.look_up(p, mut s, index) }
+        _ => {}
+    }
+}
+
+/// `base.name = value` where `base` is a value of the engine. Nobody can change one, so a new one takes its place.
+fn Page.renew(mut o: Page, p: tree.Program, mut s: Shop, base: u32, name: str, value: u32) {
+    let d = p.defs[o.frame.def.to_u64()]
+    o.pin(p, mut s, base)
+    let new = o.value(p, mut s, value)
+    // Its other parts are read when the new one is there: a call may change them too.
+    if new.text.contains("(") || disturbs(d, value, base) { new = o.set_down(new) }
+    let (at, part, text) = (base, name.clone(), new.text.clone())
+    let more = true
+    while more {
+        more = false
+        let .Some(def) = s.engine(d, at) else { return }
+        let .Struct { fields, .. } = p.defs[def.to_u64()].item else { return }
+        let read = o.value(p, mut s, at)
+        let to = read.place()
+        let from = if to.contains("[") { o.set_down(read).text } else { to.clone() }
+        text = "${s.natives.lookup(def) ?? ""}.new(${std.text.join([if f.name == part { text.clone() } else { "$from.${pascal(f.name)}" } for f in fields], ", ")})"
+        if d.exprs[at.to_u64()].node is .Field { base: up, name: outer } && s.engine(d, up) is .Some { at = up; part = outer.clone(); more = true; continue }
+        o.say("$to = $text")
+    }
+}
+
 fn Page.assign(mut o: Page, p: tree.Program, mut s: Shop, place: u32, value: u32) {
     let d = p.defs[o.frame.def.to_u64()]
+    if d.exprs[place.to_u64()].node is .Field { base, name } && s.engine(d, base) is .Some { o.renew(p, mut s, base, name, value); return }
     o.point(p, mut s, place, value)
     // Luau finds the table first and then works out the value; a value that may put another table in
     // its place has to be there before.

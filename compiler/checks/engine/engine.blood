@@ -1,0 +1,81 @@
+/// Values of the engine (`--native`). Roblox lets nobody change a part of one, so each change here has to become a new value in
+/// the place that holds it. native.luau stands for the engine, with values that stop whoever writes to them.
+namespace engine
+
+@derive(Copy, Eq, Show)
+struct Vector3 { x: f32 = 0.0, y: f32 = 0.0, z: f32 = 0.0 }
+@derive(Copy, Eq, Show)
+struct Pose { at: Vector3 = Vector3 {}, turn: f64 = 0.0 }
+@derive(Show)
+struct Body { at: Vector3 = Vector3 {}, vel: Vector3 = Vector3 {}, id: u32 = 0 }
+@derive(Copy, Show)
+struct Step { at: Vector3 = Vector3 {}, n: u32 = 0 }
+
+fn v3(x: f32, y: f32, z: f32) -> Vector3 { Vector3 { x, y, z } }
+fn next(mut n: u64) -> u64 { n += 1; n - 1 }
+fn times(n: u32, f: || -> ()) { for _ in 0..n { f() } }
+
+pub fn a1_one_part() -> str { let v = v3(1.0, 0.0, 0.0); v.y = 2.5; "$v" }
+
+pub fn a2_inside_a_struct() -> str { let b = Body {}; b.vel.x = 3.0; b.vel.y = b.vel.x * 2.0; "$b" }
+
+fn Body.run(mut b: Body, dir: Vector3) { let falls = b.vel.y; b.vel = dir; if dir.y == 0.0 { b.vel.y = falls } }
+pub fn a3_falls_as_before() -> str { let b = Body { vel: v3(1.0, -9.5, 0.0) }; b.run(v3(4.0, 0.0, 4.0)); "$b" }
+
+pub fn a4_with_a_sum() -> str { let b = Body { at: v3(8.0, 8.0, 8.0) }; b.at.x += 1.5; b.at.y -= 1.5; b.at.z *= 0.5; b.at.z /= 8.0; "$b" }
+
+pub fn a5_the_copy_stays() -> str { let v = v3(1.0, 2.0, 3.0); let twin = v; twin.x = 9.0; let b = Body { at: v }; let was = b.at; b.at.z = 7.0; "$v $twin $was ${b.at}" }
+
+pub fn a6_in_a_list() -> str { let all: Vec<Vector3> = [v3(1.0, 0.0, 0.0), v3(2.0, 0.0, 0.0)]; let i = 0u64; all[1].y = 4.0; all[i + 1].z += 1.0; all[i].x = all[1].z; "${all[0]} ${all[1]}" }
+
+pub fn a7_each_of_a_list() -> str { let all: Vec<Vector3> = [v3(1.0, 1.0, 1.0), v3(2.0, 1.0, 1.0)]; for v in mut all { v.y = 0.0; v.z += v.x }; "${all[0]} ${all[1]}" }
+
+pub fn a8_until_it_ends() -> str { let all: Vec<Vector3> = [v3(1.0, 1.0, 1.0), v3(2.0, 1.0, 1.0), v3(3.0, 1.0, 1.0)]; for v in mut all { v.y = 5.0; if v.x > 1.5 { break } }; "${all[0].y} ${all[1].y} ${all[2].y}" }
+
+pub fn a9_each_body() -> str { let all: Vec<Body> = [Body { id: 1 }, Body { id: 2 }]; for b in mut all { b.vel.z -= 1.0; b.at.x = b.vel.z * 2.0 }; "${all[0]} ${all[1].at}" }
+
+fn lower(mut v: Vector3) { v.y -= 1.0 }
+pub fn b1_lent_whole() -> str { let v = Vector3 {}; let b = Body {}; let all: Vec<Vector3> = [v]; lower(mut v); lower(mut b.vel); lower(mut b.vel); lower(mut all[0]); "$v ${b.vel} ${all[0]}" }
+
+pub fn b2_the_place_is_found_once() -> str { let n = 0u64; let all: Vec<Vector3> = [Vector3 {}, Vector3 {}, Vector3 {}]; all[next(mut n)].y = 5.0; all[next(mut n)].x = 6.0; "$n ${all[0]} ${all[1]} ${all[2]}" }
+
+fn stir(mut b: Body) -> f32 { b.vel.x = 5.0; 2.0 }
+pub fn b3_the_value_changes_it_too() -> str { let b = Body {}; b.vel.y = stir(mut b); "${b.vel}" }
+
+pub fn b4_one_inside_another() -> str { let p = Pose {}; p.at.y = 3.0; p.turn = 1.5; let q = p; q.at.x = 1.0; q.at.y += 1.0; "$p $q" }
+
+pub fn b5_part_of_a_pair() -> str { let all: Vec<(u32, Vector3)> = [(1, Vector3 {}), (2, v3(1.0, 1.0, 1.0))]; for (n, v) in mut all { n += 1; v.x = n.to_f32() }; "${all[0].0} ${all[0].1} ${all[1].0} ${all[1].1}" }
+
+pub fn b6_from_a_block() -> str { let v = Vector3 {}; times(3, { => v.y += 1.5 }); "$v" }
+
+pub fn b7_a_tuple() -> str { let v = v3(1.0, 1.0, 1.0); let t = (v, 1u32); let was = t; t.0.y = 2.0; "$v ${was.0} ${t.0}" }
+
+pub fn b8_a_fixed_list() -> str { let all: [Vector3; 2] = [Vector3 {}, v3(1.0, 0.0, 0.0)]; let was = all; all[0].x = 4.0; all[1].x += 4.0; "${was[0].x} ${was[1].x} ${all[0].x} ${all[1].x}" }
+
+pub fn b9_a_plain_struct_around_it() -> str { let now = Step {}; let was = now; now.at.x = 5.0; let later = now; later.at.x += 1.0; "${was.at.x} ${now.at.x} ${later.at.x}" }
+
+pub fn c1_none_or_some() -> str { let maybe: Option<Vector3> = .Some(v3(1.0, 1.0, 1.0)); let v = maybe ?? Vector3 {}; v.z = 0.0; let w = maybe ?? Vector3 {}; "$v $w" }
+
+pub fn c2_swapped_whole() -> str { let a = Body { id: 1 }; let b = Body { at: v3(1.0, 1.0, 1.0), id: 2 }; std.mem.swap(mut a.at, mut b.at); a.at.x = 3.0; "${a.at} ${b.at}" }
+
+pub fn c3_with_the_rest_kept() -> str { let v = v3(1.0, 2.0, 3.0); let w = Vector3 { y: 9.0, ..v }; w.x = w.y + w.z; "$v $w ${v == w} ${v == v3(1.0, 2.0, 3.0)}" }
+
+/// These have to be refused: nothing holds the part that the function would give back. run.ts knows the lines.
+fn half(mut n: f32) { n /= 2.0 }
+pub fn part_lent() -> str {
+    let v = v3(1.0, 2.0, 3.0)
+    half(mut v.y)
+    "$v"
+}
+pub fn part_swapped() -> str {
+    let b = Body {}
+    let _ = std.mem.replace(mut b.vel.y, 1.0)
+    "$b"
+}
+pub fn taken_apart() -> str {
+    let all: Vec<Vector3> = [Vector3 {}]
+    for Vector3 { x, .. } in mut all { x += 1.0 }
+    "${all[0]}"
+}
+
+test "all" { assert "${a1_one_part()}; ${a2_inside_a_struct()}; ${a3_falls_as_before()}; ${a4_with_a_sum()}; ${a5_the_copy_stays()}; ${a6_in_a_list()}; ${a7_each_of_a_list()}; ${a8_until_it_ends()}; ${a9_each_body()}; ${b1_lent_whole()}; ${b2_the_place_is_found_once()}; ${b3_the_value_changes_it_too()}; ${b4_one_inside_another()}; ${b5_part_of_a_pair()}; ${b6_from_a_block()}; ${b7_a_tuple()}; ${b8_a_fixed_list()}; ${b9_a_plain_struct_around_it()}; ${c1_none_or_some()}; ${c2_swapped_whole()}; ${c3_with_the_rest_kept()}" == "Vector3 { x: 1.0, y: 2.5, z: 0.0 }; Body { at: Vector3 { x: 0.0, y: 0.0, z: 0.0 }, vel: Vector3 { x: 3.0, y: 6.0, z: 0.0 }, id: 0 }; Body { at: Vector3 { x: 0.0, y: 0.0, z: 0.0 }, vel: Vector3 { x: 4.0, y: -9.5, z: 4.0 }, id: 0 }; Body { at: Vector3 { x: 9.5, y: 6.5, z: 0.5 }, vel: Vector3 { x: 0.0, y: 0.0, z: 0.0 }, id: 0 }; Vector3 { x: 1.0, y: 2.0, z: 3.0 } Vector3 { x: 9.0, y: 2.0, z: 3.0 } Vector3 { x: 1.0, y: 2.0, z: 3.0 } Vector3 { x: 1.0, y: 2.0, z: 7.0 }; Vector3 { x: 1.0, y: 0.0, z: 0.0 } Vector3 { x: 2.0, y: 4.0, z: 1.0 }; Vector3 { x: 1.0, y: 0.0, z: 2.0 } Vector3 { x: 2.0, y: 0.0, z: 3.0 }; 5.0 5.0 1.0; Body { at: Vector3 { x: -2.0, y: 0.0, z: 0.0 }, vel: Vector3 { x: 0.0, y: 0.0, z: -1.0 }, id: 1 } Vector3 { x: -2.0, y: 0.0, z: 0.0 }; Vector3 { x: 0.0, y: -1.0, z: 0.0 } Vector3 { x: 0.0, y: -2.0, z: 0.0 } Vector3 { x: 0.0, y: -1.0, z: 0.0 }; 2 Vector3 { x: 0.0, y: 5.0, z: 0.0 } Vector3 { x: 6.0, y: 0.0, z: 0.0 } Vector3 { x: 0.0, y: 0.0, z: 0.0 }; Vector3 { x: 5.0, y: 2.0, z: 0.0 }; Pose { at: Vector3 { x: 0.0, y: 3.0, z: 0.0 }, turn: 1.5 } Pose { at: Vector3 { x: 1.0, y: 4.0, z: 0.0 }, turn: 1.5 }; 2 Vector3 { x: 2.0, y: 0.0, z: 0.0 } 3 Vector3 { x: 3.0, y: 1.0, z: 1.0 }; Vector3 { x: 0.0, y: 4.5, z: 0.0 }; Vector3 { x: 1.0, y: 1.0, z: 1.0 } Vector3 { x: 1.0, y: 1.0, z: 1.0 } Vector3 { x: 1.0, y: 2.0, z: 1.0 }; 0.0 1.0 4.0 5.0; 0.0 5.0 6.0; Vector3 { x: 1.0, y: 1.0, z: 0.0 } Vector3 { x: 1.0, y: 1.0, z: 1.0 }; Vector3 { x: 3.0, y: 1.0, z: 1.0 } Vector3 { x: 0.0, y: 0.0, z: 0.0 }; Vector3 { x: 1.0, y: 2.0, z: 3.0 } Vector3 { x: 12.0, y: 9.0, z: 3.0 } false true" }

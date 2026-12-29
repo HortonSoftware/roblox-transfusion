@@ -98,6 +98,57 @@ pub fn Shop.gap(mut s: Shop, what: str) {
     if !s.trouble.contains(whole) { s.trouble.push(whole) }
 }
 
+/// The struct behind an expression whose value belongs to the engine (`--native`). Nobody can change such a value.
+pub fn Shop.engine(s: Shop, d: tree.Def, e: u32) -> Option<u32> {
+    if s.types.at(d.exprs[e.to_u64()].ty) is .Named { def, .. } && s.natives.contains(def) { .Some(def) } else { .None }
+}
+
+/// The engine value that a place lies in.
+fn Shop.engine_around(s: Shop, d: tree.Def, e: u32) -> Option<str> {
+    match d.exprs[e.to_u64()].node {
+        .Field { base, .. } => if s.engine(d, base) is .Some(def) { s.natives.lookup(def) } else { s.engine_around(d, base) }
+        .Item { base, .. } | .Slice { base, .. } | .Move { value: base } => s.engine_around(d, base)
+        _ => .None
+    }
+}
+
+/// The names that a pattern gives to parts of an engine value.
+fn Shop.engine_names(s: Shop, d: tree.Def, pat: u32, mut out: Vec<u32>) {
+    match d.pats[pat.to_u64()].node {
+        .Struct { def, fields } => { for f in fields { if s.natives.contains(def) { bound_by(d, f.pat, mut out) } else { s.engine_names(d, f.pat, mut out) } } }
+        .Tuple { items } => { for i in items { s.engine_names(d, i, mut out) } }
+        _ => {}
+    }
+}
+
+/// Refuses what would have to change an engine value from inside. A plain `v.y = 1.0` is fine: `Page.renew`.
+pub fn Shop.keep_engine_whole(mut s: Shop, d: tree.Def) {
+    if s.natives.len() == 0 { return }
+    for x in d.exprs {
+        let places: Vec<u32> = []
+        let broken = false
+        match x.node {
+            .Call { args, .. } => { for a in args { if a.mode is .Mut { places.push(a.value) } } }
+            .Assign { place, .. } => {
+                let at = place
+                while d.exprs[at.to_u64()].node is .Field { base, .. } && s.engine(d, base) is .Some { at = base }
+                places.push(at)
+            }
+            .For { source: .Each { mode: .Mut, list }, pat, body, .. } => {
+                places.push(list)
+                let names: Vec<u32> = []
+                s.engine_names(d, pat, mut names)
+                let written: Set<u32> = Set.new()
+                if names.len() > 0 { written_slots(d, body, mut written) }
+                for n in names { if written.contains(n) { broken = true } }
+            }
+            _ => {}
+        }
+        for e in places { if s.engine_around(d, e) is .Some { broken = true } }
+        if broken { if x.line > 0 { s.at = x.line }; s.gap("a part of an engine value that is lent to be changed") }
+    }
+}
+
 pub fn Shop.job(mut s: Shop, move job: Job) -> u32 {
     if s.numbers.lookup(job) is .Some(n) { return n }
     let n = s.jobs.len().to_u32()

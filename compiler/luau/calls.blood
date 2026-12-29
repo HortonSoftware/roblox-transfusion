@@ -621,7 +621,7 @@ fn Page.outcome_or_nil(mut o: Page, p: tree.Program, mut s: Shop, value: u32, re
 }
 
 /// A place without its check, to be written to.
-fn Text.place(t: Text) -> str {
+pub fn Text.place(t: Text) -> str {
     let n = t.text.len()
     if t.text.ends_with(" or rt.past()") { t.text[..n - 13].clone() }
     else if t.text.starts_with("rt.sure(") && t.text.ends_with("])") { t.text[8..n - 1].clone() }

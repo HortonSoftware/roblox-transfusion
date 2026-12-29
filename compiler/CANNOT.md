@@ -12,6 +12,8 @@ With it, the rest is printed, and such a function stops with `not printed from B
 - `to_bits` and `from_bits` of an f64. Those of an f32 work.
 - A list of values that can be nothing (`Vec<Option<T>>`, `Vec<()>`). Use an enum of your own with two variants, or a `Map<u32, T>`.
 - A part of a list lent `mut` (`f(mut xs[1..3])`). Lend the whole list and the two places. All of it (`xs.slice_mut(0, xs.len())`) prints.
+- A part of an engine value (`--native`) lent `mut`: `lower(mut v.y)`, `std.mem.swap(mut a.x, mut b.x)`, `for Vector3 { x, .. } in mut all { x += 1.0 }`.
+  Take it out, change it, put it back: `let y = v.y; lower(mut y); v.y = y`. A plain `v.y = 1.0` or `v.y += 1.0` prints, and so does `lower(mut b.vel)`.
 - A map or set whose key has an `Eq` you wrote yourself. Derive `Eq` and `Hash`, and make the key what counts (`word.lower()`).
 - A guard on a match arm that itself needs statements (a block, a loop, a call that can fail). Work it out before the `match`.
 - A struct you `fail` with that has a field called `tag`, where the same function can fail with another type too. Name the field something else.
@@ -64,6 +66,7 @@ With it, the rest is printed, and such a function stops with `not printed from B
 ## Looks odd, and is right
 
 - A list, struct or map lent `mut` is changed in place. A number, text, bool, enum or option lent `mut` comes back as an extra result, before the answer; a failure is always the last result.
+- `b.vel.y = 1.0` becomes `b.vel = Vector3.new(b.vel.X, 1, b.vel.Z)` when `Vector3` is the engine's: nobody can change a part of an engine value.
 - An `Option` of something that can itself be nothing is a table `{ value = x }`.
 - `xs[i + 1] or rt.past()` is the check that the place exists. In a loop `for i in 0..xs.len()` over the same list it is not needed and not written.
 - An extra local or `rt.copy` in the middle of a line stands where Blood reads or copies a value before a later part of the same line changes it.

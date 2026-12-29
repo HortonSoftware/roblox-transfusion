@@ -124,6 +124,7 @@ fn Shop.printed(mut s: Shop, p: tree.Program, job: Job, d: tree.Def) -> Made {
         return Made { lines: [], params: [a.name.clone() for a in func.params], func: .Some(func.clone()) }
     }
     o.frame.wraps = func.wraps
+    s.keep_engine_whole(d)
     for x in d.exprs {
         let ty = s.types.fill(x.ty, job.types)
         if s.types.get(ty) is .List { item } && s.may_be_nil(p, item) { if x.line > 0 { s.at = x.line }; s.gap("a list of values that can be nil: Luau's lists end at the first one"); break }

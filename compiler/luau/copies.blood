@@ -17,7 +17,8 @@ fn holder(p: tree.Program, d: tree.Def, place: u32, s: Shop) -> Option<u32> {
     match d.exprs[place.to_u64()].node {
         .Field { base, .. } => match s.types.at(d.exprs[base.to_u64()].ty) {
             // A struct that is nothing but its one field has no table: what holds the struct holds the field.
-            .Named { def, .. } => if stands_for(p, def) is .Some { holder(p, d, base, s) } else { .Some(def) }
+            // An engine's value has none either: a new one takes its place, and that changes what holds it.
+            .Named { def, .. } => if stands_for(p, def) is .Some || s.natives.contains(def) { holder(p, d, base, s) } else { .Some(def) }
             .Tuple { .. } => .Some(TUPLES)
             _ => .None
         }

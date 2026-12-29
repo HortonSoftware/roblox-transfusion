@@ -41,7 +41,7 @@ export const run = async (cmd: string[], cwd: string, env: Record<string, string
 
 /** What Blood needs to know: its cache stays in this repo, and it fetches nothing. Blood refuses a BLOOD_CACHE_DIR inside a git
  * checkout, but not one that lies there because this user keeps their app data there, as long as it is outside of the project. */
-export const blood_env = (jobs = 4) => {
+export const blood_env = (jobs = +(process.env.BLOOD_JOBS ?? 4)) => {
   for (const d of ["home", "tmp"]) mkdirSync(`${cache}/${d}`, { recursive: true })
   return { BLOOD_CACHE_DIR: undefined, LOCALAPPDATA: win(`${cache}/home`), BLOOD_TOOLCHAIN: "local", BLOOD_OFFLINE: "1", BLOOD_JOBS: String(jobs), BLOOD_CACHE_MAX_GB: "4", NO_COLOR: "1", TMP: win(`${cache}/tmp`), TEMP: win(`${cache}/tmp`), TMPDIR: win(`${cache}/tmp`) }
 }

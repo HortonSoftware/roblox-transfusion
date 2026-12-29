@@ -9,6 +9,7 @@ const ADVICE: [RegExp, string][] = [
   [/can hold a float that is no number/, "compare the number that counts, or write the `if`"],
   [/values that can be nil$|value that can be nil$/, "put the value in a struct"],
   [/^a part of a list lent to be changed/, "lend the whole list and the two places"],
+  [/^a part of an engine value/, "take it out, change it and put it back: `let y = v.y; lower(mut y); v.y = y`. In a loop, name the whole item: `for v in mut all { v.y = 0.0 }`"],
   [/^an enum taken apart to be changed/, "give the item a new value: `for x in mut all { x = .. }`"],
   [/^a whole number past 2\^53|past 2\^53$/, "Luau's numbers are exact up to 9007199254740992: use u32, two u32 or f64, and an `Option` where a highest number means nothing. The bits of an f32 do print"],
   [/^bit operations on i/, "use u32 for sets of bits"],

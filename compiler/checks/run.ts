@@ -5,6 +5,7 @@
 //   printer on them and count them again: write new ones, let answers.ts write Blood's answers, and use judge.ts.
 // lent/, taken/: 20 changes that reach a table in a roundabout way: through a value that was lent and came back, through the parts of
 //   something taken apart, or in a function that leaves a type open.
+// engine/: 21 changes of a part of an engine value (`--native`), played with values that nobody can write to, and three to be refused.
 // refused/: what blood2luau.ts has to refuse, with the line and the exit code.
 // Exit code 0 when nothing is wrong but what KNOWN names.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -49,12 +50,13 @@ await Promise.all(Array.from({ length: 4 }, async () => { while (next < jobs.len
 for (const [what, count] of Object.entries(tally)) console.log(`${what}: ${Object.entries(count).sort((a, b) => b[1] - a[1]).map(([how, n]) => `${n} ${how}`).join(", ")}`)
 if (told.length) console.log(told.sort().join("\n"))
 
-for (const [set, what, units] of [
-  ["hard", "functions chosen to hurt it", ["forms", "copies", "moved", "again", "loops", "tries", "saves", "odd", "muts"]],
-  ["unseen", "everyday functions written by three who never saw the printer", ["things", "flow", "values"]],
-  ["lent", "changes of something lent", ["lent", "taken"]],
-] as const) {
-  const rows = (await Promise.all(units.map(u => judge(set === "lent" ? `${checks}/${u}` : `${checks}/${set}/${u}`, tools)))).flat()
+for (const [what, units] of [
+  ["functions chosen to hurt it", ["forms", "copies", "moved", "again", "loops", "tries", "saves", "odd", "muts"].map(u => `hard/${u}`)],
+  ["everyday functions written by three who never saw the printer", ["things", "flow", "values"].map(u => `unseen/${u}`)],
+  ["changes of something lent", ["lent", "taken"]],
+  ["changes of an engine value", ["engine"]],
+] as [string, string[]][]) {
+  const rows = (await Promise.all(units.map(u => judge(`${checks}/${u}`, tools)))).flat()
   tell(what, rows, all)
   bad += rows.filter(r => (r.how === "WRONG" || r.how === "not loaded") && !KNOWN.has(r.name)).length
 }
@@ -73,12 +75,15 @@ expect("--allow-gaps", some.code === 0 && some.wrote === "refused.luau refused.m
 writeFileSync(`${to}/gone.luau`, "-- Written by the Blood back end from gone.blood."); writeFileSync(`${to}/mine.luau`, "return 1")
 const again = await command("refused.fine")
 expect("a second run into the same folder", again.code === 0 && again.wrote === "mine.luau refused.luau refused.map rt.luau", again)
+const flags = readFileSync(`${checks}/engine/native.luau`, "utf8").split("\n")[0].trim().split(" ")
+const inside = { ...await run(["bun", `${here}/blood2luau.ts`, `${checks}/engine`, to, "--tools", tools, ...flags, "engine.part_lent", "engine.part_swapped", "engine.taken_apart"], cache), wrote: "" }
+expect("three changes inside of an engine value", inside.code === 1 && [67, 72, 77].every(n => inside.text.includes(`engine.blood:${n}: `)) && inside.text.split("put it back").length === 4, inside)
 // --names: a tool puts another function in the place of one, and the program uses it.
 const named = `${cache}/checks/named`, gave = await run(["bun", `${here}/blood2luau.ts`, `${checks}/lent`, named, "--names", "--tools", tools, "lent.a2_number_lent"], cache)
 if (gave.code === 0) writeFileSync(`${named}/run.luau`, `local names = require("./names")\nlocal less, lent = names["lent.less"][1], names["lent.a2_number_lent"][1]\nless[1][less[2]] = function(n) return n end\nprint(lent[1][lent[2]]())`)
 const said = gave.code === 0 ? (await run([luau, "run.luau"], named)).text : gave.text
 expect("--names", said.trim() === "Mech { hp: 10, name: m } Mech { hp: 10, name: m }", { code: gave.code, text: said, wrote: "" })
 bad += faults.length
-console.log(`6 calls of the command: ${6 - faults.length} do what README.md says${faults.length ? `\n${faults.join("\n")}` : ""}`)
+console.log(`7 calls of the command: ${7 - faults.length} do what README.md says${faults.length ? `\n${faults.join("\n")}` : ""}`)
 console.log(`${bad ? `${bad} wrong` : "nothing wrong but what is known"} (${((performance.now() - from) / 1000).toFixed(0)} s)`)
 process.exit(bad ? 1 : 0)

@@ -1,5 +1,6 @@
 // bun compiler/checks/judge.ts FOLDER.. [--tools DIR]   prints FOLDER/NAME.blood (NAME is the folder's own name), runs every function of it as Luau, and holds
 // the answer against Blood's, which stands in the file's last test (answers.ts writes it). A function is right, refused in words, or wrong without a word.
+// FOLDER/native.luau, where there is one, plays the engine: its first line holds the `--native` flags, and all of it goes ahead of the printed file.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { bin, cache, here, luau, run } from "../tools"
@@ -11,9 +12,11 @@ export const judge = async (folder: string, tools = bin): Promise<Row[]> => {
   const line = JSON.parse(`"${[...src.matchAll(/== "((?:[^"\\]|\\.)*)"(?= ?[}\n])/g)].pop()![1]}"`) as string
   const answers = line.replace(/; $/, "").split("; ").map((s, i) => s.startsWith(`${names[i]}: `) ? s.slice(names[i].length + 2) : s)
   if (names.length !== answers.length) throw new Error(`${unit}: ${names.length} functions and ${answers.length} answers`)
+  const engine = existsSync(`${dir}/native.luau`) ? readFileSync(`${dir}/native.luau`, "utf8").replace(/\r/g, "") : ""
   mkdirSync(out, { recursive: true })
-  const made = await run(["bun", `${here}/blood2luau.ts`, dir, out, "--allow-gaps", "--tools", tools, ...names.map(n => `${unit}.${n}`)], cache)
+  const made = await run(["bun", `${here}/blood2luau.ts`, dir, out, "--allow-gaps", "--tools", tools, ...(engine ? engine.split("\n")[0].split(" ") : []), ...names.map(n => `${unit}.${n}`)], cache)
   if (made.code !== 0) return names.map((name, i) => ({ name: `${unit}.${name}`, blood: answers[i], luau: made.text.split("\n")[0], how: "not loaded" }))
+  if (engine) writeFileSync(`${out}/${unit}.luau`, engine + readFileSync(`${out}/${unit}.luau`, "utf8"))
   writeFileSync(`${out}/run.luau`, `local m = require("./${unit}")\nfor k, f in m do if string.match(k, "^%l%d_") then local fine, said = pcall(f) print(k .. ": " .. (fine and tostring(said) or ("STOPS " .. tostring(said)))) end end`)
   const text = (await run([luau, "-O2", "run.luau"], out)).text, said = new Map<string, string>()
   for (const l of text.split("\n")) { const m = /^([a-z]\d_\w+): (.*)$/.exec(l); if (m) said.set(m[1], m[2]) }
