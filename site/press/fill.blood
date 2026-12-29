@@ -38,7 +38,8 @@ fn Layer.new(w: u64, h: u64, bare: bool, even: bool) -> Layer {
     Layer {
         w, h, wide: w + 8, near: Vec.filled<f32>(n, if even { LOWEST } else { 0.0 }), what: Vec.filled<u32>(words, 0), bare, even,
         left: Vec.filled<f32>(h, 0.0), right: Vec.filled<f32>(h, 0.0), eye: V3 {}, right_way: V3 {}, down_way: V3 {}, ahead: V3 {},
-        sharp: 1.0, mx: w.to_f32() / 2.0, my: h.to_f32() / 2.0, dark: 0.0, faces: Vec.with_capacity<Face>(if bare { 1 } else { MOST_FACES }), seen: [w, 0, h, 0],
+        sharp: 1.0, mx: w.to_f32() / 2.0, my: h.to_f32() / 2.0, dark: 0.0, seen: [w, 0, h, 0]
+        faces: Vec.with_capacity<Face>(if bare { 1 } else { MOST_FACES })
     }
 }
 /// Lower than anything stands, in the layer of the light.
@@ -101,7 +102,9 @@ fn Layer.round(mut l: Layer, s: Stamp, middle: V3, turn: Turn, half: V3) -> Stam
     let (x, y, z) = (turn.x.mul(squared(half.x)), turn.y.mul(squared(half.y)), turn.z.mul(squared(half.z)))
     // The ways of the turn, each stretched, and back again: the same whether one reads it by rows or by columns.
     let bend = Turn {
-        x: turn.x.mul(x.x).add(turn.y.mul(y.x)).add(turn.z.mul(z.x)), y: turn.x.mul(x.y).add(turn.y.mul(y.y)).add(turn.z.mul(z.y)), z: turn.x.mul(x.z).add(turn.y.mul(y.z)).add(turn.z.mul(z.z)),
+        x: turn.x.mul(x.x).add(turn.y.mul(y.x)).add(turn.z.mul(z.x))
+        y: turn.x.mul(x.y).add(turn.y.mul(y.y)).add(turn.z.mul(z.y))
+        z: turn.x.mul(x.z).add(turn.y.mul(y.z)).add(turn.z.mul(z.z))
     }
     l.numbered(s, Face { round: true, middle, bend, paint: s.paint, gloss: s.gloss })
 }
@@ -297,7 +300,9 @@ priv fn ball(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {
     let (w, h) = (l.w.to_f32(), l.h.to_f32())
     let round = std.f32.max(half.x, std.f32.max(half.y, half.z)) * l.sharp
     let z = q.z - round / l.sharp
-    let (r0, r1) = if z < NEAR { (0u64, l.h) } else { (first((q.y - round) / (if q.y < round { z } else { q.z + round / l.sharp }) + l.my - 1.0, h), first((q.y + round) / (if q.y > -round { z } else { q.z + round / l.sharp }) + l.my + 1.0, h)) }
+    let back = q.z + round / l.sharp
+    let (over, under) = (if q.y < round { z } else { back }, if q.y > -round { z } else { back })
+    let (r0, r1) = if z < NEAR { (0u64, l.h) } else { (first((q.y - round) / over + l.my - 1.0, h), first((q.y + round) / under + l.my + 1.0, h)) }
     let four = std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
     for r in r0..r1 {
         let d0 = ahead.add(dy.mul(r.to_f32() + 0.5 - l.my))

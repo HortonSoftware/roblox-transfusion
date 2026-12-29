@@ -8,7 +8,10 @@ pub enum Shape { Box, Wedge, Rod, Ball }
 /// One block: how large, where its middle is, how it is turned, how light its paint is from 0 to 1, and its ink. What
 /// glows is as light on every side. `gloss` is how bright a highlight wanders over it, from 0, chalk, to 1, enamel.
 @derive(Copy)
-pub struct Block { pub shape: Shape = .Box, pub size: V3, pub at: V3, pub turn: Turn = Turn {}, pub shade: f32 = 0.4, pub ink: Ink = .Paper, pub glow: bool = false, pub gloss: f32 = 0.2 }
+pub struct Block {
+    pub shape: Shape = .Box, pub size: V3, pub at: V3, pub turn: Turn = Turn {}, pub shade: f32 = 0.4, pub ink: Ink = .Paper
+    pub glow: bool = false, pub gloss: f32 = 0.2
+}
 
 /// The blocks of a table in `models`.
 priv fn unpacked(table: [i16]) -> Vec<Block> {
@@ -81,20 +84,23 @@ fn How.stamp(how: How, b: Block) -> Stamp {
     let red = b.ink == .Red || (b.ink == .Paint && how.painted) || how.marks & RED != 0
     // Red paint that may not be red is a little darker than paper.
     let faint: f32 = if b.ink == .Paint && !red { 0.8 } else { 1.0 }
-    Stamp { word: how.marks | (if red { RED } else { 0 }) | (if b.glow { GLOW } else { 0 }), lift: how.lift, paint: if b.glow { faint } else { (0.12 + b.shade * (1.9 - 0.85 * b.shade)) * faint }, gloss: b.gloss }
+    // Dark paint is not black: some light always comes back from it.
+    let paint = if b.glow { 1.0 } else { 0.12 + b.shade * (1.9 - 0.85 * b.shade) }
+    Stamp { word: how.marks | (if red { RED } else { 0 }) | (if b.glow { GLOW } else { 0 }), lift: how.lift, paint: paint * faint, gloss: b.gloss }
 }
 
 priv fn box_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {
     let u = seen_from(l, turn.x.mul(half.x))
     let v = seen_from(l, turn.y.mul(half.y))
     let w = seen_from(l, turn.z.mul(half.z))
-    // Of two faces across from each other at most one looks at the eye, and from inside a block none does.
-    let sx = turn.x.dot(c)
-    if sx < -half.x { quad(mut l, q.add(u), v, w, l.flat(stamp, turn.x)) } else if sx > half.x { quad(mut l, q.sub(u), v, w, l.flat(stamp, turn.x.mul(-1.0))) }
-    let sy = turn.y.dot(c)
-    if sy < -half.y { quad(mut l, q.add(v), u, w, l.flat(stamp, turn.y)) } else if sy > half.y { quad(mut l, q.sub(v), u, w, l.flat(stamp, turn.y.mul(-1.0))) }
-    let sz = turn.z.dot(c)
-    if sz < -half.z { quad(mut l, q.add(w), u, v, l.flat(stamp, turn.z)) } else if sz > half.z { quad(mut l, q.sub(w), u, v, l.flat(stamp, turn.z.mul(-1.0))) }
+    pair(mut l, turn.x.dot(c), half.x, q, u, v, w, stamp, turn.x)
+    pair(mut l, turn.y.dot(c), half.y, q, v, u, w, stamp, turn.y)
+    pair(mut l, turn.z.dot(c), half.z, q, w, u, v, stamp, turn.z)
+}
+/// Two faces across from each other. At most one of them looks at the eye, and from inside a block none does.
+@inline
+priv fn pair(mut l: Layer, s: f32, half: f32, q: V3, out: V3, u: V3, v: V3, stamp: Stamp, n: V3) {
+    if s < -half { quad(mut l, q.add(out), u, v, l.flat(stamp, n)) } else if s > half { quad(mut l, q.sub(out), u, v, l.flat(stamp, n.mul(-1.0))) }
 }
 
 priv fn wedge_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {

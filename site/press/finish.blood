@@ -2,48 +2,33 @@
 namespace press
 
 /// The picture: four bytes a cell, row by row from the top left. How much ink (0 to 255), whether it is red (0 or 255),
-/// whether it is an edge (0 or 255), and always 255: one texel of the dot screen.
+/// whether it is an edge (0 or 255), and always 255: one texel of the dot screen. Once for each `begin`.
 @overflow(wrap)
 pub fn Print.finish(mut p: Print) -> [u8] {
-    let (w, h, wide) = (p.w, p.h, p.cells.wide)
-    // Around its edges the picture goes on as it is, so that nothing ends there.
-    for y in 0..h {
-        let i = p.cells.row(y)
-        p.cells.near[i - 1] = p.cells.near[i]
-        p.cells.what[i - 1] = p.cells.what[i]
-        p.cells.near[i + w] = p.cells.near[i + w - 1]
-        p.cells.what[i + w] = p.cells.what[i + w - 1]
-    }
-    let (first_row, last_row) = (p.cells.row(0), p.cells.row(h - 1))
-    for x in 0..w {
-        p.cells.near[first_row + x - wide] = p.cells.near[first_row + x]
-        p.cells.what[first_row + x - wide] = p.cells.what[first_row + x]
-        p.cells.near[last_row + x + wide] = p.cells.near[last_row + x]
-        p.cells.what[last_row + x + wide] = p.cells.what[last_row + x]
-    }
+    let (w, h) = (p.w, p.h)
+    p.cells.border()
     let (k, ahead) = (p.looks(0), p.cells.ahead)
     for f in mut p.cells.faces { f.light(k, ahead) }
     p.gather()
     p.spread()
     p.hazy = p.hazy || p.air.used
     for y in 0..h {
-        let (k, at) = (p.looks(y), p.cells.row(y))
         // Groups of four; the border has room for the rest of the last one.
+        let (looks, at) = (p.looks(y), p.cells.row(y))
         let to = at + (w + 3) / 4 * 4
-        let (white, red, haze, haze_red, air) = (p.white.slice_mut(at, to), p.red.slice_mut(at, to), p.haze.slice_mut(at, to), p.haze_red.slice_mut(at, to), p.line_of.view_of_mut())
-        if p.air.used { p.air.line(y, mut air) }
-        light_row(k, p.sunny, p.cells, p.taps, y, p.clear, if p.air.used { air } else { air[..0] }, mut white, mut red, mut haze, mut haze_red)
+        let air = p.line_of.view_of_mut()
+        if p.air.used { p.air.line(y, mut air) } else { air = air[..0] }
+        let (white, red, haze, haze_red) = (p.white.slice_mut(at, to), p.red.slice_mut(at, to), p.haze.slice_mut(at, to), p.haze_red.slice_mut(at, to))
+        light_row(looks, p.sunny, p.cells, p.taps, y, p.clear, air, mut white, mut red, mut haze, mut haze_red)
     }
     p.mirror()
-    // How fast a look through a row climbs: with how far it goes that gives the height of what it meets.
     let small = 1.0 / (p.cells.sharp * p.cells.sharp)
     let clean = !p.hazy && !p.haunted
     for y in 0..h {
         let climb = p.cells.ahead.y + (y.to_f32() + 0.5 - p.cells.my) * p.cells.down_way.y * small
         let x: u64 = 0
         while x < w {
-            let tones = four(p, p.cells.row(y) + x, y, climb, clean)
-            std.simd.u32x4.store(tones, mut p.rgba, (y * w + x) * 4)
+            std.simd.u32x4.store(four(p, p.cells.row(y) + x, y, climb, clean), mut p.rgba, (y * w + x) * 4)
             x += 4
             if x < w && x + 4 > w { x = w - 4 }
         }
@@ -51,56 +36,58 @@ pub fn Print.finish(mut p: Print) -> [u8] {
     p.rgba
 }
 
-/// The tones of four cells beside each other in row `y`. `climb` is how fast looks through their row climb, `clean` whether nothing lies
-/// over the picture. What few cells need stands in branches.
+/// Around its edges the picture goes on as it is, so that nothing ends there.
+@overflow(wrap)
+fn Layer.border(mut l: Layer) {
+    for y in 0..l.h {
+        let i = l.row(y)
+        l.near[i - 1] = l.near[i]
+        l.what[i - 1] = l.what[i]
+        l.near[i + l.w] = l.near[i + l.w - 1]
+        l.what[i + l.w] = l.what[i + l.w - 1]
+    }
+    let (top, bottom) = (l.row(0), l.row(l.h - 1))
+    for x in 0..l.w {
+        l.near[top + x - l.wide] = l.near[top + x]
+        l.what[top + x - l.wide] = l.what[top + x]
+        l.near[bottom + x + l.wide] = l.near[bottom + x]
+        l.what[bottom + x + l.wide] = l.what[bottom + x]
+    }
+}
+
+/// The tones of four cells beside each other in row `y`. `climb` is how fast looks through their row climb: with how far they go that gives
+/// the height of what they meet. `clean` says that nothing lies over the picture. What few cells need stands in branches.
 @inline(always) @overflow(wrap)
 priv fn four(p: Print, i: u64, y: u64, climb: f32, clean: bool) -> simd<u32, 4> {
-    let wide = p.cells.wide
+    let (wide, none) = (p.cells.wide, u4(0))
     let what = load_u(p.cells.what, i)
-    let (up_is, down_is, west_is, east_is) = (load_u(p.cells.what, i - wide), load_u(p.cells.what, i + wide), load_u(p.cells.what, i - 1), load_u(p.cells.what, i + 1))
-    let (up_not, down_not, west_not, east_not) = (up_is ^ what, down_is ^ what, west_is ^ what, east_is ^ what)
-    let apart = up_not | down_not | west_not | east_not
-    let (none, other) = (u4(0), u4(0xFFFF))
+    let (up, down) = (load_u(p.cells.what, i - wide), load_u(p.cells.what, i + wide))
+    let (west, east) = (load_u(p.cells.what, i - 1), load_u(p.cells.what, i + 1))
+    let apart = (up ^ what) | (down ^ what) | (west ^ what) | (east ^ what)
     // Nothing is here, nothing beside, and nothing lies over it.
-    if !any((apart | what) != none) && (clean || !any((load(p.haze, i) + load(p.haze_red, i) > f4(0.0)) | (load_u(p.over, i) != none))) { return u4(OPAQUE) }
+    if !any((apart | what) != none) {
+        if clean || !any((load(p.haze, i) + load(p.haze_red, i) > f4(0.0)) | (load_u(p.over, i) != none)) { return u4(OPAQUE) }
+    }
     let near = load(p.cells.near, i)
-    let fade = larger(f4(0.0), smaller(f4(1.0), (near - f4(p.cells.dark)) * f4(p.clear)))
+    let fade = share((near - f4(p.cells.dark)) * f4(p.clear))
     let ruby = load(p.red, i)
     let light = load(p.white, i) + ruby
     // Ink grows a little slower than light: light ^ 1.12 * 1.06, near enough without a power.
-    let tone = light * (f4(0.7738) + light * (f4(0.477) - light * f4(0.1908)))
-    let kind = u4(OPAQUE)
+    let (tone, kind) = (light * (f4(0.7738) + light * (f4(0.477) - light * f4(0.1908))), u4(OPAQUE))
     // Most cells lie in the middle of a face and have no other beside them.
-    if any(apart > other) {
-        let (up, down, west, east) = (load(p.cells.near, i - wide), load(p.cells.near, i + wide), load(p.cells.near, i - 1), load(p.cells.near, i + 1))
-        let flat = u4(FLAT)
-        // Just outside of an edge it is dark: the farther of two faces gives way.
-        let most = near * f4(1.03)
-        let beside = ((up > most) & (up_not > other) & ((up_is & flat) == none)) | ((down > most) & (down_not > other) & ((down_is & flat) == none)) | ((west > most) & (west_not > other) & ((west_is & flat) == none)) | ((east > most) & (east_not > other) & ((east_is & flat) == none))
-        tone = pick(beside, tone * f4(0.1), tone)
-        // An edge is where the next cell is another face, and farther. Far away there are none: they would be noise.
-        let least = near * f4(0.97)
-        let edge = ((up < least) & (up_not > other)) | ((down < least) & (down_not > other)) | ((west < least) & (west_not > other)) | ((east < least) & (east_not > other))
-        let close = ((what & flat) == none) & (fade > f4(0.34))
-        let sharp = edge & close
-        // 1 / distance is a plane over every face, so where two of them meet it bends, and edges are worn there: they catch light where they
-        // stand out, the brighter the lighter their face is.
-        let bent = larger(f4(0.0), near + near - smaller(up + down, west + east)) * f4(p.cells.sharp * 0.4) / larger(near, f4(0.000_01))
-        // Behind everything stands a light, high and to the right: where a thing ends against the dark, there it has a bright rim.
-        let rim = larger(f4(0.0), near - up) + larger(f4(0.0), near - east) * f4(0.6)
-        let behind = smaller(f4(1.0), rim / larger(near, f4(0.000_01)))
-        tone = pick(close, tone + smaller(f4(1.0), bent) * (tone * f4(0.6) + fade * f4(0.13)) + behind * fade * f4(0.4), tone)
+    if any(apart > u4(0xFFFF)) {
+        let (worn, sharp) = edges_of(p, i, what, [up, down, west, east], near, fade, tone)
+        tone = worn
         kind = kind | std.simd.u32x4.select(sharp, u4(IS_EDGE), none)
     }
     let red = (what & u4(RED)) != none
     if any((what & u4(RED | FILL)) != none) {
         if p.filled {
             // Lower than the level is: climb / near < level - eye. The rim is a tenth of a stud thick, and never less than two cells.
-            let (up, top) = (f4(climb), f4(p.level - p.eye.y) * near)
-            let full = (what & u4(FILL)) != none
-            let below = full & (up < top)
-            tone = pick(full & (up >= top), tone * f4(0.45), tone)
-            tone = pick(below & (up > top - larger(near * f4(0.1), f4(2.0 / p.cells.sharp))), f4(1.0), tone)
+            let (rise, top, full) = (f4(climb), f4(p.level - p.eye.y) * near, (what & u4(FILL)) != none)
+            let below = full & (rise < top)
+            tone = pick(full & (rise >= top) & ((what & u4(GLOW)) == none), tone * f4(0.45), tone)
+            tone = pick(below & (rise > top - larger(near * f4(0.1), f4(2.0 / p.cells.sharp))), f4(1.0), tone)
             red = red | below
         }
         tone = pick(red, tone * f4(1.25) + fade * f4(0.1), tone)
@@ -110,18 +97,46 @@ priv fn four(p: Print, i: u64, y: u64, climb: f32, clean: bool) -> simd<u32, 4> 
         let rosy = pick(red, tone, tone * ruby / larger(light, f4(0.000_1)))
         if p.hazy {
             // Light on its way lies over everything.
-            let (pale, rose, room) = (load(p.haze, i), load(p.haze_red, i), f4(1.0) - smaller(f4(1.0), tone) * f4(0.6))
-            tone = tone + (pale + rose) * room
+            let (rose, room) = (load(p.haze_red, i), f4(1.0) - smaller(f4(1.0), tone) * f4(0.6))
+            tone = tone + (load(p.haze, i) + rose) * room
             rosy = rosy + rose * room
         }
         // A dot has one ink. Where both fall on a place some dots are red and some are not, evenly spread.
-        let s = (y & 3) * 4
-        kind = kind | std.simd.u32x4.select(rosy > tone * load(SHARES, s), u4(IS_RED), none)
+        kind = kind | std.simd.u32x4.select(rosy > tone * load(SHARES, (y & 3) * 4), u4(IS_RED), none)
     }
-    let done = std.simd.f32x4.to_u32(smaller(f4(1.0), tone) * f4(255.0)) | kind
+    let done = whole_of(smaller(f4(1.0), tone) * f4(255.0)) | kind
     if !p.haunted { return done }
     let over = load_u(p.over, i)
     std.simd.u32x4.select(over == none, done, over)
+}
+
+/// The same four tones where faces end, and which of the cells are an edge: there the next cell is another face, and farther. `beside` is what
+/// lies above, below, to the left and to the right.
+@inline(always) @overflow(wrap)
+priv fn edges_of(
+    p: Print, i: u64, what: simd<u32, 4>, beside: [simd<u32, 4>; 4], near: simd<f32, 4>, fade: simd<f32, 4>, tone: simd<f32, 4>
+) -> (simd<f32, 4>, simd<bool, 4>) {
+    let (flat, none, zero) = (u4(FLAT), u4(0), f4(0.0))
+    let nears = [load(p.cells.near, i - p.cells.wide), load(p.cells.near, i + p.cells.wide), load(p.cells.near, i - 1), load(p.cells.near, i + 1)]
+    let (most, least) = (near * f4(1.03), near * f4(0.97))
+    let (behind, edge) = (none != none, none != none)
+    for k in 0u64..4 {
+        let other = (beside[k] ^ what) > u4(0xFFFF)
+        behind = behind | (other & (nears[k] > most) & ((beside[k] & flat) == none))
+        edge = edge | (other & (nears[k] < least))
+    }
+    // Just outside of an edge it is dark: the farther of two faces gives way.
+    let tone = pick(behind, tone * f4(0.1), tone)
+    // Far away there are no edges: they would be noise.
+    let close = ((what & flat) == none) & (fade > f4(0.34))
+    let by = f4(1.0) / larger(near, f4(0.000_01))
+    // 1 / distance is a plane over every face, so where two of them meet it bends. Edges are worn there: they catch light where they stand
+    // out, the brighter the lighter their face is.
+    let bent = larger(zero, near + near - smaller(nears[0] + nears[1], nears[2] + nears[3])) * f4(p.cells.sharp * 0.4) * by
+    // Behind everything stands a light, high and to the right: where a thing ends against the dark, there it has a bright rim.
+    let rim = (larger(zero, near - nears[0]) + larger(zero, near - nears[3]) * f4(0.6)) * by
+    let more = smaller(f4(1.0), bent) * (tone * f4(0.6) + fade * f4(0.13)) + smaller(f4(1.0), rim) * fade * f4(0.4)
+    (pick(close, tone + more, tone), edge & close)
 }
 
 /// How much of the light of a place has to be red for its dot to be red, for four rows of four.

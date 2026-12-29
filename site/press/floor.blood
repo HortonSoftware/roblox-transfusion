@@ -124,7 +124,8 @@ pub fn Print.plate_floor(mut p: Print, at: V3, half_x: f32, half_z: f32) {
         if near < p.cells.dark { continue }
         let far = 1.0 / near
         let (sx, sz) = (far * dx, far * dz)
-        let (x0, z0) = (p.eye.x - at.x + far * (p.cells.ahead.x + y * up_x) + (0.5 - p.cells.mx) * sx, p.eye.z - at.z + far * (p.cells.ahead.z + y * up_z) + (0.5 - p.cells.mx) * sz)
+        let x0 = p.eye.x - at.x + far * (p.cells.ahead.x + y * up_x) + (0.5 - p.cells.mx) * sx
+        let z0 = p.eye.z - at.z + far * (p.cells.ahead.z + y * up_z) + (0.5 - p.cells.mx) * sz
         // Between which cells the row lies on the plate.
         let (ax, az, gx, gz) = (x0 / half_x, z0 / half_z, sx / half_x, sz / half_z)
         let (g2, g1, g0) = (gx * gx + gz * gz, ax * gx + az * gz, ax * ax + az * az - 1.0)
@@ -203,7 +204,8 @@ pub fn Print.line(mut p: Print, from: V3, to: V3, wide: f32, ink: Ink) {
     let v = seen_from(p.cells, side)
     // A little nearer than it is, so that the floor under it does not come through.
     let m = seen_from(p.cells, from.add(to).mul(0.5).add(v3(0.0, 0.06, 0.0)).sub(p.eye))
-    quad(mut p.cells, m, u, v, p.cells.numbered(Stamp { word: FLAT | p.marks & RED | (if ink == .Red || (ink == .Paint && p.painted) { RED } else { 0 }), lift: p.lift, paint: 1.0 }, Face { paint: 1.0 }))
+    let red = if ink == .Red || (ink == .Paint && p.painted) { RED } else { p.marks & RED }
+    quad(mut p.cells, m, u, v, p.cells.numbered(Stamp { word: FLAT | red, lift: p.lift, paint: 1.0 }, Face { paint: 1.0 }))
 }
 
 /// A flat ring: how far something reaches.

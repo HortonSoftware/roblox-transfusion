@@ -27,8 +27,10 @@
 //!     mech.point(p, .Lamp, pose)          // V3: the middle of that part on the side one sees; `cell` says where a wire to it ends
 //!     p.floor_under(x, y)                 // Option<V3>: which place on the floor somebody clicked
 //!
-//! `space` has places and turns, `blocks` what a model is made of, `floor` the floors and what lies on them, `beam` light on its way,
-//! `made` the models that move and the gym as a whole, `models` its blocks. After `new` nothing is allocated.
+//! `space` has places and turns, `blocks` what a model is made of, `fill` how a face becomes cells, `floor` the floors and what lies on them,
+//! `light` how much light falls on a cell, `glow` what comes from things that glow and from the polished floor, `smoke` what lives for a
+//! moment, `beam` light on its way, `finish` the last step to bytes, `made` the models that move and the gym as a whole, `models` its
+//! blocks. After `new` nothing is allocated.
 namespace press
 
 /// Where one looks from and to. `fov` is how many degrees one sees from top to bottom. What is nearer than `clear` studs
@@ -126,14 +128,17 @@ pub fn Print.new(w: u32, h: u32) -> Print {
     let cells = Layer.new(w, h, false, false)
     let taps = rings(cells)
     let air = Soft.new(w, h, 4)
-    let (close, line_of) = (Vec.filled<f32>(air.at.len(), 0.0), Vec.filled<f32>((w / 2 + 4) * 4, 0.0))
+    let close = zeros(air.at.len())
     Print {
-        w, h, cells, taps, veil: Layer.new(w, h, true, false), sunny: Layer.new(side, side, true, true), white: Vec.filled<f32>(n, 0.0), red: Vec.filled<f32>(n, 0.0)
-        over: Vec.filled<u32>(n, 0), air, close, pool: Soft.new(w, h, 2), line_of, haze: Vec.filled<f32>(n, 0.0), haze_red: Vec.filled<f32>(n, 0.0), left: Vec.filled<f32>(n, 1.0), smoky: false, flash_at: V3 {}, flash_reach: 1.0, flash_light: 0.0, grain: grains(), dust: Vec.filled<f32>(w + 32, 0.0), hazy: false,
-        rgba: Vec.filled<u8>(w * h * 4, 255), lit: Vec.filled<f32>(w, 0.0), eye: V3 {}, sun: V3 {}, fill: V3 {}, back: V3 {}, clear: 0.0,
+        w, h, cells, taps, veil: Layer.new(w, h, true, false), sunny: Layer.new(side, side, true, true), white: zeros(n), red: zeros(n)
+        over: Vec.filled<u32>(n, 0), air, close, pool: Soft.new(w, h, 2), line_of: zeros((w / 2 + 4) * 4), haze: zeros(n), haze_red: zeros(n)
+        left: Vec.filled<f32>(n, 1.0), smoky: false, flash_at: V3 {}, flash_reach: 1.0, flash_light: 0.0, grain: grains(), dust: zeros(w + 32)
+        hazy: false, rgba: Vec.filled<u8>(w * h * 4, 255), lit: zeros(w), eye: V3 {}, sun: V3 {}, fill: V3 {}, back: V3 {}, clear: 0.0,
         painted: false, marks: 0, lift: 1.0, level: 0.0, filled: false, ghostly: false, haunted: false,
     }
 }
+
+priv fn zeros(n: u64) -> Vec<f32> { Vec.filled<f32>(n, 0.0) }
 
 /// A new picture, black, seen from `eye`, without tint, blood, light and ghosts.
 pub fn Print.begin(mut p: Print, eye: Eye) {

@@ -18,8 +18,12 @@ fn Models.new() -> Models {
     Models {
         gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), scout: press.Body.new(shapes.scout()), beast: press.Body.new(shapes.beast())
         crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare()
-        splinters: [press.Block { size: press.v3(0.3 + (i % 3).to_f32() * 0.15, 0.2, 0.25 + (i % 4).to_f32() * 0.12), at: press.v3(0.0, 0.0, 0.0), shade: if i % 2 == 0 { 0.9 } else { 0.2 } } for i in 0u32..40]
+        splinters: [splinter(i) for i in 0u32..40]
     }
+}
+priv fn splinter(i: u32) -> press.Block {
+    let size = press.v3(0.3 + (i % 3).to_f32() * 0.15, 0.2, 0.25 + (i % 4).to_f32() * 0.12)
+    press.Block { size, at: press.v3(0.0, 0.0, 0.0), shade: if i % 2 == 0 { 0.9 } else { 0.2 } }
 }
 
 /// Prints the picture `name` as it is after `t` seconds, while the eye goes around a little.
@@ -60,7 +64,8 @@ fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {
         }
         // A blow lands: its light on both, sparks, dust, splinters, and the way of the fist. The strong light stands still in the hall.
         "blow" => {
-            p.begin(press.Eye { at: press.v3(28.0 + sway, 5.0, -33.0), look: press.v3(0.0, 7.6, -45.5), fov: 44.0, sun: .Some(press.v3(0.5, 0.75, 0.45)) })
+            let sun = press.v3(0.5, 0.75, 0.45)
+            p.begin(press.Eye { at: press.v3(28.0 + sway, 5.0, -33.0), look: press.v3(0.0, 7.6, -45.5), fov: 44.0, sun: .Some(sun) })
             p.hall_floor()
             m.gym.put(mut p)
             m.mech.put(mut p, press.Pose { at: press.v3(0.0, 0.0, -34.0) }, press.MechMove { step: 0.1, stride: 1.0, right: 1.0 })
@@ -162,8 +167,8 @@ fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {
 /// What flies when a fist lands at `hit`, `age` seconds later.
 priv fn blow(mut p: press.Print, splinters: [press.Block], hit: press.V3, age: f32) {
     for i in 0u64..splinters.len() {
-        let way = scattered(i.to_u32(), 0.4)
-        p.put(splinters[i..i + 1], press.Pose { at: hit.add(way.mul(age * 34.0)).sub(press.v3(0.0, age * age * 30.0, 0.0)), turn: press.Turn.spin(i.to_f32() + age * 9.0).with(press.Turn.nod(i.to_f32() * 2.0 + age * 14.0)) })
+        let turn = press.Turn.spin(i.to_f32() + age * 9.0).with(press.Turn.nod(i.to_f32() * 2.0 + age * 14.0))
+        p.put(splinters[i..i + 1], press.Pose { at: flown(hit, scattered(i.to_u32(), 0.4).mul(34.0), age), turn })
     }
     p.flash(hit.add(press.v3(1.5, 0.5, 1.0)), 30.0, 2.2 * (1.0 - age * 2.0))
     for i in 0u32..12 {
@@ -172,8 +177,7 @@ priv fn blow(mut p: press.Print, splinters: [press.Block], hit: press.V3, age: f
     }
     for i in 0u32..46 {
         let way = scattered(i, 0.0).mul(26.0 + (i % 7).to_f32() * 9.0)
-        let (now, before) = (age, age - 0.05)
-        p.spark(hit.add(way.mul(before)).sub(press.v3(0.0, before * before * 40.0, 0.0)), hit.add(way.mul(now)).sub(press.v3(0.0, now * now * 40.0, 0.0)), 1.2)
+        p.spark(flown(hit, way, age - 0.05), flown(hit, way, age), 1.2)
     }
     let path: [press.V3; 9] = [press.v3(0.0, 0.0, 0.0); 9]
     for i in 0u64..9 {
@@ -182,6 +186,8 @@ priv fn blow(mut p: press.Print, splinters: [press.Block], hit: press.V3, age: f
     }
     p.ribbon(path, 1.8, 0.8)
 }
+/// Where something is that flew off so fast this long ago, and falls.
+priv fn flown(from: press.V3, fast: press.V3, age: f32) -> press.V3 { from.add(fast.mul(age)).sub(press.v3(0.0, age * age * 35.0, 0.0)) }
 /// The `i`th of many ways that go evenly to all sides, one stud long, and `up` more.
 priv fn scattered(i: u32, up: f32) -> press.V3 {
     let (y, a) = (1.0 - ((i * 13) % 47).to_f32() / 23.0, i.to_f32() * 2.4)
@@ -206,6 +212,9 @@ pub fn bench_all_on_a_phone(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "all"
 pub fn bench_mech(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "mech", 600, 330) }
 pub fn bench_fight(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "fight", 600, 330) }
 pub fn bench_plate(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "plate", 600, 330) }
+/// The largest that the page asks for: the whole hall with both bodies, and a blow with all that flies.
+pub fn bench_hall(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "hall", 800, 400) }
+pub fn bench_blow(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "blow", 800, 400) }
 priv fn drawn(mut b: std.perf.Bencher, name: str, w: u32, h: u32) -> u64 {
     let p = press.Print.new(w, h)
     let models = Models.new()
