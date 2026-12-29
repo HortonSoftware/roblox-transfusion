@@ -20,4 +20,4 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
 - Written by the build, never by hand: `games/*/build.blood`, `games/*/.out`, `.cache`. Never land a build made with `checks`.
 - Whoever changes `framework/` or `compiler/` plays the gym's tests; `blood run start.checks.main` checks the compiler, and
   `blood run start.checks.main -- only hard/odd` plays one group of these checks, in seconds.
-- The commands are Blood too, in `command/`. Never node or npm, and `bun` only for `site/look.ts`.
+- The commands are Blood too, in `command/`, and so is all that builds and tries the page. Never node, npm or bun.

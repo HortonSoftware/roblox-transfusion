@@ -1,44 +1,5 @@
 namespace page
 
-/// The lines of a list in TypeScript that follow the one that begins with `head`, without their comments.
-priv fn listed(ts: str, head: str) -> Vec<str> {
-    let all: Vec<str> = []
-    let inside = false
-    for l in ts.split("\n") {
-        if l.starts_with(head) {
-            inside = true
-        } else if inside && !l.starts_with("  ") {
-            return all
-        } else if inside { all.push(l[2..(l.find(" // ") ?? l.len())].clone()) }
-    }
-    all
-}
-priv fn island_in_ts(name: str, module: str, on: str) -> str {
-    let more = if module == "app" { "" } else { ", module: \"$module\"" }
-    if on == "Visible" { "name: \"$name\"$more" } else { "name: \"$name\"$more, on: \"$on\"" }
-}
-priv fn band_in_ts(b: bands.Band) -> str {
-    let shape = match b.shape { .Framed => "", .Still => ", as: \"still\"", .Bare => ", as: \"bare\"", .Sheet => ", as: \"sheet\"" }
-    let own = island_in_ts(b.name, b.module, b.on)
-    let named = "name: \"${b.name}\""
-    let also = std.text.join(["{ ${island_in_ts(i.name, i.module, i.on)} }" for i in b.also], ", ")
-    "{ $named$shape${own[named.len()..]}${if b.also.is_empty() { "" } else { ", also: [$also]" }} },"
-}
-priv fn module_in_ts(m: bands.Module) -> str {
-    let edits = std.text.join(["{ file: \"${e.file}\", from: \"${e.from}\", to: \"${e.to}\" }" for e in m.edits], ", ")
-    let more = "${if m.arena { ", arena: true" } else { "" }}${if m.edits.is_empty() { "" } else { ", edit: [$edits]" }}"
-    "${m.name}: { game: \"${m.game}\"$more },"
-}
-
-test "the table says the same as site/bands.ts, which site/look.ts reads" {
-    provide { std.sys.Host } {
-        let ts = sys.read("${parts.where_we_are()?.root}/site/bands.ts")?
-        assert listed(ts, "export const BANDS") == [band_in_ts(b) for b in bands.all()]
-        assert listed(ts, "export const MODULES") == [module_in_ts(m) for m in bands.modules()]
-        assert listed(ts, "export const SITE") == ["base: \"${bands.BASE}\",", "origin: \"${bands.ORIGIN}\",", "repo: \"${bands.REPO}\","]
-    }
-}
-
 test "what the words of the call ask for" {
     provide { std.sys.Host } {
         let root = parts.where_we_are()?.root
