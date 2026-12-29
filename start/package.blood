@@ -1,0 +1,3 @@
+/// The programs of this repo. They stand beside the package `transfusion`, not in it, because Blood lets no package that somebody fetches open the
+/// computer's files by itself: a game in a repo of its own has a `main` like the one here.
+Package { name: "start", deps: [Dep { name: "transfusion" }] }
