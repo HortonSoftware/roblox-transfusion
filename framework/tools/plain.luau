@@ -78,7 +78,7 @@ local function build(given)
 				-- a part of a thing: a plate hangs on it, a board stands beside it
 				inst.Parent = above
 				if #inst:GetTags() > 0 or tag ~= "" then inst.Size, inst.Transparency = Vector3.new(1.5, 3, 1.5), 0; weld(r, inst)
-				else inst.Size, inst.Transparency, inst.CFrame = Vector3.new(10, 5, 0.5), 0, CFrame.new(r.Position + Vector3.new(-14, 1, 4)) * CFrame.Angles(0, math.pi, 0); inst.Color = Color3.fromRGB(30, 30, 35) end
+				else inst.Size, inst.Transparency, inst.CFrame = Vector3.new(10, 5, 0.5), 0, CFrame.new(r.Position + Vector3.new(-9, 1, 4)) * CFrame.Angles(0, math.pi, 0); inst.Color = Color3.fromRGB(30, 30, 35) end
 			else inst.Parent = if inst:IsA("Model") then above else r end
 			if inst:IsA("ProximityPrompt") then inst.RequiresLineOfSight, inst.MaxActivationDistance = false, 12 end
 		else

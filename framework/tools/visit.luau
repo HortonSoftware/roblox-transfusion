@@ -7,8 +7,8 @@ local LONG = 600
 -- keys and the stick do not come here
 made.Hands = {
 	give = nothing, find = nothing, knows = nothing, keys = function() return {} end,
-	of = function(code, row)
-		local hand = code.hand(row.id)
+	of = function(all, row)
+		local hand = all.code.hand(row.id)
 		if row.part then hand.at = row.part.Position end
 		return hand
 	end,
@@ -33,7 +33,10 @@ local function part(name, class, at, parent)
 end
 local function build(node)
 	local above, i = at_path[string.match(node.path, "^(.*)%.") or ""], at_path[node.path]
-	if not i and IS[node.class] and IS[node.class][1] == "BasePart" then i = part(node.name, node.class, node.at, above)
+	if not i and IS[node.class] and IS[node.class][1] == "BasePart" then
+		-- a part that does not say where it stands is with the thing it belongs to
+		local beside = node.at.Magnitude == 0 and above ~= workspace and above:IsA("PVInstance")
+		i = part(node.name, node.class, if beside then above:GetPivot().Position else node.at, above)
 	elseif not i then i = Instance.new(node.class, node.name, above) end
 	at_path[node.path] = i
 	if node.class == "Model" then i.PrimaryPart = part("Body", "Part", node.at, i) end
