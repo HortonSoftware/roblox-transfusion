@@ -1,1 +1,28 @@
-.x-thing .model { height:420px }
+.x-thing .wired { position:relative; height:440px; margin-bottom:1.2em }
+.x-thing .plate { position:absolute; inset:0 }
+.x-thing .grab { position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:pan-y } .x-thing .grab:active { cursor:grabbing }
+.x-thing .wires { position:absolute; inset:0; width:100%; height:100%; overflow:visible; pointer-events:none; fill:none; stroke-linecap:round }
+.x-thing .wire { stroke:var(--red); stroke-width:2.1 } .x-thing .under { stroke:var(--ground); stroke-width:6; opacity:.75 }
+.x-thing .ghosts { stroke:#4a4743; stroke-width:1 } .x-thing .ends { stroke:#7d7a75; stroke-width:5 }
+.x-thing .dim { stroke:#55524d; stroke-width:1 }
+/* until the picture has said where */ .x-thing .ring:not([transform]), .x-thing .name:not([style]) { display:none }
+.x-thing .ring { stroke:var(--red); stroke-width:2.4 } .x-thing .ring .dark { stroke:var(--ground); stroke-width:5 } .x-thing .ring .dot { fill:var(--red); stroke:none }
+.x-thing .name, .x-thing .studs { position:absolute; left:0; top:0; font-size:14px; white-space:pre; pointer-events:none }
+.x-thing .name { color:var(--hot); -webkit-text-stroke:5px var(--ground); paint-order:stroke fill }
+.x-thing .name input { width:3.4ch; margin-left:1ch; padding:0; font:inherit; color:#fff; background:none; border:0; border-bottom:1px solid var(--hot); border-radius:0; pointer-events:auto; -webkit-text-stroke:inherit; paint-order:inherit; caret-color:var(--hot); outline-offset:4px }
+.x-thing .ring.pale { stroke:#fff } .x-thing .ring.pale .dot { fill:#fff } .x-thing .name.pale { color:#fff }
+.x-thing .studs { color:#8f8c86; transform:translate(-50%,-50%) rotate(-90deg) }
+.x-thing .fields { position:absolute; left:0; top:44px; z-index:1; pointer-events:none }
+.x-thing .fields button { pointer-events:auto; font-variant-ligatures:inherit }
+.x-thing .fields button:hover, .x-thing .fields button:hover * { color:#fff } .x-thing .fields button[aria-pressed=true]:hover * { color:#090909 }
+.x-thing .fields .row { padding-left:4ch; text-indent:0 } .x-thing .comma { margin-right:1ch }
+.x-thing .says { min-height:1lh; margin-bottom:1.1em }
+.x-thing .use { min-height:6lh } .x-thing .use .ln { padding-left:calc((var(--in,0) + 2)*1ch); text-indent:calc((var(--in,0) + 2)*-1ch) }
+#thing .stand-in { color:var(--ink-3) }
+@media (max-width:760px) {
+  .x-thing .wired { height:auto; margin-bottom:.6em } .x-thing .plate { position:relative; height:300px } .x-thing .wires { height:300px }
+  .x-thing :is(.wire,.under,.dim,.ghosts,.ends), .x-thing .studs { display:none }
+  .x-thing .fields { position:static; min-height:268px; margin-bottom:.9em }
+  .x-thing .fields .row { display:inline; padding:0 } .x-thing .fields button { min-height:40px; margin-right:1.4ch } .x-thing .comma { display:none }
+  .x-thing .says { min-height:2lh } .x-thing .use { min-height:10lh }
+}

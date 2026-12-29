@@ -1,0 +1,64 @@
+/* The top of the page. On a desk the words stand on the left and the bag hangs on the right, from the edge of the page; from 760 px down it
+   hangs from the command box, beside the keys. */
+.hero { position:relative; padding:clamp(56px,7vw,100px) 0 calc(2*var(--pad)) }
+.hero > :not(.start) { position:relative; z-index:1 }
+.x-hero .start { margin-top:1.9em }
+.name svg { display:block; width:min(308px,100%); height:auto; overflow:visible; color:var(--red); filter:url(#ink); user-select:none }
+.name text { fill:var(--ground); font-family:var(--word) }
+.lead { max-width:68ch; margin-top:2.2em; text-wrap:pretty }
+.warn { margin-top:1.4em; max-width:62ch; color:#8f8f8f; text-wrap:balance }
+.warn + .warn { margin-top:0 }
+.warn .hot { color:var(--hot) }
+
+/* the command: the whole box is the key */
+.x-hero .tabs { margin-bottom:.4em }
+.x-hero .panel { max-width:calc(74ch + 2em) }
+.box { position:relative; display:block; width:100%; height:100%; padding:1.1em 1.4em; background:var(--box) }
+.box .said { display:block; height:100% }
+.box .said > span { display:block; padding-left:2ch; text-indent:-2ch; overflow-wrap:anywhere }
+.box .url { color:var(--hot) }
+.box .copy { position:absolute; right:1.4em; bottom:1.1em; color:var(--quiet); transition:color .15s }
+.box:hover .copy, .box:focus-visible .copy { color:#fff }
+.box .copied { position:absolute; right:1.1em; bottom:1.1em; visibility:hidden; rotate:-2deg }
+.box[data-copied] .copy { visibility:hidden }
+.box[data-copied] .copied { visibility:visible; animation:lands .3s cubic-bezier(.22,1,.36,1) }
+@keyframes lands { 0% { opacity:0; scale:1.24 } 8% { opacity:1; scale:1.16 } 40% { scale:.95 } 100% { scale:1 } }
+.x-hero .needs { margin-top:.6em; padding-left:1.4em; color:#8f8f8f }
+.keys { display:flex; flex-wrap:wrap; align-items:center; gap:.5em 1.65em; margin-top:1.4em }
+.key { display:inline-flex; align-items:center; min-height:46px; padding:0 1.15em; background:var(--box); color:#eee; transition:color .15s }
+.key:hover { color:#fff } .key:active { translate:0 1px }
+.keys .red { padding-block:9px }
+
+/* the bag: 236 x 470, the pouch in it 160 x 232 from 38, 62 */
+.bag { position:absolute; right:26px; top:-22px; width:236px; height:470px; pointer-events:none }
+.bag .print, .bag .still, .bag .still svg, .bag .tube { position:absolute; inset:0; width:100%; height:100% }
+.bag .still { color:#6d6a65 } .bag .still svg { fill:none; stroke:currentColor } .bag .still .red { fill:#6f1524; stroke:none }
+.bag .tube path { fill:none } .bag .sheath { stroke:#3b3835; stroke-width:7 } .bag .bore { stroke:var(--ground); stroke-width:4.6 } .bag .flow { stroke:var(--red); stroke-width:3.2 }
+.bag .label { position:absolute; left:66px; top:134px; width:112px; height:124px; padding:9px 9px 0 10px; color:#0c0c0c; font-size:9.5px; line-height:12px; isolation:isolate; will-change:transform }
+.bag .label::before { content:""; position:absolute; z-index:-1; inset:0; background:#e9e7e0; filter:url(#ink) }
+.bag .label > span { display:block }
+.bag .label strong { display:block; margin:1px 0 3px; font:400 36px/38px var(--word); letter-spacing:.01em }
+.bag .label .bars { position:absolute; left:10px; right:10px; bottom:9px; height:15px; background:repeating-linear-gradient(90deg,#0c0c0c 0 2px,transparent 2px 3px,#0c0c0c 3px 4px,transparent 4px 7px,#0c0c0c 7px 10px,transparent 10px 12px) }
+.bag .squeeze { position:absolute; left:38px; top:62px; width:160px; height:232px; border-radius:26px; pointer-events:auto; touch-action:pan-y; user-select:none; cursor:grab }
+.bag .squeeze:active { cursor:grabbing }
+.bag .spout { position:absolute; left:118px; top:424px; width:0; height:0 }
+
+@media (min-width:761px) { .hero > :not(.start), .x-hero .panel, .x-hero .under > :not(.bag) { max-width:min(74ch + 2em,100% - 290px) } }
+@media (max-width:760px) {
+  .hero { padding-top:44px; padding-bottom:calc(2*var(--pad) + 20px) }
+  .name svg { width:min(308px,88%) }
+  .lead { margin-top:1.8em }
+  .box { padding:1.1em } .box .copy { right:1.1em } .box .copied { right:.8em }
+  .x-hero .under { display:flow-root; position:relative; min-height:462px }
+  .x-hero .needs { padding-left:1.1em }
+  .bag { right:-38px; top:-2px }
+  .keys { flex-direction:column; align-items:flex-start; gap:.4em }
+}
+@media (max-width:415px) { .box, .key, .keys .red, .x-hero .needs { font-size:14px } .x-hero .needs { max-width:22ch } .key { padding-inline:.8em } }
+@media (prefers-reduced-motion:reduce) { .box .copied { rotate:none } }
+
+/* the page that is not there */
+.lost { min-height:calc(100svh - 200px); display:grid; align-content:center; justify-items:center; gap:2.2em; padding-block:80px; text-align:center }
+.lost svg { display:block; width:min(280px,70vw); height:auto; overflow:visible; color:var(--red); filter:url(#ink) }
+.lost text { fill:var(--ground); font-family:var(--word) }
+.lost .lead { margin:0 }

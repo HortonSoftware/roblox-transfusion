@@ -1,0 +1,197 @@
+/// The top of the page: the name as bricks, what this is in three lines, how to begin, and the bag of blood that the whole page is read
+/// from. Press the bag and it gives way; the pulse runs down the line, which is the band `drip`.
+namespace site
+
+@derive(Copy, Eq, Show)
+pub enum HeroMsg { Tab(u32), Key, Copied, Down, Move, Up, Near, Far, KeyDown }
+
+pub struct HeroState {
+    pub sheet: Sheet
+    bag: Bag
+    pub at: u32
+    /// What somebody who does not see the page hears after a press.
+    said: str
+    /// How far one has read, 0 to 1, and where the level stands on its way there.
+    read: f32
+    top: f64
+    level: Spring
+    /// The first print is there, so what stood in for it can go.
+    shown: bool
+}
+
+priv const HERO_REPO: str = "https://github.com/StephenSHorton/roblox-transfusion"
+/// Requests of this island. 1 and 2 belong to the sheet.
+priv const HERO_READ: u32 = 10
+priv const HERO_QUIET: u32 = 12
+
+pub fn hero_new(_init: str) -> HeroState {
+    let s = HeroState { sheet: Sheet.new(".x-hero .print"), bag: Bag.new(), at: 0, said: "", read: 0.0, top: 0.0, level: Spring { x: 1.0 }, shown: false }
+    s.sheet.fade = (0.0, 0.0)
+    s
+}
+
+// ---------- the name ----------
+
+/// A brick as long as its word: a stud over every letter from `studs` on, and the letters left out of the ink. A letter is 103 wide, the
+/// brick 158 high, and `y` says where its upper edge is.
+priv fn hero_brick(word: str, y: u32, studs: u64) -> str {
+    let n = word.len()
+    let (wide, low) = (n * 103, y + 158)
+    let d = "M10 ${y}H${wide - 10}q10 0 10 10V${low - 10}q0 10 -10 10H10q-10 0-10-10V${y + 10}q0-10 10-10z"
+    for i in studs..n { d = "$d M${i * 103 + 22} ${y + 2}v-21q0-7 7-7h45q7 0 7 7v21z" }
+    let out = "<path d=\"$d\" fill=\"currentColor\"/>"
+    for i in 0..n { out = "$out<text x=\"${i * 103 + 51}\" y=\"${low - 22}\" text-anchor=\"middle\" font-size=\"133\">${word[i..(i + 1)]}</text>" }
+    out
+}
+/// The two words of the name, one brick on the other. Studs that something stands on are not seen.
+priv fn hero_name() -> web.SafeHtml {
+    web.SafeHtml.raw_trusted("<svg viewBox=\"0 0 1133 348\" aria-hidden=\"true\">${hero_brick("TRANSFUSION", 190, 6)}${hero_brick("ROBLOX", 26, 0)}</svg>")
+}
+
+// ---------- words ----------
+
+priv fn hero_stamp(mut v: web.View<HeroMsg>, word: str, to: str) { v.a(to) { v => v.class("stamp"); v.text(word) } }
+
+/// What goes into the clipboard: a line for an agent, or two for a terminal.
+priv fn hero_command(at: u32) -> str { if at == 0 { "Set up $HERO_REPO and read its guide." } else { "git clone $HERO_REPO\ncd roblox-transfusion && bun blood.ts new harbour" } }
+
+/// The address of the repository. A narrow screen breaks it behind a slash.
+priv fn hero_address(mut v: web.View<HeroMsg>) { v.span { v => v.class("url"); v.text("https://github.com/"); v.wbr(); v.text("StephenSHorton/"); v.wbr(); v.text("roblox-transfusion") } }
+
+/// The whole box is the key that copies.
+priv fn hero_box(mut v: web.View<HeroMsg>, at: u32) {
+    v.button { v =>
+        v.type_attr("button"); v.class("box"); v.client_copy(hero_command(at), ""); v.on_click(.Copied)
+        v.span { v =>
+            v.class("said")
+            v.span { v => v.text(if at == 0 { "Set up " } else { "git clone " }); hero_address(mut v) }
+            v.span { v => v.text(if at == 0 { "and read its guide." } else { "cd roblox-transfusion && bun blood.ts new harbour" }) }
+        }
+        v.span { v => v.class("copy"); v.text("copy") }
+        v.span { v => v.class("copied"); v.aria_hidden(); v.span { v => v.class("stamp"); v.text("copied") } }
+    }
+}
+
+/// The bag in plain strokes, for the moment before the first print and for whoever has no script.
+priv fn hero_still() -> web.SafeHtml {
+    web.SafeHtml.raw_trusted("<svg viewBox=\"0 0 236 470\" aria-hidden=\"true\"><path d=\"M118 0V62\" stroke-width=\"3\"/><path d=\"M130 295v18M118 295v18M84 295v11M152 295v11M108 295v18\" stroke-width=\"5\" opacity=\".5\"/><path class=\"red\" d=\"M48 97H188V262q0 22-22 22H70q-22 0-22-22z\"/><rect x=\"42\" y=\"65\" width=\"152\" height=\"226\" rx=\"25\" stroke-width=\"6\"/><path class=\"red\" d=\"M107 391h22v24h-22z\"/><path d=\"M107 352v62M129 352v62\" stroke-width=\"1.5\"/><path d=\"M106 348h24M106 418h24\" stroke-width=\"8\"/></svg>")
+}
+
+/// The bag, its label over it, and a button of the pouch's size.
+priv fn hero_hung(mut v: web.View<HeroMsg>) {
+    v.div { v =>
+        v.class("bag")
+        v.div { v => v.class("still"); v.raw_html(hero_still()) }
+        sheet_of(mut v, "print", "A bag of blood on a cord. Its line runs down the page.")
+        v.svg_el("svg") { v => v.class("tube"); v.aria_hidden(); for part in ["sheath", "bore", "flow"] { v.svg_path_with("M118 311V344") { v => v.class(part) } } }
+        v.div { v =>
+            v.class("label")
+            v.span { v => v.text("WHOLE BLOOD") }; v.span { v => v.text("0.0.25") }; v.span { v => v.text("blood type") }
+            v.strong { v => v.text("STATIC") }
+            v.span { v => v.text("for one game") }
+            v.span { v => v.class("bars"); v.aria_hidden() }
+        }
+        v.button { v =>
+            v.type_attr("button"); v.class("squeeze"); v.aria_label("Squeeze the bag")
+            v.on_pointer_down(.Down); v.on_pointer_move(.Move); v.on_pointer_up(.Up); v.on_pointer_cancel(.Up); v.on_pointer_enter(.Near); v.on_pointer_leave(.Far)
+            v.on_keydown(.KeyDown); v.on_keyup(.Up)
+        }
+        // The line begins here.
+        v.span { v => v.class("spout"); v.aria_hidden() }
+    }
+}
+
+pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
+    v.header { v =>
+        v.class("hero"); v.id("hero")
+        v.h1 { v => v.class("name"); v.span { v => v.class("unseen"); v.text("Roblox Transfusion") }; v.raw_html(hero_name()) }
+        v.p { v =>
+            v.class("lead")
+            v.text("give a Roblox game "); hero_stamp(mut v, "whole blood", "#lamp"); v.text("."); v.br()
+            v.text("a thing is a "); hero_stamp(mut v, "struct", "#thing"); v.text(". what it does is a "); hero_stamp(mut v, "function", "#shop"); v.text("."); v.br()
+            v.text("it goes in as "); hero_stamp(mut v, "luau", "#luau"); v.text(".")
+        }
+        v.p { v => v.class("warn"); v.span { v => v.class("hot"); v.text("unofficial.") }; v.text(" made by neither Roblox nor Anomaly.") }
+        v.p { v => v.class("warn"); v.text("early. played in Roblox Studio by one and by two players, never on a live server.") }
+        v.div { v =>
+            v.class("start")
+            tabs(mut v, "start", "How to begin", ["agent", "terminal"], s.at, { i => HeroMsg.Tab(i) }, .Key)
+            panel(mut v, "start", s.at) { v => one_of(mut v, s.at, 2) { v, i => hero_box(mut v, i) } }
+            v.div { v =>
+                v.class("under")
+                v.p { v => v.class("needs"); v.text("it needs Windows, git and bun.") }
+                v.p { v =>
+                    v.class("keys")
+                    v.a("#gym") { v => v.class("key"); v.text("Play the gym") }
+                    v.a("$HERO_REPO/blob/main/framework/GUIDE.md") { v => v.class("red"); v.text("the guide") }
+                }
+                hero_hung(mut v)
+            }
+        }
+        v.p { v => v.class("unseen"); v.aria("live", "polite"); v.text(s.said) }
+    }
+}
+
+// ---------- what happens ----------
+
+pub fn hero_init(mut s: HeroState, mut cmds: web.Cmds<HeroMsg>) {
+    s.sheet.begin(mut cmds)
+    cmds.subscribe(HERO_READ, "scroll")
+    cmds.measure(HERO_READ, "window")
+}
+
+pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web.Cmds<HeroMsg>) -> bool {
+    let pressed = false
+    match msg {
+        .Tab(i) => { if i == s.at { return false }; s.at = i; return true }
+        .Key => { let to = tab_key("start", ev, s.at, 2, mut cmds); if to == s.at { return false }; s.at = to; return true }
+        .Copied => { s.said = "copied."; cmds.timeout(HERO_QUIET, 1600); return true }
+        .Down => {
+            let p = web.PointerEvent.parse(ev.value)
+            // Pulled, the finger leaves the button and still holds the bag.
+            cmds.pointer_capture_sel(".x-hero .squeeze", p.pointer_id, true)
+            s.bag.press(p.x.to_f32() + 38.0, p.y.to_f32() + 62.0); pressed = true
+        }
+        .Move => { if !s.bag.held { return false }; let p = web.PointerEvent.parse(ev.value); s.bag.drag(p.x.to_f32() + 38.0, p.y.to_f32() + 62.0) }
+        .KeyDown => {
+            let key = web.KeyEvent.parse(ev.value)
+            if key.key != "Enter" && key.key != " " { return false }
+            cmds.prevent_default()
+            if s.bag.held { return false }
+            s.bag.press(98.0, 214.0); pressed = true
+        }
+        .Up => s.bag.let_go()
+        .Near => s.bag.brush(web.PointerEvent.parse(ev.value).x.to_f32() + 38.0)
+        .Far => { s.bag.near = false; s.bag.let_go() }
+    }
+    // The line hears it, and sends a pulse down.
+    if pressed { cmds.broadcast("squeeze", "1"); s.said = "a pulse runs down the line."; cmds.timeout(HERO_QUIET, 1600) }
+    s.sheet.wake(mut cmds)
+    pressed
+}
+
+/// The level falls quickly at first, while one still sees the bag, and at the end of the page a quarter is left.
+priv fn hero_level(read: f32) -> f32 { 1.0 - 0.74 * std.f32.sqrt(std.f32.clamp(read, 0.0, 1.0)) }
+
+pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<HeroMsg>) -> bool {
+    let ev = web.HostEvent.decode(kind, req_id, payload)
+    if ev is .Timeout(id) && id == HERO_QUIET { if s.said == "" { return false }; s.said = ""; return true }
+    if ev is .WindowScroll(e) {
+        s.read = (e.top / std.f64.max(1.0, e.scroll_h - e.client_h)).to_f32()
+        s.bag.shake((e.top - s.top).to_f32()); s.top = e.top
+        s.sheet.wake(mut cmds)
+        return false
+    }
+    // `window`: left and top are how far it is scrolled, and the last number is how high the page is.
+    if ev is .Measure(id, r) && id == HERO_READ { s.read = (r.top / std.f64.max(1.0, r.dpr - r.height)).to_f32(); s.top = r.top; s.level.x = hero_level(s.read); return false }
+    let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return false }
+    let calm = s.sheet.calm()
+    if calm { s.level.x = hero_level(s.read); s.bag.rest() } else { let _ = s.level.step(hero_level(s.read), 0.4, dt); s.bag.step(dt) }
+    s.bag.full = s.level.x
+    let (w, h) = (s.sheet.ink.w, s.sheet.ink.h)
+    s.sheet.show_tones(s.bag.print(w, h), mut cmds)
+    if !s.shown { s.shown = true; cmds.set_style_sel(".x-hero .still", "display", "none") }
+    cmds.set_style_sel(".x-hero .label", "transform", s.bag.label_turn())
+    cmds.set_attr_sel("all:.x-hero .tube path", "d", s.bag.tube())
+    false
+}

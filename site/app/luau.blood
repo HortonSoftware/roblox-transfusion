@@ -1,0 +1,198 @@
+/// Luau you can read: functions of the gym in Blood, and below them what Roblox gets. Point at a line of one, and what it became, or came
+/// from, lights up in the other, with a red thread between.
+namespace site
+
+pub fn luau_rail(mut v: web.View<web.NoMsg>) {
+    words(mut v, "Luau you can read", ["Roblox gets typed Luau with your names and your comments in it.", "point at a line to see where it came from."])
+    source(mut v, "games/gym/shop.blood", 18)
+}
+
+@derive(Copy, Eq, Show)
+pub enum LuauMsg { Tab(u32), Key, Light(u32), Next }
+
+/// One statement: its lines of Blood and the lines of Luau that they became, each as the first, counted from 0, and how many.
+priv struct LuauPair { blood: (u64, u64), luau: (u64, u64) }
+priv struct LuauTab { file: str, blood: Vec<str>, luau: Vec<str>, pairs: Vec<LuauPair> }
+
+const LUAU_TABS: [str; 3] = ["buy", "boost", "hunt"]
+const LUAU_BOX: u32 = 10
+const LUAU_FONTS: u32 = 11
+const LUAU_MEASURE: u32 = 12
+const LUAU_LINES: str = ".x-luau .now .both, .x-luau .now .pair"
+
+pub struct LuauState {
+    tabs: Vec<LuauTab>
+    pub at: u32
+    /// Which statement of each function is lit.
+    lit: [u32; 3]
+    /// Where the statements stand, from the corner of their box: top and bottom, first those of Blood, then those of Luau.
+    spots: Vec<(f32, f32)>
+    turn: bool
+    narrow: bool
+}
+
+/// The Luau of one function out of data/luau.json, whose rows are [line, "file:line" of the Blood, Luau].
+priv fn luau_rows(name: str) -> Vec<str> fails { std.json.Bad } {
+    let data = std.bytes.of_str(DATA_LUAU)
+    let rows = std.json.Cursor.new(data.view_of()).field(name)?
+    let out: Vec<str> = []
+    while rows.next_elem()? is .Some(row) { out.push(row.index(2)?.as_str()?) }
+    out
+}
+priv fn luau_of(name: str) -> Vec<str> { luau_rows(name) catch { _ => [] } }
+priv fn luau_pair(blood: u64, many: u64, luau: u64, rows: u64) -> LuauPair { LuauPair { blood: (blood, many), luau: (luau, rows) } }
+priv fn luau_lines(text: str) -> Vec<str> { [l.clone() for l in text.split("\n")] }
+
+pub fn luau_new(_init: str) -> LuauState {
+    let boost = luau_of("boost")
+    boost.push("")
+    for l in luau_of("drive") { boost.push(l.clone()) }
+    // The choice of the kaiju's mood, without the step in that the function gives it.
+    let hunt: Vec<str> = []
+    let all = luau_of("hunt")
+    for i in 14..std.num.min(34, all.len()) { hunt.push(if all[i].starts_with("    ") { all[i][4..all[i].len()].clone() } else { all[i].clone() }) }
+    let mood = luau_lines(LUAU_HUNT)
+    let _ = mood.pop() ?? ""
+    LuauState {
+        tabs: [
+            LuauTab {
+                file: "shop.blood", blood: luau_lines(LUAU_BUY), luau: luau_of("buy")
+                pairs: [luau_pair(0, 1, 0, 1), luau_pair(1, 1, 1, 1), luau_pair(2, 1, 2, 3), luau_pair(3, 1, 5, 5), luau_pair(4, 1, 10, 3), luau_pair(5, 1, 13, 3), luau_pair(6, 1, 16, 1), luau_pair(7, 1, 17, 2), luau_pair(8, 1, 19, 1)]
+            }
+            LuauTab {
+                file: "mech.blood", blood: luau_lines(LUAU_BOOST), luau: boost
+                pairs: [luau_pair(0, 1, 0, 1), luau_pair(1, 1, 1, 1), luau_pair(2, 1, 2, 5), luau_pair(3, 1, 7, 1), luau_pair(5, 1, 9, 1), luau_pair(6, 1, 10, 1), luau_pair(7, 1, 11, 3), luau_pair(8, 1, 14, 2), luau_pair(9, 1, 16, 3), luau_pair(10, 1, 19, 1)]
+            }
+            LuauTab {
+                file: "kaiju.blood", blood: mood, luau: hunt
+                pairs: [luau_pair(0, 2, 0, 1), luau_pair(2, 1, 1, 1), luau_pair(3, 2, 2, 4), luau_pair(5, 1, 6, 3), luau_pair(6, 1, 9, 2), luau_pair(7, 1, 11, 2), luau_pair(8, 3, 13, 7)]
+            }
+        ]
+        at: 0, lit: [5, 2, 6], spots: [], turn: false, narrow: false
+    }
+}
+
+pub fn luau_draw(s: LuauState, mut v: web.View<LuauMsg>) {
+    v.div { v =>
+        v.class("top")
+        tabs(mut v, "luau", "Functions of the gym", LUAU_TABS, s.at, { i => LuauMsg.Tab(i) }, .Key)
+        act(mut v, "next line", .Next)
+    }
+    panel(mut v, "luau", s.at) { v =>
+        one_of(mut v, s.at, 3) { v, i =>
+            let now = i == s.at
+            v.div { v =>
+                v.class(if now { "now" } else { "then" })
+                try_line(mut v, match i { 0 => "somebody buys something.", 1 => "a short dash, and a walk.", _ => "what the kaiju does next." }, "point at a line.")
+                v.div { v =>
+                    v.class("both")
+                    luau_side(mut v, s.tabs[i.to_u64()], true, s.lit[i.to_u64()])
+                    luau_side(mut v, s.tabs[i.to_u64()], false, s.lit[i.to_u64()])
+                    v.svg("0 0 10 10") { v => v.class(if s.turn { "thread run" } else { "thread" }); v.aria_hidden(); v.svg_path_with("M0 0") { v => v.attr("pathLength", "1") } }
+                }
+            }
+        }
+        v.p { v =>
+            v.class("honest")
+            v.text("the compiler refuses what Luau cannot do, such as whole numbers past 2^53. it has been wrong: in its last exam one of 30 new scenes came out wrong without a word. that is mended. the next new program may find another.")
+        }
+    }
+}
+
+/// One of the two texts, each statement a button.
+priv fn luau_side(mut v: web.View<LuauMsg>, t: LuauTab, blood: bool, lit: u32) {
+    let lines = if blood { t.blood.clone() } else { t.luau.clone() }
+    v.div { v =>
+        v.class(if blood { "side blood" } else { "side luau" })
+        v.p { v =>
+            v.class("of")
+            v.span { v => v.class(if blood { "stamp" } else { "tag" }); v.text(if blood { "Blood" } else { "Luau" }) }
+            v.span { v => v.class("file"); v.text(if blood { t.file.clone() } else { "what Roblox gets" }) }
+        }
+        v.pre { v =>
+            v.class("code has-lit")
+            v.code { v =>
+                let next: u64 = 0
+                for i in 0..t.pairs.len() {
+                    let (from, many) = if blood { t.pairs[i].blood } else { t.pairs[i].luau }
+                    // An empty line between two functions belongs to none.
+                    if from > next { code_line(mut v, "", .Blood, "", false) }
+                    next = from + many
+                    let on = i.to_u32() == lit
+                    let msg = LuauMsg.Light(i.to_u32())
+                    v.button { v =>
+                        v.type_attr("button"); v.class("pair"); v.aria("pressed", if on { "true" } else { "false" })
+                        if !blood { v.tabindex("-1") }
+                        v.on_pointer_enter(msg); v.on_focus(msg); v.on_click(msg)
+                        for n in from..(from + many) {
+                            if n < lines.len() { luau_line(mut v, lines[n], blood, on) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn luau_init(mut s: LuauState, mut cmds: web.Cmds<LuauMsg>) {
+    let _ = s
+    cmds.observe_resize(LUAU_BOX, ".x-luau .panel")
+    cmds.fonts_ready(LUAU_FONTS)
+}
+
+pub fn luau_on(mut s: LuauState, move msg: LuauMsg, ev: web.Event, mut cmds: web.Cmds<LuauMsg>) -> bool {
+    let at = s.at.to_u64()
+    match msg {
+        .Tab(i) => { if i == s.at { return false }; s.at = i; cmds.measure_all(LUAU_MEASURE, LUAU_LINES) }
+        .Key => {
+            let to = tab_key("luau", ev, s.at, 3, mut cmds)
+            if to == s.at { return false }
+            s.at = to
+            cmds.measure_all(LUAU_MEASURE, LUAU_LINES)
+        }
+        .Light(i) => { if i == s.lit[at] { return false }; s.lit[at] = i; s.turn = !s.turn }
+        .Next => { s.lit[at] = (s.lit[at] + 1) % s.tabs[at].pairs.len().to_u32(); s.turn = !s.turn }
+    }
+    luau_thread(s, mut cmds)
+    true
+}
+
+pub fn luau_notify(mut s: LuauState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<LuauMsg>) -> bool {
+    match web.HostEvent.decode(kind, req_id, payload) {
+        .MeasureAll(id, said) if id == LUAU_MEASURE => { luau_measured(mut s, said); luau_thread(s, mut cmds) }
+        .Resize(_, size) => { s.narrow = size.width < 700.0; cmds.measure_all(LUAU_MEASURE, LUAU_LINES) }
+        .FontsReady(_) => cmds.measure_all(LUAU_MEASURE, LUAU_LINES)
+        _ => {}
+    }
+    false
+}
+
+priv fn luau_measured(mut s: LuauState, said: str) {
+    s.spots = []
+    let top: f32 = 0.0
+    let lines = said.split("\n")
+    for i in 0..lines.len() {
+        let n: Vec<f32> = [((std.num.parse_f64(x) catch { std.Malformed { .. } => 0.0 }).to_f32()) for x in lines[i].split(",")]
+        if n.len() < 4 { continue }
+        if i == 0 { top = n[1] } else { s.spots.push((n[1] - top, n[1] + n[3] - top)) }
+    }
+}
+
+/// Lays the thread: along the lit lines of Blood, out to the left, and along what they became.
+priv fn luau_thread(s: LuauState, mut cmds: web.Cmds<LuauMsg>) {
+    let at = s.at.to_u64()
+    let (i, many) = (s.lit[at].to_u64(), s.tabs[at].pairs.len())
+    if s.spots.len() < many * 2 { return }
+    let (a, b) = (s.spots[i], s.spots[many + i])
+    let (from, to) = ((a.0 + a.1) * 0.5, (b.0 + b.1) * 0.5)
+    let side = if s.narrow { "-13" } else { "-30" }
+    let bend = std.f32.min(60.0, (to - from) * 0.25)
+    cmds.set_attr_sel(".x-luau .now .thread path", "d", "M1 ${luau_n(a.0 + 3.0)}V${luau_n(a.1 - 3.0)}M1 ${luau_n(from)}C$side ${luau_n(from + bend)} $side ${luau_n(to - bend)} 1 ${luau_n(to)}M1 ${luau_n(b.0 + 3.0)}V${luau_n(b.1 - 3.0)}")
+}
+priv fn luau_n(x: f32) -> str { std.text.fmt_f32_fixed(x, 1) }
+
+/// A line of code that goes on under its own beginning when it is too long, and not at the edge.
+priv fn luau_line(mut v: web.View<LuauMsg>, line: str, blood: bool, on: bool) {
+    let deep = line.len() - line.trim_start().len()
+    v.span { v => v.class(if on { "ln on" } else { "ln" }); if deep > 0 { v.style_attr("--in:$deep") }; v.raw_html(code_html(line, if blood { .Blood } else { .Luau }, "")) }
+}

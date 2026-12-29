@@ -1,0 +1,17 @@
+.x-wild .town { height:440px }
+.x-wild .pin { color:#fff; text-shadow:0 0 2px var(--ground),0 0 3px var(--ground),0 0 5px var(--ground),0 0 8px var(--ground) }
+.x-wild .pin.cheat { color:var(--hot) }
+.x-wild .keys { display:flex; align-items:baseline; gap:3ch; margin:.9em 0 1.6em }
+.x-wild .hold { touch-action:none; user-select:none; -webkit-user-select:none } .x-wild .hold[aria-pressed=true] { color:#fff }
+.x-wild .told { display:grid; grid-template-columns:minmax(0,1fr) 24ch; gap:0 3ch; margin-bottom:1.9em }
+.x-wild .log { height:9lh; overflow:hidden; color:var(--ink-2) }
+.x-wild .log li { padding-left:8ch; text-indent:-8ch; animation:wild-new 1.4s ease-out backwards }
+.x-wild .log .at { display:inline-block; width:8ch; text-indent:0; color:var(--quiet) }
+@keyframes wild-new { from { color:var(--hot) } }
+.x-wild .counter { display:grid; align-content:start; gap:.9em }
+.x-wild .counter p { color:var(--try) } .x-wild .counter strong { display:block; font-weight:400; color:#fff }
+@media (max-width:640px) {
+  .x-wild .town { height:360px }
+  .x-wild .told { grid-template-columns:minmax(0,1fr); gap:1.6em } .x-wild .log { order:2 }
+  .x-wild .counter { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1em 2ch }
+}

@@ -1,0 +1,31 @@
+/* low enough that the lamp and the lines it runs fit into one window */
+.x-lamp .night { height:384px }
+.x-lamp .top { margin-bottom:.2em }
+.x-lamp .top .try { margin-bottom:0 }
+.x-lamp .acts { display:flex; flex:none; gap:3ch }
+.x-lamp :is(.you,.ben) { -webkit-text-stroke:5px var(--ground); paint-order:stroke } /* a name can be read on the lit floor too */
+.x-lamp .ben { color:#a2a2a2 }
+.x-lamp .you { color:var(--hot) }
+.x-lamp .prompt { pointer-events:auto }
+.x-lamp .prompt button { position:relative }
+.x-lamp .prompt .no { padding:0 1ch; color:var(--hot) }
+.x-lamp .prompt .away { visibility:hidden }
+.x-lamp .screens { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0 3ch; margin:.4em 0 .7em }
+.x-lamp .screens p { color:var(--try) }
+.x-lamp .screens strong { display:block; font-weight:400; color:#fff }
+.x-lamp .tick { position:relative; padding-left:2.4ch }
+.x-lamp .tick::before { content:""; position:absolute; left:0; top:.42em; width:.86em; height:.86em; background:#3a3835 }
+.x-lamp .tick.on::before { background:var(--red); filter:url(#stamp-2) }
+.x-lamp .tick::after { content:""; position:absolute; inset:-8px }
+.x-lamp .result { margin-bottom:1.1em; text-wrap:pretty }
+.x-lamp .result code { color:#fff; font-weight:700 }
+.x-lamp .files { display:grid; grid-template-columns:41ch minmax(0,1fr); gap:1.6em 4ch }
+.x-lamp .files > :first-child { grid-column:1/-1 }
+.x-lamp .file { color:var(--try) }
+@media (max-width:760px) { .x-lamp .files { grid-template-columns:minmax(0,1fr) } }
+@media (max-width:640px) {
+  .x-lamp .acts { width:100%; justify-content:space-between }
+  .x-lamp .acts .act { margin-left:0 }
+  .x-lamp .night { height:330px }
+  .x-lamp .screens { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1em 2ch }
+}

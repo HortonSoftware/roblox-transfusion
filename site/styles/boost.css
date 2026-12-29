@@ -1,0 +1,23 @@
+.x-boost .track { height:400px; margin-bottom:1em }
+.x-boost .pin.her { color:#fff }
+.x-boost .pin.srv { transform:translate(-100%,-100%); color:var(--hot) }
+.x-boost .pin.apart { transform:translate(-50%,2px) }
+.x-boost .pin.apart::after { content:attr(data-say); color:var(--hot) }
+.x-boost .pin.her { transform:translate(0,-100%) }
+.x-boost .deck { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,3fr); gap:0 3ch; margin:0 0 1.8em }
+.x-boost .facts { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,5fr) minmax(0,5fr); gap:0 2ch; min-height:3lh }
+.x-boost .facts p { color:var(--try) }
+.x-boost .facts strong { display:block; font-weight:400; color:#fff }
+.x-boost .go { display:block; padding:.5em calc(3.5ch + .08em) .5em calc(3.5ch + .12em); color:var(--hot); white-space:nowrap; touch-action:manipulation }
+.x-boost .go.stamp { color:#0a0a0a }
+/* before a line, which side runs it now: her device as the solid mech, the server as the outline */
+.x-boost .code { padding-left:4ch }
+.x-boost .row { display:block; position:relative }
+.x-boost .sign { position:absolute; top:.52em; width:.62em; height:.62em; box-sizing:border-box; background:#fff }
+.x-boost .sign.her { left:-4ch }
+.x-boost .sign.srv { left:-2.4ch; background:none; border:2px solid var(--hot) }
+@media (max-width:640px) {
+  .x-boost .track { height:300px }
+  .x-boost .deck { grid-template-columns:minmax(0,1fr); gap:1em }
+  .x-boost .facts { grid-template-columns:minmax(0,1fr) minmax(0,2fr); min-height:5lh } .x-boost .facts > :last-child { grid-column:1/-1 }
+}

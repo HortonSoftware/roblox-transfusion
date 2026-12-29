@@ -1,0 +1,40 @@
+/// What is in the bag: everything there is, a line each, and the way to the exhibit that shows it.
+namespace site
+
+pub fn inside_rail(mut v: web.View<web.NoMsg>) {
+    words(mut v, "what is in the bag", [
+        "a compiler, and the words a game is written with.",
+        "it stands on Blood's own compiler and on Roblox's Server Authority. the rest was written for this.",
+        "not in the bag: guns, cars and menus that are ready to use.",
+    ])
+    source(mut v, "framework/README.md", 1)
+}
+
+/// What it is called, the exhibit that shows it, or nothing when none does, and what it is.
+const INSIDE: [(str, str, str); 15] = [
+    ("things", "thing", "a model in Studio with a tag, and a struct with the same name."),
+    ("asks", "shop", "what a player wants, as a function. it can say no, and the button shows why."),
+    ("felt at once", "boost", "the device runs ahead, the server has the last word. one function for both."),
+    ("screens", "lamp", "labels and buttons stand in the place. one function fills them in."),
+    ("controls", "", "a key, a prompt or a button asks for a function by its name."),
+    ("sounds", "", "a sound in the place, named like a field, plays when that happens."),
+    ("scenes", "scenes", "a film, a vote, an answer. one function, read like a page."),
+    ("saves", "saves", "name what a player keeps. a store that fails or lies is taken care of."),
+    ("tests", "wild", "made-up players play the game, without Studio, seconds after an edit."),
+    ("why", "why", "a failed test tells how the wrong value came about."),
+    ("refusals", "refused", "a mistake in the wiring stops the build, and it says what to write instead."),
+    ("new code", "fresh", "a game that runs in Studio takes new code and goes on."),
+    ("a compiler", "luau", "Blood's own reads and checks. ours writes the Luau, with your names in it."),
+    ("a starter", "lamp", "bun blood.ts new writes a game of 37 lines that runs."),
+    ("a gym", "gym", "a mech, a kaiju, a door, a shop, a briefing. play it at the end of the page."),
+]
+
+pub fn inside_body(mut v: web.View<web.NoMsg>) {
+    v.dl { v =>
+        v.class("parts")
+        for p in INSIDE {
+            v.dt { v => if p.1 == "" { v.text(p.0) } else { v.a("#${p.1}") { v => v.text(p.0) } } }
+            v.dd { v => v.text(p.2) }
+        }
+    }
+}

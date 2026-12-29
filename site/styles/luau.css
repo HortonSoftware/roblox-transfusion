@@ -1,0 +1,14 @@
+.x-luau .both { position:relative }
+.x-luau .side { position:relative; padding-left:1.5ch } .x-luau .side + .side { margin-top:1.7em }
+.x-luau .side::before { content:""; position:absolute; left:0; top:0; bottom:0; width:2px; background:#2c2a28 }
+.x-luau .of { margin-bottom:.55em } .x-luau .file { margin-left:1.5ch; color:var(--quiet) }
+.x-luau .tag { padding:0 .6ch; color:#bbb; background:#242424; font-weight:700; text-transform:uppercase; letter-spacing:.04em }
+.x-luau .pair { display:block; width:100%; text-align:left; cursor:pointer }
+.x-luau .ln { padding-left:calc((var(--in,0) + 2)*1ch); text-indent:calc((var(--in,0) + 2)*-1ch) }
+.x-luau .code.has-lit .ln:not(.on) { opacity:.6 } .x-luau .code .pair:hover .ln:not(.on) { opacity:.85 }
+.x-luau .thread { position:absolute; left:0; top:0; width:10px; height:10px; overflow:visible; pointer-events:none; fill:none; stroke:var(--red); stroke-width:2; stroke-linecap:round }
+.x-luau .honest { margin-top:2.2em; color:var(--ink-2); max-width:72ch }
+/* the thread runs from the Blood to what it became, anew for every line: two names for one movement, so that it begins again */
+.x-luau .thread path { stroke-dasharray:1 1; animation:luau-run .4s cubic-bezier(.3,.7,.2,1) } .x-luau .thread.run path { animation-name:luau-again }
+@keyframes luau-run { from { stroke-dashoffset:1 } } @keyframes luau-again { from { stroke-dashoffset:1 } }
+@media (prefers-reduced-motion:reduce) { .x-luau .thread path { animation:none } }

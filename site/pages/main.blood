@@ -33,8 +33,11 @@ priv fn plan_of(text: str) -> Plan {
 const NAME: str = "Roblox Transfusion"
 const SAYS: str = "Write a Roblox game in Blood. A thing is a struct, what it does is a function, and it goes into Roblox as Luau. Free, and not made by Roblox or Anomaly."
 
+/// The words for whoever cannot see the picture of a shared link.
+const CARD_SHOWS: str = "Roblox Transfusion, in two red bricks. A Roblox game written in Blood."
+
 /// Addresses the pages need. Each holds the base path, and for assets the hash.
-struct Links { home: str, css: str, gpu: str, icon: str, picture: str, repo: str }
+struct Links { home: str, css: str, gpu: str, icon: str, picture: str, repo: str, faces: Vec<str> }
 
 priv fn head_of(title: str, says: str, l: Links) -> web.Head {
     let h = web.Head.new(title)
@@ -43,6 +46,8 @@ priv fn head_of(title: str, says: str, l: Links) -> web.Head {
     h.color_scheme = "dark"
     h.favicon_svg(l.icon)
     h.stylesheet(l.css)
+    // The three faces of the first screen. The browser would only find them once the sheet is read.
+    for face in l.faces { h.preload_font(face) }
     h
 }
 
@@ -93,11 +98,29 @@ priv fn home(p: Plan, l: Links, over: str, bands: Vec<str>, canonical: str) -> w
     h.og.title = NAME
     h.og.description = SAYS
     h.og.url = canonical.clone()
+    h.og.site_name = NAME
     h.og.image = l.picture.clone()
+    h.og.image_type = "image/png"
+    h.og.image_width = "1200"
+    h.og.image_height = "630"
+    h.og.image_alt = CARD_SHOWS
+    // blood-web leaves all of these out unless one of title, site and image is said, and without the card a shared link gets a small picture.
     h.twitter.card = "summary_large_image"
+    h.twitter.title = NAME
+    h.twitter.image = l.picture.clone()
+    h.twitter.image_alt = CARD_SHOWS
     // Without this file the pictures of the islands are dropped without a word.
     h.module_script(l.gpu)
     web.Document.from_view(move h, v)
+}
+
+/// The number as a brick, like the name at the top of the home page, and it has run dry.
+priv fn brick_404() -> str {
+    let studs = ""
+    for i in 0u32..3u32 { studs = "$studs M${i * 103 + 22} 28v-21q0-7 7-7h45q7 0 7 7v21z" }
+    let out = "<svg viewBox=\"0 0 309 290\" aria-hidden=\"true\"><path fill=\"currentColor\" d=\"M10 26H299q10 0 10 10V174q0 10-10 10h-26c-16 0-20 12-20 30v52a13 13 0 0 1-26 0v-52c0-18-4-30-20-30H10q-10 0-10-10V36q0-10 10-10z$studs\"/>"
+    for i in 0u32..3u32 { out = "$out<text x=\"${i * 103 + 51}\" y=\"162\" text-anchor=\"middle\" font-size=\"133\">${if i == 1 { "0" } else { "4" }}</text>" }
+    "$out</svg>"
 }
 
 /// GitHub Pages gives this page for every address that does not exist, at any depth, so its links are whole.
@@ -106,6 +129,7 @@ priv fn nothing_here(l: Links) -> web.Document {
     sheet(mut v, l, "") { v =>
         v.header { v =>
             v.class("hero lost")
+            v.raw_html(web.SafeHtml.raw_trusted(brick_404()))
             v.h1 { v => v.class("lead"); v.text("nothing runs through here.") }
             v.p { v => v.class("lead"); v.a(l.home) { v => v.class("stamp"); v.text("back to the start") } }
         }
@@ -128,6 +152,7 @@ priv fn write_all(plan: str) -> () needs { std.sys.Fs, std.sys.Stdio } fails { s
         home: site.url("/"), icon: site.url("/mark.svg"), picture: "${p.origin}${p.base}/card.png", repo: p.repo.clone()
         css: site.add_css_bundle("site.css", p.css)?
         gpu: site.add_asset("blood-gpu.js", "${p.js}/blood-gpu.min.js")?
+        faces: [site.url("/fonts/openmono-kinky-400.woff2"), site.url("/fonts/openmono-brand-700.woff2"), site.url("/fonts/anton.woff2")]
     }
     // The bands were drawn before anybody knew what the files of the islands would be called.
     let names: Vec<(str, str)> = []

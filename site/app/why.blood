@@ -1,0 +1,345 @@
+/// Why it is wrong. A failed test says how the wrong value came about, back to the press that began it. The page plays that test once as it
+/// opens, keeps every step of it, and shows the second that the chosen line of the story speaks of. The words are what a test run printed.
+namespace site
+
+pub fn why_rail(mut v: web.View<web.NoMsg>) {
+    words(mut v, "why it is wrong", [
+        "a failed line tells how the wrong value came about, back to the press that began it."
+        "this is the longer run, 19 seconds here. the quick one, 3 to 13 seconds, names the line and the two values and no more."
+    ])
+    source(mut v, "games/gym/kaiju.blood", 10)
+}
+
+@derive(Copy, Eq, Show)
+pub enum WhyMsg { Tab(u32), Key, Link(u32), Because, Play }
+
+/// A line of the story: from the data.
+@derive(std.Json)
+priv struct WhyLine { deep: u32, at: f64, text: str }
+@derive(std.Json)
+priv struct WhyStory { lines: Vec<WhyLine> }
+
+/// What one sees of a line: from where, and from which second to which one it plays.
+@derive(Copy)
+priv struct WhyShot { eye: press.Eye, from: f32, to: f32 }
+
+pub struct WhyState {
+    lines: Vec<WhyLine>
+    /// Every step of the test as the server has it, twenty a second, and when what happened: she sits, it roars, it charges, it hurts.
+    film: Vec<arena.Look>
+    seconds: str
+    pub tab: u32
+    pub link: u32
+    /// The second that is printed now, and what is said about it.
+    t: f32
+    mood: u32
+    hurt: bool
+    sits: bool
+    /// The eye glides from `was` to `to`: `gone` of the way, and the second along with it.
+    was: press.Eye
+    to: press.Eye
+    was_t: f32
+    was_wide: f32
+    to_wide: f32
+    gone: f32
+    /// It plays forward from her press to the blow.
+    playing: bool
+    /// The blow goes through the floor.
+    shake: f32
+    sheet: Sheet
+    cast: Cast
+}
+
+const WHY_TEST: str = "a mech that stands still keeps its health\nthis did not hold\ngames/gym/story_tests.blood:7: assert s.num(\"Mech\", \"Health\") == 100.0"
+const WHY_DIFF: str = """
+8 of 10 plays go exactly as before (1746 changes compared)
+
+2 differ first in Mech.Health. Most quickly "the kaiju walks, roars, charges, and a wall stuns it", after 4.60 s:
+  before  Mech.Health = 75 since 4.65 s (was 100): kaiju.hunt
+            Kaiju.Position = (0, 3, 38.5) since 4.6 s (was (0, 3, 35)): the engine moved it
+            Kaiju.Mood = "Charging" since 4.1 s (was "Roaring"): kaiju.hunt
+              Kaiju.Mood = "Roaring" since 3.05 s (was "Walking"): kaiju.hunt
+                Mech.Seat:Occupant = Ada since 2.45 s (was nobody): Ada asked for Board
+            Kaiju.AssemblyLinearVelocity = (0, 0, 70) since 4.1 s (was (0, 0, 0)): kaiju.hunt
+  ..
+  after   Mech.Health = 70 since 4.65 s (was 100): kaiju.hunt
+  ..
+  also "a mech that stands still keeps its health", after 4.60 s
+"""
+
+/// The line of Blood that did it: which file and line, whether it is `hunt` or `board`, what of it is lit and what is stamped.
+priv struct WhyDid { file: str, line: u32, board: bool, part: str, stamp: str }
+priv fn why_did(link: u32) -> WhyDid {
+    match link {
+        0 => WhyDid { file: "kaiju.blood", line: 25, board: false, part: "m.health - 25.0", stamp: "25.0" }
+        1 => WhyDid { file: "kaiju.blood", line: 24, board: false, part: "mechs.near(k.body.at, 8.0)", stamp: "8.0" }
+        2 => WhyDid { file: "kaiju.blood", line: 21, board: false, part: "k.mood.go(.Charging", stamp: ".Charging" }
+        3 => WhyDid { file: "kaiju.blood", line: 19, board: false, part: "k.mood.go(.Roaring", stamp: ".Roaring" }
+        4 => WhyDid { file: "mech.blood", line: 34, board: true, part: "mech.seat.who = by.who", stamp: "by.who" }
+        _ => WhyDid { file: "kaiju.blood", line: 21, board: false, part: "k.body.run(to, 70.0)", stamp: "70.0" }
+    }
+}
+
+priv fn why_eye(at: press.V3, look: press.V3, fov: f32, clear: f32, dark: f32) -> press.Eye { press.Eye { at, look, fov, clear, dark } }
+priv fn why_shot(link: u32) -> WhyShot {
+    match link {
+        // The blow, from behind the mech.
+        0 => WhyShot { eye: why_eye(press.v3(23.0, 8.5, 2.0), press.v3(-1.0, 8.0, -23.0), 37.0, 40.0, 95.0), from: 4.25, to: 4.66 }
+        // Where it was, step by step, from its side.
+        1 => WhyShot { eye: why_eye(press.v3(52.0, 13.0, -24.0), press.v3(0.0, 6.0, -36.0), 34.0, 60.0, 150.0), from: 4.12, to: 4.6 }
+        // In its way.
+        2 => WhyShot { eye: why_eye(press.v3(7.5, 4.0, -28.5), press.v3(0.6, 9.4, -51.0), 47.0, 40.0, 90.0), from: 3.8, to: 4.22 }
+        3 => WhyShot { eye: why_eye(press.v3(12.0, 4.0, -33.0), press.v3(0.0, 8.8, -60.0), 36.0, 36.0, 90.0), from: 2.95, to: 3.6 }
+        4 => WhyShot { eye: why_eye(press.v3(18.0, 6.5, 5.0), press.v3(-1.0, 8.0, -22.0), 37.0, 36.0, 95.0), from: 1.85, to: 2.85 }
+        // From its side: the way it runs.
+        _ => WhyShot { eye: why_eye(press.v3(50.0, 20.0, -32.0), press.v3(0.0, 4.0, -35.0), 36.0, 60.0, 140.0), from: 3.95, to: 4.42 }
+    }
+}
+/// Over the mech and its shoulder: what Ada sees.
+priv fn why_over() -> press.Eye { why_eye(press.v3(12.0, 11.0, 7.0), press.v3(-1.5, 7.5, -36.0), 38.0, 46.0, 105.0) }
+
+/// The test, step by step: she comes in, walks to the mech, gets in, and four seconds pass.
+priv fn why_film() -> Vec<arena.Look> {
+    let stage = Stage.open<World>(play.gym(), Net.good(), 2)
+    let device = stage.join("Ada")
+    let a = arena.Arena { stage, hall: .Gym, players: [arena.Player { name: "Ada", device, by_itself: false }] }
+    let film: Vec<arena.Look> = []
+    let mech: u64 = 0
+    for _ in 0u32..10 { a.step(); film.push(a.look(9)) }
+    for x in film[0].shapes { if x.sort is .Mech { mech = x.id } }
+    // As the test walks her: to the mech and six studs before it.
+    a.stage.devices[device].goal = .Some(Vector3.new(0.0, 3.0, -14.0))
+    while film.len() < 120 && a.stage.devices[device].goal is .Some(_) { a.step(); film.push(a.look(9)) }
+    let _ = a.use(0, mech)
+    for _ in 0u32..56 { a.step(); film.push(a.look(9)) }
+    film
+}
+
+pub fn why_new(_init: str) -> WhyState {
+    let story = std.json.decode<WhyStory>(DATA_STORY) catch { _ => WhyStory { lines: [] } }
+    let film = why_film()
+    // When what happened, for the look: it has to be what the printed story says.
+    let (sits, roars, charges, hurts) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+    for l in film { for x in l.shapes {
+        if x.sort is .Mech { if sits == 0.0 && x.with > 0 { sits = l.now }; if hurts == 0.0 && x.full < 1.0 { hurts = l.now } }
+        if x.sort is .Kaiju { if roars == 0.0 && x.state == 1 { roars = l.now }; if charges == 0.0 && x.state == 2 { charges = l.now } }
+    } }
+    let shot = why_shot(0)
+    WhyState {
+        lines: move story.lines, film: move film, seconds: "${why_two(sits)} ${why_two(roars)} ${why_two(charges)} ${why_two(hurts)}"
+        tab: 0, link: 0, t: shot.to, mood: 2, hurt: true, sits: true, was: shot.eye, to: shot.eye, was_t: shot.to, was_wide: 22.0, to_wide: 22.0, gone: 1.0, playing: false, shake: 0.0
+        sheet: Sheet.new(".x-why .scene"), cast: Cast.new()
+    }
+}
+priv fn why_two(x: f64) -> str { std.text.fmt_f64_fixed(x, 2) }
+
+const WHY_MOODS: [str; 5] = ["walking", "roaring", "charging", "stunned", "dead"]
+
+priv fn why_story(s: WhyState, mut v: web.View<WhyMsg>) {
+    v.div { v =>
+        v.class("code story")
+        for l in WHY_TEST.split("\n") { v.p { v => v.class("ln head"); v.text(l) } }
+        for i in 0..s.lines.len() {
+            let text = s.lines[i].text.clone()
+            let cut = text.find(" since ") catch { NotFound { .. } => text.len() }
+            let (what, since) = (text[0..cut].clone(), text[cut..text.len()].clone())
+            v.button { v =>
+                v.type_attr("button"); v.class(if i.to_u32() == s.link { "ln link on" } else { "ln link" }); v.style_attr("--deep:${s.lines[i].deep}")
+                v.aria("pressed", if i.to_u32() == s.link { "true" } else { "false" })
+                v.on_click(.Link(i.to_u32()))
+                v.span { v => v.class("what"); v.text(what) }
+                v.text(since)
+            }
+        }
+    }
+}
+
+priv fn why_code(mut v: web.View<WhyMsg>, text: str, part: str, stamp: str) {
+    let lines = text.split("\n")
+    v.pre { v =>
+        v.class("code has-lit")
+        v.code { v => for l in lines { code_line(mut v, l, .Blood, if l.contains(part) { stamp } else { "" }, l.contains(part)) } }
+    }
+}
+
+pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
+    tabs(mut v, "why", "Why it is wrong", ["a failed test", "two versions"], s.tab, { i => WhyMsg.Tab(i) }, .Key)
+    panel(mut v, "why", s.tab) { v =>
+        one_of(mut v, s.tab, 2) { v, i =>
+            if i == 0 { try_line(mut v, "a mech that stands still should keep its health. it did not.", "click a line of the story.") }
+            else { try_line(mut v, "the kaiju hits for 30 instead of 25. both versions play the same tests. here they part.", "play both.") }
+        }
+        sheet_with(mut v, "scene", "The hall in the dark. A kaiju runs into a mech that stands still.") { v =>
+            v.attr("data-seconds", s.seconds)
+            v.span { v => v.class("pin kaiju"); v.text(if s.hurt { "" } else { WHY_MOODS[s.mood.to_u64()] }) }
+            v.span { v => v.class("pin ada"); v.text("Ada") }
+            v.span { v =>
+                v.class(if s.hurt { "pin mech red" } else { "pin mech" })
+                v.text(match (s.tab, s.sits, s.hurt) { (0, false, _) => "100", (0, _, false) => "Ada 100", (0, _, _) => "Ada 75", (_, _, false) => "before 100, after 100", _ => "before 75, after 70" })
+            }
+            v.span { v => v.class("clock"); v.aria_hidden() }
+        }
+        one_of(mut v, s.tab, 2) { v, i =>
+            if i == 0 {
+                why_story(s, mut v)
+                let did = why_did(s.link)
+                v.div { v =>
+                    v.class("next")
+                    v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(if s.link == 4 { WhyMsg.Play } else { WhyMsg.Because }); v.text(if s.link == 4 { "play it" } else { "because" }) }
+                    v.span { v => v.class("by"); v.aria("live", "polite"); v.text("games/gym/${did.file}:${did.line}") }
+                }
+                one_of(mut v, if did.board { 1 } else { 0 }, 2) { v, k =>
+                    if k == 0 { why_code(mut v, WHY_HUNT, if did.board { "" } else { did.part }, did.stamp) } else { why_code(mut v, WHY_BOARD, "mech.seat.who = by.who", "by.who") }
+                }
+            } else {
+                v.div { v => v.class("parts"); code(mut v, WHY_DIFF.trim_end(), .Shell, "") { n => n == 3 || n == 10 } }
+                v.div { v => v.class("next"); v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Play); v.text("play both") } }
+                v.p { v => v.class("result"); prose(mut v, "a number changed that no test feels, and it says `10 of 10 plays go exactly as before (1746 changes compared)`. what no test plays, it does not see.") }
+            }
+        }
+    }
+}
+
+pub fn why_init(mut s: WhyState, mut cmds: web.Cmds<WhyMsg>) { s.sheet.still = true; s.sheet.begin(mut cmds) }
+
+/// To a line of the story: the eye glides there, and the time with it.
+priv fn why_go(mut s: WhyState, link: u32, mut cmds: web.Cmds<WhyMsg>) {
+    s.link = link
+    s.playing = false
+    s.was = s.eye_now()
+    s.was_wide = s.wide_now()
+    s.to = why_shot(link).eye
+    s.to_wide = why_wide(link)
+    s.was_t = s.t
+    s.gone = 0.0
+    if s.sheet.calm() { s.gone = 1.0; s.t = why_shot(link).to }
+    s.said()
+    s.sheet.wake(mut cmds)
+}
+
+pub fn why_on(mut s: WhyState, move msg: WhyMsg, ev: web.Event, mut cmds: web.Cmds<WhyMsg>) -> bool {
+    match msg {
+        .Tab(i) => { if i == s.tab { return false }; s.tab = i; why_go(mut s, if i == 0 { s.link } else { 0 }, mut cmds) }
+        .Key => { let to = tab_key("why", ev, s.tab, 2, mut cmds); if to == s.tab { return false }; s.tab = to; why_go(mut s, if to == 0 { s.link } else { 0 }, mut cmds) }
+        .Link(i) => why_go(mut s, i, mut cmds)
+        .Because => why_go(mut s, if s.link >= 4 { 0 } else { s.link + 1 }, mut cmds)
+        .Play => {
+            if s.sheet.calm() { why_go(mut s, 0, mut cmds) }
+            else { s.was = s.eye_now(); s.was_wide = s.wide_now(); s.to = why_over(); s.to_wide = 22.0; s.was_t = s.t; s.gone = 0.0; s.playing = true; s.sheet.wake(mut cmds) }
+        }
+    }
+    true
+}
+
+/// Where the eye is now, and how many studs it sees at least from side to side, also on a narrow sheet.
+priv fn WhyState.eye_now(s: WhyState) -> press.Eye { between(s.was, s.to, smooth(s.gone)) }
+priv fn WhyState.wide_now(s: WhyState) -> f32 { mix(s.was_wide, s.to_wide, smooth(s.gone)) }
+priv fn why_wide(link: u32) -> f32 { match link { 1 => 46.0, 5 => 52.0, _ => 22.0 } }
+/// What stands over kaiju and mech at this second; true when it has changed.
+priv fn WhyState.said(mut s: WhyState) -> bool {
+    let l = s.film_at(s.t)
+    let (mood, hurt, sits) = (0u32, false, false)
+    for x in l.shapes { if x.sort is .Kaiju { mood = x.state }; if x.sort is .Mech { hurt = x.full < 1.0; sits = x.with > 0 } }
+    let new = mood != s.mood || hurt != s.hurt || sits != s.sits
+    s.mood = mood; s.hurt = hurt; s.sits = sits
+    new
+}
+
+/// The moment between two steps of the test.
+priv fn WhyState.film_at(s: WhyState, t: f32) -> arena.Look {
+    let at = std.f32.clamp(t * 20.0 - 1.0, 0.0, (s.film.len() - 2).to_f32())
+    let i = at.to_u64()
+    let part = at - i.to_f32()
+    let a = s.film[i]
+    let b = s.film[i + 1]
+    let shapes: Vec<arena.Shape> = []
+    for k in 0..a.shapes.len() {
+        let x = a.shapes[k]
+        if k < b.shapes.len() && b.shapes[k].id == x.id {
+            let y = b.shapes[k]
+            if y.at.distance(x.at) < 12.0 { x.at = x.at.add(y.at.sub(x.at).mul(part.to_f64())) }
+            x.age += part.to_f64() * 0.05; x.d += part.to_f64() * 0.05
+        }
+        shapes.push(x)
+    }
+    arena.Look { shapes: move shapes, now: a.now + part.to_f64() * 0.05 }
+}
+
+pub fn why_notify(mut s: WhyState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<WhyMsg>) -> bool {
+    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return false }
+    let changed = false
+    if s.gone < 1.0 {
+        s.gone = std.f32.min(1.0, s.gone + dt / 0.75)
+        let to = if s.playing { 2.3 } else { why_shot(s.link).from }
+        s.t = mix(s.was_t, to, smooth(s.gone))
+    } else if s.playing {
+        s.t += dt
+        // The lines of the story light up as their time comes.
+        let link = if s.t >= 4.65 { 0u32 } else if s.t >= 4.6 { 1 } else if s.t >= 4.1 { 2 } else if s.t >= 3.05 { 3 } else { 4 }
+        if link != s.link { s.link = link; changed = true }
+        if s.t >= 4.66 { s.t = 4.66; s.playing = false }
+    } else { s.t = std.f32.min(why_shot(s.link).to, s.t + dt) }
+    let whole = !s.hurt
+    if s.said() { changed = true }
+    if whole && s.hurt && s.gone >= 1.0 { s.shake = 1.0 }
+
+    let l = s.film_at(s.t)
+    s.cast.walk(l, dt)
+    let eye = s.eye_now()
+    if s.shake > 0.0 {
+        s.shake = if s.shake < 0.02 { 0.0 } else { s.shake * std.f32.exp(-7.0 * dt) }
+        eye.look = eye.look.add(press.v3(std.f32.sin(s.shake * 41.0) * s.shake * 0.8, std.f32.sin(s.shake * 57.0) * s.shake * 0.8, 0.0))
+    }
+    let eye = s.sheet.fit(eye, s.wide_now())
+    s.sheet.ink.begin(eye)
+    s.sheet.ink.hall_floor()
+    let struck = false
+    let lamp: Option<press.Pose> = .None
+    let others: Vec<arena.Shape> = []
+    let mechs: Vec<arena.Shape> = []
+    for x in l.shapes {
+        if x.sort is .Mech { struck = x.d < 0.35; lamp = if x.state == 1 { .Some(press.Pose.facing(on_floor(x.at), on_floor(x.at.add(x.facing)))) } else { .None }; mechs.push(x) } else { others.push(x) }
+        let at = on_floor(x.at)
+        match x.sort {
+            .Mech => s.sheet.pin(".mech", at.add(press.v3(0.0, if s.link == 1 && !s.playing { 19.6 } else { 17.0 }, 0.0)), mut cmds)
+            .Kaiju => {
+                s.sheet.pin(".kaiju", at.add(press.v3(0.0, if x.state == 1 { 16.0 + 4.0 * smooth(x.age.to_f32() / 0.35) } else if s.link == 2 && !s.playing { 19.4 } else { 16.5 }, 0.0)), mut cmds)
+                // Where it was two, four, six steps ago, and so on: only its outline.
+                if !s.playing && s.link == 1 && s.gone >= 1.0 {
+                    let feet = press.Pose.facing(at, at.add(press.v3(x.facing.x, 0.0, x.facing.z)))
+                    let past = s.t - 0.1
+                    while past > 4.1 {
+                        for y in s.film_at(past).shapes {
+                            if !(y.sort is .Kaiju) { continue }
+                            s.sheet.ink.ghost()
+                            s.cast.kaiju.put(mut s.sheet.ink, press.Pose { at: on_floor(y.at), turn: feet.turn }, press.KaijuMove { rear: 0.25 })
+                            s.sheet.ink.solid(.Paper)
+                        }
+                        past -= 0.1
+                    }
+                }
+                if !s.playing && s.link == 5 { s.sheet.ink.line(at, press.v3(0.0, 0.0, -20.0), 0.6, .Red) }
+            }
+            .Pilot => s.sheet.pin(".ada", at.add(press.v3(0.0, if x.state == 1 { -99.0 } else { 7.0 }, 0.0)), mut cmds)
+            _ => {}
+        }
+    }
+    s.cast.put(mut s.sheet.ink, arena.Look { shapes: move others, now: l.now })
+    if struck { s.sheet.ink.tint(.Red) }
+    s.cast.put(mut s.sheet.ink, arena.Look { shapes: mechs.clone(), now: l.now })
+    if struck {
+        // The kaiju is all over it: its outline shows where it stands.
+        s.sheet.ink.ghost()
+        s.cast.put(mut s.sheet.ink, arena.Look { shapes: move mechs, now: l.now })
+        s.sheet.ink.solid(.Red)
+        s.sheet.ink.tint(.Paper)
+    }
+    // It is on while somebody sits in it.
+    if lamp is .Some(pose) { s.cast.mech.beam(mut s.sheet.ink, pose, s.t) }
+    let h = (s.t * 100.0 + 0.5).to_u32()
+    cmds.set_style_sel(".x-why .clock", "counter-reset", "s ${h / 100} h ${h % 100}")
+    s.sheet.show(mut cmds)
+    let more = s.gone < 1.0 || s.playing || s.t < why_shot(s.link).to || s.shake > 0.0
+    if more && !s.sheet.calm() { s.sheet.wake(mut cmds) }
+    changed
+}

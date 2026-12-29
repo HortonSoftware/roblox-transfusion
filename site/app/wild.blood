@@ -1,0 +1,357 @@
+/// Tests that play. Three made-up players and a kaiju, from high above, for half a minute: the framework's own `wild`, in the town that the
+/// game's test plays in, on the same bad line, step by step. The page only watches, and writes down what it sees change.
+namespace site
+
+pub fn wild_rail(mut v: web.View<web.NoMsg>) {
+    words(mut v, "tests that play", [
+        "a test lets players in, walks them, presses their buttons and reads their screens. the server, the line and the data store are in it. Roblox is not."
+        "the stand-in has walls and speeds, no real physics. how a game looks, sounds and feels you see only in Roblox."
+    ])
+    source(mut v, "games/gym/wild_tests.blood", 3)
+}
+
+@derive(Copy, Eq, Show)
+pub enum WildMsg { Tab(u32), Key, Play, Dice, Fast, Slow, FastKey, SlowKey }
+
+/// Something that happened: which line it is, when, and in words.
+priv struct WildLine { id: u32, at: f64, says: str }
+/// A dot of a trail: whose, where, and at which step.
+@derive(Copy)
+priv struct WildDot { who: u64, x: f32, z: f32, step: u32 }
+
+pub struct WildState {
+    a: arena.Arena
+    /// Which of the two tests plays: 0 three players, 1 one of them with a changed device.
+    pub at: u32
+    seed: u64
+    /// How many steps of the test have passed, twenty a second.
+    pub step: u32
+    pub running: bool
+    fast: bool
+    owed: f32
+    /// What the server had one step ago and what it has now. The picture is on the way from one to the other.
+    was: arena.Look
+    now: arena.Look
+    log: Vec<WildLine>
+    lines: u32
+    dots: Vec<WildDot>
+    /// Who has just done something, and until which step they are printed red.
+    hot: Vec<(u64, u32)>
+    radio: str
+    changes: u64
+    /// So often the changed device has asked the server for something.
+    asked: u64
+    /// So many entries of the test's own book are counted.
+    read: (u64, u64)
+    law: u32
+    sheet: Sheet
+    cast: Cast
+    door: press.Door
+    frame: Vec<press.Block>
+    terminal: Vec<press.Block>
+    pad: Vec<press.Block>
+    /// What the eye looks at, and how wide a piece of the town it sees: everybody who moves is in it.
+    mid: press.V3
+    wide: f32
+}
+
+const WILD_MOODS: [str; 5] = ["walking", "roaring", "charging", "stunned", "dead"]
+/// Where the picture stands before anybody presses anything: the kaiju is about to roar.
+const WILD_FIRST: u32 = 192
+/// A test run plays eight halves of a minute, with the seeds 0 to 7, and so does the page. It begins with the last one.
+const WILD_SEED: u64 = 7
+
+priv fn wild_steps(at: u32) -> u32 { if at == 0 { 600 } else { 400 } }
+priv fn wild_names(at: u32) -> [str; 3] { if at == 0 { ["Ada", "Ben", "Cat"] } else { ["Ada", "Ben", "Eve"] } }
+/// As the tests open it: the bad line and these dice for one of them, the good line and others for the other one.
+priv fn wild_town(at: u32, seed: u64) -> arena.Arena {
+    let stage = if at == 0 { Stage.open<World>(play.town(), Net.bad(), seed + 1) } else { Stage.open<World>(play.town(), Net.good(), seed + 11) }
+    let players: Vec<arena.Player> = []
+    for name in wild_names(at) { players.push(arena.Player { name: name.clone(), device: stage.join(name), by_itself: false }) }
+    arena.Arena { stage, hall: .Town, players: move players, keeps: 99.0 }
+}
+
+pub fn wild_new(_init: str) -> WildState {
+    let a = wild_town(0, WILD_SEED)
+    let (was, now) = (a.look(9), a.look(9))
+    let s = WildState {
+        a: move a, at: 0, seed: WILD_SEED, step: 0, running: false, fast: false, owed: 0.0, was, now, log: [], lines: 0, dots: [], hot: [], radio: "", changes: 0, asked: 0, read: (0, 0), law: 0
+        sheet: Sheet.new(".x-wild .town"), cast: Cast.new(), door: press.Door.new(), frame: wild_frame(), terminal: press.terminal(), pad: press.pad(), mid: press.V3 {}, wide: 0.0
+    }
+    s.rest()
+    s
+}
+/// The picture before anybody presses anything.
+priv fn WildState.rest(mut s: WildState) { while s.step < WILD_FIRST { s.on() }; s.wide = 0.0; s.watch(9.0) }
+/// Two posts and a beam: the door of the town stands by itself.
+priv fn wild_frame() -> Vec<press.Block> {
+    [wild_part(-6.9, 7.4, 1.6, 14.8), wild_part(6.9, 7.4, 1.6, 14.8), wild_part(0.0, 15.4, 15.4, 1.4)]
+}
+priv fn wild_part(x: f32, y: f32, w: f32, h: f32) -> press.Block { press.Block { size: press.v3(w, h, 1.6), at: press.v3(x, y, 0.0), shade: 0.45 } }
+/// Lets the eye follow whoever moves. After nine seconds of it, it is there.
+priv fn WildState.watch(mut s: WildState, dt: f32) {
+    let (x0, x1, z0, z1): (f32, f32, f32, f32) = (999.0, -999.0, 999.0, -999.0)
+    for x in s.now.shapes {
+        let on = match x.sort { .Pilot => true, .Kaiju => x.here && x.state != 4, _ => false }
+        if !on { continue }
+        x0 = std.f32.min(x0, x.at.x); x1 = std.f32.max(x1, x.at.x); z0 = std.f32.min(z0, x.at.z); z1 = std.f32.max(z1, x.at.z)
+    }
+    if x1 < x0 { x0 = -10.0; x1 = 10.0; z0 = -10.0; z1 = 20.0 }
+    let shape = s.sheet.ink.w.to_f32() / s.sheet.ink.h.to_f32()
+    let (least, room): (f32, f32) = if shape < 1.4 { (56.0, 24.0) } else { (84.0, 44.0) }
+    // What is nearer to the eye takes more room, and it looks a little from the side.
+    let wide = std.f32.max(std.f32.max(least, (z1 - z0) * (1.15 + 0.22 * std.f32.clamp((z1 - z0 - 60.0) / 100.0, 0.0, 1.0)) + (x1 - x0) * 0.3 + room), ((x1 - x0) * 1.08 + room * 0.85) * std.f32.max(1.0, shape))
+    let k = 1.0 - std.f32.exp(-1.6 * dt)
+    if s.wide == 0.0 { k = 1.0 }
+    s.mid = s.mid.add(press.v3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5).sub(s.mid).mul(k))
+    s.wide += (wide - s.wide) * k
+}
+priv fn WildState.anew(mut s: WildState, seed: u64) {
+    s.a = wild_town(s.at, seed)
+    s.seed = seed; s.step = 0; s.owed = 0.0; s.lines = 0; s.changes = 0; s.asked = 0; s.read = (0, 0); s.law = 0
+    s.was = s.a.look(9); s.now = s.a.look(9)
+    s.log = []; s.dots = []; s.hot = []; s.radio = ""
+}
+
+/// The other test, from its first dice.
+priv fn WildState.turn(mut s: WildState, at: u32) { s.at = at; s.running = false; s.fast = false; s.anew(WILD_SEED); s.rest() }
+
+/// One step of the test, and what it changed.
+priv fn WildState.on(mut s: WildState) {
+    s.a.wild(1, s.at == 1)
+    s.step += 1
+    let next = s.a.look(9)
+    s.was = std.mem.replace(mut s.now, move next)
+    s.law += 1
+    if s.a.stage.past.steps.len() > 0 {
+        let last = s.a.stage.devices[s.a.stage.devices.len() - 1].who
+        for h in s.a.stage.past.steps[s.a.stage.past.steps.len() - 1].hands.all { if h.who == last { s.asked += h.new.len() } }
+    }
+    s.count()
+    s.sees()
+    if s.step % 4 == 0 {
+        for x in s.now.shapes {
+            let on = match x.sort { .Pilot => x.state == 0, .Mech => x.with > 0, .Kaiju => x.here && x.state != 4, _ => false }
+            if on { s.dots.push(WildDot { who: x.id, x: x.at.x, z: x.at.z, step: s.step }) }
+        }
+    }
+}
+
+/// How much has changed on the server, as a test run counts it: every value, and everything that comes or goes, but not what a scene writes
+/// down only for itself.
+priv fn WildState.count(mut s: WildState) {
+    let scenes = [r.id for r in s.a.stage.last if r.tag == "Scene"]
+    let (i, k) = s.read
+    while i < s.a.stage.past.changes.len() {
+        let c = s.a.stage.past.changes[i]
+        i += 1
+        if scenes.contains(c.id) { let name = keys_of(s.a.stage.kinds, "Scene")[c.key].name.clone(); if name == "Behind" || name == "Waits" { continue } }
+        s.changes += 1
+    }
+    while k < s.a.stage.past.rows.len() { if !(s.a.stage.past.rows[k].how is .Put) { s.changes += 1 }; k += 1 }
+    s.read = (i, k)
+}
+
+priv fn WildState.say(mut s: WildState, says: str, who: u64) {
+    s.lines += 1
+    let _ = try s.log.insert(0, WildLine { id: s.lines, at: s.now.now, says: says.clone() })
+    if s.log.len() > 12 { let _ = try s.log.pop() }
+    if who > 0 { s.hot.push((who, s.step + 11)) }
+}
+priv fn WildState.name(s: WildState, id: u64) -> str {
+    for (user, name) in s.a.stage.people { if user == id { return name.clone() } }
+    arena.last_of(s.a.path_of(id))
+}
+priv fn WildState.sees(mut s: WildState) {
+    let (was, now) = (s.was.shapes.clone(), s.now.shapes.clone())
+    for x in now {
+        let old: Option<arena.Shape> = .None
+        for y in was { if y.id == x.id { old = .Some(y) } }
+        let .Some(y) = old else { if x.sort is .Pilot { s.say("${s.name(x.id)} comes in", x.id) }; continue }
+        match x.sort {
+            .Mech => {
+                let mech = s.name(x.id)
+                if x.with != y.with { if x.with > 0 { s.say("${s.name(x.with)} gets into $mech", x.id) } else { s.say("${s.name(y.with)} is out of $mech", y.with) } }
+                let who = if x.with > 0 { s.name(x.with) } else { mech.clone() }
+                if x.a < y.a { s.say("$who boosts", x.id) }
+                if x.b < y.b { s.say("$who punches", x.id) }
+                if x.c < y.c { s.say("$who fires a flare", x.id) }
+                if x.full < y.full { s.say("$mech is hurt: ${(x.full * 100.0).round().to_u32()}", x.id) }
+            }
+            .Kaiju => {
+                if x.here && !y.here { s.say("a kaiju comes down", x.id) }
+                if x.state != y.state { s.say("the kaiju: ${WILD_MOODS[x.state.to_u64()]}", x.id) }
+                if x.full < y.full { s.say("the kaiju is hurt: ${(x.full * 300.0).round().to_u32()}", x.id) }
+            }
+            .Door => if x.state != y.state && x.state == 1 { s.say("the door is opening", x.id) } else if x.state != y.state && x.state == 3 { s.say("the door is closing", x.id) }
+            _ => {}
+        }
+    }
+    for y in was { if y.sort is .Pilot && !(now.any { x => x.id == y.id }) { s.say("${s.name(y.id)} leaves", 0) } }
+    let radio = ""
+    for c in s.a.stage.server.scenes.all() { if c.said.text != "" { radio = c.said.text.clone() } }
+    if radio != s.radio { s.radio = radio.clone(); if radio != "" { s.say("radio: $radio", 0) } }
+}
+
+pub fn wild_draw(s: WildState, mut v: web.View<WildMsg>) {
+    tabs(mut v, "wild", "Tests that play", ["three players", "a cheat among them"], s.at, { i => WildMsg.Tab(i) }, .Key)
+    panel(mut v, "wild", s.at) { v => wild_panel(s, mut v) }
+}
+priv fn wild_panel(s: WildState, mut v: web.View<WildMsg>) {
+    one_of(mut v, s.at, 2) { v, i =>
+        if i == 0 { try_line(mut v, "three made-up players press whatever they find, for half a minute. after every step the law is checked: nobody sits in two.", "press play.") }
+        else { try_line(mut v, "whoever came in last has a changed device. it asks for anything, from anywhere, and steers as it likes. the same law is checked.", "press play.") }
+    }
+    sheet_with(mut v, "town", "The town from high above, with three players, their mechs and a kaiju") { v =>
+        let names = wild_names(s.at)
+        let cheat = if s.at == 0 { "" } else { s.a.stage.devices[s.a.stage.devices.len() - 1].name.clone() }
+        for i in 0u64..3 { v.span { v => v.class(if names[i] == cheat { "pin cheat" } else { "pin" }); v.id("wild-$i"); v.text(names[i]) } }
+    }
+    v.div { v =>
+        v.class("keys")
+        v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Play); v.text(if s.running { "wait" } else { "play" }) }
+        act(mut v, "other dice", .Dice)
+        v.button { v =>
+            v.type_attr("button"); v.class("act hold"); v.aria("pressed", if s.fast { "true" } else { "false" })
+            v.on_pointer_down(.Fast); v.on_pointer_up(.Slow); v.on_pointer_cancel(.Slow); v.on_lost_pointer_capture(.Slow); v.on_blur(.Slow)
+            v.on_keydown(.FastKey); v.on_keyup(.SlowKey)
+            v.text("hold: faster")
+        }
+    }
+    v.div { v =>
+        v.class("told")
+        v.ol { v =>
+            v.class("log"); v.aria("live", "off"); v.aria_label("What happened, the newest first")
+            for l in s.log { v.li { v => v.key("${l.id}"); v.span { v => v.class("at"); v.text(std.text.fmt_f64_fixed(l.at, 2)) }; v.text(l.says) } }
+        }
+        v.div { v =>
+            v.class("counter")
+            v.p { v => v.text("seconds"); v.strong { v => v.text(std.text.fmt_f64_fixed(s.step.to_f64() / 20.0, 2)) } }
+            v.p { v => v.text("seed"); v.strong { v => v.text("${s.seed}") } }
+            if s.at == 0 { v.p { v => v.text("changes made"); v.strong { v => v.text(wild_thousands(s.changes)) } } }
+            else { v.p { v => v.text("the cheat asked"); v.strong { v => v.text("${s.asked} times") } } }
+            v.p { v => v.text("nobody sits in two"); v.strong { v => v.text("checked ${s.law} times") } }
+        }
+    }
+    v.p { v => v.class("unseen"); v.aria("live", "polite"); v.text(if s.step >= wild_steps(s.at) { "${wild_steps(s.at) / 20} seconds are over. ${wild_thousands(s.changes)} changes, and nobody sat in two." } else { "" }) }
+    one_of(mut v, s.at, 2) { v, i => if i == 0 { plain_code(mut v, WILD_TEST, .Blood, "wild(30.0)") } else { plain_code(mut v, WILD_CHEAT, .Blood, "wild(20.0, true)") } }
+}
+priv fn wild_thousands(n: u64) -> str { if n < 1000 { "$n" } else { let low = "${n % 1000}"; while low.len() < 3 { low = "0$low" }; "${n / 1000},$low" } }
+
+pub fn wild_init(mut s: WildState, mut cmds: web.Cmds<WildMsg>) { s.sheet.still = true; s.sheet.begin(mut cmds) }
+
+pub fn wild_on(mut s: WildState, move msg: WildMsg, ev: web.Event, mut cmds: web.Cmds<WildMsg>) -> bool {
+    match msg {
+        .Tab(i) => { if i == s.at { return false }; s.turn(i) }
+        .Key => { let to = tab_key("wild", ev, s.at, 2, mut cmds); if to == s.at { return false }; s.turn(to) }
+        .Play => {
+            if s.step >= wild_steps(s.at) { let seed = s.seed; s.anew(seed) }
+            s.running = !s.running
+        }
+        .Dice => { let seed = (s.seed + 1) % 8; s.anew(seed); s.running = true }
+        .Fast => { if s.fast { return false }; s.fast = true; if !s.running && s.step < wild_steps(s.at) { s.running = true } }
+        .Slow => { if !s.fast { return false }; s.fast = false }
+        .FastKey => {
+            let key = web.KeyEvent.parse(ev.value)
+            if key.key != " " && key.key != "Enter" { return false }
+            cmds.prevent_default()
+            if s.fast { return false }
+            s.fast = true; if !s.running && s.step < wild_steps(s.at) { s.running = true }
+        }
+        .SlowKey => { if !s.fast { return false }; s.fast = false }
+    }
+    // Whoever wants nothing to move gets the end of it.
+    if s.sheet.calm() && s.running { while s.step < wild_steps(s.at) { s.on() }; s.running = false }
+    s.sheet.still = !s.running
+    s.sheet.wake(mut cmds)
+    true
+}
+
+const WILD_POOLS: [press.Pool; 12] = [
+    press.Pool { x: 10.0, z: -50.0, wide: 170.0, light: 0.13 }
+    press.Pool { x: 0.0, z: 20.0, wide: 17.0, light: 0.36 }, press.Pool { x: -10.0, z: 0.0, wide: 14.0, light: 0.34 }, press.Pool { x: 15.0, z: 0.0, wide: 16.0, light: 0.36 }
+    press.Pool { x: -30.0, z: 20.0, wide: 13.0, light: 0.34 }, press.Pool { x: 0.0, z: -22.0, wide: 17.0, light: 0.34 }, press.Pool { x: 0.0, z: -66.0, wide: 26.0, light: 0.26 }
+    press.Pool { x: 0.0, z: -120.0, wide: 26.0, light: 0.42 }, press.Pool { x: 80.0, z: -100.0, wide: 22.0, light: 0.38 }, press.Pool { x: 60.0, z: -150.0, wide: 26.0, light: 0.34 }
+    press.Pool { x: 48.0, z: -52.0, wide: 26.0, light: 0.24 }, press.Pool { x: -40.0, z: -60.0, wide: 24.0, light: 0.2 }
+]
+const WILD_SLABS: [f32; 17] = [-200.0, -180.0, -160.0, -140.0, -120.0, -100.0, -80.0, -60.0, -40.0, -20.0, 0.0, 20.0, 40.0, 60.0, 80.0, 100.0, 120.0]
+
+pub fn wild_notify(mut s: WildState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<WildMsg>) -> bool {
+    let .Some(dt) = s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) else { return false }
+    let changed = false
+    if s.running {
+        s.owed += dt * 20.0 * (if s.fast { 4.0 } else { 1.0 })
+        while s.owed >= 1.0 && s.step < wild_steps(s.at) { s.on(); s.owed -= 1.0; changed = true }
+        if s.step >= wild_steps(s.at) { s.running = false; s.sheet.still = true; s.owed = 0.0; changed = true }
+    }
+    s.print(dt)
+    let up: Vec<(f32, f32)> = []
+    let names = wild_names(s.at)
+    for i in 0u64..3 {
+        let where_ = "-999px -999px"
+        for x in s.now.shapes {
+            if !(x.sort is .Pilot) || s.name(x.id) != names[i] { continue }
+            let at = on_floor(x.at)
+            let high: f32 = 8.0
+            if x.state == 1 { for m in s.now.shapes { if m.id == x.with { at = on_floor(m.at); high = 17.0 } } }
+            if s.sheet.place(at.add(press.v3(0.0, high, 0.0))) is .Some(c) {
+                let (px, py) = c
+                // Two names never lie over each other.
+                for o in up { if std.f32.abs(o.0 - px) < 32.0 && std.f32.abs(o.1 - py) < 18.0 { py = o.1 - 19.0 } }
+                up.push((px, py))
+                where_ = "${std.text.fmt_f32_fixed(px, 1)}px ${std.text.fmt_f32_fixed(py, 1)}px"
+            }
+        }
+        cmds.set_style_sel("#wild-$i", "translate", where_)
+    }
+    s.sheet.show(mut cmds)
+    changed
+}
+
+/// The town between two steps.
+priv fn WildState.print(mut s: WildState, dt: f32) {
+    let part = if s.running { std.f32.clamp(s.owed, 0.0, 1.0) } else { 1.0 }
+    let l = arena.Look { shapes: [], now: s.now.now }
+    for one in s.now.shapes {
+        let x = one.clone()
+        for y in s.was.shapes { if y.id == x.id && y.at.distance(x.at) < 12.0 { x.at = y.at.add(x.at.sub(y.at).mul(part.to_f64())) } }
+        l.shapes.push(x)
+    }
+    s.cast.walk(l, dt)
+    s.watch(dt)
+    // As far away as it takes to see that much from side to side.
+    let far = s.wide * s.sheet.ink.h.to_f32() / s.sheet.ink.w.to_f32() / (2.0 * std.f32.tan(17.0 * std.f32.PI / 180.0))
+    let eye = press.Eye { at: s.mid.add(press.v3(0.53, 0.84, 0.11).mul(far)), look: s.mid.add(press.v3(0.0, 3.0, 0.0)), fov: 34.0, clear: far * 1.6, dark: far * 4.0 }
+    s.sheet.ink.begin(eye)
+    s.sheet.ink.floor(WILD_POOLS, WILD_SLABS, WILD_SLABS)
+    for at in [press.v3(0.0, 0.0, -120.0), press.v3(80.0, 0.0, -100.0)] { s.sheet.ink.mark(at, 9.0, .Paper) }
+    s.sheet.ink.ring(press.v3(60.0, 0.0, -150.0), 20.0, 0.6, .Paper)
+    // Where they went: the older, the smaller.
+    for d in s.dots {
+        let old = (s.step - d.step).to_f32() / 20.0
+        let wide = std.f32.max(0.5, 1.5 - old * 0.09)
+        s.sheet.ink.line(press.v3(d.x - wide * 0.5, 0.0, d.z), press.v3(d.x + wide * 0.5, 0.0, d.z), wide, .Paper)
+    }
+    s.sheet.ink.put(s.pad, press.Pose { at: press.v3(0.0, 0.0, 20.0) }, false)
+    s.sheet.ink.put(s.terminal, press.Pose { at: press.v3(-30.0, 0.0, 20.0) })
+    let (cold, hot): (Vec<arena.Shape>, Vec<arena.Shape>) = ([], [])
+    for x in l.shapes {
+        if x.sort is .Door {
+            let pose = press.Pose { at: press.v3(0.0, 0.0, -20.0) }
+            s.sheet.ink.put(s.frame, pose)
+            // Up, it would hide who goes through: then only its outline.
+            let up = x.full > 0.6
+            if up { s.sheet.ink.ghost() }
+            s.door.put_part(mut s.sheet.ink, .Leaf, pose, smooth(x.full.to_f32()))
+            if up { s.sheet.ink.solid(.Paper) }
+        }
+        let red = s.hot.any { h => h.0 == x.id && h.1 > s.step }
+        if red { hot.push(x) } else { cold.push(x) }
+    }
+    s.cast.put(mut s.sheet.ink, arena.Look { shapes: move cold, now: l.now })
+    if hot.len() > 0 {
+        s.sheet.ink.tint(.Red)
+        s.cast.put(mut s.sheet.ink, arena.Look { shapes: move hot, now: l.now })
+        s.sheet.ink.tint(.Paper)
+    }
+}
