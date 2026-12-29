@@ -129,7 +129,9 @@ fn Models.print(m: Models, mut p: press.Print, which: u32, t: f32) {
         11 => {
             p.begin(press.CARD_EYE)
             p.plate_floor(press.v3(0.0, 0.0, -21.0), 13.0, 12.0)
+            p.fill_to(6.1)
             m.mech.put(mut p, press.MECH_HOME, press.MechMove {})
+            p.fill_off()
             m.mech.beam(mut p, press.MECH_HOME, t)
         }
         // Everything at once, to measure.
