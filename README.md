@@ -1,5 +1,7 @@
 # Roblox Transfusion
 
+[![The name in two red bricks, and a mech that fills with red from its feet up.](site/public/card.png)](https://stephenshorton.github.io/roblox-transfusion/)
+
 Write a Roblox game in [Blood](https://github.com/anomalyco/blood). Its tests play it in a pretend Roblox, seconds after an edit. A
 compiler turns it into Luau, and [gate](https://github.com/StephenSHorton/gate) delivers it into Studio.
 
