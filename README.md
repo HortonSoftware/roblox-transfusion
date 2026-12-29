@@ -1,7 +1,7 @@
 # Roblox games in Blood
 
-Write a Roblox game in Blood. Its tests play it in a pretend Roblox, seconds after an edit. A compiler turns it into Luau, and
-gate delivers it into Studio.
+Write a Roblox game in [Blood](https://github.com/anomalyco/blood). Its tests play it in a pretend Roblox, seconds after an edit. A
+compiler turns it into Luau, and gate delivers it into Studio.
 
 This is the heart of a whole game, a lamp that players switch and a count that is saved (`games/hello`):
 
