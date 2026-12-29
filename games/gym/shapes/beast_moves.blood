@@ -140,6 +140,7 @@ priv const HEAD: u64 = 3
 priv const JAW: u64 = 4
 priv const TAIL: u64 = 17
 priv const PLATE: u64 = 23
+priv const LIGHT: u64 = 28
 /// The middle of the weight at the end of its tail, and how thick the tail is where each of its stones ends.
 priv const WEIGHT: At = At { x: 0.0, y: 2.0, z: 21.4 }
 priv const THICK: [f32; 6] = [2.1, 1.8, 1.5, 1.25, 1.05, 2.0]
@@ -160,6 +161,7 @@ pub fn BeastMoves.see(mut m: BeastMoves, now: BeastSeen, dt: f32) {
     m.steps(now, hold, if dt > 0.0 { std.f32.abs(turned) / dt } else { 0.0 }, dt)
     m.body(now, hold, dt)
     m.plates(now, dt)
+    for i in LIGHT..m.bends.len() { m.bends[i] = if lit(now) { Bend {} } else { GONE } }
 }
 
 /// Everything at rest where it stands now, and what is broken is gone.
@@ -201,8 +203,8 @@ priv fn beast_hold(now: BeastSeen, clock: f32) -> BeastHold {
                 return BeastHold { hips: at(0.0, -1.0, 0.5), chest: At { x: -0.28 }, head: At { x: -0.4 }, jaw: 0.0, quick: 3.4 }
             }
             BeastHold {
-                hips: at(0.0, 0.7, 0.7), turn: At { x: 0.5 }, chest: At { x: 0.42 }, head: At { x: 0.6 }, jaw: 0.85, quick: 2.1
-                held: [.Some(at(10.6, 9.8, -3.4)), .Some(at(-11.0, 11.2, -2.6)), .None, .None]
+                hips: at(0.0, 0.7, 0.7), turn: At { x: 0.5 }, chest: At { x: 0.42 }, head: At { x: 0.36 }, jaw: 1.0, quick: 2.1
+                held: [.Some(at(10.8, 9.4, -0.6)), .Some(at(-10.6, 8.4, 2.4)), .None, .None]
             }
         }
         // Low, with its horns in front.
@@ -483,15 +485,22 @@ priv fn trembles(roared: f32, late: f32) -> f32 {
     std.f32.smoothstep(0.35, 0.55, t) * (1.0 - std.f32.smoothstep(1.4, 1.8, t)) * std.f32.sin(t * 84.0)
 }
 
+/// Its light flickers when it has fallen, and goes out.
+priv fn lit(now: BeastSeen) -> bool {
+    now.temper != .Dead || now.since < 1.6 || (now.since < 2.5 && std.f32.sin(now.since * now.since * 13.0) > 0.0)
+}
+/// Far under the floor.
+priv const GONE: Bend = Bend { shift: At { y: -60.0 } }
+
 /// Whether a plate is off at this health.
 priv fn broken(health: f32, plate: u64) -> bool { health < 1.0 - 0.2 * (plate.to_f32() + 1.0) + 0.001 }
-/// A plate that breaks off flies up and out, turning, and then it is far under the floor.
+/// A plate that breaks off flies up and out, turning, and then it is gone.
 priv fn BeastMoves.plates(mut m: BeastMoves, now: BeastSeen, dt: f32) {
     for i in 0u64..5 {
         if !broken(now.health, i) { m.lost[i] = -1.0 } else { m.lost[i] = std.f32.max(0.0, m.lost[i]) + dt }
         let t = m.lost[i]
         let out = if m.rest[PLATE + i].x < 0.0 { -1.0f32 } else { 1.0f32 }
-        m.bends[PLATE + i] = if t < 0.0 { Bend {} } else if t > 1.0 { Bend { shift: At { y: -60.0 } } } else {
+        m.bends[PLATE + i] = if t < 0.0 { Bend {} } else if t > 1.0 { GONE } else {
             Bend { nod: 4.0 * t, spin: 2.5 * out * t, lean: -5.0 * out * t, shift: at(9.0 * out * t, 15.0 * t - 24.0 * t * t, 5.0 * t) }
         }
     }

@@ -62,7 +62,7 @@ test "what carries the kaiju stands still, and nothing of it goes into the floor
         for i in 0..limbs.len() {
             let low = lowest(limbs[i], stands[i])
             let key = "${beast_word(now.temper)} ${limbs[i].name}"
-            if !limbs[i].name.starts_with("Plate") { worst.insert(key.clone(), std.f32.min(low, worst.get(key) ?? 0.0)) }
+            if i < PLATE { worst.insert(key.clone(), std.f32.min(low, worst.get(key) ?? 0.0)) }
         }
         for i in 0u64..4 {
             let l = moves.legs[i]

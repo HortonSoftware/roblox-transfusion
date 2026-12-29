@@ -10,7 +10,19 @@ pub fn beast() -> Vec<Limb> {
     }
     beast_tail(mut out)
     beast_plates(mut out)
+    beast_lights(mut out)
     out
+}
+/// What glows in hips, chest, head and jaw becomes a limb of its own, `HipsLight` and so on, because it goes out when the beast dies.
+priv fn beast_lights(mut out: Vec<Limb>) {
+    let lights: Vec<Limb> = []
+    for l in mut out {
+        let glows = [p for p in l.pieces if p.coat == .Crack]
+        if glows.is_empty() { continue }
+        l.pieces = [p for p in l.pieces if p.coat != .Crack]
+        lights.push(Limb { name: "${l.name}Light", on: l.name.clone(), hinge: l.hinge, pieces: glows })
+    }
+    for l in lights { out.push(l.clone()) }
 }
 
 /// A crag: a ridge that climbs from its front to a point at its back and falls off steeply on both sides. `foot` is the middle of its foot.
@@ -135,10 +147,10 @@ priv fn beast_head() -> Limb {
         [
             block(.Hide, at(3.8, 2.4, 4.4), at(0.0, 10.3, -7.6), at(-10.0, 0.0, 0.0))
             // The snout: a slope of stone, a dark gum under it, light in the throat.
-            wedge(.Scale, at(2.3, 1.4, 3.1), at(0.0, 10.15, -10.5), at(-7.0, 0.0, 0.0))
+            wedge(.Hide, at(2.3, 1.4, 3.1), at(0.0, 10.15, -10.5), at(-7.0, 0.0, 0.0))
             block(.Stone, at(1.1, 1.0, 2.6), at(0.0, 9.3, -10.5), at(-10.0, 0.0, 0.0))
-            block(.Crack, at(2.2, 1.0, 0.5), at(0.0, 8.4, -7.6), at(0.0, 0.0, 0.0))
-            block(.Crack, at(1.2, 0.3, 2.6), at(0.0, 8.55, -8.8), at(-10.0, 0.0, 0.0))
+            block(.Crack, at(2.4, 1.9, 0.5), at(0.0, 7.95, -7.6), at(0.0, 0.0, 0.0))
+            block(.Crack, at(2.3, 0.2, 3.0), at(0.0, 8.86, -9.0), at(-10.0, 0.0, 0.0))
         ]
         half
         [flipped(p) for p in half]
@@ -172,7 +184,7 @@ priv fn beast_jaw() -> Limb {
         [
             block(.Stone, at(2.8, 0.8, 4.6), at(0.0, 7.2, -8.9), at(-9.0, 0.0, 0.0))
             wedge(.Scale, at(2.3, 1.2, 2.4), at(0.0, 6.75, -10.6), at(-4.0, 0.0, 180.0))
-            block(.Crack, at(1.0, 0.2, 2.8), at(0.0, 7.6, -8.6), at(-9.0, 0.0, 0.0))
+            block(.Crack, at(2.0, 0.2, 3.4), at(0.0, 7.6, -8.9), at(-9.0, 0.0, 0.0))
         ]
         half
         [flipped(p) for p in half]
