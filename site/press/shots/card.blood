@@ -23,8 +23,8 @@ fn Models.card(mut m: Models, wide: u64, high: u64) -> dots.Screen {
 }
 /// It stands where the lower row of the name is longer than the upper one, and looks along that.
 priv fn Models.card_mech(mut m: Models, mut p: press.Print) {
-    p.begin(thing_eye(-1.26, 0.15, press.v3(0.0, 7.2, -0.6), 16.2, 8.0))
-    m.mech_at(2.0) { _ => shapes.ScoutSeen { manned: true, prey: .Some(shapes.at(-2.6, 9.0, -60.0)) } }
+    p.begin(thing_eye(-0.6, 0.2, press.v3(0.0, 7.4, -0.6), 15.6, 7.5))
+    m.mech_at(2.0) { _ => shapes.ScoutSeen { manned: true, prey: .Some(shapes.at(30.0, 9.0, -60.0)) } }
     m.put_mech(mut p)
     m.beam_of(mut p, 0.0)
 }
