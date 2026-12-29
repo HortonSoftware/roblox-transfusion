@@ -1,0 +1,41 @@
+//! Blows: left, right, and every third is the heavy one. It throws a kaiju back, and breaks its roar.
+
+/// When something was thrown, and how fast which way. Give the field to anything that has a body.
+@derive(Cell)
+pub struct Throw { thrown: Moment, flies: Vector3 }
+/// Away from there, at so many studs a second.
+pub fn Throw.away(mut t: Throw, there: Vector3, at: Vector3, speed: f64, step: Step) {
+    t.thrown.mark(step)
+    t.flies = at.sub(there).unit().mul(speed)
+}
+/// It is in the air still.
+pub fn Throw.is_on(t: Throw, step: Step) -> bool { t.thrown.ago(step) < blow.FLIES }
+
+/// Which blow comes next, counted from 0. A pause begins the count anew.
+pub fn Mech.next_blow(m: Mech, step: Step) -> u32 { if m.swung.ago(step) < blow.COUNTS { m.swing + 1 } else { 0 } }
+pub fn Mech.is_heavy(m: Mech) -> bool { m.swing % 3 == 2 }
+
+/// What a blow does to it beside the harm. Nothing moves it in a charge or a stomp.
+pub fn Kaiju.feels(mut k: Kaiju, by: Mech, step: Step) {
+    k.stomp.blows += 1
+    if !by.is_heavy() || k.mood.is(.Charging) || k.stomp.is_on(step) { return }
+    k.throw.away(by.body.at, k.body.at, blow.THROWS, step)
+    if k.mood.is(.Roaring) { k.stun(blow.STUNS, step) }
+}
+
+namespace blow
+
+/// Blows count while fewer seconds than this lie between them.
+const COUNTS: f64 = 1.2
+/// The heavy one: so many times as strong, so many studs further, how fast it throws a kaiju, and how long one that roars is stunned.
+const TIMES: f64 = 2.0
+const FURTHER: f64 = 3.0
+const THROWS: f64 = 10.0
+const STUNS: f64 = 2.0
+/// So many seconds one flies.
+const FLIES: f64 = 0.5
+
+/// Whatever was thrown flies for a moment, wherever it wanted to go.
+pub fn fly(mut body: Body, throw: Throw, step: Step) {
+    if throw.is_on(step) { body.vel = Vector3 { x: throw.flies.x, y: body.vel.y, z: throw.flies.z } }
+}
