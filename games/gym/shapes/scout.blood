@@ -14,6 +14,7 @@ priv fn scout_upright() -> Vec<Limb> {
     for l in scout_leg() { out.push(l.clone()) }
     for l in scout_claw_arm() { out.push(l.clone()) }
     for l in scout_fist_arm() { out.push(l.clone()) }
+    for l in [scout_nozzles(), scout_jet("Jets", 1.05), scout_jet("JetEnds", 0.6), scout_lens(), scout_veins(), scout_gauge()] { out.push(l.clone()) }
     out
 }
 
@@ -46,7 +47,10 @@ pub struct ScoutRig {
 /// Bends the limbs into their rest. The feet end flat on the floor.
 priv fn scout_rig(limbs: [Limb]) -> ScoutRig {
     let names: Vec<str> = [l.name.clone() for l in limbs]
-    let r = ScoutRig { on: [scout_index(names, l.on) for l in limbs], hinges: [l.hinge for l in limbs], places: [limbs[0].hinge], turns: [Turned {}], names }
+    let r = ScoutRig {
+        on: [scout_index(names, l.on) for l in limbs], hinges: [l.hinge for l in limbs], places: [limbs[0].hinge], turns: [Turned {}]
+        names
+    }
     for i in 1..limbs.len() {
         let on = r.on[i]
         r.places.push(r.places[on].add(r.turns[on].of(r.hinges[i].sub(r.hinges[on]))))
@@ -129,8 +133,6 @@ priv fn scout_chest() -> Limb {
             block(.Frame, at(3.7, 1.6, 0.5), at(0.0, 8.7, -2.05))
             block(.Frame, at(4.7, 3.0, 0.42), at(0.0, 9.3, 2.0))
             rod(.Rubber, at(-1.9, 9.68, -2.3), at(1.9, 9.68, -2.3), 0.4)
-            // The seam of blood between the plates of the prow.
-            rod(.Blood, at(0.0, 9.45, -2.78), at(0.0, 7.75, -3.5), 0.4)
             block(.Steel, at(0.75, 0.24, 0.5), at(0.0, 9.42, -2.75), at(24.0, 0.0, 0.0))
             block(.Steel, at(0.75, 0.24, 0.5), at(0.0, 7.82, -3.4), at(24.0, 0.0, 0.0))
             // What the pilot looks at.
@@ -138,7 +140,7 @@ priv fn scout_chest() -> Limb {
             block(.Lamp, at(1.3, 0.1, 0.32), at(0.0, 9.7, -1.52), at(-34.0, 0.0, 0.0))
         ]
         scout_plate(right, [scout_slot(-0.2), scout_slot(-0.45), scout_slot(-0.7)])
-        scout_plate(flipped(right), [rod(.Steel, at(-0.4, -0.45, 0.1), at(-0.4, -0.45, -0.16), 0.85), rod(.Blood, at(-0.4, -0.45, -0.1), at(-0.4, -0.45, -0.2), 0.42)])
+        scout_plate(flipped(right), [rod(.Steel, at(-0.4, -0.45, 0.1), at(-0.4, -0.45, -0.16), 0.85)])
         scout_both([
             block(.Frame, at(0.45, 2.1, 3.9), at(2.2, 8.95, -0.05))
             rod(.Rubber, at(1.9, 9.68, -2.3), at(2.3, 10.2, -1.0), 0.4)
@@ -152,16 +154,27 @@ priv fn scout_chest() -> Limb {
     ]) }
 }
 
+/// Blood that one sees in its chest: the seam between the plates of the prow, and a port. In a wreck it has run out.
+priv fn scout_veins() -> Limb {
+    Limb { name: "Veins", on: "Chest", hinge: at(0.0, 8.6, -3.1), pieces: [
+        rod(.Blood, at(0.0, 9.45, -2.78), at(0.0, 7.75, -3.5), 0.4)
+        rod(.Blood, at(-1.76, 8.27, -2.98), at(-1.81, 8.23, -3.11), 0.42)
+    ] }
+}
 priv fn scout_slot(y: f32) -> Piece { block(.Frame, at(1.15, 0.14, 0.1), at(0.35, y, 0.0)) }
 
 priv fn scout_seat() -> Limb {
-    let pieces: Vec<Piece> = [
-        block(.Rubber, at(1.9, 0.4, 1.9), at(0.0, 8.0, 0.3))
-        block(.Rubber, at(1.9, 2.5, 0.4), at(0.0, 9.5, 1.4), at(-6.0, 0.0, 0.0))
-        block(.Trim, at(1.0, 0.7, 0.4), at(0.0, 11.3, 1.62), at(-6.0, 0.0, 0.0))
-    ]
-    for p in scout_both([block(.Trim, at(0.3, 2.0, 0.8), at(1.1, 9.6, 1.25), at(-6.0, 0.0, 0.0)), rod(.Steel, at(0.3, 10.6, 1.5), at(0.3, 11.2, 1.56), 0.14)]) { pieces.push(p) }
-    Limb { name: "Seat", on: "Chest", hinge: at(0.0, 8.2, 1.0), pieces }
+    Limb { name: "Seat", on: "Chest", hinge: at(0.0, 8.2, 1.0), pieces: scout_joined([
+        [
+            block(.Rubber, at(1.9, 0.4, 1.9), at(0.0, 8.0, 0.3))
+            block(.Rubber, at(1.9, 2.5, 0.4), at(0.0, 9.5, 1.4), at(-6.0, 0.0, 0.0))
+            // Dark behind the head, so that it stands off from the blood.
+            rod(.Rubber, at(0.0, 11.45, 1.5), at(0.0, 11.48, 1.8), 2.0)
+        ]
+        scout_both([
+            block(.Trim, at(0.3, 2.0, 0.8), at(1.1, 9.6, 1.25), at(-6.0, 0.0, 0.0)), rod(.Steel, at(0.3, 10.6, 1.5), at(0.3, 11.2, 1.56), 0.14)
+        ])
+    ]) }
 }
 
 /// The bottom of the glass column, how high a brick of blood is with the gap over it, and how far behind the column stands.
@@ -170,42 +183,65 @@ priv const SCOUT_BRICK: f32 = 0.4
 priv const SCOUT_BACK: f32 = 3.3
 
 /// A round slice of the column, from one height over its well to another.
-priv fn scout_ring(coat: Coat, from: f32, to: f32, wide: f32) -> Piece { rod(coat, at(0.0, SCOUT_WELL + from, SCOUT_BACK), at(0.0, SCOUT_WELL + to, SCOUT_BACK), wide) }
+priv fn scout_ring(coat: Coat, from: f32, to: f32, wide: f32) -> Piece {
+    rod(coat, at(0.0, SCOUT_WELL + from, SCOUT_BACK), at(0.0, SCOUT_WELL + to, SCOUT_BACK), wide)
+}
 
 priv fn scout_motor() -> Limb {
     let (well, back) = (SCOUT_WELL, SCOUT_BACK)
     Limb { name: "Motor", on: "Chest", hinge: at(0.0, 8.4, 2.3), pieces: scout_joined([
         [
             // The closed half of the column: as deep as the ten bricks are high.
-            scout_ring(.Steel, -4.2, 0.0, 2.3), scout_ring(.Frame, -0.4, 0.06, 2.72), scout_ring(.Frame, -2.5, -2.2, 2.5), scout_ring(.Frame, -4.25, -3.75, 2.56)
+            scout_ring(.Steel, -4.2, 0.0, 2.3), scout_ring(.Frame, -0.4, 0.06, 2.72)
+            scout_ring(.Frame, -2.5, -2.2, 2.5), scout_ring(.Frame, -4.25, -3.75, 2.56)
             ball(.Steel, at(2.1, 1.1, 2.1), at(0.0, well - 4.2, back))
             // The cap over the glass, and the light on it.
             scout_ring(.Shell, 4.12, 4.54, 2.5)
             scout_stud(.Shell, at(0.0, well + 4.54, back))
             block(.Shell, at(0.09, 3.5, 0.05), at(-0.42, well + 2.1, back + 1.0))
-            block(.Shell, at(0.05, 3.5, 0.09), at(1.0, well + 2.1, back - 0.42)), block(.Shell, at(0.05, 3.5, 0.09), at(-1.0, well + 2.1, back - 0.42))
+            block(.Shell, at(0.05, 3.5, 0.09), at(1.0, well + 2.1, back - 0.42))
+            block(.Shell, at(0.05, 3.5, 0.09), at(-1.0, well + 2.1, back - 0.42))
             // Two pipes behind the heavy shoulder.
             rod(.Steel, at(2.5, 9.9, 3.1), at(2.75, 12.1, 3.5), 0.55), rod(.Rubber, at(2.75, 12.1, 3.5), at(2.8, 12.55, 3.6), 0.62)
             rod(.Steel, at(1.75, 9.9, 3.1), at(1.95, 11.5, 3.5), 0.55), rod(.Rubber, at(1.95, 11.5, 3.5), at(2.0, 11.95, 3.6), 0.62)
         ]
-        // Blood for the heavy arm, and a cable for the lamp.
-        scout_hose(.Blood, 0.36, [at(1.0, 9.15, 2.4), at(2.1, 10.6, 2.35), at(3.05, 11.05, 1.3), at(3.3, 10.4, 0.2)])
+        // A hose to the heavy arm, and a cable for the lamp.
+        scout_hose(.Rubber, 0.36, [at(1.0, 9.15, 2.4), at(2.1, 10.6, 2.35), at(3.05, 11.05, 1.3), at(3.3, 10.4, 0.2)])
         scout_hose(.Rubber, 0.26, [at(-1.8, 9.9, 2.7), at(-2.5, 11.0, 2.7), at(-2.7, 11.6, 1.7), at(-2.6, 11.2, 1.0)])
         scout_both([
-            block(.Frame, at(1.9, 2.5, 1.5), at(2.0, 8.7, 2.9))
+            block(.Frame, at(1.9, 2.5, 1.5), at(2.0, 8.7, 2.9)), block(.Shell, at(0.26, 1.75, 1.2), at(3.2, 8.85, 2.86))
             wedge(.Shell, at(1.7, 1.1, 1.6), at(2.1, 9.65, 3.05), at(0.0, 180.0, 0.0))
             block(.Trim, at(1.3, 0.16, 0.2), at(2.15, 8.85, 3.68)), block(.Trim, at(1.3, 0.16, 0.2), at(2.15, 8.55, 3.68))
-            // The nozzles of the boost.
-            rod(.Trim, at(2.05, 7.9, 3.3), at(2.05, 7.5, 4.6), 1.6), rod(.Steel, at(2.05, 7.56, 4.4), at(2.05, 7.49, 4.64), 1.74), rod(.Rubber, at(2.05, 7.6, 4.4), at(2.05, 7.47, 4.67), 1.3)
-            rod(.Glass, at(0.98, well, back + 0.98), at(0.98, well + 4.2, back + 0.98), 0.16), rod(.Glass, at(0.98, well, back - 0.98), at(0.98, well + 4.2, back - 0.98), 0.16)
+            // The edges of the glass.
+            rod(.Glass, at(0.98, well, back + 0.98), at(0.98, well + 4.2, back + 0.98), 0.16)
+            rod(.Glass, at(0.98, well, back - 0.98), at(0.98, well + 4.2, back - 0.98), 0.16)
         ])
     ]) }
+}
+
+/// The nozzles of the boost, which turn to where they push.
+priv fn scout_nozzles() -> Limb {
+    Limb { name: "Nozzles", on: "Motor", hinge: at(0.0, 7.9, 3.3), pieces: scout_both([
+        ball(.Frame, at(1.5, 1.5, 1.5), at(2.05, 7.9, 3.3))
+        rod(.Trim, at(2.05, 7.84, 3.5), at(2.05, 7.5, 4.6), 1.6), rod(.Steel, at(2.05, 7.56, 4.4), at(2.05, 7.49, 4.64), 1.74)
+        rod(.Rubber, at(2.05, 7.6, 4.4), at(2.05, 7.47, 4.67), 1.3)
+    ]) }
+}
+/// The way out of the nozzles, and the fire of a boost, a thick part and a thin one that goes further: at rest both are hidden in the nozzles,
+/// and they are shifted out while they burn.
+priv const SCOUT_JET: At = At { x: 0.0, y: -0.294, z: 0.956 }
+priv fn scout_jet(name: str, wide: f32) -> Limb {
+    let flame = ball(.Lamp, at(wide, wide, 2.3), at(2.05, 7.86, 3.42), at(17.1, 0.0, 0.0))
+    Limb { name: name.clone(), on: "Nozzles", hinge: at(0.0, 7.9, 3.3), pieces: scout_both([flame]) }
 }
 
 /// Ten bricks, one on the other; the dark between them is a core that goes along.
 priv fn scout_blood() -> Limb {
     let pieces: Vec<Piece> = [block(.Rubber, at(1.3, 3.9, 1.3), at(0.0, SCOUT_WELL + 1.95, SCOUT_BACK))]
-    for i in 0u32..10 { pieces.push(block(.Blood, at(1.5, SCOUT_BRICK - 0.09, 1.5), at(0.0, SCOUT_WELL + SCOUT_BRICK * (i.to_f32() + 0.5), SCOUT_BACK))) }
+    for i in 0u32..10 {
+        let middle = at(0.0, SCOUT_WELL + SCOUT_BRICK * (i.to_f32() + 0.5), SCOUT_BACK)
+        pieces.push(block(.Blood, at(1.5, SCOUT_BRICK - 0.09, 1.5), middle))
+    }
     Limb { name: "Blood", on: "Motor", hinge: at(0.0, SCOUT_WELL, SCOUT_BACK), pieces }
 }
 
@@ -222,9 +258,15 @@ priv fn scout_head() -> Limb {
 }
 priv fn scout_lamp() -> Limb {
     Limb { name: "Lamp", on: "Head", hinge: at(-2.6, 12.45, 0.0), pieces: [
-        rod(.Steel, at(-2.72, 12.45, -0.15), at(-2.72, 12.45, -0.8), 1.62)
-        rod(.Lamp, at(-2.72, 12.45, -0.7), at(-2.72, 12.45, -0.92), 1.26)
+        rod(.Steel, at(-2.72, 12.45, -0.15), at(-2.72, 12.45, -0.8), 1.72)
+        rod(.Rubber, at(-2.72, 12.45, -0.4), at(-2.72, 12.45, -0.86), 1.46)
         rod(.Trim, at(-1.7, 12.7, 0.1), at(-1.7, 12.7, -0.55), 0.62)
+    ] }
+}
+/// Its eyes: they come out of their dark rings while somebody drives.
+priv fn scout_lens() -> Limb {
+    Limb { name: "Lens", on: "Lamp", hinge: at(-2.72, 12.45, -0.7), pieces: [
+        rod(.Lamp, at(-2.72, 12.45, -0.7), at(-2.72, 12.45, -0.98), 0.98)
         rod(.Lamp, at(-1.7, 12.7, -0.45), at(-1.7, 12.7, -0.63), 0.36)
     ] }
 }
@@ -249,7 +291,7 @@ priv fn scout_leg() -> Vec<Limb> {
         ] }
         Limb { name: "RightShin", on: "RightThigh", hinge: at(2.0, 3.5, 0.2), pieces: [
             rod(.Steel, at(1.0, 3.5, 0.2), at(3.05, 3.5, 0.2), 1.3)
-            block(.Shell, at(1.6, 1.05, 0.5), at(2.0, 3.6, -0.9))
+            block(.Shell, at(1.6, 1.05, 0.5), at(2.0, 3.6, -0.94))
             block(.Frame, at(1.1, 2.4, 1.1), at(2.0, 2.2, 0.3))
             wedge(.Shell, at(2.1, 1.55, 1.1), at(2.0, 2.4, -0.88))
             block(.Shell, at(0.42, 1.85, 1.7), at(3.15, 2.1, 0.35), at(0.0, 0.0, 5.0))
@@ -267,8 +309,12 @@ priv fn scout_leg() -> Vec<Limb> {
             wedge(.Shell, at(1.2, 0.8, 1.6), at(1.35, 0.3, -2.45)), wedge(.Shell, at(1.2, 0.8, 1.6), at(2.65, 0.3, -2.45))
             block(.Rubber, at(2.75, 0.3, 1.7), at(2.0, -0.25, -2.35))
         ] }
-        Limb { name: "RightRam", on: "RightThigh", hinge: at(2.0, 5.9, 1.05), pieces: [rod(.Trim, at(2.0, 6.0, 1.04), at(2.0, 4.2, 1.15), 0.62), rod(.Steel, at(2.0, 4.35, 1.14), at(2.0, 4.15, 1.15), 0.74)] }
-        Limb { name: "RightRod", on: "RightShin", hinge: at(2.0, 2.6, 1.25), pieces: [rod(.Steel, at(2.0, 2.6, 1.25), at(2.0, 4.6, 1.13), 0.34), ball(.Steel, at(0.7, 0.7, 0.7), at(2.0, 2.6, 1.25))] }
+        Limb { name: "RightRam", on: "RightThigh", hinge: at(2.0, 5.9, 1.05), pieces: [
+            rod(.Trim, at(2.0, 6.0, 1.04), at(2.0, 4.2, 1.15), 0.62), rod(.Steel, at(2.0, 4.35, 1.14), at(2.0, 4.15, 1.15), 0.74)
+        ] }
+        Limb { name: "RightRod", on: "RightShin", hinge: at(2.0, 2.6, 1.25), pieces: [
+            rod(.Steel, at(2.0, 2.6, 1.25), at(2.0, 4.6, 1.13), 0.34), ball(.Steel, at(0.7, 0.7, 0.7), at(2.0, 2.6, 1.25))
+        ] }
     ]
 }
 
@@ -281,14 +327,15 @@ priv fn scout_claw_arm() -> Vec<Limb> {
             block(.Shell, at(0.32, 1.1, 1.9), at(-5.4, 10.05, 0.2))
         ] }
         Limb { name: "LeftArm", on: "Chest", hinge: at(-3.6, 9.9, 0.2), pieces: [
-            rod(.Frame, at(-2.5, 9.9, 0.2), at(-4.95, 9.9, 0.2), 1.6), rod(.Steel, at(-3.1, 9.9, 0.2), at(-3.35, 9.9, 0.2), 1.78), rod(.Steel, at(-4.95, 9.9, 0.2), at(-5.12, 9.9, 0.2), 0.9)
+            rod(.Frame, at(-2.5, 9.9, 0.2), at(-4.95, 9.9, 0.2), 1.6), rod(.Steel, at(-3.1, 9.9, 0.2), at(-3.35, 9.9, 0.2), 1.78)
+            rod(.Steel, at(-4.95, 9.9, 0.2), at(-5.12, 9.9, 0.2), 0.9)
             block(.Frame, at(0.8, 2.6, 0.9), at(-4.3, 8.5, 0.2))
             block(.Shell, at(1.05, 1.3, 0.3), at(-4.3, 8.5, -0.5))
             rod(.Steel, at(-4.3, 9.3, 0.8), at(-4.3, 7.5, 0.8), 0.3)
         ] }
         Limb { name: "LeftFore", on: "LeftArm", hinge: at(-4.3, 7.3, 0.2), pieces: scout_joined([
             [
-                rod(.Steel, at(-3.6, 7.3, 0.2), at(-5.0, 7.3, 0.2), 1.05)
+                rod(.Steel, at(-3.6, 7.3, 0.2), at(-5.0, 7.3, 0.2), 1.05), rod(.Steel, at(-5.0, 7.3, 0.2), at(-5.28, 7.3, 0.2), 0.62)
                 rod(.Frame, at(-4.3, 7.3, 0.7), at(-4.3, 7.3, -3.0), 0.9)
                 block(.Shell, at(1.15, 0.3, 1.9), at(-4.3, 7.95, -1.75))
                 block(.Shell, at(0.3, 1.05, 2.7), at(-5.0, 7.3, -1.35)), wedge(.Shell, at(0.3, 1.05, 0.7), at(-5.0, 7.3, 0.35), at(0.0, 180.0, 0.0))
@@ -312,7 +359,8 @@ priv fn scout_finger() -> Vec<Piece> {
     [
         rod(.Steel, at(-0.32, 0.0, 0.0), at(0.32, 0.0, 0.0), 0.52)
         block(.Frame, at(0.42, 0.42, 1.2), at(0.0, 0.3, -0.55), at(30.0, 0.0, 0.0))
-        block(.Shell, at(0.56, 0.36, 1.1), at(0.0, 0.58, -1.5), at(-12.0, 0.0, 0.0)), wedge(.Shell, at(0.56, 0.36, 0.7), at(0.0, 0.36, -2.36), at(-20.0, 0.0, 0.0))
+        block(.Shell, at(0.56, 0.36, 1.1), at(0.0, 0.58, -1.5), at(-12.0, 0.0, 0.0))
+        wedge(.Shell, at(0.56, 0.36, 0.7), at(0.0, 0.36, -2.36), at(-20.0, 0.0, 0.0))
     ]
 }
 
@@ -322,33 +370,45 @@ priv fn scout_fist_arm() -> Vec<Limb> {
         Limb { name: "RightShoulder", on: "Chest", hinge: at(3.7, 9.95, 0.2), pieces: [
             block(.Shell, at(2.9, 1.25, 2.6), at(4.85, 11.35, 0.5))
             wedge(.Shell, at(2.9, 1.25, 0.9), at(4.85, 11.35, -1.25))
-            scout_stud(.Shell, at(4.15, 11.97, -0.1)), scout_stud(.Shell, at(5.55, 11.97, -0.1)), scout_stud(.Shell, at(4.15, 11.97, 1.15)), scout_stud(.Shell, at(5.55, 11.97, 1.15))
+            scout_stud(.Shell, at(4.15, 11.97, -0.1)), scout_stud(.Shell, at(5.55, 11.97, -0.1))
+            scout_stud(.Shell, at(4.15, 11.97, 1.15)), scout_stud(.Shell, at(5.55, 11.97, 1.15))
             block(.Shell, at(0.36, 1.35, 2.5), at(6.2, 9.85, 0.2))
         ] }
-        Limb { name: "RightArm", on: "Chest", hinge: at(3.7, 9.95, 0.2), pieces: scout_joined([
-            [
-                rod(.Frame, at(2.5, 9.95, 0.2), at(5.8, 9.95, 0.2), 2.0), rod(.Steel, at(3.45, 9.95, 0.2), at(3.75, 9.95, 0.2), 2.22), rod(.Steel, at(5.8, 9.95, 0.2), at(5.98, 9.95, 0.2), 1.2)
-                block(.Frame, at(1.5, 2.6, 1.3), at(4.6, 8.5, 0.2))
-                block(.Shell, at(1.5, 1.2, 0.36), at(4.6, 8.95, -0.95))
-                rod(.Steel, at(4.2, 8.6, -0.72), at(4.2, 7.3, -0.5), 0.34), rod(.Steel, at(5.0, 8.6, -0.72), at(5.0, 7.3, -0.5), 0.34)
-            ]
-        ]) }
+        Limb { name: "RightArm", on: "Chest", hinge: at(3.7, 9.95, 0.2), pieces: [
+            rod(.Frame, at(2.5, 9.95, 0.2), at(5.8, 9.95, 0.2), 2.0), rod(.Steel, at(3.45, 9.95, 0.2), at(3.75, 9.95, 0.2), 2.22)
+            rod(.Steel, at(5.8, 9.95, 0.2), at(5.98, 9.95, 0.2), 1.2)
+            block(.Frame, at(1.5, 2.6, 1.3), at(4.6, 8.5, 0.2))
+            block(.Shell, at(1.5, 1.2, 0.36), at(4.6, 8.95, -0.95))
+            rod(.Steel, at(4.2, 8.6, -0.72), at(4.2, 7.3, -0.5), 0.34), rod(.Steel, at(5.0, 8.6, -0.72), at(5.0, 7.3, -0.5), 0.34)
+        ] }
         Limb { name: "RightFore", on: "RightArm", hinge: at(4.6, 7.3, 0.2), pieces: [
             rod(.Steel, at(3.4, 7.3, 0.2), at(5.75, 7.3, 0.2), 1.3)
+            // The pin of the elbow goes through its guard.
+            rod(.Trim, at(6.1, 7.3, 0.2), at(6.26, 7.3, 0.2), 1.0), rod(.Steel, at(6.1, 7.3, 0.2), at(6.36, 7.3, 0.2), 0.56)
             rod(.Frame, at(4.6, 7.3, 1.2), at(4.6, 7.3, -2.4), 2.0)
             rod(.Steel, at(4.6, 7.3, -2.35), at(4.6, 7.3, -2.75), 2.56), rod(.Frame, at(4.6, 7.3, 1.0), at(4.6, 7.3, 1.45), 1.4)
             block(.Shell, at(2.0, 0.42, 1.65), at(4.6, 8.5, -1.45))
             block(.Shell, at(0.42, 1.9, 2.7), at(5.95, 7.3, -0.9)), wedge(.Shell, at(0.42, 1.9, 1.3), at(5.95, 7.3, 1.1), at(0.0, 180.0, 0.0))
             block(.Shell, at(0.42, 1.6, 1.8), at(3.25, 7.3, -1.35))
             block(.Trim, at(1.9, 0.42, 2.3), at(4.6, 6.1, -1.15))
-            // How much blood is behind the blow.
             block(.Rubber, at(1.0, 0.1, 1.3), at(4.6, 8.72, -1.45))
-            block(.Blood, at(0.7, 0.12, 0.26), at(4.6, 8.76, -1.05)), block(.Blood, at(0.7, 0.12, 0.26), at(4.6, 8.76, -1.45)), block(.Blood, at(0.7, 0.12, 0.26), at(4.6, 8.76, -1.85))
         ] }
         Limb { name: "RightFist", on: "RightFore", hinge: at(4.6, 7.3, -2.9), pieces: scout_fist() }
-        Limb { name: "ElbowRam", on: "RightArm", hinge: at(4.6, 9.3, 1.1), pieces: [rod(.Trim, at(4.6, 9.4, 1.1), at(4.6, 8.3, 1.25), 0.66), rod(.Steel, at(4.6, 8.45, 1.23), at(4.6, 8.22, 1.26), 0.8)] }
-        Limb { name: "ElbowRod", on: "RightFore", hinge: at(4.6, 7.5, 1.35), pieces: [rod(.Steel, at(4.6, 7.5, 1.35), at(4.6, 8.9, 1.17), 0.36), ball(.Steel, at(0.75, 0.75, 0.75), at(4.6, 7.5, 1.35))] }
+        Limb { name: "ElbowRam", on: "RightArm", hinge: at(4.6, 9.3, 1.1), pieces: [
+            rod(.Trim, at(4.6, 9.4, 1.1), at(4.6, 8.3, 1.25), 0.66), rod(.Steel, at(4.6, 8.45, 1.23), at(4.6, 8.22, 1.26), 0.8)
+        ] }
+        Limb { name: "ElbowRod", on: "RightFore", hinge: at(4.6, 7.5, 1.35), pieces: [
+            rod(.Steel, at(4.6, 7.5, 1.35), at(4.6, 8.9, 1.17), 0.36), ball(.Steel, at(0.75, 0.75, 0.75), at(4.6, 7.5, 1.35))
+        ] }
     ]
+}
+/// How much blood is behind the blow: a window in the forearm.
+priv fn scout_gauge() -> Limb {
+    Limb { name: "Gauge", on: "RightFore", hinge: at(4.6, 8.72, -1.45), pieces: [
+        block(.Blood, at(0.7, 0.12, 0.26), at(4.6, 8.76, -1.05))
+        block(.Blood, at(0.7, 0.12, 0.26), at(4.6, 8.76, -1.45))
+        block(.Blood, at(0.7, 0.12, 0.26), at(4.6, 8.76, -1.85))
+    ] }
 }
 priv fn scout_fist() -> Vec<Piece> {
     let pieces: Vec<Piece> = [
@@ -366,4 +426,6 @@ priv fn scout_fist() -> Vec<Piece> {
     pieces
 }
 
-test "the mech stands well" { assert std.text.join(wrong(scout_upright()), "\n") == "" && std.text.join(wrong(scout()), "\n") == "" }
+test "scout: every piece and every hinge is where it may be" {
+    assert std.text.join(wrong(scout_upright()), "\n") == "" && std.text.join(wrong(scout()), "\n") == ""
+}

@@ -35,31 +35,31 @@ priv fn draw(names: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { NoPict
     std.sys.Fs.make_dir_all(to)?
     let models = Models.new()
     for n in if names.is_empty() { all() } else { names.clone() } {
-        let picture = still(mut models, n)
+        let picture = still(models, n)
         // The page shows the name itself until the first print is there.
         std.sys.Fs.write("$to/$n.png", if n.starts_with("name") { picture.small() } else { picture.png() })?
         std.sys.Stdio.write_out("site/.cache/stills/$n.png\n")?
     }
 }
 /// A picture as large as the page has it. That of links, `card`, does not fade out.
-priv fn still(mut models: Models, name: str) -> dots.Screen {
+priv fn still(models: Models, name: str) -> dots.Screen {
     if name.starts_with("name") { return name_still(name) }
     let (wide, high, side, top): (u64, u64, f64, f64) =
         if name.starts_with("phone-") { (390, 340, 30.0, 30.0) } else if name == "card" { (1200, 630, 0.0, 0.0) } else { (1200, 660, 120.0, 70.0) }
     let cols = std.f64.ceil(wide.to_f64() / dots.PITCH).to_u64()
     let rows = std.f64.ceil(high.to_f64() / dots.PITCH).to_u64()
-    if is_strip(name) { return dots.Screen { cells: strip(mut models, name, cols, rows), cols, rows, wide, high, side: 0.0, top: 0.0 } }
+    if is_strip(name) { return dots.Screen { cells: strip(name, cols, rows), cols, rows, wide, high, side: 0.0, top: 0.0 } }
     let p = press.Print.new(cols.to_u32(), rows.to_u32())
     models.print(mut p, name.replace("phone-", ""), 0.0)
     dots.Screen { cells: std.slice.to_vec(p.finish()), cols, rows, wide, high, side, top }
 }
 /// Eight small pictures in a large one, four over four.
-priv fn strip(mut models: Models, name: str, cols: u64, rows: u64) -> Vec<u8> {
+priv fn strip(name: str, cols: u64, rows: u64) -> Vec<u8> {
     let (w, h) = (cols / 4, rows / 2)
     let all = Vec.filled<u8>(cols * rows * 4, 255)
     let p = press.Print.new(w.to_u32(), h.to_u32())
     for k in 0u64..8 {
-        models.moment(mut p, name, k.to_u32())
+        scout_moment(mut p, name, k.to_u32())
         let small = p.finish()
         for y in 0..h {
             for i in 0..w * 4 { all[((k / 4 * h + y) * cols + k % 4 * w) * 4 + i] = small[y * w * 4 + i] }

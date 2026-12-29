@@ -18,7 +18,7 @@ priv fn beast_fight(dt: f32) -> Vec<BeastSeen> {
             clock += dt
             now.faces += turning * dt
             now.at = now.at.add(Turned.of_bend(Bend { spin: now.faces }).of(at(0.0, 0.0, -speed * dt)))
-            now.stomped = if strikes { now.since } else { 1000.0 }
+            now.stomped = if strikes { now.since - BEAST_REARS } else { 1000.0 }
             now.hurt = std.f32.rem_euclid(clock, 1.7)
             now.health = std.f32.max(0.0, 1.0 - clock / 13.0)
             out.push(now)
@@ -62,32 +62,37 @@ test "what carries the kaiju stands still, and nothing of it goes into the floor
         for i in 0..limbs.len() {
             let low = lowest(limbs[i], stands[i])
             let key = "${beast_word(now.temper)} ${limbs[i].name}"
-            if !limbs[i].name.starts_with("Plate") { worst.insert(key.clone(), std.f32.min(low, worst.get(key) ?? 0.0)) }
+            if i < PLATE { worst.insert(key.clone(), std.f32.min(low, worst.get(key) ?? 0.0)) }
         }
         for i in 0u64..4 {
             let l = moves.legs[i]
             let hand = now.at.add(Turned.of_bend(Bend { spin: now.faces }).of(stands[l.upper + 4].of(limbs[l.upper + 4].hinge)))
             let key = "${beast_word(now.temper)} ${limbs[l.upper + 4].name}"
-            if was[i] is .Some(before) { if l.air == 0.0 { slides.insert(key.clone(), std.f32.max(hand.sub(before).length(), slides.get(key) ?? 0.0)) } }
-            was[i] = if l.air == 0.0 { .Some(hand) } else { .None }
+            let carries = l.air == 0.0
+            if was[i] is .Some(before) { if carries { slides.insert(key.clone(), std.f32.max(hand.sub(before).length(), slides.get(key) ?? 0.0)) } }
+            was[i] = if carries { .Some(hand) } else { .None }
         }
     }
     let words: Vec<str> = []
-    for (key, low) in worst.entries() { if low < -0.05 { words.push("$key is $low deep in the floor") } }
+    // Its hands and feet stand on the floor. The other stones may press into it a little when it sits, strikes or falls.
+    for (key, low) in worst.entries() {
+        if low < if key.contains("Hand") || key.contains("Foot") { -0.05 } else { -0.5 } { words.push("$key is $low deep in the floor") }
+    }
     for (key, far) in slides.entries() { if far > 0.01 { words.push("$key slides $far") } }
     assert std.text.join(words, "\n") == ""
 }
 
 test "the kaiju's bends are numbers, and the same for the same fight" {
+    let limbs = beast()
+    assert limbs[JAW].name == "Jaw" && limbs[TAIL].name == "Tail1" && limbs[PLATE].name == "Plate1" && limbs[LIGHT].name == "HipsLight"
     let (one, other) = (BeastMoves.new(), BeastMoves.new())
     for now in beast_fight(0.043) {
         one.see(now, 0.043)
         other.see(now, 0.043)
         for i in 0..one.bends.len() {
             let (a, b) = (one.bends[i], other.bends[i])
-            for (x, y) in [(a.nod, b.nod), (a.spin, b.spin), (a.lean, b.lean), (a.shift.x, b.shift.x), (a.shift.y, b.shift.y), (a.shift.z, b.shift.z)] {
-                assert x == y && std.f32.abs(x) < 100.0
-            }
+            assert a.nod == b.nod && a.spin == b.spin && a.lean == b.lean && a.shift == b.shift
+            assert std.f32.abs(a.nod) + std.f32.abs(a.spin) + std.f32.abs(a.lean) + a.shift.length() < 100.0
         }
     }
 }
