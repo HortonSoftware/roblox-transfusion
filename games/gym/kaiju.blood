@@ -6,7 +6,7 @@ pub struct Kaiju {
     body: Body
     full: f64 = 300.0
     health: f64 = 300.0, spare: f64 = 0.0
-    mood: Phase<Mood>, dazed: f64 = 3.0
+    mood: Phase<Mood>, dazed: f64
     stomp: Stomp, throw: Throw
 }
 /// It can do nothing for so many seconds.
@@ -16,7 +16,7 @@ namespace kaiju
 
 /// Walks to the nearest pilot, roars, charges straight ahead, and is stunned when a wall stops it.
 pub fn hunt(mut k: Kaiju, mut mechs: Things<Mech>, step: Step) {
-    if k.health <= 0.0 && !k.mood.is(.Dead) { k.mood.go(.Dead, step); k.body.stop() }
+    if k.health <= 0.0 && !k.mood.is(.Dead) { k.mood.go(.Dead, step) }
     if k.stomp.is_on(step) { k.body.stop(); return }
     let age = k.mood.age(step)
     let to = match mechs.nearest(k.body.at, { m => m.seat.who.is_some() }) {
