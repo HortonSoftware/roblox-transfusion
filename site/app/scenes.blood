@@ -344,9 +344,12 @@ priv fn scenes_print(mut s: ScenesState, dt: f32, mut cmds: web.Cmds<ScenesMsg>)
 }
 /// The camera of one of them: where the shot stands while a film is on for them, else their own eyes.
 priv fn scenes_eye(l: arena.Look, face: press.V3) -> press.Eye {
+    let shot = press.v3(l.eye.x, l.eye.y, l.eye.z)
+    if l.shot == "Hall" { return press.Eye { at: shot, look: press.v3(0.0, 4.0, -44.0), fov: 40.0, clear: 100.0, dark: 300.0 } }
+    // The kaiju's face, with the light on the side that one sees.
     if l.shot != "" {
-        let look = if l.shot == "Hall" { press.v3(6.0, 2.0, -50.0) } else { press.v3(1.0, 10.8, -61.5) }
-        return press.Eye { at: press.v3(l.eye.x, l.eye.y, l.eye.z), look, fov: 52.0, clear: 90.0, dark: 260.0 }
+        let sun = press.v3(0.75, 0.55, 0.45)
+        return press.Eye { at: shot, look: press.v3(0.8, 10.4, -61.5), fov: 48.0, clear: 90.0, dark: 260.0, sun: .Some(sun) }
     }
     let at = on_floor(l.at)
     press.Eye { at: at.add(press.v3(0.0, 5.4, 0.0)), look: at.add(face.mul(20.0)).add(press.v3(0.0, 4.6, 0.0)), fov: 52.0, clear: 60.0, dark: 190.0 }
