@@ -126,7 +126,10 @@ fn hear(c: Call, f: Func, p: Page, k: Kinds, mut r: Reader, mut bare: Vec<u8>) {
     let args = split(p.text[c.open + 1..end])
     let words = if args.is_empty() { [] } else { quoted(args[0]) }
     for w in words { r.beats.push(Said { text: if c.what == "look" { "look: $w" } else { w.clone() }, at: p.place(c.at) }) }
-    if c.what == "choose" { choice(in_full(declared(p.text, c.at, r.declared), f.ns, long_names(k.types)), words.get_cloned(0) ?? "", s, p.place(c.at), k, mut r.told) }
+    if c.what == "choose" {
+        let list = in_full(declared(p.text, c.at, r.declared), f.ns, long_names(k.types))
+        choice(list, words.get_cloned(0) ?? "", s, p.place(c.at), k, mut r.told)
+    }
     let open = after_space(p.text, std.num.min(end + 1, p.text.len()))
     if !BEATS.contains(" ${c.what} ") || !p.text.matches_at(open, "{") { return }
     let shut = closes(p.text, open)

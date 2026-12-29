@@ -9,7 +9,8 @@ fn said() -> str needs { std.sys.Fs } {
 
 test "lib: a game takes the tools that its package.blood names" {
     provide { std.sys.MemFs } {
-        lay("games/town", "Dep { name: \"place\" }, Dep { name: \"doors\" },\n    Dep { name: \"json\", source: .Path(\"x\") }], test_deps: [Dep { name: \"stage\" }")?
+        let fetched = "Dep { name: \"json\", source: .Path(\"x\") }], test_deps: [Dep { name: \"stage\" }"
+        lay("games/town", "Dep { name: \"place\" }, Dep { name: \"doors\" },\n    $fetched")?
         assert said().starts_with("games/town/package.blood: there is no tool `doors`, a folder lib/doors with a package.blood in it;")
         lay("lib/doors", "Dep { name: \"place\" }, Dep { name: \"words\" }")?
         assert said() == "games/town/package.blood: the tool `doors` needs `words`; write `Dep { name: \"words\" }` into `deps` as well"

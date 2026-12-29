@@ -112,7 +112,7 @@ pub fn listen(mut keys: Keys, all: Every<Creak>, step: Step) { if all.rows.is_em
 pub fn few(keys: Keys) -> Law { must(keys.tried < 9, "too many") }
 pub fn show(mut panel: Panel, me: Keys) { panel.tried.text = if me.tried > 0 { "tried" } else { "" } }
 /// Somebody knocks.
-pub fn knock<W>(mut s: Story<W>, step: Step) fails { Later } { s.say("Hello?", 1.0)? }
+pub fn knock<W: Place>(mut s: Story<W>, step: Step) fails { Later } { s.say("Hello?", 1.0)? }
 """
 const HAS_KEYS: str = """
 @derive(Thing) @Thing(tag: "Player")

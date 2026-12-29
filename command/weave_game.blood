@@ -103,7 +103,7 @@ fn role_of(f: Func, k: Kinds, placed: Vec<Placed>) -> Option<Role> {
     if f.ret == "" && f.fails.is_empty() && f.takes_step() { return .Some(.Rule) }
     .None
 }
-/// `knock<W>(mut s: Story<W>)`: a tool does not know the world of a game, so it writes its scenes for any. Where a place has an instance with this
+/// `knock<W: Place>(mut s: Story<W>)`: a tool does not know the world of a game, so it writes its scenes for any. Where a place has an instance with this
 /// name it plays by itself, and else it is there for the scenes of a game to call.
 fn Func.is_scene_for_any(f: Func) -> bool {
     f.tells() && f.fails.contains("Later") && f.params.view_of()[1..f.params.len()].all({ p => p.ty == "Step" })

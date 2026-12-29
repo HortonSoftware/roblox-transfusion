@@ -137,7 +137,7 @@ struct Func {
     from: u64            // where the bracket of its body opens
     to: u64              // and where it closes
     public: bool
-    generic: bool        // `knock<W>(..)`
+    generic: bool        // `knock<W: Place>(..)`
     ns: str
     name: str
     doc: str             // the first line of what stands above it
