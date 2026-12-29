@@ -3,3 +3,8 @@
 games/gym/world/**/*.rbxm -text diff=gate-world -merge
 games/gym/world/terrain/*.vox -text diff=gate-world -merge
 games/gym/world/units/*.built.json -merge
+# The page as it is served: byte for byte what the build wrote
+docs/** -text linguist-generated
+*.woff2 binary
+*.webp binary
+*.png binary
