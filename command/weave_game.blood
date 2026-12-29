@@ -1,0 +1,165 @@
+/// What the heads of a game say: what every function is, what it is about, and which things it needs.
+namespace weave
+
+/// What a function is for the build. Nobody says it: what it takes does.
+@derive(Copy, Eq) enum Role { Ask, Law, Rule, Scene, Screen, Grow, Upgrade }
+
+const STORY: str = "Story<World>"
+
+/// What there is in a game: its types, and what follows from them. `all` is every kind of thing, the game's own and the framework's two; a part is
+/// a group of fields that a thing can have, the framework's or the game's own.
+struct Kinds { types: Vec<Type>, all: Vec<str>, parts: Vec<str>, player: str }
+
+fn Kinds.find(k: Kinds, name: str) -> Option<view Type> from { k } {
+    for t in k.types { if t.name == name { return .Some(t) } }
+    .None
+}
+/// The type `name` derives `what`.
+fn Kinds.is(k: Kinds, name: str, what: str) -> bool { if k.find(name) is .Some(t) { t.derives.contains(what) } else { false } }
+fn Kinds.is_kind(k: Kinds, name: str) -> bool { k.all.contains(name) }
+fn Kinds.is_part(k: Kinds, name: str) -> bool { k.parts.contains(name) && !k.is_kind(name) }
+/// A place has only one of it.
+fn Kinds.lone(k: Kinds, name: str) -> bool { if k.find(name) is .Some(t) { t.one && t.derives.contains("Thing") } else { false } }
+/// `kaiju` for `Kaiju`, as `@Thing(many: "kaiju")` says, else `mechs` for `Mech`.
+fn Kinds.many(k: Kinds, name: str) -> str {
+    if k.find(name) is .Some(t) { if named(std.text.join(attribute(t.marks, "Thing"), "\n"), "many") is .Some(many) { return many } }
+    let one = snake(name)
+    if one.ends_with("y") { "${one[0..one.len() - 1]}ies" } else { "${one}s" }
+}
+/// The fields of the type `name` that hold a `part`.
+fn Kinds.fields(k: Kinds, name: str, part: str) -> Vec<str> {
+    let .Some(t) = k.find(name) else { return [] }
+    [f.name.clone() for f in t.fields if f.ty == part && !f.more]
+}
+/// `lamp: SpotLight` in the body of a struct. `more`: behind the type stands a `<`.
+struct Field { name: str, ty: str, more: bool }
+fn fields_in(body: str) -> Vec<Field> {
+    let out: Vec<Field> = []
+    for i in 0..body.len() {
+        if body.byte(i) != ':' { continue }
+        let name = word_before(body, std.text.rskip_bytes(body, i, std.text.is_ascii_space))
+        let at = after_space(body, i + 1)
+        let ty = word_at(body, at)
+        if !name.is_empty() && !ty.is_empty() { out.push(Field { name, more: body.matches_at(after_space(body, at + ty.len()), "<"), ty }) }
+    }
+    out
+}
+
+/// `Mech` for `Things<Mech>`, which is all there are of a kind.
+fn table(ty: str) -> Option<str> {
+    if !ty.starts_with("Things<") { return .None }
+    let kind = word_at(ty, 7)
+    if !kind.is_empty() && ty.len() == kind.len() + 8 && ty.ends_with(">") { .Some(kind) } else { .None }
+}
+/// The kind that a parameter speaks of, one of it or all.
+fn Param.kind(p: Param) -> str { table(p.ty) ?? p.ty.clone() }
+
+/// What there is, by the types of a game. A sentence when there is not exactly one kind of player.
+fn kinds_of(move types: Vec<Type>) -> Kinds fails { sys.Stop } {
+    let all: Vec<str> = [t.name.clone() for t in types if t.derives.contains("Thing")]
+    let players: Vec<str> = [t.name.clone() for t in types if t.derives.contains("Thing") && t.tag == "Player"]
+    if players.is_empty() {
+        sys.stop<()>("no struct has the tag Player: write `@derive(Thing) @Thing(tag: \"Player\")` in front of the one that says what a player is")?
+    }
+    if players.len() > 1 { sys.stop<()>("${std.text.join(["`$p`" for p in players], " and ")} both have the tag Player; there is one kind of player")? }
+    let ours: Vec<str> = ["Scene", "Exhibit"]
+    for o in ours { if !all.contains(o) { all.push(o.clone()) } }
+    let parts: Vec<str> = ["Body", "Seat", "Hinge", "Sign", "Prompt"]
+    for t in types { if t.derives.contains("Cell") { parts.push(t.name.clone()) } }
+    Kinds { types, all, parts, player: players[0].clone() }
+}
+
+/// What a function is. Whatever is `pub` below `namespace` is there for the build; nothing when it cannot tell.
+fn role_of(f: Func, k: Kinds) -> Option<Role> {
+    if !f.params.is_empty() {
+        let first = f.params[0]
+        if first.name == "by" && first.ty == k.player { return .Some(.Ask) }
+        if first.ty == STORY && first.changes && f.fails.contains("Later") { return .Some(.Scene) }
+        if f.name == "show" && k.is(first.ty, "Screen") { return .Some(.Screen) }
+    }
+    if f.ret == "Law" { return .Some(.Law) }
+    if f.name == "upgrade" && f.params.len() > 1 && f.params[1].ty == "Saved" { return .Some(.Upgrade) }
+    if f.name == "grow" && !f.params.is_empty() && k.is(f.params[0].ty, "Thing") { return .Some(.Grow) }
+    if f.ret == "" && f.fails.is_empty() && f.takes_step() { return .Some(.Rule) }
+    .None
+}
+/// A kind given alone, `mech: Mech`: a rule, an ask or a law is about the first one of these.
+fn about_of(f: Func, k: Kinds) -> Option<u64> {
+    if !(f.role is .Some(.Rule) | .Some(.Ask) | .Some(.Law)) { return .None }
+    for i in 0..f.params.len() { if is_alone(f, i, k) { return .Some(i) } }
+    .None
+}
+/// A parameter is one thing out of many, and somebody has to say which.
+fn is_alone(f: Func, i: u64, k: Kinds) -> bool {
+    let ty = f.params[i].ty.clone()
+    if !k.is_kind(ty) || k.lone(ty) { return false }
+    // the one who asks, the model that grows; and the one whose screen it is
+    if i == 0 && f.role is .Some(.Ask) | .Some(.Grow) | .Some(.Scene) { return false }
+    !(f.role is .Some(.Screen) && ty == k.player)
+}
+/// The kinds that have every part a rule takes: it runs for each thing of them.
+fn having_of(f: Func, k: Kinds) -> Vec<str> {
+    let parts = parts_of(f, k)
+    if parts.is_empty() || !(f.role is .Some(.Rule)) { return [] }
+    [t.name.clone() for t in k.types if t.derives.contains("Thing") && parts.all({ p => !k.fields(t.name, p.ty).is_empty() })]
+}
+fn parts_of(f: Func, k: Kinds) -> Vec<Param> { [p.clone() for p in f.params if k.is_part(p.ty)] }
+
+/// The functions with all that follows from their heads.
+fn understand(move fns: Vec<Func>, k: Kinds) -> Vec<Func> {
+    for f in mut fns {
+        if !f.public { continue }
+        f.role = role_of(f, k)
+        f.about = about_of(f, k)
+        f.having = having_of(f, k)
+    }
+    fns
+}
+
+/// A kind of thing that a function takes, and whether it changes it.
+struct Need { kind: str, changes: bool }
+fn needs_of(f: Func, k: Kinds) -> Vec<Need> {
+    let out: Vec<Need> = [Need { kind: h.clone(), changes: true } for h in f.having]
+    for p in f.params {
+        let kind = p.kind()
+        if !k.is_kind(kind) || out.any({ n => n.kind == kind }) { continue }
+        let changes = false
+        for i in 0..f.params.len() { if f.params[i].kind() == kind && (f.params[i].changes || f.about == .Some(i)) { changes = true } }
+        out.push(Need { kind, changes: changes && !(f.role is .Some(.Law)) })
+    }
+    out
+}
+/// The kinds that a function sees twice, one thing of it and all of them: then all are seen as they were before it began.
+fn stills_of(f: Func) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in f.params {
+        let .Some(kind) = table(p.ty) else { continue }
+        if (f.one() is .Some(one) && one == kind) || (f.about.is_none() && f.having.contains(kind)) { if !out.contains(kind) { out.push(kind) } }
+    }
+    out
+}
+
+/// A game as its files say it.
+struct Game {
+    pages: Vec<Page>
+    kinds: Kinds
+    fns: Vec<Func>       // those that the build runs
+    story: Told
+    order: Order
+    prompts: Vec<str>    // what the prompts in its places ask for
+}
+/// All functions of one role, in the order of the files.
+fn those(fns: [Func], role: Role) -> Vec<Func> { [f.clone() for f in fns if f.role == .Some(role)] }
+fn Game.of(g: Game, role: Role) -> Vec<Func> { those(g.fns, role) }
+
+/// The list of names that an ask carries with it: `item: Item`.
+fn list_with(f: Func, k: Kinds) -> Option<str> {
+    for p in f.params { if k.is(p.ty, "Word") { return .Some(p.ty.clone()) } }
+    .None
+}
+/// What the place asks for: `Boost`, and `ShopBuy` when another file has a `buy` too.
+fn verb(f: Func, asks: [Func]) -> str {
+    let same: u64 = 0
+    for a in asks { if a.name == f.name { same += 1 } }
+    if same > 1 { "${pascal(f.ns)}${pascal(f.name)}" } else { pascal(f.name) }
+}

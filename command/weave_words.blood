@@ -1,0 +1,144 @@
+/// Blood read as text: words, brackets, what stands in quotes. It knows of the language only what the build has to know.
+namespace weave
+
+fn is_word(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '_' }
+/// The word that begins at `i`, "" when none does.
+fn word_at(t: str, i: u64) -> str { t[i..std.text.skip_bytes(t, i, is_word)].clone() }
+/// The word that ends in front of `i`, "" when none does.
+fn word_before(t: str, i: u64) -> str { t[std.text.rskip_bytes(t, i, is_word)..i].clone() }
+fn after_space(t: str, i: u64) -> u64 { std.text.skip_bytes(t, i, std.text.is_ascii_space) }
+/// `what` stands in `t` at `i`, and not as the end of a longer word.
+fn begins(t: str, i: u64, what: str) -> bool { t.matches_at(i, what) && (i == 0 || !is_word(t.byte(i - 1))) }
+/// The number of the line in which `i` stands.
+fn line_at(t: str, i: u64) -> u64 { 1 + t[0..i].count("\n") }
+
+/// A word, and where it stands in its text.
+struct Named { name: str, at: u64 }
+/// A line, and where it begins in its text.
+struct Line { at: u64, text: str }
+fn lines_of(t: str) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let at: u64 = 0
+    for l in t.split("\n") {
+        out.push(Line { at, text: l.clone() })
+        at += l.len() + 1
+    }
+    out
+}
+
+/// Where the quote that begins at `i` ends: at its second `"`, or at the end of everything when it has none.
+fn quote_end(t: str, i: u64) -> u64 {
+    let at = i + 1
+    while at < t.len() && t.byte(at) != '"' { at += if t.byte(at) == '\\' { 2 } else { 1 } }
+    std.num.min(at, t.len())
+}
+/// Where the bracket that opens at `i` closes. What stands in quotes and in notes does not count. The end of everything when it does not close.
+fn closes(t: str, i: u64) -> u64 {
+    let open: u64 = 0
+    let at = i
+    while at < t.len() {
+        match t.byte(at) {
+            '/' if t.matches_at(at, "//") => at = t.find_from("\n", at) ?? t.len()
+            '"' => at = quote_end(t, at)
+            '(' | '[' | '{' => open += 1
+            ')' | ']' | '}' => {
+                if open <= 1 { return at }
+                open -= 1
+            }
+            _ => {}
+        }
+        at += 1
+    }
+    t.len()
+}
+/// The pieces between the commas that stand in no bracket. Quotes it does not know: a comma in one divides as well.
+fn split(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let depth: i64 = 0
+    let from: u64 = 0
+    for i in 0..s.len() {
+        match s.byte(i) {
+            '<' | '(' | '[' | '{' => depth += 1
+            '>' | ')' | ']' | '}' => depth -= 1
+            ',' if depth == 0 => {
+                out.push(s[from..i].trim())
+                from = i + 1
+            }
+            _ => {}
+        }
+    }
+    out.push(s[from..s.len()].trim())
+    out.retain { p => !p.is_empty() }
+    out
+}
+/// Everything that stands in quotes, without them.
+fn quoted(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at: u64 = 0
+    loop {
+        let from = s.find_from("\"", at) ?? break
+        let to = quote_end(s, from)
+        if to == s.len() { break }
+        out.push(s[from + 1..to].clone())
+        at = to + 1
+    }
+    out
+}
+/// A text without its notes: every line up to its `//`.
+fn without_notes(t: str) -> str { std.text.join([l[0..l.find("//") ?? l.len()].clone() for l in t.split("\n")], "\n") }
+
+/// `LandingSite` is `landing_site`.
+fn snake(name: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    for i in 1..name.len() {
+        let small = std.text.is_ascii_lower(name.byte(i - 1)) || std.text.is_ascii_digit(name.byte(i - 1))
+        if small && std.text.is_ascii_upper(name.byte(i)) {
+            out.push("${name[from..i]}_")
+            from = i
+        }
+    }
+    out.push(name[from..name.len()])
+    out.lower()
+}
+/// `go_home` is `GoHome`.
+fn pascal(name: str) -> str {
+    let out = ""
+    for w in name.split("_") {
+        if w.is_empty() { continue }
+        out.push(w[0..1].upper())
+        out.push(w[1..w.len()])
+    }
+    out
+}
+
+/// A pattern for `regex`. One that is wrong is a mistake in this program, and it stops with the pattern.
+fn pattern(text: str) -> regex.PcreMatcher fails { sys.Stop } {
+    try { regex.compile_pcre(text)? } catch {
+        regex.Refused { why, .. } => sys.stop<regex.PcreMatcher>("weave: the pattern $text: $why")?
+    }
+}
+/// What a pattern found: where it begins, and what stands in each of its brackets, "" for one that was not needed.
+struct Found { at: u64, to: u64, all: Vec<str> }
+fn find_all(p: regex.PcreMatcher, t: str) -> Vec<Found> {
+    let out: Vec<Found> = []
+    let at: u64 = 0
+    while at <= t.len() {
+        let .Some(spans) = p.captures_at(t, at) else { break }
+        let .Some(whole) = spans[0] else { break }
+        out.push(Found { at: whole.lo, to: whole.hi, all: [if s is .Some(x) { t[x.lo..x.hi].clone() } else { "" } for s in spans] })
+        at = if whole.hi == whole.lo { whole.hi + 1 } else { whole.hi }
+    }
+    out
+}
+fn is_name(t: str) -> bool { !t.is_empty() && word_at(t, 0).len() == t.len() }
+/// Where `word` stands, and not as a piece of a longer one.
+fn find_word(t: str, word: str) -> Option<u64> {
+    let at: u64 = 0
+    loop {
+        at = t.find_from(word, at) ?? return .None
+        let end = at + word.len()
+        if begins(t, at, word) && (end == t.len() || !is_word(t.byte(end))) { return .Some(at) }
+        at += 1
+    }
+}
