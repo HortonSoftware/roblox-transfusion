@@ -1,0 +1,60 @@
+/// Both forms of an `Option` in one program: answers for any type, changed into another kind, in the keys of maps, one in another.
+namespace mixed
+
+@derive(Eq, Show, Hash)
+struct Item { name: str, count: u32 = 1 }
+fn told(all: [Option<u32>]) -> str { std.text.join([if x is .Some(n) { "$n" } else { "-" } for x in all], " ") }
+fn numbers() -> Vec<Option<u32>> { [.Some(4), .None, .Some(0), .Some(2)] }
+
+fn first<T: std.Clone>(xs: [T]) -> Option<T> { if xs.len() > 0 { .Some(xs[0].clone()) } else { .None } }
+fn second<T: std.Clone>(xs: [T]) -> Option<T> { let x = first(xs[1..]); if x is .None { return .None }; x }
+pub fn a1_answers_for_any_type() -> str { let nums: Vec<u32> = [7, 8]; let none: Vec<u32> = []; let words: Vec<str> = ["a"]; let all = numbers(); all.push(first(nums)); all.push(second(nums)); all.push(first(none)); let w = first(words); let v = second(words); "${told(all)} $w $v ${first(all) is .Some(.Some(4))} ${second(all) is .Some(.None)}" }
+
+struct Pick<T> { best: Option<T> = .None, tries: u32 = 0 }
+fn Pick.see<T: std.Clone>(mut p: Pick<T>, x: T) { p.tries += 1; if p.best is .None { p.best = .Some(x.clone()) } }
+fn Pick.over<T>(move p: Pick<T>) -> Option<T> { p.best }
+pub fn a2_a_field_for_any_type() -> str { let p: Pick<u32> = Pick {}; let q: Pick<str> = Pick {}; p.see(3); p.see(4); q.see("x"); let all = numbers(); all.push(p.best.clone()); let r: Pick<u32> = Pick {}; all.push(r.over()); "${told(all)} ${q.best} ${q.over() ?? "-"} ${p.tries}" }
+
+pub fn a3_mapped_to_another_kind() -> str { let all = numbers(); let a = all[0].clone().map({ move n => "n$n" }); let b = all[1].clone().map({ move n => "n$n" }); let word: Option<str> = .Some("four"); let c = word.map({ move w => w.len().to_u32() }); all.push(c); let no: Option<str> = .None; all.push(no.map({ move w => w.len().to_u32() })); "$a $b ${told(all)}" }
+
+fn half(n: u32) -> Option<u32> { if n % 2 == 0 { .Some(n / 2) } else { .None } }
+pub fn a4_one_after_another() -> str { let all: Vec<Option<u32>> = [.Some(8), .Some(6), .Some(3), .None]; let out: Vec<Option<u32>> = [x.clone().and_then({ move n => half(n) }).and_then({ move n => half(n) }) for x in all]; let big: Vec<Option<u32>> = [x.clone().filter({ n => n > 5 }) for x in all]; "${told(out)} | ${told(big)}" }
+
+pub fn a5_out_with_it() -> str { let all = numbers(); let a = all[0].clone().unwrap_or(9); let b = all[1].clone().unwrap_or(9); let c = all[1].clone().unwrap_or_else({ => 11 }); let d = all[3].clone().map_or(0, { move n => n + 100 }); let e = all[1].clone().map_or(0, { move n => n + 100 }); "$a $b $c $d $e ${all[2].is_some()} ${all[1].is_none()}" }
+
+pub fn a6_or_a_reason() -> str { let all = numbers(); let said: Vec<str> = []; for s in all { let r: Result<u32, str> = s.clone().ok_or("empty".clone()); said.push(match r { .Ok(n) => "$n", .Err(why) => why.clone() }) }; std.text.join(said, " ") }
+
+pub fn a7_taken_off_the_ends() -> str { let nums: Vec<u32> = [1, 2, 3]; let all = numbers(); all.push(nums.try_pop()); all.push(nums.try_remove(0)); all.push(nums.try_remove(9)); let off = all.try_pop(); let off2 = all.try_remove(0); let empty: Vec<Option<u32>> = []; let off3 = empty.try_pop(); "${told(all)} ${off is .Some(.None)} ${off2 is .Some(.Some(4))} ${off3 is .None}" }
+
+pub fn a8_a_map_put_over() -> str { let m: Map<str, u32> = Map.new(); let all = numbers(); all.push(m.replace("a", 1)); all.push(m.replace("a", 2)); all.push(m.shift_remove("a")); all.push(m.shift_remove("a")); let h: Map<str, Option<u32>> = Map.new(); let one = h.replace("k", .None); let two = h.replace("k", .Some(3)); let three = h.remove("k"); "${told(all)} ${one is .None} ${two is .Some(.None)} ${three is .Some(.Some(3))} ${h.len()}" }
+
+pub fn a9_as_the_key_of_a_map() -> str { let m: Map<Option<u32>, str> = Map.new(); m.insert(.None, "none"); m.insert(.Some(0), "zero"); m.insert(.Some(1), "one"); m.insert(.None, "nothing"); "${m.len()} ${m.lookup(.None) ?? "?"} ${m.lookup(.Some(0)) ?? "?"} ${m.lookup(.Some(5)) ?? "?"}" }
+
+@derive(Eq, Show, Hash)
+struct Spot { row: u32, seat: Option<u32> = .None }
+pub fn b1_in_the_key_of_a_map() -> str { let all = numbers(); let m: Map<Spot, u32> = Map.new(); m.insert(Spot { row: 1 }, 10); m.insert(Spot { row: 1, seat: .Some(1) }, 11); m.insert(Spot { row: 1 }, 12); let p: Map<(u32, Option<u32>), u32> = Map.new(); p.insert((1, .None), 5); p.insert((1, all[2].clone()), 6); p.insert((1, .None), 7); "${m.len()} ${m.lookup(Spot { row: 1 }) ?? 0} ${m.lookup(Spot { row: 1, seat: .Some(1) }) ?? 0} ${p.len()} ${p.lookup((1, .None)) ?? 0} ${p.lookup((1, .Some(0))) ?? 0}" }
+
+pub fn b2_nothing_in_it() -> str { let all: Vec<Option<()>> = [.Some(()), .None, .Some(())]; let n = 0u32; for x in all { if x is .Some { n += 1 } }; let one = all[0] is .None; let two = match all[1] { .Some(_) => "some", .None => "none" }; "$n $one $two ${all.len()}" }
+
+pub fn b3_three_deep() -> str { let all: Vec<Option<Option<Option<bool>>>> = [.None, .Some(.None), .Some(.Some(.None)), .Some(.Some(.Some(false)))]; let said = [match x { .None => "a", .Some(.None) => "b", .Some(.Some(.None)) => "c", .Some(.Some(.Some(v))) => "d$v" } for x in all]; let same = all == all.clone(); all[1] = .Some(.Some(.None)); "${std.text.join(said, " ")} $same ${all[1] == all[2]} ${all[0] == all[1]}" }
+
+fn bump(mut n: Option<u32>) { n = match n { .Some(x) => .Some(x + 1), .None => .Some(1) } }
+fn swap_out(mut a: Option<u32>, mut b: Option<u32>) { let was = a.take(); a = b.take(); b = was }
+pub fn b4_lent_from_everywhere() -> str { let all = numbers(); bump(mut all[1]); bump(mut all[0]); let own: Option<u32> = .None; bump(mut own); let h = Spot { row: 1 }; bump(mut h.seat); bump(mut h.seat); let x: Option<u32> = .Some(1); let y: Option<u32> = .None; swap_out(mut x, mut y); "${told(all)} $own ${h.seat} $x $y" }
+
+fn sum_of(a: Option<u32> = .None, b: Option<u32> = .Some(2)) -> u32 { (a ?? 10) + (b ?? 20) }
+const FIRST: Option<u32> = .Some(6)
+pub fn b5_left_out_and_constant() -> str { let all = numbers(); all.push(FIRST); "${sum_of()} ${sum_of(all[0].clone())} ${sum_of(.None, all[1].clone())} ${told(all)} ${FIRST ?? 0}" }
+
+enum Move { Put { at: u64, what: Option<Item> }, Wipe, Swap(u64, u64) }
+fn play(mut slots: Vec<Option<Item>>, m: Move) { match m { .Put { at, what } => { slots[at] = what.clone() }, .Wipe => { for s in mut slots { s = .None } }, .Swap(a, b) => slots.swap(a, b) } }
+pub fn b6_moves_in_an_enum() -> str { let slots: Vec<Option<Item>> = [.None, .None, .None]; let said: Vec<str> = []; for m in [Move.Put { at: 1, what: .Some(Item { name: "axe" }) }, .Swap(1, 2), .Put { at: 0, what: .Some(Item { name: "rope", count: 3 }) }, .Put { at: 2, what: .None }, .Wipe] { play(mut slots, m); said.push(std.text.join([if s is .Some(x) { x.name.clone() } else { "." } for s in slots], "")) }; std.text.join(said, " ") }
+
+pub fn b7_pairs_side_by_side() -> str { let all: Vec<(Option<u32>, Option<str>)> = [(.Some(1), .None), (.None, .Some("b"))]; let said: Vec<str> = []; for (a, b) in all { said.push("${a ?? 0}${b ?? "-"}") }; let list: Vec<Option<(u32, str)>> = [.Some((1, "x")), .None]; for x in list { if x is .Some((n, w)) { said.push("$n$w") } else { said.push("none") } }; std.text.join(said, " ") }
+
+pub fn b8_numbers_with_a_point() -> str { let all: Vec<Option<f64>> = [.Some(0.0), .None, .Some(-1.5)]; let sum = 0.0; let best: Option<f64> = .None; for x in all { if x is .Some(v) { sum += v; if best is .None || v < (best ?? 0.0) { best = .Some(v) } } }; "$sum $best ${all[1] ?? 9.5}" }
+
+fn gather(xs: [u32], want: |u32| -> Option<u32>) -> Vec<u32> { let out: Vec<u32> = []; for x in xs { if want(x) is .Some(y) { out.push(y) } }; out }
+pub fn b9_a_block_handed_in() -> str { let all = numbers(); let got = gather([1, 2, 3], { n => if n == 2 { .None } else { all[n.to_u64()].clone() } }); let more = gather([5, 6], { n => half(n) }); "${got.len()} ${more.len()} ${more[0]}" }
+
+test "all" { assert "${a1_answers_for_any_type()}; ${a2_a_field_for_any_type()}; ${a3_mapped_to_another_kind()}; ${a4_one_after_another()}; ${a5_out_with_it()}; ${a6_or_a_reason()}; ${a7_taken_off_the_ends()}; ${a8_a_map_put_over()}; ${a9_as_the_key_of_a_map()}; ${b1_in_the_key_of_a_map()}; ${b2_nothing_in_it()}; ${b3_three_deep()}; ${b4_lent_from_everywhere()}; ${b5_left_out_and_constant()}; ${b6_moves_in_an_enum()}; ${b7_pairs_side_by_side()}; ${b8_numbers_with_a_point()}; ${b9_a_block_handed_in()}" == "4 - 0 2 7 8 - Option.Some { value: a } Option.None true true; 4 - 0 2 3 - Option.Some { value: x } x 2; Option.Some { value: n4 } Option.None 4 - 0 2 4 -; 2 - - - | 8 6 - -; 4 9 11 102 0 true true; 4 empty 0 2; - 0 2 3 1 true true true; 4 - 0 2 - 1 2 - true true true 0; 3 nothing zero ?; 2 12 11 2 7 6; 2 false none 3; a b c dfalse true true false; 5 1 0 2 Option.Some { value: 1 } Option.Some { value: 2 } Option.None Option.Some { value: 1 }; 12 6 30 4 - 0 2 6 6; .axe. ..axe rope.axe rope.. ...; 1- 0b 1x none; -1.5 Option.Some { value: -1.5 } 9.5; 1 1 3" }

@@ -6,7 +6,7 @@
 // lent/, taken/: 20 changes that reach a table in a roundabout way: through a value that was lent and came back, through the parts of
 //   something taken apart, or in a function that leaves a type open.
 // engine/: 21 changes of a part of an engine value (`--native`), played with values that nobody can write to, and three to be refused.
-// slots/, places/: 53 with lists whose places can be empty. marks/: 16 with queues and with equal maps and sets. bits/: 27 with the bit functions of small numbers.
+// slots/, places/, mixed/: 71 with lists whose places can be empty. marks/: 16 with queues and with equal maps and sets. bits/: 27 with the bit functions of small numbers.
 // refused/: what blood2luau.ts has to refuse, with the line and the exit code.
 // Exit code 0 when nothing is wrong but what KNOWN names.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -56,7 +56,7 @@ for (const [what, units] of [
   ["everyday functions written by three who never saw the printer", ["things", "flow", "values"].map(u => `unseen/${u}`)],
   ["changes of something lent", ["lent", "taken"]],
   ["changes of an engine value", ["engine"]],
-  ["lists whose places can be empty", ["slots", "places"]],
+  ["lists whose places can be empty", ["slots", "places", "mixed"]],
   ["queues, and maps and sets that are equal", ["marks"]],
   ["bit functions of small numbers", ["bits"]],
 ] as [string, string[]][]) {
