@@ -31,8 +31,8 @@ fn Fight.follows(mut f: Fight, dt: f32, new: bool) {
     let back = if f.now.foot.is_some() { 15.0f32 } else if boosts { 31.0 } else if f.now.kaiju.temper == .Dead { 30.0 } else { 23.5 }
     f.back = if new { back } else { near_to_it(f.back, back, if boosts { 9.0 } else { 2.6 }, dt) }
     let wants = f.wants_eye(far)
-    // A film cuts from one shot to the next. Into its first one, and behind the mech, the eye flies.
-    let cuts = f.now.seat == .Film && f.sat >= SHOT_LASTS && std.f32.rem_euclid(f.sat, SHOT_LASTS) < dt
+    // A film cuts from one shot to the next. Into its first one, and behind the mech, the eye flies, but not for somebody who wants no motion.
+    let cuts = f.now.seat == .Film && f.sat >= SHOT_LASTS && std.f32.rem_euclid(f.sat, SHOT_LASTS) < dt || f.now.calm && f.sat == 0.0
     f.eye = if new || cuts { wants } else {
         let k = 1.0 - std.f32.exp(-(if f.now.seat == .Film { 1.6 } else { 5.0 } + 6.0 * std.f32.min(f.sat * 0.6, 1.0)) * dt)
         Eye { at: f.eye.at.add(wants.at.sub(f.eye.at).mul(k)), look: f.eye.look.add(wants.look.sub(f.eye.look).mul(k)), fov: f.eye.fov + (wants.fov - f.eye.fov) * k, clear: wants.clear, dark: wants.dark, sun: wants.sun }

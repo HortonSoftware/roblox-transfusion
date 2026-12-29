@@ -4,8 +4,8 @@ namespace site
 
 pub struct GymState {
     pub sheet: Sheet, fight: press.Fight, door: press.Door
-    /// What the picture shows, and how far the door is open.
-    seen: press.FightSeen, open: f32 = 0.0
+    /// What the picture shows, how far the door is open, and whether the line of blood has to look again where the mech's cap is.
+    seen: press.FightSeen, open: f32 = 0.0, moved: bool = false
     /// The game, and whether it has only just been opened.
     a: arena.Arena, fresh: bool = true
     /// Steps that the page's clock owes the game, and for how long pictures have come too late.
@@ -15,7 +15,7 @@ pub struct GymState {
     pub came: f32 = 0.0, pub told: bool = false, rests: f32 = 0.0, level: Spring = Spring {}
     /// Who has the stick: nobody yet, the visitor, or somebody who can play. And whether that one has played already.
     pub seat: press.Seat = .Waits, played: bool = false
-    /// Seconds since somebody took it, and since one of the two went down.
+    /// Seconds since the stick has gone to somebody else, and since one of the two went down.
     sat: f32 = 0.0, over: f32 = 0.0
 
     pub touch: bool = false, pub truth: bool = false
@@ -96,7 +96,7 @@ pub fn GymState.leave(mut s: GymState, mut cmds: web.Cmds<GymMsg>) {
     if s.seat != .Drives { return }
     s.let_go()
     s.opens()
-    s.seat = .Waits; s.rests = 0.0; s.words = GymWords { asks: [] }
+    s.seat = .Waits; s.rests = 0.0; s.sat = 0.0; s.moved = true; s.words = GymWords { asks: [] }
     cmds.broadcast("gym", "out")
     cmds.focus_sel_no_scroll("#gym .get")
     s.wake(mut cmds)
@@ -301,8 +301,8 @@ pub fn GymState.picture(mut s: GymState, dt: f32, mut cmds: web.Cmds<GymMsg>) ->
     let moves = s.fills(dt)
     if s.seat != .Waits { s.plays(dt) }
     else if !calm && !s.played && s.seen.lit > GYM_PATIENCE { s.sits(.Film, mut cmds) }
-    // It has raised itself: the line of blood has to find its cap anew.
-    if s.seat == .Waits && lit < 1.8 && s.seen.lit >= 1.8 { cmds.broadcast("gym", "full") }
+    // It has raised itself.
+    if lit < 1.8 && s.seen.lit >= 1.8 { s.moved = true }
 
     let l = s.a.look(0)
     s.sees(l, if s.fresh { 9.0 } else { dt })
@@ -316,6 +316,8 @@ pub fn GymState.picture(mut s: GymState, dt: f32, mut cmds: web.Cmds<GymMsg>) ->
         s.hunts()
     }
     s.prints(l, dt, mut cmds)
+    // The eye has come back to the waiting mech, and the line may find its cap.
+    if s.moved && s.seat == .Waits && (calm || s.sat > 1.4) { s.moved = false; cmds.broadcast("gym", "rests") }
     s.eases(dt)
 
     // At rest nothing asks for a frame: before the blood is in, when it has not come for a while; after a fight, when the dust has sunk.
@@ -394,7 +396,7 @@ priv fn gym_turned(from: f32, way: Vector3, dt: f32) -> f32 {
 priv fn GymState.prints(mut s: GymState, l: arena.Look, dt: f32, mut cmds: web.Cmds<GymMsg>) {
     let (w, h) = (s.sheet.port.size.width.to_f32(), std.f32.max(1.0, s.sheet.port.size.height.to_f32()))
     s.sheet.fade.1 += ((if s.seat == .Waits { GYM_DARK } else { 12.0 }) - s.sheet.fade.1) * (1.0 - std.f32.exp(-4.0 * dt))
-    s.seen.wide = w / h
+    if s.seen.wide != w / h { s.seen.wide = w / h; s.moved = true }
     s.seen.inlet = gym_inlet(w, h)
     s.fight.see(s.seen, dt)
     s.fight.put(mut s.sheet.ink)

@@ -120,7 +120,7 @@ priv const APART: f32 = 12.5
 /// The next picture, `dt` seconds after the last.
 pub fn Fight.see(mut f: Fight, said: FightSeen, dt: f32) {
     f.clock += dt
-    let new = f.said.is_empty() || far_apart(f.now.mech.at, said.mech.at) || far_apart(f.now.kaiju.at, said.kaiju.at)
+    let new = f.said.is_empty() || far_apart(f.now.mech.at, said.mech.at) || far_apart(f.now.kaiju.at, said.kaiju.at) || said.kaiju.health > f.now.kaiju.health
     if new { f.begins(said) }
     f.said.push((f.clock, said))
     let step = f.goes(dt)
