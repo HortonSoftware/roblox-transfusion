@@ -6,7 +6,7 @@
 // lent/, taken/: 20 changes that reach a table in a roundabout way: through a value that was lent and came back, through the parts of
 //   something taken apart, or in a function that leaves a type open.
 // engine/: 21 changes of a part of an engine value (`--native`), played with values that nobody can write to, and three to be refused.
-// slots/, places/, mixed/: 71 with lists whose places can be empty. marks/: 16 with queues and with equal maps and sets. pairs/: 11 with a part of a pair, looked at in place. bits/: 28 with the bit functions of small numbers.
+// slots/, places/, mixed/: 71 with lists whose places can be empty. marks/: 16 with queues and with equal maps and sets. pairs/: 11 with a part of a pair, looked at in place. bits/: 36 with the bit functions of small numbers, a division that can fail, and numbers read from text.
 // shares/, ways/: 29 with types that are shown, equal or in order in their own way.
 // exam/: 100 small programs and two tools with 30 scenes each, by four writers who never saw the compiler. They were its exams; now they are
 //   checks like the others. A new exam needs new programs. tool4 is tool3 after its writer did what the compiler said at every refusal.
