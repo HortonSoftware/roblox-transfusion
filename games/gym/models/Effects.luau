@@ -106,12 +106,17 @@ local function limb(body: Instance, name: string): BasePart?
 	return it and it:FindFirstChildWhichIsA("BasePart")
 end
 
+-- Waits until so many seconds after the moment `name` of a thing. The rules count in the same time, so what one sees is where they have it.
+local function wait_for(thing: Instance, name: string, seconds: number)
+	task.wait(seconds - (time() - (thing:GetAttribute(name) or time())))
+end
+
 local Effects = {}
 
 -- The fist that is farthest ahead is the one that strikes. It meets stone when a kaiju is near enough.
 function Effects.swung(mech: Model)
 	local heavy = (mech:GetAttribute("Swing") or 0) % 3 == 2
-	task.wait(if heavy then HEAVY_LANDS else LANDS)
+	wait_for(mech, "Swung", if heavy then HEAVY_LANDS else LANDS)
 	local root = mech.PrimaryPart :: BasePart
 	local look, near = root.CFrame.LookVector, false
 	for _, kaiju in CollectionService:GetTagged("Kaiju") do
@@ -138,7 +143,7 @@ function Effects.boosted(mech: Model)
 	local ribbon = motor:FindFirstChild("Ribbon") :: Trail
 	ribbon.Enabled = true
 	task.delay(0.35, function() ribbon.Enabled = false end)
-	local at = spot(root.CFrame * CFrame.new(0, 4, 6) * CFrame.Angles(math.rad(-60), 0, 0))
+	local at = spot(root.CFrame * CFrame.new(0, 4, 6) * CFrame.Angles(math.rad(110), 0, 0))
 	burst(at, { Sparks = 40, Dust = 14 })
 	flash(motor, WHITE, 9, 36, 0.4)
 	shake(root.Position, 0.35)
@@ -152,6 +157,15 @@ function Effects.flared(mech: Model)
 	ease(at, 1.6, { Position = at.Position + V(0, 20, 0) })
 	flash(at, WHITE, 16, 60, 2.4)
 	task.delay(1.8, function() sparks.Enabled = false end)
+end
+
+-- What is thrown back slides, and the floor under it smokes.
+function Effects.thrown(thing: Model)
+	local root = thing.PrimaryPart :: BasePart
+	for _ = 1, 6 do
+		burst(spot(CFrame.new(root.Position - V(0, 2.6, 0))), { Dust = 5, Sparks = 4 })
+		task.wait(0.07)
+	end
 end
 
 -- It loses blood.
@@ -201,7 +215,7 @@ local function ring(middle: Vector3)
 end
 function Effects.stomped(kaiju: Model)
 	local middle = (kaiju.PrimaryPart :: BasePart).Position - V(0, 2.8, 0)
-	task.wait(STRIKES)
+	wait_for(kaiju, "Stomped", STRIKES)
 	ring(middle)
 	local at = spot(CFrame.new(middle + V(0, 0.8, 0)))
 	burst(at, { Around = 90, Splinters = 50, Dust = 16 })
@@ -215,7 +229,7 @@ function Effects.stunned(kaiju: Model)
 	shake(at.WorldPosition, 1)
 end
 function Effects.dead(kaiju: Model)
-	task.wait(FALLS)
+	wait_for(kaiju, "MoodSince", FALLS)
 	local at = spot(kaiju:GetPivot() * CFrame.new(0, -2, 0))
 	burst(at, { Dust = 50, Splinters = 40 })
 	shake(at.WorldPosition, 1.3)
