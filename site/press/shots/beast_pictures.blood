@@ -29,7 +29,7 @@ fn beast_picture(mut p: press.Print, name: str) {
         "beast-striking" => (press.v3(-40.0, 4.0, -21.0), press.v3(0.0, 11.6, 1.0), 45.0, "beast-stomp", 0.46)
         "beast-running" => (press.v3(-30.0, 3.0, -28.0), press.v3(0.0, 6.4, 1.0), 38.0, "beast-charge", 0.72)
         "beast-sitting" => (press.v3(-24.0, 8.0, -33.0), press.v3(0.0, 7.4, 1.0), 36.0, "beast-stunned", 1.0)
-        "beast-fallen" => (press.v3(-26.0, 12.0, -31.0), press.v3(1.0, 5.0, 1.0), 38.0, "beast-dies", 2.8)
+        "beast-fallen" => (press.v3(4.0, 7.0, -42.0), press.v3(1.0, 5.0, 1.0), 38.0, "beast-dies", 3.0)
         _ => (press.v3(-25.0, 9.0, -32.0), press.v3(0.6, 8.3, 1.0), 35.0, "", 0.0)
     }
     let body = press.Body.new(shapes.beast())
