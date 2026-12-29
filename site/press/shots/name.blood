@@ -19,8 +19,9 @@ priv fn name_picture(mut wall: bricks.Wall, name: str, cols: u64, rows: u64) {
     for b in bricks.name(phone) {
         let far = std.f32.abs(b.col - 6.0) + b.row * 2.0
         let wave = if name == "name-wave" { std.f32.exp(-(far - 3.0) * (far - 3.0) / 3.0) } else { 0.0 }
-        wall.put(bricks.Brick { level: if name == "name-empty" { 0.0 } else { 0.12 + 0.88 * wave }, hot: wave, ..b })
+        wall.put(bricks.Brick { level: if name == "name-empty" { 0.0 } else { 0.1 + 0.9 * wave }, hot: wave, ..b })
     }
+    wall.mirror()
 }
 pub fn bench_name(mut b: std.perf.Bencher) -> u64 {
     let wall = bricks.Wall.new()

@@ -1,23 +1,47 @@
-/// Reads the words, takes both commands, squeezes the bag with a finger and with the keyboard, and reads on until the level falls.
+/// Reads the name, looks at the top in windows of many sizes, takes both commands, presses the bricks and the bag, and reads on until the level falls.
 namespace look.hero
 
 const BAG: str = ".x-hero .squeeze"
-/// How large the label on the bag is: less than 1 while the bag is squeezed.
-const SCALE: str = "new DOMMatrix(getComputedStyle(document.querySelector('.x-hero .label')).transform).a"
 /// The command that shows, in one line.
 const SHOWN: str = "document.querySelector('.x-hero .one-of > :not(.away)').innerText.replace(/\\s+/g, ' ')"
 
 pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.scroll(0.0)?
-    p.until("getComputedStyle(document.querySelector('.x-hero .still')).display === 'none'")?
-    eyes.rest(900)
+    p.until("getComputedStyle(document.querySelector('.x-hero .still')).visibility === 'hidden'")?
+    eyes.rest(2200)
     p.picture()?
-    let name: str = p.eval("[...document.querySelectorAll('h1 > :not(:has([aria-hidden]))')].map(e => e.textContent).join('|')")?
-    p.equal(name, "Roblox Transfusion", "the name")
+    p.equal(p.eval<str>("document.querySelector('h1').innerText")?, "Roblox Transfusion", "the name")
+    if p.kind == .Desktop { fits(mut p)? }
     commands(mut p)?
-    gives_way(mut p)?
+    runs_through(mut p)?
     runs_empty(mut p)?
     if p.kind != .Calm { costs(mut p)? }
+}
+
+/// Windows from a phone's to a large one: in none of them is anything cut off, too small for a finger or over something else, and two that many
+/// people have show all of the top at once.
+priv fn fits(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let windows: [(u32, u32); 9] = [(1920, 1080), (1440, 900), (1366, 768), (1100, 800), (900, 800), (768, 1024), (641, 900), (390, 844), (360, 740)]
+    for (wide, high) in windows {
+        let _ = p.send("Emulation.setDeviceMetricsOverride", "{\"width\":$wide,\"height\":$high,\"deviceScaleFactor\":1,\"mobile\":false}")?
+        eyes.rest(900)
+        p.picture("$wide")?
+        let bad: Vec<str> = p.eval("""
+            (() => {
+                const bad = [], all = s => [...document.querySelectorAll(".x-hero " + s)], box = e => e.getBoundingClientRect()
+                const parts = [".bricks", ".about", ".start"].map(s => [s, box(all(s)[0])])
+                for (const [s, r] of parts) if (r.left < 0 || r.right > innerWidth) bad.push(s + " is cut off")
+                for (const [s, a] of parts) for (const [u, b] of parts) if (s < u && a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1) bad.push(s + " and " + u + " overlap")
+                for (const e of all(":is(.squeeze, .key, .keys .red, .box, [role=tab])")) if (Math.min(box(e).width, box(e).height) < 40 && e.checkVisibility({ visibilityProperty: true })) bad.push(e.className + e.id + " is only " + Math.round(box(e).width) + " x " + Math.round(box(e).height))
+                if (innerWidth >= 1366 && box(all(".keys")[0]).bottom + scrollY > innerHeight) bad.push("the keys end at " + Math.round(box(all(".keys")[0]).bottom + scrollY))
+                if (document.documentElement.scrollWidth > innerWidth) bad.push("the page is wider than the window")
+                return bad
+            })()
+            """)?
+        for b in bad { p.wrong.push("$wide x $high: $b") }
+    }
+    let _ = p.send("Emulation.setDeviceMetricsOverride", "{\"width\":1440,\"height\":900,\"deviceScaleFactor\":1,\"mobile\":false}")?
+    eyes.rest(900)
 }
 
 /// The two commands: the box and what is below it stay where they are.
@@ -40,29 +64,31 @@ priv fn commands(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.until("!document.querySelector('[data-copied]')")?
 }
 
-/// The bag gives way for as long as it is pressed.
-priv fn gives_way(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+/// A press on the bag sends blood through all letters, by finger and by key; and a brick that is pressed hops, and lies still again.
+priv fn runs_through(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.run("document.querySelector('$BAG').scrollIntoView({ block: 'center', behavior: 'instant' })")?
-    eyes.rest(500)
-    let free = seen(mut p, 1.0)?
-    let at = p.spot(BAG, 0.2, 0.55)?
+    eyes.rest(900)
+    let still = red(mut p)?
+    let at = p.spot(BAG, 0.4, 0.55)?
     p.press(at)?
+    eyes.rest(330)
+    p.picture("wave", ".x-hero .name", 0.0)?
+    p.let_go(at)?
     // The sentence stands there for a second and a half, and a picture may take as long.
     p.until("document.querySelector('.x-hero').innerText.includes('a pulse runs down the line.')")?
-    eyes.rest(420)
-    let pressed = seen(mut p, 1.0)?
-    p.picture("pressed", ".x-hero .bag", 60.0)?
-    if !(pressed.wide < free.wide - 0.08) {
-        let (now, before) = (std.text.fmt_f64_fixed(pressed.wide, 2), std.text.fmt_f64_fixed(free.wide, 2))
-        p.wrong.push("pressed, the bag is $now wide, and at rest $before")
-    }
-    p.let_go(at)?
-    p.until("$SCALE > 0.97")?
+    eyes.rest(2600)
+    let after = red(mut p)?
+    if (after - still).abs() > 0.01 { p.wrong.push("after the wave the name is not as before: $still, then $after") }
     p.run("document.querySelector('$BAG').focus({ preventScroll: true })")?
     p.down(" ")?
-    p.until("$SCALE < 0.92")?
+    p.until("document.querySelector('.x-hero').innerText.includes('a pulse runs down the line.')")?
     p.up(" ")?
-    p.until("$SCALE > 0.97")?
+    let brick = p.spot(".x-hero .bricks", 0.3, 0.7)?
+    p.press(brick)?
+    p.let_go(brick)?
+    eyes.rest(90)
+    p.picture("hop", ".x-hero .name", 0.0)?
+    eyes.rest(2000)
 }
 
 /// It runs empty while one reads, and is full again at the top.
@@ -78,11 +104,11 @@ priv fn runs_empty(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     if (again - full).abs() > 0.012 { p.wrong.push("the level does not come back: $was, then $back") }
     p.scroll(top)?
 }
-/// How red the upper half of the bag is, `y` pixels below the top of the page.
+/// How red the bag is, `y` pixels below the top of the page.
 priv fn level(mut p: eyes.Page, y: f64) -> f64 needs { eyes.Here } fails { eyes.Stop } {
     p.scroll(y)?
     eyes.rest(1500)
-    seen(mut p, 0.5)?.red
+    red(mut p, BAG)?
 }
 
 priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
@@ -92,19 +118,16 @@ priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
         eyes.rest(450)
     }
     let b = p.busy()?
-    eyes.say("the bag, squeezed: ${b.told()}")
-    if b.script_ms() > 8.0 { p.wrong.push("the bag needs ${std.text.fmt_f64_fixed(b.script_ms(), 1)} ms of script a picture") }
+    eyes.say("the name, while blood runs through: ${b.told()}")
+    if b.script_ms() > 8.0 { p.wrong.push("the name needs ${std.text.fmt_f64_fixed(b.script_ms(), 1)} ms of script a picture") }
 }
 
-/// What one sees of the bag: how much of it is red, and how wide it is at half its height, both from 0 to 1.
-@derive(Copy, std.Json)
-priv struct Seen { red: f64, wide: f64 }
-/// Takes a picture of the bag from its top down to `part` of its height, and lets the page count in it.
-priv fn seen(mut p: eyes.Page, part: f64) -> Seen needs { eyes.Here } fails { eyes.Stop } {
+/// How much of something is red, from 0 to 1.
+priv fn red(mut p: eyes.Page, sel: str = ".x-hero .bricks") -> f64 needs { eyes.Here } fails { eyes.Stop } {
     let clip: std.json.Value = p.eval("""
         (() => {
-            const r = document.querySelector("$BAG").getBoundingClientRect()
-            return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height * $part, scale: 1 }
+            const r = document.querySelector("$sel").getBoundingClientRect()
+            return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height, scale: 1 }
         })()
         """)?
     let shot = p.send("Page.captureScreenshot", "{\"format\":\"png\",\"clip\":${clip.encode()}}")?
@@ -114,14 +137,9 @@ priv fn seen(mut p: eyes.Page, part: f64) -> Seen needs { eyes.Here } fails { ey
             const x = new OffscreenCanvas(i.width, i.height).getContext("2d")
             x.drawImage(i, 0, 0)
             const d = x.getImageData(0, 0, i.width, i.height).data
-            let red = 0, wide = 0
+            let red = 0
             for (let k = 0; k < d.length; k += 4) if (d[k] > 90 && d[k] > 2 * d[k + 1]) red++
-            for (let c = 0; c < i.width; c++) {
-                let lit = 0
-                for (let r = -8; r < 8; r++) lit = Math.max(lit, d[((i.height >> 1) + r) * i.width * 4 + c * 4])
-                if (lit > 60) wide++
-            }
-            return { red: red / (i.width * i.height), wide: wide / i.width }
+            return red / (i.width * i.height)
         })()
         """)?
 }

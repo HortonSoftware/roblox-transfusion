@@ -201,6 +201,7 @@ pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut c
     s.bag.full = s.level.x
     let (w, h) = (s.sheet.ink.w, s.sheet.ink.h)
     s.toy.print(w, h)
+    s.toy.wall.mirror()
     let turn = hero_hang(mut s)
     s.sheet.show_tones(s.toy.wall.finish(), mut cmds)
     if !s.shown { s.shown = true; cmds.set_style_sel(".x-hero .still", "visibility", "hidden") }
