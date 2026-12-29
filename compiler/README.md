@@ -8,7 +8,8 @@
 
 A finished build is kept in `~/.cache/roblox-blood/compiler`, under a number made of everything that goes into it. The last three
 stay. Any other checkout of this repo on the same computer with the same sources takes it from there at once. The very first build
-takes minutes and about 2 GB; after a change of the sources it is well under a minute.
+takes minutes and about 2 GB; after a change of the sources it is well under a minute. While the sources in a checkout do not
+build, nothing can be printed from it: try a change of the compiler in a copy when others are working in the same checkout.
 
 ## Blood to Luau
 
@@ -52,6 +53,13 @@ end
 ```
 
 An operation of a layer, a trait or an impl is `NAME.op`. Do not ship what `--names` prints: it is a little slower.
+
+## New checks
+
+A set is a folder with one Blood file of functions `pub fn a1_words() -> str`. `bun compiler/checks/answers.ts FOLDER` lets Blood
+itself answer each of them and writes the answers into the file. `bun compiler/checks/judge.ts FOLDER..` prints the functions, runs
+the Luau and compares: right, refused in words, or wrong without a word. After a change of the printer, sets that it has never seen
+say the most, best written by somebody who does not know what the printer gets wrong.
 
 ## What is in here
 

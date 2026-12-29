@@ -155,10 +155,24 @@ const BUILD = ["print.exe", "front.exe", "kept.txt", "rt.luau", "built.txt"]
 export const is_built = (dir: string, say = sources_say()) => BUILD.every(f => existsSync(`${dir}/${f}`)) && readFileSync(`${dir}/built.txt`, "utf8").trim() === say
 const builds = `${shared}/compiler`
 
+/** Puts a finished build into the folder `to`, which has no built.txt while that goes on. Two may do this at once. */
+export const bring = (from: string, to: string) => {
+  mkdirSync(to, { recursive: true })
+  rmSync(`${to}/built.txt`, { force: true })
+  for (const f of readdirSync(to)) if (f.endsWith(".old")) try { rmSync(`${to}/${f}`) } catch {}
+  for (const f of BUILD) {
+    const now = readFileSync(`${from}/${f}`), made = `${to}/${f}.${process.pid}.new`, there = () => { try { return readFileSync(`${to}/${f}`).equals(now) } catch { return false } }
+    if (there()) continue
+    writeFileSync(made, now)
+    try { put(made, `${to}/${f}`) } catch (e) { if (!there()) throw e; rmSync(made, { force: true }) }
+  }
+}
+
 /** Keeps a finished build for every checkout of this computer, under the number of its sources. The last three stay. */
 export const keep_build = (from: string) => {
   const say = readFileSync(`${from}/built.txt`, "utf8").trim(), at = `${builds}/${say}`, making = `${at}.${process.pid}.new`
   if (!is_built(at, say)) {
+    rmSync(at, { recursive: true, force: true })
     mkdirSync(making, { recursive: true })
     for (const f of BUILD) copyFileSync(`${from}/${f}`, `${making}/${f}`)
     try { renameSync(making, at) } catch { rmSync(making, { recursive: true, force: true }) }
@@ -174,13 +188,7 @@ export const need_compiler = async () => {
   const say = sources_say(), kept = `${builds}/${say}`
   if (is_built(bin, say)) return
   if (is_built(kept, say)) {
-    mkdirSync(bin, { recursive: true })
-    for (const f of BUILD) {
-      const now = readFileSync(`${kept}/${f}`), made = `${bin}/${f}.${process.pid}.new`
-      if (existsSync(`${bin}/${f}`) && readFileSync(`${bin}/${f}`).equals(now)) continue
-      writeFileSync(made, now)
-      put(made, `${bin}/${f}`)
-    }
+    bring(kept, bin)
     // Used today, so not the next one to go.
     try { utimesSync(`${kept}/built.txt`, new Date(), new Date()) } catch {}
     return
