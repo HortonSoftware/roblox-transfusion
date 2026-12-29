@@ -172,8 +172,8 @@ pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web
     pressed
 }
 
-/// The level falls quickly at first, while one still sees the bag, and at the end of the page a quarter is left.
-priv fn hero_level(read: f32) -> f32 { 1.0 - 0.74 * std.f32.sqrt(std.f32.clamp(read, 0.0, 1.0)) }
+/// Most of it falls while one still sees the bag, however long the page is, and at the end of the page a quarter is left.
+priv fn hero_level(s: HeroState) -> f32 { 1.0 - 0.45 * std.f32.clamp(s.top.to_f32() / 900.0, 0.0, 1.0) - 0.29 * std.f32.clamp(s.read, 0.0, 1.0) }
 
 pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<HeroMsg>) -> bool {
     let ev = web.HostEvent.decode(kind, req_id, payload)
@@ -185,10 +185,10 @@ pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut c
         return false
     }
     // `window`: left and top are how far it is scrolled, and the last number is how high the page is.
-    if ev is .Measure(id, r) && id == HERO_READ { s.read = (r.top / std.f64.max(1.0, r.dpr - r.height)).to_f32(); s.top = r.top; s.level.x = hero_level(s.read); return false }
+    if ev is .Measure(id, r) && id == HERO_READ { s.read = (r.top / std.f64.max(1.0, r.dpr - r.height)).to_f32(); s.top = r.top; s.level.x = hero_level(s); return false }
     let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return false }
-    let calm = s.sheet.calm()
-    if calm { s.level.x = hero_level(s.read); s.bag.rest() } else { let _ = s.level.step(hero_level(s.read), 0.4, dt); s.bag.step(dt) }
+    let (calm, level) = (s.sheet.calm(), hero_level(s))
+    if calm { s.level.x = level; s.bag.rest() } else { let _ = s.level.step(level, 0.4, dt); s.bag.step(dt) }
     s.bag.full = s.level.x
     let (w, h) = (s.sheet.ink.w, s.sheet.ink.h)
     s.sheet.show_tones(s.bag.print(w, h), mut cmds)

@@ -97,7 +97,7 @@ export default async (p: Page) => {
   const log = () => p.eval<string>(`document.querySelector("${LOG}").textContent`)
   const before = await log()
   await top()
-  await p.says(".x-scenes .result", "new code")
+  await p.says(".x-scenes .result", "at the same line")
   p.equal(await log(), before, "what the scene knows after new code")
   p.equal(await height(), high, "the height in what it knows")
   if (p.kind !== "calm") await p.until(`document.querySelector("${LOG} .here").textContent.includes("Bridge or docks?")`, 9000)

@@ -8,11 +8,12 @@ const wait = (ms: number) => new Promise(done => setTimeout(done, ms))
 export default async function (p: Page) {
   const phone = p.kind === "phone", calm = p.kind === "calm"
 
-  // First the blood has come only so far. Nobody else broadcasts here, so it goes by how far one has read.
-  await p.until(`${line}.includes("of the blood is in")`)
+  // First the blood has come only so far. On a page with this band alone nobody broadcasts, and it goes by how far one has read.
+  const alone = await p.eval<boolean>(`!document.querySelector("#hero")`)
+  if (alone) await p.until(`${line}.includes("of the blood is in")`)
   await p.eval(`document.body.style.paddingBottom = "1800px"`)
   await wait(1700)
-  await p.scroll(30)
+  await p.scroll(alone ? 30 : await p.eval<number>(`document.querySelector("#gym").getBoundingClientRect().top + scrollY - innerHeight * ${phone ? 0 : 0.25}`))
   await wait(1600)
   const part = await p.eval(`parseInt(${line})`)
   if (!(part > 5 && part < 95)) p.wrong.push(`the line above says ${part}% while the page goes on below`)

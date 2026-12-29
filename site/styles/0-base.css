@@ -107,7 +107,7 @@ button.stamp::after, .act::after { content:""; position:absolute; inset:-8px } .
 /* ---------- code: no box, the page's own size, one stamp a block. Lines that are not lit step back while one is ---------- */
 .code { color:var(--ink); font-variant-ligatures:contextual common-ligatures; font-feature-settings:"calt" 1; tab-size:4 }
 .code .ln { display:block; min-height:1lh; padding-left:2ch; text-indent:-2ch; white-space:pre-wrap; overflow-wrap:anywhere; transition:opacity .18s }
-.code.has-lit .ln:not(.on) { opacity:.6 }
+.code.has-lit .ln:not(.on) { opacity:.72 }
 @media (prefers-contrast:more) { .code.has-lit .ln:not(.on) { opacity:.85 } }
 .code mark { position:relative; isolation:isolate; display:inline-block; text-indent:0; background:none; color:#090909; font-weight:700 }
 .code mark::before { inset:-.02em -.26ch .12em; padding:0 .26ch; background-size:100% calc(100% - 3px),1ch 5px; filter:url(#stamp-4) }
