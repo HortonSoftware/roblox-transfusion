@@ -77,13 +77,23 @@ function rt.copy<T>(value: T): T
 	return out
 end
 
---- A float turned into a whole number: cut toward zero, held inside the type's range, NaN is 0.
+local function misfit(x: number): never
+	-- Only a division by zero leaves the finite numbers.
+	error(if x ~= x or x == math.huge or x == -math.huge then "trap: division_by_zero" else "trap: integer_overflow", 3)
+end
+
+--- A float turned into a whole number: cut toward zero, held inside the type's range, NaN is 0. What is past 2^53 then stops, as
+--- every whole number there does.
 function rt.whole(x: number, low: number, high: number): number
 	if x ~= x then
 		return 0
 	end
 	local cut = if x < 0 then math.ceil(x) + 0 else math.floor(x) + 0
-	return if cut < low then low elseif cut >= high then high - 1 else cut
+	local held = if cut < low then low elseif cut >= high then high - 1 else cut
+	if held > 0x1FFFFFFFFFFFFF or held < -0x1FFFFFFFFFFFFF then
+		return misfit(held)
+	end
+	return held
 end
 
 --- A whole number cut to fewer bits, as a conversion to a signed type does it.
@@ -115,11 +125,6 @@ function rt.wide(x: number): number
 		error("a negative number turned into a u64: the answer is past 2^53, where Luau is not exact", 2)
 	end
 	return x
-end
-
-local function misfit(x: number): never
-	-- Only a division by zero leaves the finite numbers.
-	error(if x ~= x or x == math.huge or x == -math.huge then "trap: division_by_zero" else "trap: integer_overflow", 3)
 end
 
 --- A whole number that has to fit, or the program stops: `u32(a + b)`.

@@ -9,7 +9,7 @@
 // slots/, places/, mixed/: 71 with lists whose places can be empty. marks/: 16 with queues and with equal maps and sets. pairs/: 11 with a part of a pair, looked at in place. bits/: 28 with the bit functions of small numbers.
 // shares/, ways/: 29 with types that are shown, equal or in order in their own way.
 // exam/: 100 small programs and two tools with 30 scenes each, by four writers who never saw the compiler. They were its exams; now they are
-//   checks like the others. A new exam needs new programs.
+//   checks like the others. A new exam needs new programs. tool4 is tool3 after its writer did what the compiler said at every refusal.
 // refused/: what blood2luau.ts has to refuse, with the line and the exit code.
 // Exit code 0 when nothing is wrong but what KNOWN names.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -27,7 +27,7 @@ for (const unit of ["p1", "p2", "p3", "p5", "p4"]) for (const l of readFileSync(
 const joined = await run([`${tools}/front.exe`, win(`${checks}/everyday/sample`), win(`${cache}/front`), win(std_store), win(blood), win(`${tools}/kept.txt`), win(`${out}/all.tree`), ...jobs.map(j => `sample.${j.unit}.${j.name}`)], out, env)
 if (!existsSync(`${out}/all.tree`)) { console.log(joined.text.slice(-1500)); process.exit(1) }
 // Whole numbers past 2^53 stop in Luau where Blood goes on, and Luau's own atan2 differs in the last digits (CANNOT.md).
-const KNOWN = new Set(["p4.t33", "p4.t34", "p4.t40", "p4.t41", "odd.o3_atan2"])
+const KNOWN = new Set(["p4.t33", "p4.t34", "p4.t40", "p4.t41", "tool4.c2_sums_and_names", "odd.o3_atan2"])
 const tally: Record<string, Record<string, number>> = { [EVERY]: {}, [STEPS]: {} }, told: string[] = []
 let bad = 0
 const one = async (j: Job) => {
@@ -63,7 +63,7 @@ for (const [what, units] of [
   ["queues, maps and sets that are equal, and pairs in a map", ["marks", "pairs"]],
   ["bit functions of small numbers, a division that can fail, and numbers read from text", ["bits"]],
   ["types that are shown, equal or in order in their own way", ["shares", "ways"]],
-  ["programs and scenes of the exams", ["small", "small3", "tool", "tool3"].map(u => `exam/${u}`)],
+  ["programs and scenes of the exams", ["small", "small3", "tool", "tool3", "tool4"].map(u => `exam/${u}`)],
 ] as [string, string[]][]) {
   const rows = (await Promise.all(units.map(u => judge(`${checks}/${u}`, tools)))).flat()
   tell(what, rows, all)
@@ -78,7 +78,7 @@ const expect = (what: string, ok: boolean, r: { code: number; text: string; wrot
 const [no, long, nobody] = await Promise.all([command("refused.bits", "refused.holes", "refused.big", "refused.queue", "refused.fine"), command("refused.names"), command("refused.not_there")]), away = await command("refused.given_away"), round = await command("refused.goes_round")
 expect("four things that cannot be printed", no.code === 1 && !no.wrote && [6, 10, 14, 19].every(n => no.text.includes(`refused.blood:${n}: `)) && no.text.split("\n    Instead: ").length === 5, no)
 expect("an `Option` that has another form outside", away.code === 1 && !away.wrote && away.text.includes("refused.blood:25: ") && away.text.includes("nobody outside knows that"), away)
-expect("a u64 that goes round", round.code === 1 && !round.wrote && round.text.includes("refused.blood:167: ") && round.text.includes("checked_sub"), round)
+expect("a u64 that goes round", round.code === 1 && !round.wrote && round.text.includes("refused.blood:170: ") && round.text.includes("checked_sub"), round)
 expect("a function that Luau cannot load", long.code === 1 && !long.wrote && /^refused\.blood:\d+: Luau cannot load what this becomes/m.test(long.text) && long.text.includes("200 names"), long)
 expect("a root that is not there", nobody.code === 2 && !nobody.wrote, nobody)
 const some = await command("refused.bits", "refused.fine", "--allow-gaps")
@@ -89,11 +89,11 @@ expect("a second run into the same folder", again.code === 0 && again.wrote === 
 const flags = readFileSync(`${checks}/engine/native.luau`, "utf8").split("\n")[0].trim().split(" ")
 const inside = { ...await run(["bun", `${here}/blood2luau.ts`, `${checks}/engine`, to, "--tools", tools, ...flags, "engine.part_lent", "engine.part_swapped", "engine.taken_apart"], cache), wrote: "" }
 expect("three changes inside of an engine value", inside.code === 1 && [67, 72, 77].every(n => inside.text.includes(`engine.blood:${n}: `)) && inside.text.split("put it back").length === 4, inside)
-// A number that Blood still reads from text and Luau has not: it stops, and only what Blood refuses too is an error the program can catch.
-const wide = `${cache}/checks/wide`, reads = await run(["bun", `${here}/blood2luau.ts`, `${checks}/refused`, wide, "--tools", tools, "refused.reads_wide"], cache)
-if (reads.code === 0) writeFileSync(`${wide}/run.luau`, `local read = require("./refused").reads_wide\nfor _, t in { "9007199254740991", "9007199254740992", "-9223372036854775808", "9223372036854775807", "9223372036854775808", "x" } do local ok, said = pcall(read, t); print(ok, (string.gsub(tostring(said), "^.*: trap", "trap"))) end`)
+// Numbers past 2^53 that come in from a text or a float: they stop. Only what Blood refuses too is an error the program can catch.
+const wide = `${cache}/checks/wide`, reads = await run(["bun", `${here}/blood2luau.ts`, `${checks}/refused`, wide, "--tools", tools, "refused.reads_wide", "refused.turns_wide"], cache)
+if (reads.code === 0) writeFileSync(`${wide}/run.luau`, `local refused = require("./refused")\nlocal function try(f, x) local ok, said = pcall(f, x); print(ok, (string.gsub(tostring(said), "^.*: trap", "trap"))) end\nfor _, t in { "9007199254740991", "9007199254740992", "-9223372036854775808", "9223372036854775807", "9223372036854775808", "x" } do try(refused.reads_wide, t) end\nfor _, x in { 9e15, -9.5, 0 / 0, 1e17, 1e300, -1e300 } do try(refused.turns_wide, x) end`)
 const heard = reads.code === 0 ? (await run([luau, "run.luau"], wide)).text : reads.text, stop = "false\ttrap: integer_overflow\n"
-expect("numbers read from text that only Blood has", heard.replace(/\r/g, "").trim() === `true\t9007199254740991\n${stop.repeat(3)}true\tover\ntrue\tbad`, { code: reads.code, text: heard, wrote: "" })
+expect("numbers past 2^53 from a text or a float", heard.replace(/\r/g, "").trim() === `true\t9007199254740991\n${stop.repeat(3)}true\tover\ntrue\tbad\ntrue\t9000000000000000\ntrue\t-9\ntrue\t0\n${stop.repeat(3)}`.trim(), { code: reads.code, text: heard, wrote: "" })
 // --names: a tool puts another function in the place of one, and the program uses it.
 const named = `${cache}/checks/named`, gave = await run(["bun", `${here}/blood2luau.ts`, `${checks}/lent`, named, "--names", "--tools", tools, "lent.a2_number_lent"], cache)
 if (gave.code === 0) writeFileSync(`${named}/run.luau`, `local names = require("./names")\nlocal less, lent = names["lent.less"][1], names["lent.a2_number_lent"][1]\nless[1][less[2]] = function(n) return n end\nprint(lent[1][lent[2]]())`)

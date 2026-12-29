@@ -50,6 +50,8 @@ With it, the rest is printed, and such a function stops with `not printed from B
 - A negative number turned into a u64. Luau has no such number.
 - `std.num.parse_u64` and `parse_i64` of a number past 2^53 that Blood would still read. For what a player types use `parse_u32`: too big is an
   ordinary error there, in both.
+- A float past 2^53 turned into a u64 or an i64, infinity too. Blood holds it at the last number of the type. `to_u32` and `to_i32` do that here as well.
+- `u64_le`, `i64_le` and their kind when the eight bytes hold more than 2^53, and any negative number read with `i64_le` or `i64_be`. Use 32 bits.
 - What stops in Blood stops here with the same word: `trap: integer_overflow`, `trap: bounds_check`, `trap: requires_violation` ..
   `--fast` leaves out the checks of whole numbers and of places in a list. A program that would have stopped then goes on with a wrong value.
 
