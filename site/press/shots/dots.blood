@@ -27,7 +27,7 @@ priv fn pixel(s: Screen, x: u64, y: u64) -> [u8; 3] {
     if ink < 0.014 { return bytes(BLACK) }
     let size = std.f64.min(1.08, std.f64.sqrt(ink))
     let alone = cover(size, along - col) * cover(size, down - row)
-    let covered = alone + (1.0 - alone) * smooth((ink - 0.45) / 0.55)
+    let covered = alone + (1.0 - alone) * smooth((ink - 0.6) / 0.4)
     let hot = smooth((ink - 0.7) / (1.1 - 0.7))
     let red = mixed([220.0, 31.0, 58.0], [255.0, 77.0, 97.0], hot)
     let paper = mixed([238.0, 236.0, 230.0], [255.0, 254.0, 252.0], hot)

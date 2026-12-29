@@ -17,10 +17,10 @@ fn Print.looks(p: Print, y: u64) -> Looks {
 
 /// The light on a face, from how straight it looks into the strong light. More than straight makes the difference between two faces large
 /// enough to see in dots.
-priv const KEY: f32 = 1.8
+priv const KEY: f32 = 1.65
 priv const DUSK: f32 = 0.09
-priv const FILL_LIGHT: f32 = 0.34
-priv const RIM: f32 = 1.1
+priv const FILL_LIGHT: f32 = 0.24
+priv const RIM: f32 = 1.5
 /// How much of the light in the air one sees, and how much of it falls on what is as near as that which glows.
 priv const AIR: f32 = 0.9
 priv const NEARBY: f32 = 0.6
@@ -50,7 +50,7 @@ priv fn light_row(k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: 
         if std.simd.boolx4.any(words != none) {
             // The ring of cells around these that is asked what stands close by. It ends at the edge of the picture.
             let ring = std.num.min(std.num.min(std.f32.min(std.simd.f32x4.lane(here, 0) * l.sharp * CLOSE, 100.0).to_u64(), room), std.num.min(i, if i + 4 < l.w { l.w - 4 - i } else { 0 }))
-            let around = Around { sharp: f4(l.sharp), near: all, at: at + i, taps: if ring < 2 { taps[..0] } else { taps[((y & 1) * RINGS + ring) * 8..][..8] } }
+            let around = Around { sharp: f4(l.sharp), near: all, at: at + i, taps: if ring < 2 { taps[..0] } else { taps[((y & 3) * RINGS + ring) * 8..][..8] } }
             let ids = words >> u4(16)
             let left = std.simd.boolx4.bitmask(ids != none)
             // Most of the time all four are of one face.
@@ -98,9 +98,13 @@ priv fn lit(k: Looks, sunny: Layer, f: Face, word: u32, words: simd<u32, 4>, nea
     let (zero, one) = (f4(0.0), f4(1.0))
     let far = one / std.simd.f32x4.max(near, f4(0.000_01))
     if word & BARE != 0 {
-        let straight = f4(k.d0.y) + x * f4(k.dx.y)
-        let own = number_of(words & u4(255)) * f4(1.0 / 255.0) * around.open(far, straight, f4(k.dx.y), f4(k.dy.y))
-        if k.shaded { own = own * (f4(0.13) + f4(0.87) * k.free(sunny, far, x, f4(0.1))) }
+        let (straight, some) = (f4(k.d0.y) + x * f4(k.dx.y), words & u4(255))
+        let own = zero
+        // Most of a hall's floor lies in the dark.
+        if std.simd.boolx4.any(some != u4(0)) {
+            own = number_of(some) * f4(1.0 / 255.0) * around.open(far, straight, f4(k.dx.y), f4(k.dy.y))
+            if k.shaded { own = own * (f4(0.13) + f4(0.87) * k.free(sunny, far, x, f4(0.1))) }
+        }
         return if k.flash_light > 0.0 { own + f4(0.5) * k.flashed(far, x, f4(k.flash.y) - far * straight) } else { own }
     }
     let (toward, sun, key, rest, back, open, high) = (zero, f4(f.n.dot(k.sun)), f4(f.key), f4(f.rest), f4(f.back), one, zero)
@@ -137,7 +141,8 @@ priv fn lit(k: Looks, sunny: Layer, f: Face, word: u32, words: simd<u32, 4>, nea
         let across = -(f4(k.sun.dot(k.d0)) + x * f4(k.sun.dot(k.dx))) * seen
         let thrown = std.simd.f32x4.max(f4(0.1), sun * (toward + toward) - across)
         let (t2, on) = (thrown * thrown, std.simd.f32x4.select(sun > zero, free, zero))
-        tone = tone + on * (key + f4(f.gloss * SHINE) * t2 * t2 * t2) * (f4(0.4) + f4(0.6) * open)
+        let t4 = t2 * t2
+        tone = tone + on * (key + f4(f.gloss * SHINE) * t4 * t4) * (f4(0.4) + f4(0.6) * open)
     }
     tone
 }
@@ -157,14 +162,14 @@ struct Tap { at: u64, x: f32, y: f32, by: f32 }
 /// So many studs around a place count as close, and never more cells than this.
 priv const CLOSE: f32 = 2.6
 priv const RINGS: u64 = 44
-/// Eight taps for each size of ring, in two circles, and once more turned a little for every second row.
+/// Eight taps for each size of ring, in two circles. Of four rows each has its own, so that no edge of the shade shows.
 @overflow(wrap)
 fn rings(l: Layer) -> Vec<Tap> {
-    let all = Vec.with_capacity<Tap>(RINGS * 16)
-    for turned in 0u32..2 {
+    let all = Vec.with_capacity<Tap>(RINGS * 32)
+    for turned in [0.0f32, 2.0, 1.0, 3.0] {
         for ring in 0u64..RINGS {
             for i in 0u32..8 {
-                let way = (i.to_f32() + turned.to_f32() * 0.5) * std.f32.PI / 4.0
+                let way = (i.to_f32() + turned * 0.25) * std.f32.PI / 4.0
                 let far = ring.to_f32() * (if i & 1 == 0 { 1.0f32 } else { 0.42 })
                 let (x, y) = (std.f32.round(std.f32.cos(way) * far), std.f32.round(std.f32.sin(way) * far))
                 all.push(Tap { at: (y.to_i64() * l.wide.to_i64() + x.to_i64()).to_u64(), x, y, by: 1.0 / std.f32.max(1.0, std.f32.sqrt(x * x + y * y)) })

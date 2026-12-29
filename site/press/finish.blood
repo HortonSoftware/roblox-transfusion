@@ -85,7 +85,10 @@ priv fn four(p: Print, i: u64, y: u64, climb: f32, clean: bool) -> simd<u32, 4> 
         // 1 / distance is a plane over every face, so where two of them meet it bends, and edges are worn there: they catch light where they
         // stand out, the brighter the lighter their face is.
         let bent = std.simd.f32x4.max(f4(0.0), near + near - std.simd.f32x4.min(up + down, west + east)) * f4(p.cells.sharp * 0.4) / std.simd.f32x4.max(near, f4(0.000_01))
-        tone = std.simd.f32x4.select(close, tone + std.simd.f32x4.min(f4(1.0), bent) * (tone * f4(0.6) + fade * f4(0.13)), tone)
+        // Behind everything stands a light, high and to the right: where a thing ends against the dark, there it has a bright rim.
+        let rim = std.simd.f32x4.max(f4(0.0), near - up) + std.simd.f32x4.max(f4(0.0), near - east) * f4(0.6)
+        let behind = std.simd.f32x4.min(f4(1.0), rim / std.simd.f32x4.max(near, f4(0.000_01)))
+        tone = std.simd.f32x4.select(close, tone + std.simd.f32x4.min(f4(1.0), bent) * (tone * f4(0.6) + fade * f4(0.13)) + behind * fade * f4(0.4), tone)
         kind = kind | std.simd.u32x4.select(sharp, std.simd.u32x4.splat(IS_EDGE), none)
     }
     let red = (what & std.simd.u32x4.splat(RED)) != none

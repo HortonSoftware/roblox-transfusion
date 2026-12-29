@@ -81,7 +81,7 @@ fn How.stamp(how: How, b: Block) -> Stamp {
     let red = b.ink == .Red || (b.ink == .Paint && how.painted) || how.marks & RED != 0
     // Red paint that may not be red is a little darker than paper.
     let faint: f32 = if b.ink == .Paint && !red { 0.8 } else { 1.0 }
-    Stamp { word: how.marks | (if red { RED } else { 0 }) | (if b.glow { GLOW } else { 0 }), lift: how.lift, paint: if b.glow { faint } else { (0.12 + 1.43 * b.shade) * faint }, gloss: b.gloss }
+    Stamp { word: how.marks | (if red { RED } else { 0 }) | (if b.glow { GLOW } else { 0 }), lift: how.lift, paint: if b.glow { faint } else { (0.12 + b.shade * (1.9 - 0.85 * b.shade)) * faint }, gloss: b.gloss }
 }
 
 priv fn box_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {
