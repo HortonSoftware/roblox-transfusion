@@ -307,7 +307,10 @@ return function(roots: { Instance }): { string }
 	standing(problems, seen)
 	flicker(problems, seen)
 	free(problems, parts)
-	if workspace:FindFirstChild("Baseplate") then table.insert(problems, "Workspace.Baseplate lies in the floor of the hall: delete it") end
+	-- What a new place brings with it: the project files make both unseen and without use.
+	local plate, spawner = workspace:FindFirstChild("Baseplate"), workspace:FindFirstChild("SpawnLocation")
+	if plate and (plate.Transparency < 1 or plate.CanCollide) then table.insert(problems, "Workspace.Baseplate lies in the floor of the hall") end
+	if spawner and spawner.Enabled then table.insert(problems, "Workspace.SpawnLocation is a second place to come in") end
 	if Lighting.GlobalShadows == false then table.insert(problems, "Lighting.GlobalShadows is off, so the hall looks flat") end
 	return problems
 end

@@ -4,7 +4,20 @@
   "gate": { "world": "world" },
   "tree": {
     "$className": "DataModel",
-    "Workspace": { "$className": "Workspace", "$properties": { "AuthorityMode": "Server" } },
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": { "AuthorityMode": "Server" },
+      "Baseplate": {
+        "$className": "Part",
+        "$properties": { "Transparency": 1, "CanCollide": false, "CanTouch": false, "CanQuery": false, "CastShadow": false },
+        "Texture": { "$className": "Texture", "$properties": { "Transparency": 1 } }
+      },
+      "SpawnLocation": {
+        "$className": "SpawnLocation",
+        "$properties": { "Enabled": false, "Transparency": 1, "CanCollide": false, "CanTouch": false, "CanQuery": false, "CastShadow": false },
+        "Decal": { "$className": "Decal", "$properties": { "Transparency": 1 } }
+      }
+    },
     "Lighting": {
       "$className": "Lighting",
       "$properties": {
