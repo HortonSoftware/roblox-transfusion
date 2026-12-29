@@ -28,7 +28,10 @@ priv const HERO_QUIET: u32 = 12
 priv const HERO_THROUGH: u32 = 13
 
 pub fn hero_new(_init: str) -> HeroState {
-    let s = HeroState { sheet: Sheet.new(".x-hero .print"), toy: Toy.new(), bag: Bag.new(), at: 0, said: "", read: 0.0, top: 0.0, level: Spring { x: 1.0 }, shown: false }
+    let s = HeroState {
+        sheet: Sheet.new(".x-hero .print"), toy: Toy.new(), bag: Bag.new()
+        at: 0, said: "", read: 0.0, top: 0.0, level: Spring { x: 1.0 }, shown: false
+    }
     s.sheet.fade = (0.0, 0.0)
     // It asks for the next picture itself, as long as something moves.
     s.sheet.still = true
@@ -41,8 +44,8 @@ pub fn hero_new(_init: str) -> HeroState {
 priv fn hero_still(mut v: web.View<HeroMsg>) {
     v.picture { v =>
         v.class("still"); v.aria_hidden()
-        v.source { v => v.attr("srcset", "name-phone.png"); v.attr("media", "(max-width:640px)") }
-        v.img("name.png", "") { v => v.attr("fetchpriority", "high") }
+        v.source { v => v.attr("srcset", "name-phone.png"); v.attr("media", "(max-width:640px)"); v.attr("width", "358"); v.attr("height", "350") }
+        v.img("name.png", "") { v => v.attr("width", "1200"); v.attr("height", "451"); v.attr("fetchpriority", "high") }
     }
 }
 
@@ -65,7 +68,8 @@ priv fn hero_name(s: HeroState, mut v: web.View<HeroMsg>) {
             }
             v.button { v =>
                 v.type_attr("button"); v.class("squeeze"); v.aria_label("Squeeze the bag")
-                v.on_pointer_down(.Down); v.on_pointer_move(.Move); v.on_pointer_up(.Up); v.on_pointer_cancel(.Up); v.on_pointer_enter(.Near); v.on_pointer_leave(.Far)
+                v.on_pointer_down(.Down); v.on_pointer_move(.Move); v.on_pointer_up(.Up); v.on_pointer_cancel(.Up)
+                v.on_pointer_enter(.Near); v.on_pointer_leave(.Far)
                 v.on_keydown(.KeyDown); v.on_keyup(.Up)
             }
         }
@@ -78,7 +82,10 @@ priv fn hero_name(s: HeroState, mut v: web.View<HeroMsg>) {
 priv fn hero_stamp(mut v: web.View<HeroMsg>, word: str, to: str) { v.a(to) { v => v.class("stamp"); v.text(word) } }
 
 /// What goes into the clipboard: a line for an agent, or three for a terminal, each a command of its own, because not every shell knows `&&`.
-priv fn hero_command(at: u32) -> str { if at == 0 { "Set up $HERO_REPO and read its guide." } else { "git clone $HERO_REPO\ncd roblox-transfusion\nblood run -- new harbour" } }
+priv fn hero_command(at: u32) -> str {
+    if at == 0 { return "Set up $HERO_REPO and read its guide." }
+    "git clone $HERO_REPO\ncd roblox-transfusion\nblood run -- new harbour"
+}
 
 /// The address of the repository. A narrow screen breaks it behind a slash.
 priv fn hero_address(mut v: web.View<HeroMsg>) { v.span { v => v.class("url"); v.text("https://github.com/"); v.wbr(); v.text("HortonSoftware/"); v.wbr(); v.text("roblox-transfusion") } }
@@ -108,10 +115,14 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
             v.p { v =>
                 v.class("lead")
                 v.text("give a Roblox game "); hero_stamp(mut v, "whole blood", "#lamp"); v.text("."); v.br()
-                v.text("a thing is a "); hero_stamp(mut v, "struct", "#thing"); v.text(". what it does is a "); hero_stamp(mut v, "function", "#shop"); v.text("."); v.br()
+                v.text("a thing is a "); hero_stamp(mut v, "struct", "#thing"); v.text(". ")
+                v.text("what it does is a "); hero_stamp(mut v, "function", "#shop"); v.text("."); v.br()
                 v.text("it goes in as "); hero_stamp(mut v, "luau", "#luau"); v.text(".")
             }
-            v.p { v => v.class("warn"); v.span { v => v.class("hot"); v.text("unofficial.") }; v.text(" made by neither Roblox nor Anomaly, the makers of Blood.") }
+            v.p { v =>
+                v.class("warn"); v.span { v => v.class("hot"); v.text("unofficial.") }
+                v.text(" made by neither Roblox nor Anomaly, the makers of Blood.")
+            }
             v.p { v => v.class("warn"); v.text("early. played in Roblox Studio by one and by two players, never on a live server.") }
         }
         v.div { v =>
@@ -121,7 +132,7 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
             v.p { v => v.class("needs"); v.text("it needs Windows, git and Blood, with Clang and Microsoft's C++ build tools.") }
             v.p { v =>
                 v.class("keys")
-                v.a("#gym") { v => v.class("key"); v.text("Play the gym") }
+                v.a("#gym") { v => v.class("key stamp"); v.text("Play the gym") }
                 v.a("$HERO_REPO/blob/main/framework/GUIDE.md") { v => v.class("red"); v.text("the guide") }
             }
         }
@@ -151,8 +162,8 @@ pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web
             s.bag.press(x, y); pressed = true
         }
         .Move => { if !s.bag.held { return false }; let (x, y) = hero_in_bag(web.PointerEvent.parse(ev.value)); s.bag.drag(x, y) }
-        .Point => { let p = web.PointerEvent.parse(ev.value); s.toy.point(p.x.to_f32(), p.y.to_f32()) }
-        .Poke => { let p = web.PointerEvent.parse(ev.value); s.toy.point(p.x.to_f32(), p.y.to_f32()); s.toy.poke(p.x.to_f32(), p.y.to_f32()) }
+        .Point => { let (x, y) = hero_on_wall(s, web.PointerEvent.parse(ev.value)); s.toy.point(x, y) }
+        .Poke => { let (x, y) = hero_on_wall(s, web.PointerEvent.parse(ev.value)); s.toy.point(x, y); s.toy.poke(x, y) }
         .Leave => s.toy.leave()
         .KeyDown => {
             let key = web.KeyEvent.parse(ev.value)
@@ -166,10 +177,13 @@ pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web
         .Far => { s.bag.near = false; s.bag.let_go() }
     }
     // The blood runs through all letters, and then the line hears of it and sends a pulse down.
-    if pressed { s.toy.pump(); cmds.timeout(HERO_THROUGH, 560); s.said = "a pulse runs down the line."; cmds.timeout(HERO_QUIET, 1600) }
+    if pressed { s.toy.pump(0.0); cmds.timeout(HERO_THROUGH, 560); s.said = "a pulse runs down the line."; cmds.timeout(HERO_QUIET, 1600) }
     s.sheet.wake(mut cmds)
     pressed
 }
+
+/// Where in the picture a pointer over the bricks is: their box is as wide, and ends where the picture ends.
+priv fn hero_on_wall(s: HeroState, p: web.PointerEvent) -> (f32, f32) { (p.x.to_f32(), s.toy.high + (p.y - p.height).to_f32()) }
 
 /// Where in the bag, in its own pixels, a finger on its button is.
 priv fn hero_in_bag(p: web.PointerEvent) -> (f32, f32) {
@@ -190,8 +204,13 @@ pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut c
         return false
     }
     // `window`: left and top are how far it is scrolled, and the last number is how high the page is.
-    if ev is .Measure(id, r) && id == HERO_READ { s.read = (r.top / std.f64.max(1.0, r.dpr - r.height)).to_f32(); s.top = r.top; s.level.x = hero_level(s); return false }
+    if ev is .Measure(id, r) && id == HERO_READ {
+        s.read = (r.top / std.f64.max(1.0, r.dpr - r.height)).to_f32(); s.top = r.top; s.level.x = hero_level(s)
+        return false
+    }
     let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return s.sheet.turns() }
+    // A letter a picture, while the still picture stands there.
+    if s.toy.wall.learn() { s.sheet.wake(mut cmds); return false }
     let (calm, level, moves) = (s.sheet.calm(), hero_level(s), false)
     s.toy.lay(s.sheet.port.size.width.to_f32(), s.sheet.port.size.height.to_f32(), s.sheet.ink.w, s.sheet.ink.h)
     if calm { s.level.x = level; s.bag.rest(); s.toy.rest() } else {

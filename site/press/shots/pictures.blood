@@ -6,7 +6,7 @@ fn all() -> Vec<str> {
     let names: Vec<str> = [
         "mech", "kaiju", "hall", "fight", "above", "door", "shop", "briefing", "part", "blood", "plate", "card"
         "phone-mech", "phone-above", "phone-fight", "all"
-        "name", "name-phone", "name-empty", "name-wave"
+        "name", "name-phone", "name-empty", "name-wave", "name-hop"
     ]
     for n in scout_names() { names.push(n.clone()) }
     for n in beast_names() { names.push(n.clone()) }

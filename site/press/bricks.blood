@@ -14,7 +14,7 @@ pub const FOOT: f32 = 0.36
 priv const EYE_FAR: f32 = 15.0
 
 /// One brick as it is in this picture.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Brick {
     pub letter: u8
     /// Its lower left corner at rest: bricks from the left, and rows from below.
@@ -32,7 +32,7 @@ pub struct Brick {
 
 /// Where one looks from, in bricks: right of the left edge, and above the lowest edge. The fronts of the bricks stay where they are when it
 /// moves: only what lies behind them goes along. `shine` is where the long light is mirrored.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Gaze { pub x: f32 = 0.0, pub y: f32 = 0.0, pub shine: f32 = 0.0 }
 
 pub struct Wall {
@@ -50,17 +50,27 @@ pub struct Wall {
     priv plain: Vec<u8>
     priv far: Vec<f32>
     priv near: Vec<u8>
+    /// The bricks of the last picture, and every front as it was last worked out: a front at which nothing has changed is only copied.
+    priv last: Vec<Brick>
+    priv fronts: Vec<u8>
 }
 
 pub fn Wall.new() -> Wall {
     let which: Vec<u8> = b"ROBLXTANSFUI"
-    Wall { fields: [Field.new(c) for c in which], which, out: [], w: 0, h: 0, dot: 0.01, foot: 0.0, gaze: Gaze {}, plain: [], far: [], near: [] }
+    Wall { fields: [], which, out: [], w: 0, h: 0, dot: 0.01, foot: 0.0, gaze: Gaze {}, plain: [], far: [], near: [], last: [], fronts: [] }
 }
 
-/// Makes room for a picture of `w` times `h` cells, `across` bricks wide, with these bricks in it. Once for every size.
+/// Works out the next letter, and says whether there was one left. All of them at once would hold up a page for longer than a picture may take.
+pub fn Wall.learn(mut s: Wall) -> bool {
+    if s.fields.len() == s.which.len() { return false }
+    s.fields.push(Field.new(s.which[s.fields.len()]))
+    true
+}
+
+/// Makes room for a picture of `w` times `h` cells, `across` bricks wide, with these bricks in it. Once for every size, after `learn`.
 pub fn Wall.lay(mut s: Wall, w: u64, h: u64, across: f32, all: [Brick]) {
-    s.w = w; s.h = h
-    s.out = Vec.filled<u8>(w * h * 4, 0)
+    s.w = w; s.h = h; s.last = []
+    s.out = Vec.filled<u8>(w * h * 4, 0); s.fronts = Vec.filled<u8>(w * h * 4, 0)
     s.plain = Vec.filled<u8>(w * h * 4, 0); s.far = Vec.filled<f32>(w * h, 0.0); s.near = Vec.filled<u8>(w * h, 0)
     s.dot = across / w.to_f32()
     s.foot = h.to_f32() - FOOT / s.dot
@@ -73,7 +83,8 @@ pub fn Wall.lay(mut s: Wall, w: u64, h: u64, across: f32, all: [Brick]) {
                 let (u, v) = (s.along(c, r) - b.col, s.up(r) - b.row * HIGH)
                 let (far, at) = (s.fields[i].at(u, v), r * s.w + c)
                 s.far[at] = far
-                print(mut s.plain, at * 4, r, c, plastic(s.fields[i], far, u, v, lamp_on(b)))
+                print(mut s.plain, at * 4, r, c, plastic(s.fields[i], b, far, u, v))
+                s.plain[at * 4 + 2] = nearness(0.0)
                 if far <= 0.0 { s.near[at] = (ramp(far, -0.13, 0.0) * 255.0).to_u8() }
             }
         }
@@ -101,25 +112,29 @@ priv fn Wall.field(s: Wall, b: Brick) -> u64 { for i in 0..s.which.len() { if s.
 /// The light falls off to the lower right.
 priv fn lamp_on(b: Brick) -> f32 { 1.02 - 0.03 * b.col - 0.05 * (1.0 - b.row * 0.5) }
 
-/// What a look meets: how much ink there is, and how much of it is the white of a reflection.
+/// What a look meets: how much ink there is, how much of it is the white of a reflection, and how far behind the front of its brick it lies.
 @derive(Copy)
-priv struct Hit { ink: f32, white: f32 = 0.0 }
+priv struct Hit { ink: f32, white: f32 = 0.0, deep: f32 = 0.0 }
 
 /// The light: from the upper left and the front.
 const SUN: press.V3 = press.V3 { x: -0.46, y: 0.72, z: 0.52 }
 
-/// A picture of these bricks, seen from there: first what lies in the wall, then what is lifted out of it, then what the floor mirrors.
+/// A picture of these bricks, seen from there: first what lies in the wall, then what comes out of it, then what the floor mirrors.
 pub fn Wall.draw(mut s: Wall, all: [Brick], gaze: Gaze) {
+    if s.gaze != gaze { s.last.clear() }
     let empty = s.out.view_of_mut()
     empty.fill(0)
     s.gaze = gaze
     for lifted in [false, true] {
         for b in all {
             if (b.out > 0.01) != lifted { continue }
-            if lies(b) { s.put_still(b); s.put_behind(b, Free.of(b, all)) } else { s.put_moving(b) }
+            if lifted { s.shade(b) }
+            let free = Free.of(b, all)
+            if lies(b) { s.put_still(b, s.last.contains(b)); s.put_behind(b, free) } else { s.put_moving(b, free.shade) }
         }
     }
     s.mirror()
+    s.last = std.slice.to_vec(all)
 }
 pub fn Wall.finish(s: Wall) -> [u8] { s.out }
 priv fn lies(b: Brick) -> bool { b.up == 0.0 && b.out == 0.0 && b.roll == 0.0 }
@@ -139,9 +154,9 @@ priv fn Free.of(b: Brick, all: [Brick]) -> Free {
 }
 
 /// The front of a brick that lies still. Most of it is known and only copied; what is mirrored in it, and what one sees in its letter, goes
-/// along with the eye.
+/// along with the eye. If it is as it was in the last picture, all of it is copied.
 @overflow(wrap)
-priv fn Wall.put_still(mut s: Wall, b: Brick) {
+priv fn Wall.put_still(mut s: Wall, b: Brick, same: bool) {
     let g = s.gaze
     let i = s.field(b)
     let (tilt, lamp, step) = (lie(b), lamp_on(b), s.dot / EYE_FAR)
@@ -150,12 +165,16 @@ priv fn Wall.put_still(mut s: Wall, b: Brick) {
     for r in r0..r1 {
         let (c0, c1) = s.span(b, r)
         let (from, many) = (r * s.w + c0, c1 - c0)
+        if same { s.out.copy_from_slice(from * 4, s.fronts, from * 4, many * 4); continue }
         let (x, y) = (s.along(c0, r), s.up(r))
         let (kx, ky, v) = ((x - g.x) / EYE_FAR, (y - g.y) / EYE_FAR, y - b.row * HIGH)
         s.out.copy_from_slice(from * 4, s.plain, from * 4, many * 4)
         let far = s.far.view_of()[from..from + many]
         if b.hot > 0.0 {
-            for n in from..from + many { s.out[n * 4] = std.num.min(255u32, (s.plain[n * 4].to_u32() * dim + s.near[n].to_u32() * glow) >> 8).to_u8() }
+            for n in from..from + many {
+                let ink = (s.plain[n * 4].to_u32() * dim + s.near[n].to_u32() * glow) >> 8
+                s.out[n * 4] = std.num.min(255u32, ink).to_u8()
+            }
         }
         // The long lamps cross this row only here.
         let first = band(kx + tilt.0, ky + tilt.1, g)
@@ -168,10 +187,17 @@ priv fn Wall.put_still(mut s: Wall, b: Brick) {
         for n in 0..many {
             if far[n] <= 0.0 { continue }
             let along = n.to_f32()
-            print(mut s.out, (from + n) * 4, r, c0 + n, into(s.fields[i], b, lamp, x + along * s.dot - b.col, v, kx + along * step, ky, s.dot, far[n]))
+            let hit = into(s.fields[i], b, lamp, x + along * s.dot - b.col, v, kx + along * step, ky, s.dot, far[n])
+            print(mut s.out, (from + n) * 4, r, c0 + n, hit)
         }
+        s.fronts.copy_from_slice(from * 4, s.out, from * 4, many * 4)
     }
 }
+
+/// The third byte of a cell is not for the page. It says how near to the eye the cell is, for something that lies so far behind the fronts of
+/// the wall: what comes later to the same place must be as near, or it is hidden.
+@inline(always)
+priv fn nearness(behind: f32) -> u8 { (200.0 - 150.0 * behind).to_u8() }
 
 /// White goes over into red as a print does it: in fewer and fewer dots.
 @inline(always)
@@ -204,13 +230,31 @@ priv fn Wall.put_row(mut s: Wall, b: Brick, lamp: f32, free: Free, r: u64, c0: u
     let y = s.up(r)
     let (ky, v) = ((y - s.gaze.y) / EYE_FAR, y - b.row * HIGH)
     for c in c0..c1 {
-        let x = s.along(c, r)
-        if behind(lamp, free, x - b.col, v, (x - s.gaze.x) / EYE_FAR, ky, s.dot) is .Some(hit) { print(mut s.out, (r * s.w + c) * 4, r, c, hit) }
+        let (x, o) = (s.along(c, r), (r * s.w + c) * 4)
+        let .Some(hit) = behind(lamp, free, x - b.col, v, (x - s.gaze.x) / EYE_FAR, ky, s.dot) else { continue }
+        let near = nearness(hit.deep)
+        if near < s.out[o + 2] { continue }
+        print(mut s.out, o, r, c, hit)
+        s.out[o + 2] = near
+    }
+}
+
+/// A brick that comes out of the wall throws its shadow to the lower right, on what still lies in the wall.
+priv fn Wall.shade(mut s: Wall, b: Brick) {
+    let (x, y) = (b.col + SHADE * b.out, b.row * HIGH + b.up - SHADE_DOWN * b.out)
+    for r in cell(s.foot - (y + HIGH) / s.dot, s.h)..cell(s.foot - y / s.dot, s.h) {
+        let v = s.up(r) - y
+        for c in cell(x / s.dot, s.w)..cell((x + 1.0) / s.dot, s.w) {
+            let u = s.along(c, r) - x
+            let inside = std.f32.min(std.f32.min(u, 1.0 - u), std.f32.min(v, HIGH - v))
+            let o = (r * s.w + c) * 4
+            s.out[o] = (s.out[o].to_f32() * (1.0 - 0.72 * ramp(inside, 0.0, 0.3 * b.out))).to_u8()
+        }
     }
 }
 
 /// A brick that hops, comes near or leans: every cell that it can touch is worked out anew.
-priv fn Wall.put_moving(mut s: Wall, b: Brick) {
+priv fn Wall.put_moving(mut s: Wall, b: Brick, shade: bool) {
     let field = s.field(b)
     let g = s.gaze
     let (x, y) = (b.col, b.row * HIGH + b.up)
@@ -224,7 +268,8 @@ priv fn Wall.put_moving(mut s: Wall, b: Brick) {
     let (c0, c1) = (cell(west / s.dot - 1.0, s.w), cell(east / s.dot + 1.0, s.w))
     let (r0, r1) = (cell(s.foot - high / s.dot - 1.0, s.h), cell(s.foot - y0 / s.dot + 1.0, s.h))
     let (sin, cos) = std.f32.sin_cos(b.roll)
-    let (tilt, lamp, dim) = (lie(b), lamp_on(b), 1.0 - 0.55 * b.hot)
+    let (tilt, lamp, dim, glow) = (lie(b), lamp_on(b), 1.0 - 0.55 * b.hot, 0.75 / 255.0 * b.hot)
+    let (free, rim) = (Free { shade }, GAP + 0.5 * s.dot)
     for r in r0..r1 {
         let wy = s.up(r)
         let ky = (wy - g.y) / EYE_FAR
@@ -236,15 +281,22 @@ priv fn Wall.put_moving(mut s: Wall, b: Brick) {
             let (u, v) = (fx * cos + fy * sin + 0.5, fy * cos - fx * sin + HIGH * 0.5)
             let hit = Hit { ink: 0.0 }
             if u > GAP && u < 1.0 - GAP && v > GAP && v < HIGH - GAP {
-                let far = s.fields[field].at(u, v)
+                // The cell of this place while the brick lies still knows the rest; at the rim one further in, or it would be the next brick's.
+                let (su, sv) = (std.f32.clamp(u, rim, 1.0 - rim), std.f32.clamp(v, rim, HIGH - rim))
+                let row = (s.foot - (b.row * HIGH + sv) / s.dot + 0.5).to_u32().to_u64()
+                let i = row * s.w + ((b.col + su) / s.dot - (row % 2).to_f32() * 0.5 + 0.5).to_u32().to_u64()
+                let far = s.far[i]
                 if far > 0.0 { hit = into(s.fields[field], b, lamp, u, v, kx, ky, s.dot, far) } else {
-                    hit = plastic(s.fields[field], far, u, v, lamp)
-                    hit.ink = hit.ink * dim + 0.75 * b.hot * ramp(far, -0.13, 0.0)
+                    hit.ink = s.plain[i * 4].to_f32() / 255.0 * dim + s.near[i].to_f32() * glow
+                    if s.plain[i * 4 + 1] == 0 { hit.white = 1.0 }
                     let at = band(kx + tilt.0, ky + tilt.1, g)
                     if far < -0.028 && hit.white == 0.0 && at > BAND.0 && at < BAND.1 { hit = mirrored(hit.ink, at, v) }
                 }
-            } else if behind(lamp, Free {}, u, v, kx, ky, s.dot) is .Some(h) { hit = h } else { continue }
-            print(mut s.out, (r * s.w + c) * 4, r, c, hit)
+            } else if behind(lamp, free, u, v, kx, ky, s.dot) is .Some(h) { hit = h } else { continue }
+            let (o, near) = ((r * s.w + c) * 4, nearness(hit.deep - b.out))
+            if near < s.out[o + 2] { continue }
+            print(mut s.out, o, r, c, hit)
+            s.out[o + 2] = near
         }
     }
 }
@@ -259,27 +311,35 @@ priv fn lie(b: Brick) -> (f32, f32) {
 priv fn ramp(x: f32, a: f32, b: f32) -> f32 { std.f32.clamp((x - a) / (b - a), 0.0, 1.0) }
 
 /// The front without what is mirrored in it. Its rim is round: bright above and at its left, dark below and at its right.
-priv fn plastic(f: Field, far: f32, u: f32, v: f32, lamp: f32) -> Hit {
+priv fn plastic(f: Field, b: Brick, far: f32, u: f32, v: f32) -> Hit {
     if far > 0.0 { return Hit { ink: 0.0 } }
+    let lamp = lamp_on(b)
     if far > -0.028 {
         // It falls into the letter: what falls towards the light is dark, what falls away from it is bright.
         let to = f.lit(u, v)
-        return Hit { ink: std.f32.clamp((0.62 + 0.7 * to) * lamp, 0.04, 1.0), white: if to > 0.62 { 0.8 * to } else { 0.0 } }
+        return Hit { ink: std.f32.clamp((0.62 + 0.7 * to) * lamp, 0.04, 1.0), white: if to > 0.76 { 1.0 } else { 0.0 } }
     }
-    if HIGH - v < 0.03 { return Hit { ink: 1.0, white: if u > 0.05 && u < 0.62 { 1.0 } else { 0.0 } } }
-    if u < 0.026 { return Hit { ink: 1.0, white: if v > HIGH * 0.62 && v < HIGH - 0.05 { 0.9 } else { 0.0 } } }
+    // The lamp glides along the edges, on each brick a little further or less far.
+    let glides = std.f32.sin(b.col * 4.1 + b.row * 2.3)
+    if HIGH - v < 0.03 { return Hit { ink: 1.0, white: if u > 0.05 && u < 0.6 + 0.2 * glides { 1.0 } else { 0.0 } } }
+    if u < 0.026 { return Hit { ink: 1.0, white: if v > HIGH * (0.62 - 0.14 * glides) && v < HIGH - 0.05 { 0.9 } else { 0.0 } } }
     let light = (0.68 + 0.2 * v / HIGH - 0.08 * u) * lamp
     Hit { ink: if v < 0.034 || u > 0.97 { light * 0.36 } else { light } }
 }
-/// Two long lamps are mirrored across the whole wall, one wide and one narrow: broken from brick to brick, because none lies quite as the
-/// next. This is how far a look is from the middle of the wide one, and between which two numbers there is anything of them.
+/// Long lamps are mirrored across the whole wall, always a wide one and a narrow one beside it: broken from brick to brick, because none lies
+/// quite as the next. This is how far a look is from the middle of the nearest wide one, and between which two numbers there is anything of
+/// a pair. The next pair is `NEXT` further.
 @inline(always)
-priv fn band(kx: f32, ky: f32, g: Gaze) -> f32 { kx * 0.86 + ky * 0.5 + 0.44 + g.shine }
+priv fn band(kx: f32, ky: f32, g: Gaze) -> f32 {
+    let at = kx * 0.86 + ky * 0.5 + 0.44 + g.shine
+    at - NEXT * std.f32.floor(at / NEXT + 0.5)
+}
 priv const BAND: (f32, f32) = (-0.034, 0.05)
+priv const NEXT: f32 = 0.33
 @inline(always)
 priv fn mirrored(ink: f32, at: f32, v: f32) -> Hit {
     let wide = 1.0 - ramp(std.f32.abs(at), 0.024, 0.032)
-    Hit { ink: ink + (0.12 + 0.2 * v / HIGH) * wide, white: if at > 0.043 && at < 0.047 && v > HIGH * 0.45 { 1.0 } else { 0.0 } }
+    Hit { ink: ink + (0.12 + 0.2 * v / HIGH) * (if at > 0.042 { 0.8 } else { wide }) }
 }
 
 /// Into the letter: along the look to its back, to a wall, or into the blood that stands in it.
@@ -292,29 +352,29 @@ priv fn into(f: Field, b: Brick, lamp: f32, u: f32, v: f32, kx: f32, ky: f32, do
         if deep < dot * 1.2 { return Hit { ink: 1.0, white: if b.hot > 0.3 || (u > 0.3 && u < 0.46) { 1.0 } else { 0.0 } } }
         let round = ramp(far, 0.0, 0.07)
         let still = 0.3 + 0.22 * round
-        return Hit { ink: still + (0.86 + 0.4 * round - still) * b.hot, white: if b.hot > 0.4 && round > 0.8 { ramp(0.3 - deep, 0.0, 0.3) * 0.8 } else { 0.0 } }
+        let white = if b.hot > 0.4 && round > 0.8 { ramp(0.3 - deep, 0.0, 0.3) * 0.8 } else { 0.0 }
+        return Hit { ink: still + (0.86 + 0.4 * round - still) * b.hot, white }
     }
-    let slope = std.f32.sqrt(kx * kx + ky * ky)
-    let d = far / slope
-    // Most looks get to the back; only of the others one must know where they end.
-    if d < CUT && (f.at(u + kx * CUT, v + ky * CUT) <= 0.0 || f.at(u + kx * CUT * 0.5, v + ky * CUT * 0.5) <= 0.0) {
-        for _ in 0u32..4 {
-            let here = f.at(u + kx * d, v + ky * d)
-            if here < 0.004 || d >= CUT { break }
-            d += here / slope
+    // Most looks get to the end, which is the back or the upper side of the blood; only of the others one must know which wall they meet.
+    let end = std.f32.min(CUT, (stands - v) / ky)
+    let short = 1.0 / std.f32.sqrt(kx * kx + ky * ky)
+    let d = far * short
+    if d < end && (f.about(u + kx * end, v + ky * end) <= 0.0 || f.about(u + kx * end * 0.5, v + ky * end * 0.5) <= 0.0) {
+        for _ in 0u32..6 {
+            let here = f.about(u + kx * d, v + ky * d)
+            if here < 0.006 || d >= end { break }
+            d += here * short
         }
-    } else { d = CUT }
-    // The blood's upper side, seen from above.
-    let to = (stands - v) / ky
-    if to < d && to < CUT { return Hit { ink: 0.74 - to * 0.9 + 0.3 * b.hot } }
-    if d >= CUT { return Hit { ink: 0.03 + 0.12 * b.hot } }
+    } else { d = end }
+    if d >= end { return Hit { ink: if end < CUT { 0.74 - end * 0.9 + 0.3 * b.hot } else { 0.03 + 0.12 * b.hot } } }
     let lit = std.f32.max(0.0, f.lit(u + kx * d, v + ky * d))
     let dark = 1.0 - d / CUT
     Hit { ink: ((0.05 + 0.85 * lit) * lamp + 0.4 * b.hot) * (0.12 + 0.88 * dark * dark) }
 }
 
-/// How far to the right the shadow of the row above reaches, for every bit that one goes to the back.
+/// How far to the right and down a shadow goes, for every bit that it goes to the back.
 priv const SHADE: f32 = 0.885
+priv const SHADE_DOWN: f32 = 1.385
 
 /// What rises behind the front: the stud, the upper side, and a side of the brick.
 priv fn behind(lamp: f32, free: Free, u: f32, v: f32, kx: f32, ky: f32, dot: f32) -> Option<Hit> {
@@ -329,40 +389,42 @@ priv fn behind(lamp: f32, free: Free, u: f32, v: f32, kx: f32, ky: f32, dot: f32
                 let (nx, nz) = ((u + kx * d - 0.5) / STUD, -(d - half) / STUD)
                 let lit = std.f32.max(0.0, nx * SUN.x + nz * SUN.z) / 0.694
                 // Its upper edge is round and catches the light; at the far side a little comes back.
-                if top > HIGH + STUD_HIGH - dot * 1.3 { return .Some(Hit { ink: 1.0, white: if nx < 0.1 { 1.0 } else { 0.0 } }) }
+                if top > HIGH + STUD_HIGH - dot * 1.3 { return .Some(Hit { ink: 1.0, white: if nx < 0.1 { 1.0 } else { 0.0 }, deep: d }) }
                 let glint = 1.0 - ramp(std.f32.abs(nx + 0.52), 0.05, 0.1)
-                if free.shade && u + kx * d < SHADE * d { return .Some(Hit { ink: 0.1 }) }
-                return .Some(Hit { ink: (0.16 + 0.76 * lit * lit + 0.22 * ramp(nx, 0.8, 1.0)) * lamp, white: glint })
+                if free.shade && u + kx * d < SHADE * d { return .Some(Hit { ink: 0.1, deep: d }) }
+                return .Some(Hit { ink: (0.16 + 0.76 * lit * lit + 0.22 * ramp(nx, 0.8, 1.0)) * lamp, white: glint, deep: d })
             }
             if top > HIGH + STUD_HIGH {
                 let to = (HIGH + STUD_HIGH - v) / ky
                 let (x, z) = ((u + kx * to - 0.5) / STUD, (to - half) / STUD)
-                if to > 0.0 && x * x + z * z < 1.0 && free.shade && u + kx * to < SHADE * to - 0.1 { return .Some(Hit { ink: 0.3 * lamp }) }
-                if to > 0.0 && x * x + z * z < 1.0 { return .Some(Hit { ink: (0.86 - 0.16 * x - 0.1 * z) * lamp, white: (1.0 - ramp(std.f32.abs(x * 0.7 + z * 0.5 + 0.5), 0.06, 0.16)) * 0.6 }) }
+                let round = x * x + z * z
+                // The lid is flat, and mirrors the light in an arc along its rim.
+                let arc = if round > 0.55 && round < 0.76 && x * 0.8 + z * 0.6 < -0.6 { 1.0f32 } else { 0.0 }
+                if to > 0.0 && round < 1.0 { return .Some(Hit { ink: (0.88 - 0.16 * x - 0.1 * z) * lamp, white: arc, deep: to }) }
             }
         }
         let d = (HIGH - v) / ky
         let x = u + kx * d
         if d >= 0.0 && d < DEEP && x > 0.012 && x < 0.988 {
-            if d < 0.05 { return .Some(Hit { ink: 1.0, white: 0.0 }) }
-            if free.shade && x < SHADE * d { return .Some(Hit { ink: 0.08 }) }
+            if d < 0.05 { return .Some(Hit { ink: 1.0, deep: d }) }
+            if free.shade && x < SHADE * d { return .Some(Hit { ink: 0.08, deep: d }) }
             // The stud keeps the light from what lies to its right and behind it.
             let (sx, sz) = (x - 0.5, d - half)
             let t = std.f32.clamp((sx * 0.128 + sz * 0.144) / 0.037, 0.0, 1.0)
             let (qx, qz) = (sx - 0.128 * t, sz - 0.144 * t)
             let round = std.f32.sqrt(qx * qx + qz * qz) - STUD
-            return .Some(Hit { ink: (0.16 + 0.46 * ramp(round, 0.0, 0.09)) * lamp })
+            return .Some(Hit { ink: (0.16 + 0.46 * ramp(round, 0.0, 0.09)) * lamp, deep: d })
         }
     }
     if free.right && u > 0.99 && kx < 0.0 {
         let d = (1.0 - u) / kx
         let y = v + ky * d
-        if d >= 0.0 && d < DEEP && y > 0.0 && y < HIGH { return .Some(Hit { ink: 0.22 - 0.12 * d + 0.3 * ramp(y, HIGH - 0.03, HIGH) }) }
+        if d >= 0.0 && d < DEEP && y > 0.0 && y < HIGH { return .Some(Hit { ink: 0.22 - 0.12 * d + 0.3 * ramp(y, HIGH - 0.03, HIGH), deep: d }) }
     }
     if free.left && u < 0.01 && kx > 0.0 {
         let d = -u / kx
         let y = v + ky * d
-        if d >= 0.0 && d < DEEP && y > 0.0 && y < HIGH { return .Some(Hit { ink: 0.5 - 0.25 * d }) }
+        if d >= 0.0 && d < DEEP && y > 0.0 && y < HIGH { return .Some(Hit { ink: 0.5 - 0.25 * d, deep: d }) }
     }
     .None
 }
@@ -379,7 +441,7 @@ priv fn Wall.mirror(mut s: Wall) {
         for c in 0..s.w {
             let (a, b) = ((from * s.w + c) * 4, (to * s.w + c) * 4)
             if s.out[b + 3] != 0 { continue }
-            s.out[b] = (s.out[a].to_f32() * 0.5 * left * left).to_u8()
+            s.out[b] = (s.out[a].to_f32() * 0.72 * left * left).to_u8()
             s.out[b + 1] = 255
         }
     }
@@ -388,7 +450,8 @@ priv fn Wall.mirror(mut s: Wall) {
 /// How many bricks lie side by side, and from where one looks at them; `x` and `y` say how far the pointer is from the middle, -0.5 to 0.5.
 pub fn across(narrow: bool) -> f32 { if narrow { 6.0 } else { 11.0 } }
 pub fn gaze(narrow: bool, x: f32, y: f32) -> Gaze {
-    if narrow { Gaze { x: 4.2 + x * 2.0, y: 7.6 - y * 1.6, shine: -0.19 + x * 0.3 } } else { Gaze { x: 7.4 + x * 3.4, y: 6.6 - y * 1.8, shine: x * 0.35 } }
+    if narrow { return Gaze { x: 4.2 + x * 2.0, y: 7.6 - y * 1.6, shine: -0.19 + x * 0.3 } }
+    Gaze { x: 7.4 + x * 3.4, y: 6.6 - y * 1.8, shine: x * 0.35 }
 }
 /// So much blood stands in a letter while nothing runs.
 pub const REST: f32 = 0.12
