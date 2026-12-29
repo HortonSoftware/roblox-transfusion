@@ -8,6 +8,8 @@ priv const DEEP: f32 = 1.0
 priv const CUT: f32 = 0.46
 priv const STUD: f32 = 0.31
 priv const STUD_HIGH: f32 = 0.2
+/// So much room is below the lowest row in every picture of the name.
+pub const FOOT: f32 = 0.16
 /// The eye is this far before the fronts.
 priv const EYE_FAR: f32 = 15.0
 
@@ -228,4 +230,57 @@ pub fn name(narrow: bool) -> Vec<Brick> {
     let out: Vec<Brick> = []
     for r in 0..rows.len() { for i in 0..rows[r].len() { out.push(Brick { letter: rows[r].byte(i), col: i.to_f32(), row: r.to_f32() }) } }
     out
+}
+
+/// Lays a picture of four bytes a cell over this one, where it has ink; `left` and `top` are where its first cell comes to lie.
+pub fn Wall.over(mut s: Wall, cells: [u8], w: u64, h: u64, left: i64, top: i64) {
+    for r in 0..h {
+        let y = top + r.to_i64()
+        if y < 0 || y >= s.h.to_i64() { continue }
+        for c in 0..w {
+            let x = left + c.to_i64()
+            let i = (r * w + c) * 4
+            if cells[i] == 0 || x < 0 || x >= s.w.to_i64() { continue }
+            let o = (y.to_u64() * s.w + x.to_u64()) * 4
+            s.out[o] = cells[i]
+            s.out[o + 1] = cells[i + 1]
+            s.out[o + 3] = 255
+        }
+    }
+}
+
+/// A line with blood in it, from one cell to another; it hangs through by `slack` cells, and is `thick` cells wide.
+pub fn Wall.tube(mut s: Wall, x0: f32, y0: f32, x1: f32, y1: f32, slack: f32, thick: f32) {
+    let ways: Vec<(f32, f32)> = []
+    for i in 0u32..13 {
+        let t = i.to_f32() / 12.0
+        let (a, b, c, d) = ((1.0 - t) * (1.0 - t) * (1.0 - t), 3.0 * t * (1.0 - t) * (1.0 - t), 3.0 * t * t * (1.0 - t), t * t * t)
+        let low = y0 + slack
+        let high = y1 - slack
+        ways.push((a * x0 + b * x0 + c * x1 + d * x1, a * y0 + b * low + c * high + d * y1))
+    }
+    let (west, east) = (std.f32.min(x0, x1) - thick - 2.0, std.f32.max(x0, x1) + thick + 2.0)
+    let (c0, c1) = (std.f32.max(0.0, west).to_u64(), std.num.min(s.w, std.f32.max(0.0, east).to_u64()))
+    let (r0, r1) = (std.f32.max(0.0, y0).to_u64(), std.num.min(s.h, std.f32.max(0.0, y1 + 1.0).to_u64()))
+    for r in r0..r1 {
+        for c in c0..c1 {
+            let (x, y) = (c.to_f32() + (r % 2).to_f32() * 0.5, r.to_f32())
+            let (near, side) = (999.0f32, 0.0f32)
+            for i in 1..ways.len() {
+                let (p, q) = (ways[i - 1], ways[i])
+                let (ex, ey) = (q.0 - p.0, q.1 - p.1)
+                let t = std.f32.clamp(((x - p.0) * ex + (y - p.1) * ey) / std.f32.max(0.01, ex * ex + ey * ey), 0.0, 1.0)
+                let (dx, dy) = (x - p.0 - ex * t, y - p.1 - ey * t)
+                let d = std.f32.sqrt(dx * dx + dy * dy)
+                if d < near { near = d; side = dx }
+            }
+            if near > thick { continue }
+            let o = (r * s.w + c) * 4
+            let red = near < thick * 0.62
+            let glint = std.f32.abs(side + thick * 0.25) < 0.5
+            s.out[o] = if glint { 235 } else if red { 215 } else { 90 }
+            s.out[o + 1] = if red && !glint { 255 } else { 0 }
+            s.out[o + 3] = 255
+        }
+    }
 }

@@ -15,7 +15,7 @@ priv fn name_picture(mut wall: bricks.Wall, name: str, cols: u64, rows: u64) {
     let phone = name == "name-phone"
     let across: f32 = if phone { 6.0 } else { 11.0 }
     let gaze = if phone { bricks.Gaze { x: 4.2, y: 7.6 } } else { bricks.Gaze {} }
-    wall.begin(cols, rows, cols.to_f32() / across, 0.0, rows.to_f32() - 14.0, gaze)
+    wall.begin(cols, rows, cols.to_f32() / across, 0.0, rows.to_f32() - bricks.FOOT * cols.to_f32() / across, gaze)
     for b in bricks.name(phone) {
         let far = std.f32.abs(b.col - 6.0) + b.row * 2.0
         let wave = if name == "name-wave" { std.f32.exp(-(far - 3.0) * (far - 3.0) / 3.0) } else { 0.0 }
