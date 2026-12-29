@@ -210,7 +210,10 @@ fn read_game(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs
     // the places stand in the tests, as text; a tool's tests are its own
     let placed = scenes_placed(pages)
     let prompts = prompts_in(pages)
-    for t in tools { pages.append_move(pages_of(t, "lib/${std.path.file_name(t) ?? t}/")?) }
+    for t in tools {
+        let name = std.path.file_name(t) ?? t.clone()
+        pages.append_move(pages_of(t, if t == "$folder/$name" { "$name/" } else { "lib/$name/" })?)
+    }
     pages.retain { p => p.is_code() }
     let types: Vec<Type> = []
     let heads: Vec<Func> = []

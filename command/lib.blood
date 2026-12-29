@@ -1,9 +1,10 @@
 /// The tools that a game takes. Each is a folder in `lib`, a package of its own, and one plural word is the name of its folder, its package and its
-/// namespace: `doors`. Which ones a game takes stands in its package.blood: `deps: [Dep { name: "place" }, Dep { name: "doors" }]`.
+/// namespace: `doors`. Which ones a game takes stands in its package.blood: `deps: [Dep { name: "place" }, Dep { name: "doors" }]`. A folder with a
+/// package.blood in the game's own folder is taken the same way: that is one that nobody else needs, games/gym/shapes.
 namespace lib
 
-/// `deps`: the other tools that it needs.
-pub struct Tool { name: str, folder: str, deps: Vec<str> }
+/// `at`: its folder as the repo has it, `lib/doors`. `deps`: the other tools that it needs.
+pub struct Tool { name: str, at: str, folder: str, deps: Vec<str> }
 
 /// The tools of the game in the folder `game`, in the order of its package.blood. `home`: the folder that has `lib` in it.
 pub fn tools_of(home: str, game: str) -> Vec<Tool> needs { std.sys.Fs } fails { sys.Stop } {
@@ -11,12 +12,13 @@ pub fn tools_of(home: str, game: str) -> Vec<Tool> needs { std.sys.Fs } fails { 
     let here = "$game/package.blood".replace("$home/", "")
     let out: Vec<Tool> = []
     for name in named {
-        let folder = "$home/lib/$name"
+        let own = "$game/$name"
+        let folder = if sys.is_there("$own/package.blood") { own } else { "$home/lib/$name" }
         if !sys.is_there("$folder/package.blood") {
             let instead = "lay it there, or take `$name` out of `deps`"
             sys.stop<()>("$here: there is no tool `$name`, a folder lib/$name with a package.blood in it; $instead")?
         }
-        out.push(Tool { name: name.clone(), deps: deps_of(folder), folder })
+        out.push(Tool { name: name.clone(), at: folder.replace("$home/", ""), deps: deps_of(folder), folder })
     }
     // what joins a game and its tools stands in the game, and may speak of all of them
     for t in out {

@@ -19,7 +19,7 @@ pub fn Where.tools(w: Where, name: str) -> Vec<lib.Tool> needs { std.sys.Fs } fa
 /// The folders that a game is written with, as this repo has them: the framework's two, then its tools.
 pub fn Where.beside(w: Where, name: str) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } {
     let all: Vec<str> = [w.own("place"), w.own("stage")]
-    for t in w.tools(name)? { all.push("lib/${t.name}") }
+    for t in w.tools(name)? { all.push(t.at.clone()) }
     all
 }
 /// The games of a repo: folders in games/ with a package.blood.
@@ -54,7 +54,7 @@ pub fn workspace(members: Vec<str>) -> str { "Workspace { members: [${std.text.j
 priv fn same(from: str, to: str, tests: bool) needs { std.sys.Fs } fails { sys.Stop } {
     sys.folder(to)?
     let now = [f.clone() for f in sys.names(from) if f.ends_with(".blood") && (tests || !f.ends_with("_tests.blood"))]
-    for f in sys.names(to) { if !now.contains(f) { sys.remove("$to/$f")? } }
+    for f in sys.names(to) { if f.ends_with(".blood") && !now.contains(f) { sys.remove("$to/$f")? } }
     for f in now { let _ = sys.write("$to/$f", sys.read("$from/$f")?)? }
 }
 /// The names of a Blood workspace are one list, so two games with a `Door` each cannot stand in one. So every game is checked in a workspace of its
@@ -66,7 +66,7 @@ pub fn workspace_of(w: Where, name: str, cache: str) -> str needs { std.sys.Fs }
     let members = w.beside(name)?
     if !itself { members.push("games/$name") }
     // the tests of the framework and of tools have types of their own, and a game may use the same names
-    for m in members { same("${w.home}/$m", "$ws/$m", itself || m.starts_with("games/"))? }
+    for m in members { same("${w.home}/$m", "$ws/$m", itself || m == "games/$name")? }
     let _ = sys.write("$ws/workspace.blood", workspace(members))?
     ws
 }
