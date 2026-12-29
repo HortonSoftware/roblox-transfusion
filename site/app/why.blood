@@ -186,7 +186,12 @@ pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
                 v.div { v =>
                     v.class("next")
                     v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(if s.link == 4 { WhyMsg.Play } else { WhyMsg.Because }); v.text(if s.link == 4 { "play it" } else { "because" }) }
-                    v.span { v => v.class("by"); v.aria("live", "polite"); v.text(if s.link == 1 { "no line of ours. the engine moved it, and games/gym/kaiju.blood:24 asks how near it is." } else { "games/gym/${did.file}:${did.line}" }) }
+                    v.span { v =>
+                        v.class("by")
+                        v.aria("live", "polite")
+                        v.text(if s.link == 1 { "the engine moved it." } else { "games/gym/${did.file}:${did.line}" })
+                        v.span { v => v.class("near"); v.text(if s.link == 1 { " games/gym/kaiju.blood:24 asks how near it is." } else { "" }) }
+                    }
                 }
                 one_of(mut v, if did.board { 1 } else { 0 }, 2) { v, k =>
                     if k == 0 { why_code(mut v, WHY_HUNT, if did.board { "" } else { did.part }, did.stamp) } else { why_code(mut v, WHY_BOARD, "mech.seat.who = by.who", "by.who") }
