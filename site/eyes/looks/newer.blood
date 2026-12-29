@@ -1,0 +1,38 @@
+/// The second file of the exhibit `fresh`: there, and back again, by keyboard the second time.
+namespace look.newer
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("document.querySelector('#fresh').scrollIntoView({ block: 'start', behavior: 'instant' })")?
+    p.until("document.querySelector('.fresh-it .track canvas').width > 100")?
+    sends(mut p, "fresh", "newer", 48)?
+    // The keyboard goes along, to the number that can be changed next.
+    p.until("document.activeElement.matches('.newer-it .number')")?
+    eyes.rest(900)
+    sends(mut p, "newer", "fresh", 24)?
+    p.until("document.activeElement.matches('.fresh-it .number')")?
+    eyes.rest(900)
+    p.picture("back", "#fresh")?
+    p.key("Enter")?
+    p.says(".fresh-it .number", "48.0")?
+    p.key("Tab")?
+    p.key("Enter")?
+    p.until("document.querySelector('.fresh-it').classList.contains('away')")?
+}
+
+/// Types the other number into the file that plays, sends it, and sees that the other file has the same game a step later.
+pub fn sends(mut p: eyes.Page, from: str, to: str, fast: u64) needs { eyes.Here } fails { eyes.Stop } {
+    p.click(".$from-it .number")?
+    p.says(".$from-it .number", "$fast.0")?
+    let before: f64 = p.eval(time(from))?
+    p.click(".$from-it .send")?
+    p.until("${kept(to)} === '$fast studs a second | Ada | 500 | Fight'")?
+    p.until("${shown(to)} && !(${shown(from)})")?
+    let after: f64 = p.eval(time(to))?
+    if after < before || after >= before + 3.0 { p.wrong.push("the clock of the game went from $before to $after") }
+}
+/// What a file knows of the game, as it shows it.
+pub fn kept(of: str) -> str { "[...document.querySelectorAll('.$of-it .kept strong')].map(s => s.textContent).join(' | ')" }
+priv fn time(of: str) -> str { "Number(document.querySelector('.$of-it .moment .n').textContent.replace('Time=', ''))" }
+pub fn shown(of: str) -> str {
+    "!document.querySelector('.$of-it').classList.contains('away') && getComputedStyle(document.querySelector('.$of-it .track')).visibility === 'visible'"
+}

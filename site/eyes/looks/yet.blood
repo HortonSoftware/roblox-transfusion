@@ -1,0 +1,28 @@
+/// The pictures are there, small enough, and in their own colours only when somebody points at them.
+namespace look.yet
+
+priv fn picture(n: u64) -> str { "document.querySelectorAll('.x-yet .seen img')[$n]" }
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.equal(p.eval<u64>("document.querySelectorAll('.x-yet .seen img').length")?, 6, "how many pictures there are")
+    for n in 0..6 {
+        let img = picture(n)
+        p.run("$img.scrollIntoView({ block: 'center', behavior: 'instant' })")?
+        p.until("$img.complete && $img.naturalWidth === 1200 && $img.naturalHeight === 568")?
+    }
+    if p.kind == .Phone {
+        p.equal(p.eval<str>(ink(0))?, "none", "the ink of a picture on a phone")
+        p.picture("", "#yet")?
+        return
+    }
+    p.equal(p.eval<bool>("${ink(0)}.startsWith('grayscale(1)')")?, true, "a picture at rest is grey")
+    p.picture("", "#yet")?
+    p.point(".x-yet .seen figure:nth-child(1) a")?
+    p.until("${ink(0)} === 'none'")?
+    p.point(".x-yet .nots")?
+    p.until("${ink(0)} !== 'none'")?
+    p.run("document.querySelectorAll('.x-yet .seen a')[2].focus({ focusVisible: true })")?
+    p.until("${ink(2)} === 'none'")?
+    p.picture("pointed", "#yet")?
+}
+priv fn ink(n: u64) -> str { "getComputedStyle(${picture(n)}).filter" }

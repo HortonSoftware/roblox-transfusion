@@ -17,6 +17,8 @@ fn all_looks() -> Vec<str> {
 priv fn play(mut p: Page) needs { Here } fails { Stop } {
     match p.name {
         "drip" => look.drip.play(mut p)?
+        "newer" => look.newer.play(mut p)?
+        "yet" => look.yet.play(mut p)?
         _ => p.picture("", "#${p.name}")?
     }
 }

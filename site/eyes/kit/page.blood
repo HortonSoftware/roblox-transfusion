@@ -28,6 +28,7 @@ pub struct Page {
     priv tab: str = ""
     priv asked: u64 = 0
     priv loaded: bool = false
+    priv since: Spent = Spent {}
 }
 
 /// So long Chrome has for one answer.

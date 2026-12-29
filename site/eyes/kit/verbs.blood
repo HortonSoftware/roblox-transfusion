@@ -23,14 +23,13 @@ priv fn Page.value(mut p: Page, code: str) -> str needs { Here } fails { Stop } 
 priv fn start_of(code: str) -> str { code[..code.floor_char_boundary(200)] }
 
 /// Waits until an expression is true, 8 seconds at most, and notes it when it does not become so.
-pub fn Page.until(mut p: Page, code: str, ms: u64 = 8000) -> bool needs { Here } fails { Stop } {
+pub fn Page.until(mut p: Page, code: str, ms: u64 = 8000) needs { Here } fails { Stop } {
     let end = std.sys.Clock.now() + ms * 1_000_000
     while std.sys.Clock.now() < end {
-        if p.eval<bool>("!!($code)") ?? false { return true }
+        if p.eval<bool>("!!($code)") ?? false { return }
         rest(40)
     }
     p.wrong.push("never came true in ${ms.to_f64() / 1000.0} s: $code")
-    false
 }
 pub fn rest(ms: u64) needs { std.sys.Clock } { std.sys.Clock.sleep(std.time.millis(ms.to_i64())) }
 
@@ -39,7 +38,7 @@ pub fn Page.text(mut p: Page, sel: str) -> str needs { Here } fails { Stop } {
     p.eval("document.querySelector(${js(sel)})?.innerText ?? ${js("(no $sel)")}")?
 }
 /// Waits until the text of `sel` holds `part`, and notes it when it does not.
-pub fn Page.says(mut p: Page, sel: str, part: str) -> bool needs { Here } fails { Stop } {
+pub fn Page.says(mut p: Page, sel: str, part: str) needs { Here } fails { Stop } {
     p.until("(document.querySelector(${js(sel)})?.innerText ?? \"\").includes(${js(part)})")?
 }
 /// Notes when something is not what it should be: `p.equal(n, 6, "how many pictures there are")`.
@@ -66,8 +65,8 @@ pub fn Page.spot(mut p: Page, sel: str, x: f64 = 0.5, y: f64 = 0.5) -> Spot need
     if at.len() < 2 { stop<()>("there is no $sel")? }
     Spot { x: at[0], y: at[1] }
 }
-/// The mouse goes there, and does nothing.
-pub fn Page.move_to(mut p: Page, sel: str, x: f64 = 0.5, y: f64 = 0.5) needs { Here } fails { Stop } {
+/// The mouse goes there and does nothing.
+pub fn Page.point(mut p: Page, sel: str, x: f64 = 0.5, y: f64 = 0.5) needs { Here } fails { Stop } {
     let at = p.spot(sel, x, y)?
     p.mouse("mouseMoved", at)?
 }
@@ -161,12 +160,15 @@ priv fn Page.clip(mut p: Page, sel: str, room: f64) -> str needs { Here } fails 
 /// How a stretch of time went: pictures a second, the longest one in milliseconds, and the share of the time that the page computed.
 @derive(Copy)
 pub struct Busy { pub fps: f64, pub longest_ms: f64, pub script: f64, pub all: f64 }
-@derive(Copy, std.Json)
-priv struct Frames { n: f64, long: f64 }
 /// Milliseconds of script for one picture.
 pub fn Busy.script_ms(b: Busy) -> f64 { b.script / b.fps * 1000.0 }
-/// Counts frames and script while `work` runs: `let b = p.busy({ _ => eyes.rest(3000) })?`.
-pub fn Page.busy<E>(mut p: Page, work: (mut Page) -> () fails E) -> Busy needs { Here } fails { Stop, E } {
+/// `8.4 ms of script a picture, 38 pictures a second, the longest 300 ms`.
+pub fn Busy.told(b: Busy) -> str {
+    let few = std.text.fmt_f64_fixed(b.script_ms(), 1)
+    "$few ms of script a picture, ${std.text.fmt_f64_fixed(b.fps, 0)} pictures a second, the longest ${std.text.fmt_f64_fixed(b.longest_ms, 0)} ms"
+}
+/// Counts pictures and script from here on, until `busy` asks for them.
+pub fn Page.watch(mut p: Page) needs { Here } fails { Stop } {
     let _ = p.send("Performance.enable")?
     p.run("""
         (() => {
@@ -175,22 +177,30 @@ pub fn Page.busy<E>(mut p: Page, work: (mut Page) -> () fails E) -> Busy needs {
             requestAnimationFrame(f)
         })()
         """)?
-    let before = p.send("Performance.getMetrics")?
-    work(mut p)?
-    let after = p.send("Performance.getMetrics")?
-    let f: Frames = p.eval("(__f.go = false, { n: __f.n, long: __f.long })")?
-    let took = metric(after, "Timestamp") - metric(before, "Timestamp")
-    Busy {
-        fps: f.n / took, longest_ms: f.long
-        script: (metric(after, "ScriptDuration") - metric(before, "ScriptDuration")) / took
-        all: (metric(after, "TaskDuration") - metric(before, "TaskDuration")) / took
-    }
+    p.since = p.spent()?
 }
-priv fn metric(all: std.json.Value, name: str) -> f64 {
-    let list = dig(all, "metrics")
+/// How it went since `watch`.
+pub fn Page.busy(mut p: Page) -> Busy needs { Here } fails { Stop } {
+    let now = p.spent()?
+    let f: Vec<f64> = p.eval("(__f.go = false, [__f.n, __f.long])")?
+    let took = now.at - p.since.at
+    Busy { fps: f[0] / took, longest_ms: f[1], script: (now.script - p.since.script) / took, all: (now.all - p.since.all) / took }
+}
+/// Seconds: which it is, and how many of them the page has spent on script and on everything.
+@derive(Copy)
+priv struct Spent { at: f64 = 0.0, script: f64 = 0.0, all: f64 = 0.0 }
+priv fn Page.spent(mut p: Page) -> Spent needs { Here } fails { Stop } {
+    let list = dig(p.send("Performance.getMetrics")?, "metrics")
+    let s = Spent {}
     for i in 0..list.len() {
         let m = list.at(i) ?? .Null
-        if words(m, "name") == name { return dig(m, "value").as_f64() ?? 0.0 }
+        let value = dig(m, "value").as_f64() ?? 0.0
+        match words(m, "name") {
+            "Timestamp" => s.at = value
+            "ScriptDuration" => s.script = value
+            "TaskDuration" => s.all = value
+            _ => {}
+        }
     }
-    0.0
+    s
 }
