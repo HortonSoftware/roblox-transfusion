@@ -493,7 +493,10 @@ function Side.run(side: any, step: any)
 	end
 end
 function Side.anew(side: any)
+	-- What a device draws with is not in the instances, so it stays.
+	local drawn = side.world.drawn
 	side.world = side.code.new_place()
+	side.world.drawn = drawn
 	for _, row in side.order do
 		local home = {}
 		for i, key in row.kind.keys do home[i] = row.home[key.name] or Key.UNSET end

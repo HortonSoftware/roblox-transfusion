@@ -272,4 +272,7 @@ impl Game for World {
     }
     fn upgrade(from: u32, mut old: Saved) { pilot.upgrade(from, mut old) }
     fn grow(model: Rec, mut out: Vec<Rec>) { if model.tag == "Nest" { grown(crawler.grow(thing_of<Nest>(model)), mut out) } }
+    fn draws() -> Vec<str> { [] }
+    fn draw(mut _w: Self, _rule: u32, _frame: Frame) {}
+    fn joints(_w: Self, _id: u64) -> Vec<Bent> { [] }
 }
