@@ -1,4 +1,4 @@
-// bun site/look.ts shop              looks at the band `shop` as `build.ts --only shop` left it: plays looks/shop.ts in a desktop window, on a
+// bun site/look.ts shop              looks at the band `shop` as `blood run start.page.main -- --only shop` left it: plays looks/shop.ts in a desktop window, on a
 //                                    phone and for somebody who wants no motion. Pictures land in site/.cache/looks/
 // bun site/look.ts shop --desktop    only there; also --phone, --calm
 // bun site/look.ts shop,boost        a build with several bands: plays the look of each
@@ -176,7 +176,7 @@ if (import.meta.main) {
   // a second exhibit of a band is built with its band
   const home = (n: string) => BANDS.find(b => b.also?.some(i => i.name === n))?.name ?? n
   const dist = here ?? (only ? `${cache}/dev/${[...new Set(only.split(",").map(home))].join()}/dist` : `${site}/../docs`)
-  if (!existsSync(`${dist}/index.html`)) { console.error(`${dist} holds no site: first bun site/build.ts${only ? ` --only ${only}` : ""}`); process.exit(1) }
+  if (!existsSync(`${dist}/index.html`)) { console.error(`${dist} holds no site: first blood run start.page.main${only ? ` -- --only ${only}` : ""}`); process.exit(1) }
   const s = serve(dist)
   if (args.includes("--keep")) { console.log(s.url); await new Promise(() => {}) }
   const kinds = (["desktop", "phone", "calm"] as const).filter(k => !args.some(a => /^--(desktop|phone|calm)$/.test(a)) || args.includes(`--${k}`)), c = await chrome()

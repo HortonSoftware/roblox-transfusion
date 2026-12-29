@@ -1,5 +1,5 @@
-// What the page is made of, from top to bottom. build.ts writes the registers of islands and the frame of every band from this list,
-// so a new exhibit is a line here, a file app/NAME.blood and, if it needs one, a sheet styles/NAME.css.
+// What the page is made of, from top to bottom, for look.ts. It says the same as command/page_bands.blood, which the build of the page reads;
+// a test there holds the two together.
 
 export const SITE = {
   base: "roblox-transfusion",
