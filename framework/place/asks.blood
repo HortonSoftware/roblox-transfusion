@@ -35,7 +35,7 @@ pub fn Things.near<T: Thing>(mut t: Things<T>, at: Vector3, within: f64, f: |mut
     for i in 0..t.its.len() { if t.slots[i].mine && t.its[i].here() && t.its[i].stands().distance(at) <= within { f(mut t.its[i]) } }
 }
 
-/// A button and what it asks. While the ask would refuse, the framework makes it grey and shows why.
+/// A button and what it asks. While the ask would refuse, the framework shows why, and nobody can press it.
 /// A button that always asks the same needs no code: it stands in the place with `Asks="Boost"`.
 pub struct Button { ask: str = "" }
 pub fn Button.asks<A: Word>(mut b: Button, ask: A) { b.ask = name_of(ask) }

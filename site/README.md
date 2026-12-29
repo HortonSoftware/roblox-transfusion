@@ -1,0 +1,27 @@
+# The page
+
+<https://stephenshorton.github.io/roblox-transfusion/>, written in Blood with blood-web. Every exhibit is an island of WebAssembly, and
+in most of them the gym really runs: the same `games/gym/*.blood`, in the pretend Roblox that also plays the tests. `docs/` is what
+this folder builds, and GitHub serves it as it is.
+
+| From the top of the repo | |
+|---|---|
+| `bun site/build.ts` | builds the page into `docs/` |
+| `bun site/build.ts --only shop,why --dev` | only these exhibits, fast, into `site/.cache/dev` |
+| `bun site/look.ts shop` | plays the exhibit like a visitor, on a desktop, on a phone and for somebody who wants no motion, and takes pictures. It needs Chrome |
+| `bun site/look.ts --serve` | serves the page on this computer |
+
+It fetches blood-web at one commit, and needs what `bun blood.ts test` needs (`README.md` at the top).
+
+| Where | What |
+|---|---|
+| `bands.ts` | the exhibits in their order, and the games they run |
+| `app/NAME.blood`, `styles/NAME.css`, `samples/NAME.json`, `looks/NAME.ts` | one exhibit: the island, its styles, the code it shows (cut out of the repo's files, so it cannot get old), and the visitor who tries it |
+| `app/kit.blood` | what every exhibit is made of: words, tabs, code, and `Sheet`, a canvas with the page's one dot screen. `shop` is the pattern for a new one |
+| `app/cast.blood`, `app/motion.blood` | the running gym as a picture; springs and cameras |
+| `arena/` | the gym as a page needs it: one step, one press, what everybody sees |
+| `press/` | a small renderer in three inks: paper, black and red |
+| `data/` | what the commands of this repo said, word for word |
+
+Two games cannot be in one WebAssembly file, because all public names of a Blood workspace are one list. So there are three files: the
+gym, the gym with one number changed (for the exhibit that swaps code in a running game), and `games/hello`.

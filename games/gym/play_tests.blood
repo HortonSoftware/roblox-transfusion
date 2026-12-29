@@ -55,7 +55,7 @@ test "a door opens, waits for who stands in it, and is locked during the results
     assert s.use(p, "Door") == "Locked until the results are read"
 }
 
-test "the shop says why a button is grey, and a cheat gets nothing" {
+test "the shop says why it refuses, and a cheat gets nothing" {
     let s = Stage.open<World>(town(), Net.good(), 4)
     // Twenty coins of the old game are two hundred credits.
     s.shelve("Ada", Saved { version: 1, vals: [("Coins", Val.Num(20.0))] })
@@ -155,4 +155,18 @@ test "a stand is put back by who asks at its board, but not while somebody drive
     assert s.num("Mech", "Health") == 0.0 && s.use(ben, "MechSpot") == ""
     s.run(0.5)
     assert s.num("Mech", "Health") == 100.0 && s.num("Kaiju", "Health") == 300.0
+}
+
+test "credits stay as the server has them, whatever the stick does in the step after a purchase" {
+    let s = Stage.open<World>(town(), Net.good(), 1)
+    s.shelve("Ada", Saved { version: 1, vals: [("Coins", Val.Num(20.0))] })
+    let p = s.join("Ada"); s.run(0.5)
+    let _ = s.walk(p, Vector3.new(-26.0, 3.0, 20.0))
+    s.push(p, Vector3.new(0.0, 0.0, 1.0)); s.run(0.1)
+    assert s.click(p, "Power fists") == ""
+    s.tick()
+    // What the player keeps comes from the server alone: the device must not run it ahead from an old step.
+    s.push(p, Vector3 {}); s.run(0.5)
+    assert s.num("Ada", "Credits") == 50.0
+    assert s.reads(p, "Credits") == "50"
 }

@@ -1,7 +1,11 @@
-# Roblox games in Blood
+# Roblox Transfusion
 
 Write a Roblox game in [Blood](https://github.com/anomalyco/blood). Its tests play it in a pretend Roblox, seconds after an edit. A
-compiler turns it into Luau, and gate delivers it into Studio.
+compiler turns it into Luau, and [gate](https://github.com/StephenSHorton/gate) delivers it into Studio.
+
+**[See what it does, and play the gym in your browser](https://stephenshorton.github.io/roblox-transfusion/)**
+
+Unofficial: made by neither Roblox nor Anomaly. Early: played in Roblox Studio by one and by two players, never on a live server.
 
 This is the heart of a whole game, a lamp that players switch and a count that is saved (`games/hello`):
 
@@ -45,9 +49,10 @@ To play a game in Roblox you also need Studio and [gate](https://github.com/Step
 | Play the tests of a small game | `bun blood.ts quick hello` |
 | Change something | `games/gym/mech.blood`, then `bun blood.ts quick gym "mech"` plays the tests with that word, seconds later |
 | Begin a game of your own | `bun blood.ts new harbour` |
-| Play the gym in Roblox | `bun blood.ts build gym`, then gate, into a place of your own (`framework/GUIDE.md`, "Into Roblox"): a mech, a training kaiju, a hangar door, a shop, a briefing |
+| Play the gym in Roblox | `bun blood.ts build gym`, then gate, into a place of your own: its number goes into `games/gym/default.project.json`, at `servePlaceIds` (`framework/GUIDE.md`, "Into Roblox") |
 
-`framework/GUIDE.md` is how a game is written. `framework/README.md` has every command.
+`framework/GUIDE.md` is how a game is written. `framework/README.md` has every command. The gym is the exhibit: a mech, a training
+kaiju, a hangar door, a shop, a briefing.
 
 ## What is where
 
@@ -57,6 +62,8 @@ To play a game in Roblox you also need Studio and [gate](https://github.com/Step
 | `framework/` | the words a game is written with, the pretend Roblox for its tests, and the side to the real one |
 | `compiler/` | Blood to Luau. What it cannot translate it refuses, with the line and what to write instead |
 | `ground/` | what real Roblox did with all this by hand, before there was a framework: measurements |
+| `site/` | the page, itself written in Blood; `docs/` is what it builds, served as it is |
 
-The research behind it, with every decision and its evidence, is a repo of its own that is not public: `roblox-blood-research`,
-`design/final/DESIGN.md`.
+## License
+
+[MIT](LICENSE). What comes from others is named in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

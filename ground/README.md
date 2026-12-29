@@ -5,7 +5,7 @@ device runs ahead, and Roblox puts it back when it was wrong. This folder tries 
 framework, before anything is built on it. `src/ground/init.luau` is the trial, `results/` holds every run,
 `bun save.ts LOG NAME` takes the newest run out of the log of a Claude Code session and prints it as a table.
 
-All runs: 29 December 2026, real Roblox (a hidden copy of the place "Blood Proof"), `AuthorityMode = Server`, the step at 60 Hz,
+All runs: 29 December 2026, real Roblox (a hidden copy of a place in Studio), `AuthorityMode = Server`, the step at 60 Hz,
 one player in one Studio process (two in the last part), on a busy PC. The slow lines are Studio's own imitation, with Roblox's presets: "4G" is 100 ms
 there and back with up to 50 ms jitter and half a percent lost, "3G" is 330 ms with up to 160 ms jitter. **Not tried here: a real
 phone, a real server.**

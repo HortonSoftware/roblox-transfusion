@@ -56,7 +56,7 @@ After the first one, take whatever you need, in any order: `mut mechs: Things<Me
 
 In an ask, one thing taken alone (`mech: Mech`) is the one whose prompt was used, else the one the player sits in. Without one the ask is refused before your code runs. An ask may also take one name from a list, like `item: Item` in `shop.buy`. Whoever takes one mech may take all of them too, without `mut`: `others: Things<Mech>` shows them as they stood before, this one among them.
 
-**An ask first refuses, then does.** Say no with `fail because("Taken")`, in words for the player. Its button and its prompt are grey with those words for as long as it would refuse, so no rule is written twice. A player's device sends the name, and where its stick points: at most all the way, whatever it says. Refuse where nothing would happen, or the button is bright and does nothing.
+**An ask first refuses, then does.** Say no with `fail because("Taken")`, in words for the player. Its button and its prompt show those words, and nobody can press them, for as long as it would refuse, so no rule is written twice. A player's device sends the name, and where its stick points: at most all the way, whatever it says. Refuse where nothing would happen, or the button is bright and does nothing.
 
 `Things<T>`: `each { mut m => .. }`, `near(point, studs) { mut m => .. }`, `any`, `none`, `count`, `first`, `nearest`, `all()`, `wake(n) { mut m => .. }` (bring in what was put away), `home()` (as the builder left it). All but `all` and `home` skip what is put away.
 

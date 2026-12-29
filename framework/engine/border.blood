@@ -21,7 +21,7 @@ pub fn rules() -> Vec<str> { Game.rules<World>() }
 pub fn asks() -> Vec<str> { Game.asks<World>() }
 pub fn screen_kinds() -> Vec<Kind> { Game.screen_kinds<World>() }
 pub fn screens(w: World, me: u64, step: Step, mut stopped: Vec<Stop>) -> Vec<Rec> { screens_of(w, who_from(me), step, mut stopped) }
-/// Why a button or a prompt with this ask is grey for this hand; empty when it is not.
+/// Why this hand cannot press a button or a prompt with this ask now; empty when it can.
 pub fn why(w: World, hand: Hand, ask: str, step: Step, mut stopped: Vec<Stop>) -> str { why_not(w, hand, ask, step, mut stopped) }
 pub fn hand(user: u64) -> Hand { Hand { who: who_from(user) } }
 pub fn grow(model: Rec, mut out: Vec<Rec>) { Game.grow<World>(model, mut out) }
