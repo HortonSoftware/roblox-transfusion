@@ -431,7 +431,7 @@ priv fn Wall.mirror(mut s: Wall) {
         for c in 0..s.w {
             let (a, b) = ((from * s.w + c) * 4, (to * s.w + c) * 4)
             if s.out[b + 3] != 0 { continue }
-            s.out[b] = (s.out[a].to_f32() * 0.5 * left * left).to_u8()
+            s.out[b] = (s.out[a].to_f32() * 0.72 * left * left).to_u8()
             s.out[b + 1] = 255
         }
     }
