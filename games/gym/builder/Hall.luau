@@ -54,11 +54,13 @@ local function paint(hall)
 	for s = -1, 1, 2 do
 		local function across(name, from, to, z) stroke(name, L.paint, math.min(from * s, to * s), math.max(from * s, to * s), z - 0.25, z + 0.25) end
 		local function up(name, x, from, to) stroke(name, L.paint, x * s - 0.25, x * s + 0.25, to, from) end
-		across("WayNear", 9, 104.25, 8)
-		across("WayFar", 9, 95.75, 0)
+		-- Between the two ways lies the pad where one comes in.
+		local from = if s < 0 then -9 else 31
+		across("WayNear", from, 104.25, 8)
+		across("WayFar", from, 95.75, 0)
 		up("WayOut", 104, 7.75, -14)
 		up("WayIn", 96, -0.25, -14)
-		for _, x in { 26, 72 } do
+		for _, x in if s < 0 then { 26, 72 } else { 58, 80 } do
 			for half = -1, 1, 2 do
 				kit:block("Arrow", L.paint, V(3.4, PAINT, 0.7), V(x * s, PAINT / 2, 4 + half * 1.02), CFrame.Angles(0, math.rad(40 * s * half), 0), FLAT)
 			end
@@ -66,7 +68,7 @@ local function paint(hall)
 	end
 	local flat = function(name, text, color, wide, high, at) kit:letters(name, text, color, wide, high, at, Y, -Z) end
 	flat("ToShop", "SUPPLY", Ink.white, 11, 3.6, V(-15.5, 0, 4))
-	flat("ToDoor", "DOOR", Ink.white, 8, 3.6, V(15, 0, 4))
+	flat("ToDoor", "DOOR", Ink.white, 8, 3.6, V(37.5, 0, 4))
 	-- The dock of the mech.
 	for s = -1, 1, 2 do
 		stroke("DockSide", L.paintOrange, 8.4 * s - 0.3, 8.4 * s + 0.3, -29, -11)

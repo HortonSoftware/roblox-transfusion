@@ -13,6 +13,7 @@ local MECH, KAIJU = V(0, 3, -20), V(0, 3, -70)
 local KAIJU_FACES = Z -- at the mech and at who comes in; the game turns it as soon as it walks
 local DOOR, SHOP = V(100, 3, -30), V(-100, 3, -30)
 local WIDE, HIGH = 12.4, 6.6 -- a board; its letters are read from 25 studs
+local STILL = { CanCollide = false, CanQuery = false, CastShadow = false }
 
 -- `at`: the middle of its back.
 local function board(stand: Model, title: string, at: Vector3, normal: Vector3, legs: boolean)
@@ -50,40 +51,42 @@ local function stand(name: string, at: Vector3, reach: number): Model
 	return model
 end
 
--- The frame the mech is serviced in: two towers, two beams above, a platform on each side at the height of the cockpit.
+-- Where the mech is serviced: a tower on its left with a platform at the height of the cockpit, and two arms above the mech
+-- that carry its hoist. Its right side stays open, so that whoever comes in sees the mech and, behind it, the kaiju.
 local function dock(parent: Instance)
 	local folder = Parts.make("Folder", "Dock", parent)
 	local kit = Parts.kit(folder, CFrame.new(MECH.X, 0, MECH.Z))
-	local near, far, top = 9.6, 13.4, 21
-	for s = -1, 1, 2 do
-		local function out(name, look, a, b, y0, y1, z0, z1, more)
-			return kit:box(name, look, math.min(a * s, b * s), math.max(a * s, b * s), y0, y1, z0, z1, more)
-		end
-		for _, z in { -5, 5 } do
-			out("Post", L.graphite, far - 1.2, far, 0, top, z - 0.6, z + 0.6)
-			out("PostFoot", L.concrete, far - 1.9, far + 0.7, 0, 0.8, z - 1.3, z + 1.3)
-		end
-		out("Platform", L.tread, near, far - 1.2, 8, 8.4, -5.6, 5.6)
-		out("PlatformEdge", L.orange, near - 0.2, near, 7.9, 8.5, -5.6, 5.6)
-		out("Under", L.graphite, near, far - 1.2, 7.2, 8, 4.5, 5.5, { CanCollide = false })
-		out("UnderFar", L.graphite, near, far - 1.2, 7.2, 8, -5.5, -4.5, { CanCollide = false })
-		out("Tie", L.graphite, far - 1.1, far - 0.1, 14.4, 15.2, -4.4, 4.4, { CanCollide = false })
-		kit:bar("Cross", L.steel, V((far - 0.6) * s, 8.6, -4.4), V((far - 0.6) * s, 14.4, 4.4), 0.5, 0.5, { CanCollide = false })
-		out("Rail", L.orange, far - 0.75, far - 0.45, 11.2, 11.5, -4.4, 4.4, { CanCollide = false })
-		-- Work lamps at the height of its chest.
-		out("WorkLampArm", L.black, far - 1.6, far - 1.2, 16, 16.4, 4.7, 5.3)
-		out("WorkLamp", L.lamp, far - 2, far - 1.6, 14.6, 17.8, 4.6, 5.4)
-	end
+	local near, far, top, reach = -9.6, -13.4, 21, 4.6
+	local AIR = { CanCollide = false }
 	for _, z in { -5, 5 } do
-		kit:box("Top", L.graphite, -far, far, top, top + 1.4, z - 0.6, z + 0.6, { CastShadow = false })
+		kit:box("Post", L.graphite, far, far + 1.2, 0, top, z - 0.6, z + 0.6)
+		kit:box("PostFoot", L.concrete, far - 0.7, far + 1.9, 0, 0.8, z - 1.3, z + 1.3)
+		kit:box("Arm", L.graphite, far, reach, top, top + 1.4, z - 0.6, z + 0.6, { CanCollide = false, CastShadow = false })
+		kit:bar("ArmBrace", L.steel, V(far + 1.1, 15.6, z), V(-6.4, top + 0.1, z), 0.6, 0.6, AIR)
+		-- Work lamps at the height of its chest.
+		kit:box("WorkLampArm", L.black, far + 1.2, far + 1.6, 12.6, 13, z - 0.3, z + 0.3, AIR)
+		kit:box("WorkLamp", L.lamp, far + 1.6, far + 2, 11.2, 14.4, z - 0.4, z + 0.4)
 	end
-	Parts.stripes(kit:plate("TopWarning", L.paintOrange, 25.2, 1.2, 0.08, V(0, top + 0.7, 5.6), Z, Y, { CanCollide = false, CanQuery = false, CastShadow = false }))
+	kit:box("Platform", L.tread, far + 1.2, near, 8, 8.4, -5.6, 5.6)
+	kit:box("PlatformEdge", L.orange, near, near + 0.2, 7.9, 8.5, -5.6, 5.6)
+	kit:box("Under", L.graphite, far + 1.2, near, 7.2, 8, 4.5, 5.5, AIR)
+	kit:box("UnderFar", L.graphite, far + 1.2, near, 7.2, 8, -5.5, -4.5, AIR)
+	kit:box("Tie", L.graphite, far + 0.1, far + 1.1, 14.4, 15.2, -4.4, 4.4, AIR)
+	kit:box("Rail", L.orange, far + 0.45, far + 0.75, 11.2, 11.5, -4.4, 4.4, AIR)
+	kit:bar("Cross", L.steel, V(far + 0.6, 8.6, -4.4), V(far + 0.6, 14.4, 4.4), 0.5, 0.5, AIR)
+	kit:box("ArmEnd", L.graphite, reach - 1, reach, top + 0.1, top + 1.3, -4.4, 4.4, { CanCollide = false, CastShadow = false })
+	-- The hoist: a beam from arm to arm, a drum on it, and the hook above the mech's head.
+	kit:box("HoistBeam", L.orange, -0.7, 0.7, top + 0.2, top + 1.2, -4.4, 4.4, { CanCollide = false, CastShadow = false })
+	kit:box("HoistDrum", L.steel, -1, 1, top - 1, top + 0.2, -1.2, 1.2, AIR)
+	kit:rod("HoistRope", L.black, V(0, 17, 0), V(0, top - 1, 0), 0.25, STILL)
+	kit:box("HoistHook", L.orange, -0.6, 0.6, 15.9, 17, -0.4, 0.4, STILL)
+	Parts.stripes(kit:plate("ArmWarning", L.paintOrange, 16.8, 1.2, 0.08, V(-4.4, top + 0.7, 5.6), Z, Y, STILL))
 end
 
 return function()
 	local mechSpot = stand("MechSpot", V(0, 3, -30), 90)
-	local toSpawn = V(0.38, 0, 1).Unit
-	board(mechSpot, "SCOUT 01", V(-22, 6.6, -17), toSpawn, true)
+	-- Left of the mech, turned to where one comes from.
+	board(mechSpot, "SCOUT 01", V(-20.5, 6.6, -9.5), V(0.6, 0, 0.8), true)
 	dock(mechSpot)
 	buildMech(mechSpot, MECH)
 	buildKaiju(mechSpot, KAIJU, KAIJU_FACES)

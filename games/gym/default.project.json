@@ -4,6 +4,38 @@
   "gate": { "world": "world", "land": { "build": "bun ../../blood.ts build gym" } },
   "tree": {
     "$className": "DataModel",
+    "Workspace": { "$className": "Workspace", "$properties": { "AuthorityMode": "Server" } },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "ClockTime": 16.2,
+        "GeographicLatitude": 0,
+        "Brightness": 2,
+        "Ambient": [0.27, 0.31, 0.35],
+        "OutdoorAmbient": [0.24, 0.27, 0.31],
+        "EnvironmentDiffuseScale": 0.35,
+        "EnvironmentSpecularScale": 0.5,
+        "ExposureCompensation": 0.2,
+        "GlobalShadows": true,
+        "LightingStyle": "Realistic"
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.26,
+          "Offset": 0,
+          "Color": [0.58, 0.66, 0.68],
+          "Decay": [0.2, 0.26, 0.3],
+          "Glare": 0,
+          "Haze": 0.6
+        }
+      },
+      "Bloom": { "$className": "BloomEffect", "$properties": { "Intensity": 0.5, "Size": 20, "Threshold": 1.6 } },
+      "Grade": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": { "Brightness": 0, "Contrast": 0.08, "Saturation": 0.06, "TintColor": [1, 0.985, 0.965] }
+      }
+    },
     "ReplicatedStorage": {
       "$className": "ReplicatedStorage",
       "Blood": { "$path": ".out/Blood" },
