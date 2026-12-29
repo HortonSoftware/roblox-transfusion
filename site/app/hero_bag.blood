@@ -1,164 +1,48 @@
-/// The bag of blood at the top of the page. What each cell of the print can be is worked out once: always the same, dry, or wet. A
-/// picture then only asks where in the bag at rest a cell lies, while the bag swings, gives way under a finger and runs empty.
+/// How the bag of blood at the top of the page moves: it hangs from its cord, gives way under a finger, and the blood in it is late. What it
+/// looks like is in press/bag.blood.
 namespace site
 
-/// The picture in CSS pixels, and in it the pouch, its middle, and the glass where one can count the drops.
-priv const BAG_X: f32 = 38.0
-priv const BAG_Y: f32 = 62.0
-priv const BAG_WIDE: f32 = 160.0
-priv const BAG_HIGH: f32 = 232.0
-priv const BAG_MID: f32 = 118.0
-priv const BAG_END: f32 = 294.0
-priv const BAG_GLASS_Y: f32 = 352.0
-priv const BAG_GLASS_HIGH: f32 = 62.0
-priv const BAG_GLASS_HALF: f32 = 12.0
-/// How far a drop falls in the glass, and in how many seconds.
-priv const BAG_FALLS: f32 = 38.0
-priv const BAG_FALLS_IN: f32 = 0.42
-
-/// What a cell of the bag at rest is.
-priv const BAG_NOTHING: u8 = 0
-priv const BAG_PAPER: u8 = 1
-priv const BAG_RED: u8 = 2
-priv const BAG_POUCH: u8 = 3
-priv const BAG_GLASS: u8 = 4
-
 pub struct Bag {
-    priv w: u64
-    priv h: u64
-    priv what: Vec<u8>
-    priv dry: Vec<u8>
-    priv wet: Vec<u8>
-    priv out: Vec<u8>
-    /// How high the blood stands in each column of this picture.
-    priv rim: Vec<f32>
-    /// How full it is, 0 to 1.
-    pub full: f32
+    /// How it hangs in this picture.
+    pub hang: bricks.Hang
     /// A finger is on it, or the pointer is near.
     pub held: bool
     pub near: bool
-    /// Where the finger is, where it took hold, and how far it pulls the bag aside.
-    priv at: (f32, f32)
+    /// Where the finger took hold, and how far it pulls the bag aside.
     priv took: f32
     priv pull: f32
     /// For how long a short press still counts.
     priv still_held: f32
     priv give: Spring
-    /// How far its lower end hangs to the right, in pixels, and how fast it moves; how much the blood in it leans.
     priv swing: Spring
     priv lean: Spring
-    /// How long each drop has been falling, how much of the next one hangs there, and the last splash.
-    priv drops: Vec<f32>
-    priv hangs: f32
-    priv splash: f32
-    priv time: f32
 }
-
 pub fn Bag.new() -> Bag {
-    Bag { w: 0, h: 0, what: [], dry: [], wet: [], out: [], rim: [], full: 1.0, held: false, near: false, at: (BAG_MID, 180.0), took: 0.0, pull: 0.0, still_held: 0.0, give: Spring {}, swing: Spring {}, lean: Spring {}, drops: [], hangs: 0.55, splash: 0.0, time: 0.0 }
-}
-
-@overflow(wrap)
-priv fn bag_chance(x: u32, y: u32) -> f32 {
-    let n = x * 374761393 + y * 668265263
-    n = (n ^ (n >> 13)) * 1274126177
-    (n ^ (n >> 16)).to_f32() / 4294967296.0
-}
-/// Slow noise, for folds. Only for places that are not below 0.
-priv fn bag_noise(x: f32, y: f32) -> f32 {
-    let (i, j) = (std.f32.floor(x), std.f32.floor(y))
-    let (a, b) = (smooth(x - i), smooth(y - j))
-    let (i, j) = (i.to_u32(), j.to_u32())
-    mix(mix(bag_chance(i, j), bag_chance(i + 1, j), a), mix(bag_chance(i, j + 1), bag_chance(i + 1, j + 1), a), b)
-}
-priv fn bag_unit(t: f32) -> f32 { std.f32.clamp(t, 0.0, 1.0) }
-
-/// How many pixels a place lies inside of the pouch; below 0 outside.
-priv fn bag_inside(x: f32, y: f32) -> f32 {
-    let (u, v) = (x - BAG_MID, y - BAG_Y - BAG_HIGH / 2.0)
-    let half = BAG_WIDE / 2.0 + 5.0 * std.f32.sin(bag_unit((y - BAG_Y) / BAG_HIGH) * std.f32.PI) - 2.0
-    let (qx, qy) = (std.f32.abs(u) - (half - 26.0), std.f32.abs(v) - (BAG_HIGH / 2.0 - 26.0))
-    26.0 - std.f32.hypot(std.f32.max(qx, 0.0), std.f32.max(qy, 0.0)) - std.f32.min(std.f32.max(qx, qy), 0.0)
-}
-/// How far the cushion stands out of the paper there.
-priv fn bag_puff(x: f32, y: f32) -> f32 { let d = 1.0 - bag_unit((bag_inside(x, y) - 9.0) / 40.0); 26.0 * std.f32.sqrt(1.0 - d * d) }
-priv fn bag_bell(x: f32) -> f32 { std.f32.exp(-x * x) }
-priv fn bag_ink(t: f32) -> u8 { (std.f32.clamp(t, 0.0, 1.0) * 255.0).to_u8() }
-
-/// What a place is: its kind, its ink when dry and when wet.
-priv fn bag_cell(x: f32, y: f32) -> (u8, f32, f32) {
-    let u = x - BAG_MID
-    // The cord, from the top of the page.
-    if y < BAG_Y + 2.0 && std.f32.abs(u) < 1.5 { return (BAG_PAPER, 0.5, 0.0) }
-    let d = bag_inside(x, y)
-    if d > 0.0 {
-        let hole = std.f32.hypot(u, (y - BAG_Y - 14.0) * 1.2)
-        if hole < 7.0 { return if hole > 5.4 { (BAG_PAPER, 0.7, 0.0) } else { (BAG_NOTHING, 0.0, 0.0) } }
-        // Welded at the rim.
-        if d < 9.0 {
-            let hatch = (x + y) - 5.0 * std.f32.floor((x + y) / 5.0)
-            return (BAG_PAPER, (if hatch < 1.6 { 0.42 } else { 0.12 }) + (if d < 1.6 { 0.5 } else { 0.0 }), 0.0)
-        }
-        // The light comes from the upper left.
-        let (gx, gy) = ((bag_puff(x + 1.5, y) - bag_puff(x - 1.5, y)) / 3.0, (bag_puff(x, y + 1.5) - bag_puff(x, y - 1.5)) / 3.0)
-        let sun = std.f32.max(0.0, press.v3(-gx, -gy, 1.0).unit().dot(press.v3(-0.55, -0.6, 0.6).unit()))
-        let fold = bag_noise(x / 34.0 + 3.0, y / 90.0) * 0.5 + bag_noise(x / 11.0, y / 40.0) * 0.25
-        let glint = bag_bell((x - BAG_X - 21.0) / 3.2) * smooth((y - BAG_Y - 26.0) / 34.0) * smooth((BAG_END - 26.0 - y) / 44.0)
-        return (BAG_POUCH, 0.03 + 0.3 * std.f32.pow(sun, 2.2) * (0.4 + fold * 1.3) + 0.55 * glint, 0.12 + 0.62 * std.f32.pow(sun, 1.3) * (0.7 + fold) + 0.75 * glint)
-    }
-    // Three ports, and out of the middle one the line.
-    let below = y - BAG_END
-    if below > -3.0 && below < 20.0 {
-        let ports: [(f32, f32); 3] = [(0.0, 6.5), (-34.0, 4.5), (34.0, 4.5)]
-        for (at, half) in ports {
-            let w = u - at
-            if std.f32.abs(w) < half && (at == 0.0 || below < 13.0) {
-                if at == 0.0 && std.f32.abs(w) < 2.6 { return (BAG_RED, 0.0, 0.85) }
-                return (BAG_PAPER, 0.22 + 0.5 * bag_unit((half * 0.2 - w) / half + 0.3), 0.0)
-            }
-        }
-    }
-    let v = y - BAG_GLASS_Y
-    if v > -8.0 && v < BAG_GLASS_HIGH + 8.0 && std.f32.abs(u) < BAG_GLASS_HALF {
-        if v < 0.0 || v > BAG_GLASS_HIGH { return (BAG_PAPER, 0.3 + 0.5 * bag_unit(-u / BAG_GLASS_HALF + 0.2), 0.0) }
-        let wall = BAG_GLASS_HALF - std.f32.abs(u) < 1.6
-        return (BAG_GLASS, if wall { 0.75 } else { 0.05 + 0.3 * bag_bell((u + 6.0) / 1.8) }, 0.5 + 0.5 * bag_unit(-u / BAG_GLASS_HALF))
-    }
-    (BAG_NOTHING, 0.0, 0.0)
-}
-
-/// Works out the bag at rest, for a print of so many cells.
-priv fn Bag.lay(mut b: Bag, w: u64, h: u64) {
-    b.w = w; b.h = h
-    b.what = Vec.filled<u8>(w * h, 0); b.dry = Vec.filled<u8>(w * h, 0); b.wet = Vec.filled<u8>(w * h, 0)
-    b.out = Vec.filled<u8>(w * h * 4, 0); b.rim = Vec.filled<f32>(w, 0.0)
-    for r in 0..h {
-        for c in 0..w {
-            let (what, dry, wet) = bag_cell((c.to_f32() + (r % 2).to_f32() * 0.5) * PITCH, r.to_f32() * PITCH)
-            let i = r * w + c
-            b.what[i] = what; b.dry[i] = bag_ink(dry); b.wet[i] = bag_ink(wet)
-        }
-    }
+    let still = Spring {}
+    Bag { hang: bricks.Hang {}, held: false, near: false, took: 0.0, pull: 0.0, still_held: 0.0, give: still, swing: still, lean: still }
 }
 
 /// The pointer brushes it, from the left or from the right.
-pub fn Bag.brush(mut b: Bag, x: f32) { b.near = true; b.swing.v += if x < BAG_MID { 26.0 } else { -26.0 } }
+pub fn Bag.brush(mut b: Bag, x: f32) { b.near = true; b.swing.v += if x < bricks.POUCH_MID { 26.0 } else { -26.0 } }
 
 /// The page moves, and the blood in the bag is late.
 pub fn Bag.shake(mut b: Bag, far: f32) { b.lean.v += std.f32.clamp(far * 0.02, -0.8, 0.8) }
 
-/// A finger comes down at a place of the picture.
+/// A finger comes down at a place of the bag's picture.
 pub fn Bag.press(mut b: Bag, x: f32, y: f32) {
     b.held = true
     b.still_held = 0.15
     b.took = x; b.pull = 0.0
     b.finger(x, y)
     // It goes away from the finger, and the blood in it is late.
-    let push = bag_unit((BAG_MID - x) / 60.0 + 0.5) * 2.0 - 1.0
+    let push = std.f32.clamp((bricks.POUCH_MID - x) / 60.0 + 0.5, 0.0, 1.0) * 2.0 - 1.0
     b.swing.v += 70.0 * push
     b.lean.v -= 9.0 * push + 3.0
 }
-priv fn Bag.finger(mut b: Bag, x: f32, y: f32) { b.at = (std.f32.clamp(x, 4.0, 232.0), std.f32.clamp(y, BAG_Y + 64.0, BAG_END - 56.0)) }
+priv fn Bag.finger(mut b: Bag, x: f32, y: f32) {
+    b.hang.x = std.f32.clamp(x, 4.0, 232.0)
+    b.hang.y = std.f32.clamp(y, bricks.POUCH_Y + 64.0, bricks.POUCH_END - 56.0)
+}
 /// The finger moves while it holds the bag: the bag goes along, as far as its cord lets it.
 pub fn Bag.drag(mut b: Bag, x: f32, y: f32) {
     if !b.held { return }
@@ -167,118 +51,38 @@ pub fn Bag.drag(mut b: Bag, x: f32, y: f32) {
     b.pull = 34.0 * far / (34.0 + std.f32.abs(far))
 }
 pub fn Bag.let_go(mut b: Bag) { b.held = false; b.pull = 0.0 }
-/// How hard it is pressed now, 0 to 1.
-pub fn Bag.pressed(b: Bag) -> f32 { b.give.x }
 
 /// A pendulum: it comes back to 0 in `seconds` a swing, and loses `rub` of its speed a second.
-priv fn bag_swings(mut s: Spring, seconds: f32, rub: f32, dt: f32) {
+fn swings(mut s: Spring, seconds: f32, rub: f32, dt: f32) {
     let rate = std.f32.TAU / seconds
     s.v += (-rate * rate * s.x - rub * s.v) * dt
     s.x += s.v * dt
 }
 
-pub fn Bag.step(mut b: Bag, dt: f32) {
-    b.time += dt
+/// One step; true while it moves.
+pub fn Bag.step(mut b: Bag, dt: f32) -> bool {
     let down = b.held || b.still_held > 0.0
     b.still_held -= dt
-    let _ = b.give.step(if down { 1.0 } else if b.near { 0.13 } else { 0.0 }, if down { 0.2 } else { 0.55 }, dt)
-    if b.held && b.pull != 0.0 { let _ = b.swing.step(b.pull, 0.2, dt) } else { bag_swings(mut b.swing, 1.5, 1.3, dt) }
+    let gives = b.give.step(if down { 1.0 } else if b.near { 0.13 } else { 0.0 }, if down { 0.2 } else { 0.55 }, dt)
+    if b.held && b.pull != 0.0 { let _ = b.swing.step(b.pull, 0.2, dt) } else { swings(mut b.swing, 1.5, 2.0, dt) }
     b.lean.v -= b.swing.v * dt * 0.5
-    bag_swings(mut b.lean, 0.62, 3.2, dt)
-    // A drop every 1.3 seconds, and seven a second out of a squeezed bag.
-    b.hangs += dt * (0.77 + 6.5 * std.f32.max(0.0, b.give.x - 0.05))
-    b.splash = std.f32.max(0.0, b.splash - dt * 4.0)
-    for age in mut b.drops { age += dt }
-    if b.drops.len() > 0 && b.drops[0] > BAG_FALLS_IN { b.splash = 1.0; let _ = b.drops.remove(0) ?? 0.0 }
-    if b.hangs >= 1.0 { b.hangs = 0.0; if b.drops.len() < 8 { b.drops.push(0.0) } }
+    swings(mut b.lean, 0.62, 3.2, dt)
+    let quiet = std.f32.abs(b.swing.x) < 0.5 && std.f32.abs(b.swing.v) < 2.0 && std.f32.abs(b.lean.x) < 0.02 && std.f32.abs(b.lean.v) < 0.1
+    if quiet && !b.held { b.swing = Spring {}; b.lean = Spring {} }
+    b.hang.give = b.give.x; b.hang.swing = b.swing.x; b.hang.lean = b.lean.x
+    gives || !quiet || b.held
 }
-
-/// How far to the right the bag hangs at a height, as it swings from the top of the page; the glass stays where it is.
-priv fn Bag.aside(b: Bag, y: f32) -> f32 { if y < BAG_END + 6.0 { b.swing.x * y / BAG_END } else { b.swing.x * (1.0 - smooth((y - BAG_END - 6.0) / 38.0)) } }
-
-/// The short piece of line between the bag and the glass: it goes along with the bag.
-pub fn Bag.tube(b: Bag) -> str { let x = std.text.fmt_f32_fixed(BAG_MID + b.aside(312.0), 1); "M$x 311C$x 326 118 328 118 344" }
-
-/// Where its label goes along.
-pub fn Bag.label_turn(b: Bag) -> str {
-    let (dx, dy, g) = ((b.at.0 - BAG_MID - b.aside(184.0)) / 60.0, (b.at.1 - 184.0) / 70.0, b.give.x)
-    "perspective(260px) translate(${std.text.fmt_f32_fixed(b.aside(184.0), 2)}px,0) rotate(${std.text.fmt_f32_fixed(-b.swing.x * 0.19, 2)}deg) rotateY(${std.text.fmt_f32_fixed(dx * g * 9.0, 2)}deg) rotateX(${std.text.fmt_f32_fixed(-dy * g * 9.0, 2)}deg) scale(${std.text.fmt_f32_fixed(1.0 - 0.13 * g, 3)},${std.text.fmt_f32_fixed(1.0 - 0.02 * g, 3)})"
-}
-
-/// The picture, four bytes a cell, for `Sheet.show_tones`.
-pub fn Bag.print(mut b: Bag, w: u64, h: u64) -> [u8] {
-    if b.w != w || b.h != h { b.lay(w, h) }
-    let g = b.give.x
-    // Squeezed, it is narrower, so the blood in it stands higher.
-    let top = BAG_Y + 34.0 + (BAG_HIGH - 74.0) * (1.0 - b.full) - 15.0 * g
-    for c in 0..w { let x = c.to_f32() * PITCH; b.rim[c] = top + 1.6 * std.f32.sin(x / 19.0 + b.lean.x * 0.6) + b.lean.x * (x - BAG_MID) * 0.12 }
-    let pool = BAG_GLASS_HIGH - 23.0 - 4.0 * g
-    // The drops: where each is, and how large. The last one hangs at the top and grows.
-    let falling: Vec<(f32, f32)> = []
-    for age in b.drops { let t = age / BAG_FALLS_IN; falling.push((BAG_GLASS_Y + 4.5 + (BAG_FALLS - 4.5) * t * t, 4.1)) }
-    falling.push((BAG_GLASS_Y + 1.0 + 3.4 * b.hangs, 1.2 + 2.7 * b.hangs))
-    for r in 0..h {
-        let (y, odd) = (r.to_f32() * PITCH, (r % 2).to_f32() * 0.5)
-        let row = r * w
-        // How much narrower this row is, and how the light on it changes: below the finger the pouch leans to the light, above it away.
-        let (thin, light, far) = (1.0f32, 1.0f32, (y - b.at.1) / 48.0)
-        let pouch = y > BAG_Y && y < BAG_END
-        if pouch && g > 0.001 {
-            let dent = bag_bell(far)
-            thin = 1.0 - g * (0.27 * dent - 0.05 * (1.0 - dent)) * smooth((y - BAG_Y) / 44.0) * smooth((BAG_END - y) / 44.0)
-            light = 1.0 + g * (0.95 * far * dent - 0.16 * dent)
-        }
-        let aside = b.aside(y)
-        let finger = pouch && g > 0.02 && std.f32.abs(y - b.at.1) < 32.0
-        for c in 0..w {
-            let o = (row + c) * 4
-            let x = (c.to_f32() + odd) * PITCH
-            let from = BAG_MID + (x - BAG_MID - aside) / thin
-            let sc = from / PITCH - odd + 0.5
-            if sc < 0.0 || sc >= w.to_f32() { b.out[o] = 0; continue }
-            let i = row + sc.to_u64()
-            let what = b.what[i]
-            if what == BAG_NOTHING { b.out[o] = 0; continue }
-            let (ink, red) = (b.dry[i].to_f32(), false)
-            if what == BAG_POUCH {
-                let rim = b.rim[sc.to_u64()]
-                if y > rim {
-                    red = true
-                    ink = b.wet[i].to_f32() * light + (if y < rim + 4.0 { 90.0 } else { 0.0 })
-                } else { ink *= light }
-                if finger {
-                    let d = std.f32.hypot(x - b.at.0, y - b.at.1)
-                    ink *= 1.0 - 0.8 * g * bag_bell(d / 12.0)
-                    ink += 70.0 * g * bag_bell((d - 21.0) / 5.0)
-                }
-            } else if what == BAG_RED {
-                red = true
-                ink = b.wet[i].to_f32()
-            } else if what == BAG_GLASS {
-                let v = y - BAG_GLASS_Y
-                let high = pool - 2.4 * b.splash * bag_bell((x - BAG_MID) / 5.0)
-                if v > high {
-                    red = true
-                    ink = b.wet[i].to_f32() + (if v < high + 2.0 { 100.0 } else { 0.0 })
-                } else {
-                    for (at, half) in falling {
-                        let t = y - at
-                        if std.f32.hypot(x - BAG_MID, if t < 0.0 { t * 0.62 } else { t }) < half { red = true; ink = 242.0 }
-                    }
-                }
-            }
-            b.out[o] = std.f32.clamp(ink, 0.0, 255.0).to_u8()
-            b.out[o + 1] = if red { 255 } else { 0 }
-            b.out[o + 3] = 255
-        }
-    }
-    b.out
-}
-
-/// For whoever wants nothing to move by itself: pressed or not, at once, and one drop in the air.
+/// For whoever wants nothing to move by itself: pressed or not, at once.
 pub fn Bag.rest(mut b: Bag) {
-    b.give = Spring { x: if b.held { 1.0 } else { 0.0 } }
     b.swing = Spring {}; b.lean = Spring {}
-    b.hangs = 0.3; b.splash = 0.0
-    b.drops = [0.3]
+    b.hang = bricks.Hang { full: b.hang.full, x: b.hang.x, y: b.hang.y, give: if b.held { 1.0 } else { 0.0 } }
+}
+
+/// How the label turns that lies on it, where one of the bag's pixels is `size` large.
+pub fn Bag.label_turn(b: Bag, size: f32) -> str {
+    let (h, g) = (b.hang, b.hang.give)
+    let (aside, dx, dy) = (h.aside(184.0), (h.x - bricks.POUCH_MID - h.aside(184.0)) / 60.0, (h.y - 184.0) / 70.0)
+    let moved = "translate(${std.text.fmt_f32_fixed(aside * size, 2)}px,0) rotate(${std.text.fmt_f32_fixed(-h.swing * 0.19, 2)}deg)"
+    let bent = "rotateY(${std.text.fmt_f32_fixed(dx * g * 9.0, 2)}deg) rotateX(${std.text.fmt_f32_fixed(-dy * g * 9.0, 2)}deg)"
+    "perspective(260px) $moved $bent scale(${std.text.fmt_f32_fixed(1.0 - 0.13 * g, 3)},${std.text.fmt_f32_fixed(1.0 - 0.02 * g, 3)})"
 }

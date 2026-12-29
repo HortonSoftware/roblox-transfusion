@@ -1,0 +1,61 @@
+//! The name of the page, as its first screen has it.
+namespace shots
+
+/// `name` on a desk and `name-phone` in three rows, both as the page prints them first, so that they can stand there before; `name-empty`
+/// without blood, `name-wave` while blood runs through, and `name-hop` with some bricks in the air and one that a pointer lifts.
+priv fn name_still(name: str) -> dots.Screen {
+    let phone = name == "name-phone"
+    // As large as styles/hero.css makes it at 1200 and at 358 pixels.
+    let (wide, high): (u64, u64) = if phone { (358, 350) } else { (1200, 451) }
+    let wall = NameWall.new(phone)
+    let (cols, rows) = wall.lay(wide.to_f32(), high.to_f32())
+    wall.print(name)
+    dots.Screen { cells: std.slice.to_vec(wall.wall.finish()), cols, rows, wide, high, side: 0.0, top: 0.0 }
+}
+
+priv struct NameWall { wall: bricks.Wall, bag: bricks.Bag, phone: bool }
+priv fn NameWall.new(phone: bool) -> NameWall {
+    let n = NameWall { wall: bricks.Wall.new(), bag: bricks.Bag.new(), phone }
+    while n.wall.learn() {}
+    n
+}
+/// Lays it out as `Toy.lay` does it on the page, and says how many cells that are.
+priv fn NameWall.lay(mut n: NameWall, wide: f32, high: f32) -> (u64, u64) {
+    let pitch = dots.PITCH.to_f32()
+    let (cols, rows) = ((wide / pitch).to_u64() + 1, (high / pitch).to_u64() + 1)
+    n.wall.lay(cols, rows, cols.to_f32() * pitch / wide * bricks.across(n.phone), bricks.name(n.phone))
+    (cols, rows)
+}
+/// `aside`: how far the pointer is from the middle.
+priv fn NameWall.print(mut n: NameWall, name: str, aside: f32 = 0.0) {
+    let (now, plugged): (Vec<bricks.Brick>, f32) = ([], 0.0)
+    for b in bricks.name(n.phone) {
+        // It comes out of the bag and has not yet reached the beginning of the name.
+        let far = std.f32.abs(b.col - bricks.plug(n.phone)) + b.row * 1.5
+        let wave = if name == "name-wave" { std.f32.clamp((6.0 - far) / 1.6, 0.0, 1.0) } else { 0.0 }
+        // As app/hero_toy.blood lets them hop: this is a third of a second after the first one.
+        let t = if name == "name-hop" { std.f32.max(0.0, 0.34 - 0.04 * b.col) } else { 0.0 }
+        let up = std.f32.max(0.0, (3.9 + 0.75 * b.row) * t - 15.0 * t * t)
+        if b.row == 0.0 && b.col == bricks.plug(n.phone) { plugged = up }
+        let near = name == "name-hop" && b.row == 0.0 && b.col == 9.0
+        let (roll, level) = (if b.col % 2.0 == 0.0 { 0.12f32 } else { -0.12 }, if name == "name-empty" { 0.0 } else { bricks.REST })
+        now.push(bricks.Brick {
+            up, roll: roll * up, out: if near { 0.32 } else { 0.0 }, level: level + (1.0 - level) * wave, hot: wave, ..b
+        })
+    }
+    n.wall.draw(now, bricks.gaze(n.phone, aside, 0.0))
+    n.wall.hang(mut n.bag, bricks.Hang {}, n.phone, plugged)
+}
+
+/// One picture of the page's name on a desk while blood runs through it and the pointer moves. Fronts that stay the same are only copied.
+pub fn bench_name(mut b: std.perf.Bencher) -> u64 {
+    let n = NameWall.new(false)
+    let _ = n.lay(1200.0, 451.0)
+    let (ink, aside) = (0u64, 0.0f32)
+    while b.step() {
+        aside = 0.1 - aside
+        n.print("name-wave", aside)
+        ink ^= n.wall.finish()[4001].to_u64()
+    }
+    ink
+}

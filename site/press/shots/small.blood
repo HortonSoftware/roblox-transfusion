@@ -1,0 +1,39 @@
+/// A picture for the page itself: few colours, one byte a pixel, and nothing at all where the page's black is.
+namespace dots
+
+/// Two colours that lie nearer together than this are one.
+priv const APART: u32 = 17
+
+pub fn Screen.small(s: Screen) -> Vec<u8> {
+    let inks: Vec<[u8; 3]> = [[10, 10, 10]]
+    // Each row begins with a byte that says how it is packed: 0, as it is.
+    let rows = Vec.with_capacity<u8>(s.high * (1 + s.wide))
+    for y in 0..s.high {
+        rows.push(0)
+        for x in 0..s.wide {
+            let p = pixel(s, x, y)
+            if p[0] <= 18 && p[1] <= 18 && p[2] <= 18 { rows.push(0); continue }
+            let ink: [u8; 3] = [stepped(p[0]), stepped(p[1]), stepped(p[2])]
+            let which: u64 = 0
+            for i in 1..inks.len() { if inks[i] == ink { which = i; break } }
+            if which == 0 { which = inks.len(); inks.push(ink) }
+            assert which < 256
+            rows.push(which.to_u8())
+        }
+    }
+    let head = std.bytes.Bytes.new()
+    head.push_u32_be(s.wide.to_u32())
+    head.push_u32_be(s.high.to_u32())
+    head.push_bytes(b"\x08\x03\x00\x00\x00")    // numbers of eight bits, which stand for colours
+    let colours: Vec<u8> = []
+    for ink in inks { for part in ink { colours.push(part) } }
+    let file = std.bytes.Bytes.new()
+    file.push_bytes(b"\x89PNG\r\n\x1a\n")
+    chunk(mut file, "IHDR", head)
+    chunk(mut file, "PLTE", colours)
+    chunk(mut file, "tRNS", b"\x00")            // the first one is not there
+    chunk(mut file, "IDAT", std.compress.deflate.deflate_zlib_level(rows, 9))
+    chunk(mut file, "IEND", [])
+    file.into_vec()
+}
+priv fn stepped(part: u8) -> u8 { (((part.to_u32() + APART / 2) / APART) * APART).to_u8() }

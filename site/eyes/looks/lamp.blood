@@ -1,0 +1,80 @@
+/// Switches the lamp, is told no, ticks `Lit`, goes on another server, and reads after each what the two see and what is stored.
+namespace look.lamp
+
+/// Her count, his count, and what the store holds.
+const SAYS: str = "[...document.querySelectorAll('.x-lamp .screens strong')].map(s => s.textContent).join(' ')"
+const DARK: str = "document.querySelector('.x-lamp .tick').getAttribute('aria-checked') === 'false'"
+const LIT: str = "[...document.querySelectorAll('.x-lamp .ln.on')].map(l => l.textContent.trim()).join(' | ')"
+const PRESS: str = ".x-lamp .prompt button"
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.until("document.querySelector('.x-lamp .night canvas').width > 100")?
+    p.until("$SAYS === '0 0 nothing Lit' && $DARK")?
+    p.picture("", "#lamp")?
+    presses(mut p)?
+    ticks(mut p)?
+    walks(mut p)?
+    // Ben presses: the lamp follows him too, and only his count moves.
+    eyes.rest(700)
+    p.click(".x-lamp .acts .act")?
+    p.until("$SAYS === '3 1 nothing Lit' && $DARK")?
+    p.says(".x-lamp .result", "Ben pressed")?
+    eyes.rest(700)
+    p.click(PRESS)?
+    p.until("$SAYS === '4 1 nothing Lit' && !($DARK)")?
+    // Another server: dark again, and the count is there again.
+    p.click(".x-lamp .acts .act:last-child")?
+    p.until("$SAYS.endsWith('4 Lit')")?
+    p.until("$SAYS === '4 1 4 Lit' && $DARK && !document.querySelector('$PRESS').disabled", 12000)?
+    p.says(".x-lamp .result", "another server")?
+    p.picture("next", "#lamp")?
+    if p.kind != .Calm { costs(mut p)? }
+}
+
+/// The press: both see it, one count goes up. Again at once: the game's own words for no.
+priv fn presses(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let counted = "$SAYS === '1 0 nothing Lit' && !($DARK)"
+    // The game says no for half a second only. A second click from here may come later than that, so the page gives it by itself.
+    p.run("""
+        (() => {
+            const again = () => $counted ? document.querySelector("$PRESS").click() : requestAnimationFrame(again)
+            again()
+        })()
+        """)?
+    p.click(PRESS)?
+    p.until(counted)?
+    p.says(PRESS, "Ready in 1")?
+    p.until("$LIT === 'lamp.switched.again(step, 0.5)?'")?
+    p.equal(p.eval<str>(SAYS)?, "1 0 nothing Lit", "after a press too soon, what stands on the screens")
+    p.picture("no", "#lamp")?
+}
+/// Typed into Properties: the lamp follows, and no count.
+priv fn ticks(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.until("document.querySelector('$PRESS').innerText === 'SWITCH'")?
+    p.click(".x-lamp .tick")?
+    p.until("$SAYS === '1 0 nothing Lit' && $DARK && $LIT === 'lamp.bulb.enabled = lamp.lit'")?
+    p.click(".x-lamp .tick")?
+    p.until("$SAYS === '1 0 nothing Lit' && !($DARK)")?
+}
+/// A walk around the lamp, by keyboard and by hand, and two more presses from there.
+priv fn walks(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let you = "document.querySelector('.x-lamp .you').style.translate"
+    let stood: str = p.eval(you)?
+    p.run("document.querySelector('.x-lamp .floor').focus()")?
+    p.key("Enter")?
+    p.until("$you !== ${eyes.js(stood)}")?
+    p.click(".x-lamp .floor", 0.4, 0.86)?
+    eyes.rest(1100)
+    p.picture("walked", "#lamp")?
+    p.click(PRESS)?
+    p.until("$SAYS === '2 0 nothing Lit' && $DARK")?
+    eyes.rest(700)
+    p.click(PRESS)?
+    p.until("$SAYS === '3 0 nothing Lit' && !($DARK)")?
+}
+priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.click(PRESS)?
+    p.watch()?
+    eyes.rest(3000)
+    eyes.say(p.busy()?.told())
+}

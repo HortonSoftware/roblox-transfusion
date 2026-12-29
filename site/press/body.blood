@@ -1,0 +1,64 @@
+//! A body of `games/gym/shapes`, printed. It knows the body's limbs and where each of them is.
+//!
+//!     let scout = Body.new(shapes.scout())        // once
+//!     scout.bend(pose, bends)                     // where it stands, and how each limb is bent; no bends: at rest
+//!     scout.put(mut p)
+//!     scout.spot(scout.limb("LeftFist"), shapes.at(-5.1, 6.2, -5.0))     // where a point of a limb is now
+namespace press
+
+pub struct Body {
+    /// The blocks of each limb, the limb that it hangs on, its hinge, and where it is now.
+    priv blocks: Vec<Vec<Block>>
+    priv names: Vec<str>
+    priv on: Vec<u64>
+    priv hinges: Vec<V3>
+    priv poses: Vec<Pose>
+}
+
+pub fn Body.new(limbs: [shapes.Limb]) -> Body {
+    let names: Vec<str> = [l.name.clone() for l in limbs]
+    Body {
+        blocks: [[block_of(q) for q in l.pieces] for l in limbs]
+        on: [index_in(names, l.on) for l in limbs]
+        hinges: [v3_of(l.hinge) for l in limbs]
+        poses: [Pose {} for _ in limbs]
+        names
+    }
+}
+
+/// Works out where every limb is, for a body that stands at `pose`. `bends` are in the order of its limbs; what has none is at rest.
+pub fn Body.bend(mut b: Body, pose: Pose, bends: [shapes.Bend]) {
+    for i in 0..b.poses.len() {
+        let on = if i == 0 { pose } else { b.poses[b.on[i]] }
+        if i >= bends.len() { b.poses[i] = on; continue }
+        let t = bends[i]
+        b.poses[i] = on.with(hinged(b.hinges[i], Turn.spin(t.spin).with(Turn.nod(t.nod)).with(Turn.lean(t.lean)), v3_of(t.shift)))
+    }
+}
+
+pub fn Body.put(b: Body, mut p: Print, shadow: bool = true) { for i in 0..b.blocks.len() { p.put(b.blocks[i], b.poses[i], shadow) } }
+/// One limb once more, for one that was chosen or struck.
+pub fn Body.put_limb(b: Body, mut p: Print, limb: u64) { p.put(b.blocks[limb], b.poses[limb], false) }
+/// The number of a limb; 0, the whole body, for a name that it has not.
+pub fn Body.limb(b: Body, name: str) -> u64 { index_in(b.names, name) }
+priv fn index_in(names: [str], name: str) -> u64 { for i in 0..names.len() { if names[i] == name { return i } }; 0 }
+/// Where a point of a limb is now, given as in `shapes`: with the body at rest.
+pub fn Body.spot(b: Body, limb: u64, at: shapes.At) -> V3 { b.poses[limb].of(v3_of(at)) }
+
+priv fn v3_of(a: shapes.At) -> V3 { V3 { x: a.x, y: a.y, z: a.z } }
+priv fn block_of(q: shapes.Piece) -> Block {
+    let down = std.f32.PI / 180.0
+    let turn = Turn.spin(q.turn.y * down).with(Turn.nod(q.turn.x * down)).with(Turn.lean(q.turn.z * down))
+    let (shade, ink, glow) = coat(q.coat)
+    Block { shape: match q.form { .Block => .Box, .Wedge => .Wedge, .Rod => .Rod, .Ball => .Ball }, size: v3_of(q.size), at: v3_of(q.at), turn, shade, ink, glow }
+}
+/// How light each coat is in print, its ink, and whether it gives light. Red paint is grey until `Print.paint` lets it be red.
+priv fn coat(c: shapes.Coat) -> (f32, Ink, bool) {
+    match c {
+        .Shell => (0.86, .Paper, false), .Trim => (0.5, .Paper, false)
+        .Frame => (0.1, .Paper, false), .Steel => (0.46, .Paper, false), .Rubber => (0.03, .Paper, false)
+        .Red => (0.55, .Paint, false), .Blood => (0.6, .Red, true), .Glass => (0.3, .Paper, false)
+        .Lamp => (1.0, .Paper, true), .Ember => (0.9, .Red, true)
+        .Hide => (0.14, .Paper, false), .Scale => (0.3, .Paper, false), .Stone => (0.06, .Paper, false), .Horn => (0.7, .Paper, false), .Crack => (1.0, .Paper, true)
+    }
+}

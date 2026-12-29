@@ -1,0 +1,160 @@
+/// Reads the name, looks at the top in windows of many sizes, takes both commands, presses the bricks and the bag, and reads on until the
+/// level falls.
+namespace look.hero
+
+const BAG: str = ".x-hero .squeeze"
+/// The command that shows, in one line.
+const SHOWN: str = "document.querySelector('.x-hero .one-of > :not(.away)').innerText.replace(/\\s+/g, ' ')"
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.scroll(0.0)?
+    p.until("getComputedStyle(document.querySelector('.x-hero .still')).visibility === 'hidden'")?
+    eyes.rest(2200)
+    p.picture()?
+    p.equal(p.eval<str>("document.querySelector('h1').innerText")?, "Roblox Transfusion", "the name")
+    if p.kind == .Desktop { fits(mut p)? }
+    commands(mut p)?
+    runs_through(mut p)?
+    runs_empty(mut p)?
+    if p.kind != .Calm { costs(mut p)? }
+}
+
+/// Windows from a phone's to a large one: in none of them is anything cut off, too small for a finger or over something else, and two that many
+/// people have show all of the top at once.
+priv fn fits(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let windows: [(u32, u32); 9] = [(1920, 1080), (1440, 900), (1366, 768), (1100, 800), (900, 800), (768, 1024), (641, 900), (390, 844), (360, 740)]
+    for (wide, high) in windows {
+        let _ = p.send("Emulation.setDeviceMetricsOverride", "{\"width\":$wide,\"height\":$high,\"deviceScaleFactor\":1,\"mobile\":false}")?
+        eyes.rest(900)
+        p.picture("$wide")?
+        let bad: Vec<str> = p.eval("""
+            (() => {
+                const bad = [], all = s => [...document.querySelectorAll(".x-hero " + s)], box = e => e.getBoundingClientRect()
+                const parts = [".bricks", ".about", ".start"].map(s => [s, box(all(s)[0])])
+                for (const [s, r] of parts) if (r.left < 0 || r.right > innerWidth) bad.push(s + " is cut off")
+                const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1
+                for (const [s, a] of parts) for (const [u, b] of parts) if (s < u && meet(a, b)) bad.push(s + " and " + u + " overlap")
+                if (meet(box(document.querySelector(".corner")), box(all(".squeeze")[0]))) bad.push("the bag hangs over the links in the corner")
+                for (const e of all(":is(.squeeze, .key, .keys .red, .box, [role=tab])")) {
+                    const { width, height } = box(e)
+                    const shows = e.checkVisibility({ visibilityProperty: true })
+                    if (shows && Math.min(width, height) < 40) bad.push(e.className + e.id + " is only " + width + " x " + height)
+                }
+                const end = box(all(".keys")[0]).bottom + scrollY
+                if (innerWidth >= 1366 && end > innerHeight) bad.push("the keys end at " + end)
+                if (document.documentElement.scrollWidth > innerWidth) bad.push("the page is wider than the window")
+                return bad
+            })()
+            """)?
+        for b in bad { p.wrong.push("$wide x $high: $b") }
+    }
+    let _ = p.send("Emulation.setDeviceMetricsOverride", "{\"width\":1440,\"height\":900,\"deviceScaleFactor\":1,\"mobile\":false}")?
+    eyes.rest(900)
+}
+
+/// The two commands: the box and what is below it stay where they are.
+priv fn commands(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let keys = "document.querySelector('.x-hero .keys').getBoundingClientRect().top + scrollY"
+    p.run("navigator.clipboard.writeText = async t => { window.__copied = t }")?
+    let before: f64 = p.eval(keys)?
+    p.click("#start-tab-1")?
+    let clone = "git clone https://github.com/HortonSoftware/roblox-transfusion"
+    p.until("$SHOWN.includes('$clone cd roblox-transfusion blood run -- new harbour')")?
+    p.equal(p.eval<f64>(keys)?, before, "the place of the keys")
+    p.click(".x-hero .one-of > :not(.away) .box")?
+    p.until("document.querySelector('.x-hero .one-of > :not(.away) .copied').checkVisibility({ visibilityProperty: true })")?
+    p.equal(p.eval<str>("window.__copied ?? 'nothing'")?, "$clone\ncd roblox-transfusion\nblood run -- new harbour", "what was copied")
+    eyes.rest(330)
+    p.picture("copied", ".x-hero .start")?
+    p.run("document.querySelector('#start-tab-1').focus()")?
+    p.key("ArrowLeft")?
+    p.until("$SHOWN.includes('and read its guide.')")?
+    p.until("!document.querySelector('[data-copied]')")?
+}
+
+/// A press on the bag sends blood through all letters, by finger and by key; and a brick that is pressed hops, and lies still again.
+priv fn runs_through(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("document.querySelector('$BAG').scrollIntoView({ block: 'center', behavior: 'instant' })")?
+    eyes.rest(900)
+    let still = red(mut p)?
+    let at = p.spot(BAG, 0.4, 0.55)?
+    p.press(at)?
+    eyes.rest(330)
+    p.picture("wave", ".x-hero .name", 0.0)?
+    p.let_go(at)?
+    // The sentence stands there for a second and a half, and a picture may take as long.
+    p.until("document.querySelector('.x-hero').innerText.includes('a pulse runs down the line.')")?
+    eyes.rest(2600)
+    let after = red(mut p)?
+    if (after - still).abs() > 0.01 { p.wrong.push("after the wave the name is not as before: $still, then $after") }
+    p.run("document.querySelector('$BAG').focus({ preventScroll: true })")?
+    p.down(" ")?
+    p.until("document.querySelector('.x-hero').innerText.includes('a pulse runs down the line.')")?
+    p.up(" ")?
+    let brick = p.spot(".x-hero .bricks", 0.3, 0.7)?
+    p.press(brick)?
+    p.let_go(brick)?
+    eyes.rest(90)
+    p.picture("hop", ".x-hero .name", 0.0)?
+    eyes.rest(2000)
+}
+
+/// It runs empty while one reads, and is full again at the top.
+priv fn runs_empty(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let top: f64 = p.eval("scrollY")?
+    let above = std.f64.max(0.0, top - 200.0)
+    let below = above + (if top > 0.0 { 350.0 } else { 60.0 })
+    let full = level(mut p, above)?
+    let less = level(mut p, below)?
+    let again = level(mut p, above)?
+    let (was, low, back) = (std.text.fmt_f64_fixed(full, 3), std.text.fmt_f64_fixed(less, 3), std.text.fmt_f64_fixed(again, 3))
+    if !(less < full - 0.008) { p.wrong.push("the level does not fall: $was of it is red, and further down $low") }
+    if (again - full).abs() > 0.012 { p.wrong.push("the level does not come back: $was, then $back") }
+    p.scroll(top)?
+}
+/// How red the bag is, `y` pixels below the top of the page.
+priv fn level(mut p: eyes.Page, y: f64) -> f64 needs { eyes.Here } fails { eyes.Stop } {
+    p.scroll(y)?
+    eyes.rest(1500)
+    red(mut p, BAG)?
+}
+
+/// Blood that runs through the name, and then a name at which nothing moves and nothing is worked out.
+priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.watch()?
+    for i in 0u64..4 {
+        p.click(BAG, 0.3 + 0.1 * i.to_f64(), 0.5)?
+        eyes.rest(450)
+    }
+    let b = p.busy()?
+    eyes.say("the name, while blood runs through: ${b.told()}")
+    if b.script_ms() > 5.0 { p.wrong.push("the name needs ${std.text.fmt_f64_fixed(b.script_ms(), 1)} ms of script a picture") }
+    // So long the bag swings.
+    eyes.rest(5000)
+    p.watch()?
+    eyes.rest(1000)
+    let still = p.busy()?.script * 1000.0
+    if still > 40.0 { p.wrong.push("nothing moves, and still the page computes ${std.text.fmt_f64_fixed(still, 0)} ms a second") }
+}
+
+/// How much of something is red, from 0 to 1.
+priv fn red(mut p: eyes.Page, sel: str = ".x-hero .bricks") -> f64 needs { eyes.Here } fails { eyes.Stop } {
+    let clip: std.json.Value = p.eval("""
+        (() => {
+            const r = document.querySelector("$sel").getBoundingClientRect()
+            return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height, scale: 1 }
+        })()
+        """)?
+    let shot = p.send("Page.captureScreenshot", "{\"format\":\"png\",\"clip\":${clip.encode()}}")?
+    p.eval("""
+        (async () => {
+            const i = await createImageBitmap(await (await fetch("data:image/png;base64,${eyes.words(shot, "data")}")).blob())
+            const x = new OffscreenCanvas(i.width, i.height).getContext("2d")
+            x.drawImage(i, 0, 0)
+            const d = x.getImageData(0, 0, i.width, i.height).data
+            let red = 0
+            for (let k = 0; k < d.length; k += 4) if (d[k] > 90 && d[k] > 2 * d[k + 1]) red++
+            return red / (i.width * i.height)
+        })()
+        """)?
+}

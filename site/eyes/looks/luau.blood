@@ -1,0 +1,109 @@
+/// Every statement is lit once from either side. data/luau.json says which line of Blood each line of Luau came from; where it names the arm
+/// before (every elseif of `hunt`), and where it names one line of a statement of two, the page may differ, and only there.
+namespace look.luau
+
+/// `[3745, "shop.blood:17", "function own.buy(..)"]`: a line of the printed game, where in Blood it came from, and what it says.
+@derive(std.Json)
+priv struct Told { buy: Vec<Vec<std.json.Value>>, boost: Vec<Vec<std.json.Value>>, drive: Vec<Vec<std.json.Value>>, hunt: Vec<Vec<std.json.Value>> }
+/// The same as text: a line of Luau, and the line of Blood that it came from.
+priv struct Row { luau: str, blood: str }
+priv fn rows(told: Vec<Vec<std.json.Value>>) -> Vec<Row> needs { std.sys.Fs } fails { eyes.Stop } {
+    let all: Vec<Row> = []
+    for r in told { all.push(Row { luau: (r[2].as_str() ?? "").trim(), blood: line_at(r[1].as_str() ?? "")? }) }
+    all
+}
+/// The line that `shop.blood:17` names.
+priv fn line_at(at: str) -> str needs { std.sys.Fs } fails { eyes.Stop } {
+    let colon = at.find(":") ?? 0
+    let n = std.num.parse_u64(at[colon + 1..]) ?? 0
+    let lines = eyes.file("games/gym/${at[..colon]}")?.split("\n")
+    if n == 0 || n > lines.len() { eyes.stop<()>("luau.json names $at, which is not there")? }
+    lines[n - 1].trim()
+}
+
+/// A tab, where its lines came from, and the statement that is lit in its picture.
+priv struct Tab { name: str, from: Vec<Row>, best: u64 }
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let told: Told = eyes.data("site/data/luau.json")?
+    let boost = rows(told.boost)?
+    boost.append_move(rows(told.drive)?)
+    let tabs = [
+        Tab { name: "buy", from: rows(told.buy)?, best: 5 }, Tab { name: "boost", from: boost, best: 2 }
+        Tab { name: "hunt", from: rows(told.hunt)?, best: 6 }
+    ]
+    p.until("(document.querySelector('.x-luau .now .thread path').getAttribute('d') ?? '').length > 20")?
+    p.picture("", "#luau")?
+    let high = p.height("#luau")?
+    for i in 0..tabs.len() {
+        if i > 0 { p.click("#luau-tab-$i")? }
+        p.until("document.querySelector('#luau-tab-$i').getAttribute('aria-selected') === 'true'", 2000)?
+        lights_all(mut p, tabs[i])?
+        p.equal(p.height("#luau")?, high, "the height of ${tabs[i].name}")
+        p.run("${pairs("blood")}[${tabs[i].best}].click()")?
+        eyes.rest(250)
+        p.picture(tabs[i].name, "#luau")?
+    }
+    goes_on(mut p)?
+    if p.kind == .Desktop { points(mut p)? }
+}
+priv fn pairs(side: str) -> str { "document.querySelectorAll('.x-luau .now .$side .pair')" }
+/// What is lit on one side, `blood` or `luau`.
+priv fn lit(mut p: eyes.Page, side: str) -> Vec<str> needs { eyes.Here } fails { eyes.Stop } {
+    p.eval("[...document.querySelectorAll('.x-luau .now .$side .ln.on')].map(l => l.textContent.trim())")?
+}
+
+/// Lights every statement of a tab, from either side in turn.
+priv fn lights_all(mut p: eyes.Page, tab: Tab) needs { eyes.Here } fails { eyes.Stop } {
+    let many: u64 = p.eval("${pairs("blood")}.length")?
+    p.equal(p.eval<u64>("${pairs("luau")}.length")?, many, "statements of ${tab.name} on both sides")
+    for i in 0..many {
+        p.run("${pairs(if i % 2 == 0 { "blood" } else { "luau" })}[$i].click()")?
+        eyes.rest(30)
+        let blood = lit(mut p, "blood")?
+        let luau = lit(mut p, "luau")?
+        p.equal(!blood.is_empty() && !luau.is_empty(), true, "something lit on both sides of ${tab.name} $i")
+        for row in luau { belongs(mut p, tab, row, blood) }
+    }
+}
+/// Notes a line of Luau that is lit beside other Blood than it came from.
+priv fn belongs(mut p: eyes.Page, tab: Tab, row: str, blood: Vec<str>) {
+    let came: Vec<str> = []
+    for r in tab.from { if r.luau == row { came.push(r.blood.clone()) } }
+    if came.is_empty() {
+        p.wrong.push("${tab.name}: \"$row\" is not in luau.json")
+        return
+    }
+    if may_differ(row) || came.any({ c => blood.contains(c) }) { return }
+    p.wrong.push("${tab.name}: \"$row\" came from \"${came[0]}\", but \"${std.text.join(blood, " / ")}\" is lit")
+}
+priv fn may_differ(row: str) -> bool {
+    for start in ["elseif", "end", "--- ", "local function", "function own"] { if row.starts_with(start) { return true } }
+    row == "else"
+}
+
+/// "next line" goes on, and round at the end.
+priv fn goes_on(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.click("#luau-tab-0")?
+    eyes.rest(100)
+    let seen: Vec<str> = []
+    for _ in 0u64..9 {
+        p.click(".x-luau .act")?
+        eyes.rest(60)
+        let now = std.text.join(lit(mut p, "blood")?, ",")
+        if !seen.contains(now) { seen.push(now) }
+    }
+    p.equal(seen.len(), 9, "the statements that \"next line\" lights")
+}
+priv fn points(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.point(".x-luau .now .luau .pair:nth-of-type(5)")?
+    eyes.rest(80)
+    let first = lit(mut p, "blood")?.get(0) ?? ""
+    p.equal(first.starts_with("if by.kept.owns.has(item)"), true, "the Blood of the line that one points at")
+    p.watch()?
+    for i in 1u64..10 {
+        p.point(".x-luau .now .luau .pair:nth-of-type($i)")?
+        eyes.rest(40)
+    }
+    eyes.say("nine lines pointed at: ${p.busy()?.told()}")
+}

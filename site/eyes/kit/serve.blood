@@ -1,0 +1,73 @@
+/// The finished page on 127.0.0.1, given out as GitHub Pages does it: under its folder, with gzip, and 404.html for what is not there.
+namespace eyes
+
+/// The folder that the page has on GitHub, and here.
+pub const BASE: str = "roblox-transfusion"
+
+/// One file, ready to go out: `path` is its way from the top of the site.
+struct Paper { path: str, kind: str, body: Vec<u8>, zipped: bool }
+struct Shelf { papers: Vec<Paper> }
+
+/// Reads everything at once: the server itself never opens a file.
+priv fn shelf_of(dist: str) -> Shelf needs { std.sys.Fs } fails { Stop } {
+    let papers: Vec<Paper> = []
+    let folders: Vec<str> = [""]
+    while folders.len() > 0 {
+        let at = std.mem.take(mut folders[folders.len() - 1])
+        folders.truncate(folders.len() - 1)
+        let inside = try { std.sys.Fs.list("$dist/$at")? } catch { _ => stop("cannot read $dist/$at")? }
+        for e in inside {
+            if e.kind is .Dir { folders.push("$at${e.name}/") } else { papers.push(paper("$at${e.name}", read(dist, "$at${e.name}")?)) }
+        }
+    }
+    Shelf { papers }
+}
+priv fn read(dist: str, path: str) -> Vec<u8> needs { std.sys.Fs } fails { Stop } {
+    try { std.sys.Fs.read("$dist/$path")? } catch { _ => stop("cannot read $dist/$path")? }
+}
+priv fn paper(path: str, move body: Vec<u8>) -> Paper {
+    let (kind, zips) = match path[(path.rfind(".") ?? 0)..] {
+        ".html" => ("text/html; charset=utf-8", true)
+        ".css" => ("text/css; charset=utf-8", true)
+        ".js" => ("application/javascript; charset=utf-8", true)
+        ".wasm" => ("application/wasm", true)
+        ".svg" => ("image/svg+xml", true)
+        ".xml" => ("application/xml", true)
+        ".txt" => ("text/plain; charset=utf-8", true)
+        ".json" => ("application/json", true)
+        ".png" => ("image/png", false)
+        ".webp" => ("image/webp", false)
+        ".jpg" => ("image/jpeg", false)
+        ".woff2" => ("font/woff2", false)
+        _ => ("application/octet-stream", false)
+    }
+    Paper { path: path.clone(), kind, body: if zips { std.compress.gzip.compress_level(body, 1) } else { move body }, zipped: zips }
+}
+
+/// What the site says to a path.
+fn Shelf.answer(s: Shelf, path: str) -> http.Response {
+    if path == "/$BASE" { return http.Response.empty(301).with_header("Location", "/$BASE/") }
+    if !path.starts_with("/$BASE/") { return http.Response.text(404, "not this site") }
+    let named: str = path[BASE.len() + 2..]
+    if named == "" || named.ends_with("/") { named.push("index.html") }
+    let .Some(p) = s.papers.find_index({ p => p.path == named }) else {
+        let .Some(none) = s.papers.find_index({ p => p.path == "404.html" }) else { return http.Response.text(404, "not there") }
+        return s.papers[none].out(404)
+    }
+    s.papers[p].out(200)
+}
+priv fn Paper.out(p: Paper, status: u16) -> http.Response {
+    let r = http.Response.bytes(status, p.body.clone()).with_content_type(p.kind).with_header("Cache-Control", "max-age=600")
+    if p.zipped { r.with_header("Content-Encoding", "gzip") } else { r }
+}
+impl http.Handler for Shelf {
+    fn check_head(mut _s: Self, _head: http.RequestHead, _rx: [u8], _date: [u8], mut _tx: std.bytes.Bytes) -> bool { true }
+    fn handle(mut s: Self, req: http.WireRequest, rx: [u8], date: [u8], close: bool, mut tx: std.bytes.Bytes) {
+        http.write_response(mut tx, s.answer(http.path(rx, req.head)), date, close, .Full)
+    }
+}
+/// Serves the folder `dist` until its task is cancelled.
+fn serve(door: std.os.Fd, dist: str) needs { std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { Stop } {
+    let shelf = shelf_of(dist)?
+    try { http.serve_handler(door, mut shelf, http.Config {}, 64)? } catch { _ => stop<()>("the server stopped")? }
+}

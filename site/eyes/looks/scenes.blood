@@ -1,0 +1,178 @@
+/// Tells the briefing to its end and answers it, plays the film for two, jumps from line to line, and gives it new code in the middle of a line.
+namespace look.scenes
+
+const HERE: str = ".x-scenes .tale .here"
+const ADA: str = ".x-scenes .ada"
+const BEN: str = ".x-scenes .ben"
+const LOG: str = ".x-scenes .log"
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.until("document.querySelector('.x-scenes .two canvas').width > 100")?
+    eyes.rest(400)
+    p.picture("", "#scenes")?
+    let high = p.height("#scenes")?
+    p.says(HERE, "somebody begins it")?
+    writes_down(mut p)?
+    tells(mut p, high)?
+    if p.kind != .Calm { went_so(mut p)? }
+    for_both(mut p)?
+    jumps(mut p)?
+    new_code(mut p, high)?
+}
+
+/// Waits for a key on her screen or on his, and presses it.
+priv fn press(mut p: eyes.Page, who: str, label: str) needs { eyes.Here } fails { eyes.Stop } {
+    let nth = "([...document.querySelectorAll('$who .key')].findIndex(k => k.textContent === ${eyes.js(label)}) + 1)"
+    p.until("$nth > 0")?
+    let n: u64 = p.eval(nth)?
+    p.click("$who .key:nth-child($n)")?
+}
+/// Clicks the line of the scene that holds these words.
+priv fn line(mut p: eyes.Page, part: str) needs { eyes.Here } fails { eyes.Stop } {
+    let n: u64 = p.eval("[...document.querySelectorAll('.x-scenes .tale .row')].findIndex(r => r.textContent.includes(${eyes.js(part)})) + 1")?
+    p.click(".x-scenes .tale .row:nth-child($n) .line")?
+}
+/// From its beginning, at the top of the window, so that nothing of the page's own corner lies over it.
+priv fn again(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("document.querySelector('#scenes').scrollIntoView({ block: 'start', behavior: 'instant' })")?
+    p.click(".x-scenes .top .act")?
+}
+
+/// What stands lit, one line after the other, and with what on both screens: the page writes it down itself, so that nothing is missed
+/// while this computer is busy.
+priv fn writes_down(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("""
+        (() => {
+            window.__went = []
+            const text = who => document.querySelector(who + " .said").innerText.replace(/\\s+/g, " ").trim()
+            const film = who => document.querySelector(who).className.includes("film")
+            const see = () => {
+                const line = document.querySelector("$HERE")?.textContent.trim() ?? "", last = __went.at(-1)
+                const now = { line, words: [text("$ADA"), text("$BEN")], film: [film("$ADA"), film("$BEN")] }
+                if (last?.line === line) Object.assign(last, now); else __went.push(now)
+            }
+            const all = { subtree: true, childList: true, characterData: true, attributes: true }
+            new MutationObserver(see).observe(document.querySelector("#scenes"), all)
+            see()
+        })()
+        """)?
+}
+priv fn came(mut p: eyes.Page, part: str) needs { eyes.Here } fails { eyes.Stop } {
+    p.until("__went.some(w => w.line.includes(${eyes.js(part)}))", 9000)?
+}
+/// When a line of the scene's own log is from, on the game's clock.
+priv fn when(mut p: eyes.Page, part: str) -> f64 needs { eyes.Here } fails { eyes.Stop } {
+    let row = "[...document.querySelectorAll('$LOG .row')].find(r => r.textContent.includes(${eyes.js(part)}))"
+    p.eval("+($row?.querySelector('.at').textContent ?? -1)")?
+}
+
+/// Ada begins it, both are asked where to stand, and each says something else.
+priv fn tells(mut p: eyes.Page, high: u64) needs { eyes.Here } fails { eyes.Stop } {
+    press(mut p, ADA, "begin")?
+    came(mut p, "Pilots, this is your hangar.")?
+    p.equal(p.height("#scenes")?, high, "the height in the film")
+    let begun = when(mut p, "somebody begins it")?
+    if p.kind == .Calm {
+        p.picture("hall", "#scenes")?
+        press(mut p, ADA, "skip")?
+    }
+    came(mut p, "s.choose(")?
+    if p.kind != .Calm {
+        let hangar = when(mut p, "Pilots, this")? - begun
+        let practice = when(mut p, "That one is")? - begun
+        if (hangar - 3.5).abs() > 0.1 || (practice - 7.0).abs() > 0.15 {
+            p.wrong.push("the words of the film are over after ${eyes.num(hangar)} and ${eyes.num(practice)} seconds, not 3.5 and 7")
+        }
+    }
+    press(mut p, ADA, "docks")?
+    p.until("document.querySelector('$ADA .stamp')?.textContent === 'docks'")?
+    p.picture("ask", "#scenes")?
+    press(mut p, BEN, "bridge")?
+    came(mut p, ".Bridge")?
+    p.until("document.querySelector('$ADA .said').innerText.startsWith('The bridge')")?
+    p.equal(p.height("#scenes")?, high, "the height at the answer")
+    p.picture("answer", "#scenes")?
+}
+
+/// The line that the scene waits at, the words on Ada's screen and on Ben's, and who of them sees a shot.
+@derive(std.Json, Eq)
+priv struct Moment { line: str, words: Vec<str>, film: Vec<bool> }
+/// Both read the same; only Ada stands where the film is shown.
+priv fn both(line: str, film: bool = false) -> Moment { Moment { line: line.clone(), words: [line.clone(), line.clone()], film: [film, false] } }
+
+/// Every line that it waited at, in its order, as the page wrote it down.
+priv fn went_so(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.until("__went.at(-1).line.includes('somebody begins it') && __went.at(-1).words[0] === ''")?
+    let went: Vec<Moment> = p.eval("""
+        __went.map(w => ({ line: w.line.match(/"([^"]*)"/)?.[1] ?? "", words: w.words, film: w.film }))
+        """)?
+    let waits = Moment { line: "somebody begins it", words: ["", ""], film: [false, false] }
+    let should: Vec<Moment> = [
+        waits.clone(), both("Pilots, this is your hangar.", true), both("That one is for practice. Tonight a bigger one comes.", true)
+        both("Bridge or docks? Where do we stand?")
+        // Ada was for the docks and Ben for the bridge: a draw is the first of the list.
+        both("The bridge, then. It has to come past us."), waits
+    ]
+    p.equal(went, should, "the line it waits at, the words on both screens, and who sees a shot")
+    line(mut p, "Pilots")?
+    eyes.rest(900)
+    p.picture("hall", "#scenes")?
+    line(mut p, "That one")?
+    eyes.rest(900)
+    p.picture("eye", "#scenes")?
+}
+
+/// Ben comes to the desk: now the film is for both, and goes on when both want to.
+priv fn for_both(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    again(mut p)?
+    p.says(HERE, "Pilots")?
+    line(mut p, "s.until(")?
+    p.says(HERE, "somebody begins it")?
+    press(mut p, BEN, "to the desk")?
+    if p.kind == .Calm { return }
+    eyes.rest(3600)
+    p.picture("near", "#scenes")?
+    press(mut p, ADA, "begin")?
+    p.until("document.querySelector('$ADA').className.includes('film') && document.querySelector('$BEN').className.includes('film')")?
+    eyes.rest(500)
+    press(mut p, ADA, "skip")?
+    p.says("$ADA .keys", "Waiting for the others")?
+    p.picture("both", "#scenes")?
+    press(mut p, BEN, "skip")?
+    p.says(HERE, "s.choose(")?
+}
+
+/// A press on a line plays on to it, or begins again.
+priv fn jumps(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let lines = [
+        (".Docks", "The docks, then. There is room to fight."), ("That one", "That one is for practice. Tonight a bigger one comes.")
+        ("s.choose(", "Bridge or docks? Where do we stand?"), (".Bridge", "The bridge, then. It has to come past us.")
+        ("Pilots", "Pilots, this is your hangar.")
+    ]
+    for (part, words) in lines {
+        line(mut p, part)?
+        p.says(HERE, part)?
+        p.until("document.querySelector('$ADA .said').innerText.replace(/\\s+/g, ' ') === ${eyes.js(words)}")?
+    }
+}
+
+/// New code in the middle of a line: the scene knows the same, letter for letter.
+priv fn new_code(mut p: eyes.Page, high: u64) needs { eyes.Here } fails { eyes.Stop } {
+    p.run("document.querySelector('#scenes-tab-0').focus()")?
+    p.key("ArrowRight")?
+    eyes.rest(300)
+    let knows = "document.querySelector('$LOG').textContent"
+    let before: str = p.eval(knows)?
+    again(mut p)?
+    p.says(".x-scenes .result", "at the same line")?
+    p.equal(p.eval<str>(knows)?, before, "what the scene knows after new code")
+    p.equal(p.height("#scenes")?, high, "the height in what it knows")
+    if p.kind != .Calm { p.until("document.querySelector('$LOG .here').textContent.includes('Bridge or docks?')", 9000)? }
+    p.picture("knows", "#scenes")?
+    if p.kind == .Calm { return }
+    p.click("#scenes-tab-0")?
+    again(mut p)?
+    p.watch()?
+    eyes.rest(3000)
+    eyes.say(p.busy()?.told())
+}

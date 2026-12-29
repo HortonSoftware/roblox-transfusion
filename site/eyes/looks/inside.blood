@@ -1,0 +1,17 @@
+/// Every name leads to an exhibit that is there, when the whole page is built; no line runs into a second one on the desktop.
+namespace look.inside
+
+pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let ids: Vec<str> = p.eval("[...document.querySelectorAll('.x-inside dt a')].map(a => a.getAttribute('href').slice(1))")?
+    p.equal(ids.len(), 13, "how many names lead somewhere")
+    let whole: bool = p.eval("document.querySelectorAll('.band').length > 12")?
+    if whole {
+        for id in ids { p.equal(p.eval<bool>("!!document.getElementById(${eyes.js(id)})")?, true, "there is #$id") }
+    }
+    if p.kind != .Phone {
+        let lines = "[...document.querySelectorAll('.x-inside dd')]"
+        let long: Vec<str> = p.eval("$lines.filter(e => e.getClientRects()[0].height > 30).map(e => e.textContent)")?
+        p.equal<Vec<str>>(long, [], "lines that do not fit into one")
+    }
+    p.picture("", "#inside")?
+}
