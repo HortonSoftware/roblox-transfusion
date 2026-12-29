@@ -321,6 +321,8 @@ fn Fight.put_air(mut f: Fight, mut p: Print) {
         let from = f.scout.spot(lamp, shapes.at(-2.72, 12.45, -1.1))
         let ahead = f.scout.spot(lamp, shapes.at(-2.72, 12.45, -2.1)).sub(from).unit()
         p.beam(from, from.add(ahead.mul(46.0)), 9.0, f.time)
+        // While the hall is still dark there is a strong one in it, which ends before the face that it falls on.
+        if lit < 3.4 { p.beam(from, from.add(ahead.mul(40.0 - 30.0 * std.f32.smoothstep(2.0, 3.4, lit))), 6.0, f.time) }
     }
     if f.now.mech.flared < 4.0 { f.put_flare(mut p) }
     f.put_cold(mut p)
