@@ -93,7 +93,11 @@ pub fn Toy.step(mut t: Toy, dt: f32) -> bool {
     let struck: Vec<(f32, f32, f32)> = []
     for i in 0..t.all.len() {
         let q = t.all[i]
-        if q.waits >= 0.0 { moves = true; q.waits -= dt; if q.waits < 0.0 { q.v = TOY_HOPS + 0.75 * q.b.row; q.roll.v += if i % 2 == 0 { 0.9 } else { -0.9 } } }
+        if q.waits >= 0.0 {
+            moves = true
+            q.waits -= dt
+            if q.waits < 0.0 { q.v = TOY_HOPS + 0.75 * q.b.row; q.roll.v += if i % 2 == 0 { 0.9 } else { -0.9 } }
+        }
         if q.b.up > 0.0 || q.v > 0.0 {
             moves = true
             q.v -= TOY_FALLS * dt

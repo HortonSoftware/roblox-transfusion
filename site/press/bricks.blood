@@ -14,7 +14,7 @@ pub const FOOT: f32 = 0.36
 priv const EYE_FAR: f32 = 15.0
 
 /// One brick as it is in this picture.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Brick {
     pub letter: u8
     /// Its lower left corner at rest: bricks from the left, and rows from below.
@@ -32,7 +32,7 @@ pub struct Brick {
 
 /// Where one looks from, in bricks: right of the left edge, and above the lowest edge. The fronts of the bricks stay where they are when it
 /// moves: only what lies behind them goes along. `shine` is where the long light is mirrored.
-@derive(Copy)
+@derive(Copy, Eq)
 pub struct Gaze { pub x: f32 = 0.0, pub y: f32 = 0.0, pub shine: f32 = 0.0 }
 
 pub struct Wall {
@@ -50,11 +50,14 @@ pub struct Wall {
     priv plain: Vec<u8>
     priv far: Vec<f32>
     priv near: Vec<u8>
+    /// The bricks of the last picture; and that picture, once it was asked for twice: while only the bag moves, nothing is worked out again.
+    priv last: Vec<Brick>
+    priv kept: Vec<u8>
 }
 
 pub fn Wall.new() -> Wall {
     let which: Vec<u8> = b"ROBLXTANSFUI"
-    Wall { fields: [], which, out: [], w: 0, h: 0, dot: 0.01, foot: 0.0, gaze: Gaze {}, plain: [], far: [], near: [] }
+    Wall { fields: [], which, out: [], w: 0, h: 0, dot: 0.01, foot: 0.0, gaze: Gaze {}, plain: [], far: [], near: [], last: [], kept: [] }
 }
 
 /// Works out the next letter, and says whether there was one left. All of them at once would hold up a page for longer than a picture may take.
@@ -66,7 +69,7 @@ pub fn Wall.learn(mut s: Wall) -> bool {
 
 /// Makes room for a picture of `w` times `h` cells, `across` bricks wide, with these bricks in it. Once for every size, after `learn`.
 pub fn Wall.lay(mut s: Wall, w: u64, h: u64, across: f32, all: [Brick]) {
-    s.w = w; s.h = h
+    s.w = w; s.h = h; s.last = []; s.kept = []
     s.out = Vec.filled<u8>(w * h * 4, 0)
     s.plain = Vec.filled<u8>(w * h * 4, 0); s.far = Vec.filled<f32>(w * h, 0.0); s.near = Vec.filled<u8>(w * h, 0)
     s.dot = across / w.to_f32()
@@ -118,6 +121,8 @@ const SUN: press.V3 = press.V3 { x: -0.46, y: 0.72, z: 0.52 }
 
 /// A picture of these bricks, seen from there: first what lies in the wall, then what comes out of it, then what the floor mirrors.
 pub fn Wall.draw(mut s: Wall, all: [Brick], gaze: Gaze) {
+    let same = s.gaze == gaze && s.last == all
+    if same && !s.kept.is_empty() { s.out.copy_from_slice(0, s.kept, 0, s.kept.len()); return }
     let empty = s.out.view_of_mut()
     empty.fill(0)
     s.gaze = gaze
@@ -129,6 +134,8 @@ pub fn Wall.draw(mut s: Wall, all: [Brick], gaze: Gaze) {
         }
     }
     s.mirror()
+    if same { s.kept = s.out.clone() } else { s.kept.clear() }
+    s.last = std.slice.to_vec(all)
 }
 pub fn Wall.finish(s: Wall) -> [u8] { s.out }
 priv fn lies(b: Brick) -> bool { b.up == 0.0 && b.out == 0.0 && b.roll == 0.0 }

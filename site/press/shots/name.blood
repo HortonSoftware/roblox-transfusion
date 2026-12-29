@@ -26,7 +26,8 @@ priv fn NameWall.lay(mut n: NameWall, wide: f32, high: f32) -> (u64, u64) {
     n.wall.lay(cols, rows, cols.to_f32() * pitch / wide * bricks.across(n.phone), bricks.name(n.phone))
     (cols, rows)
 }
-priv fn NameWall.print(mut n: NameWall, name: str) {
+/// `aside`: how far the pointer is from the middle.
+priv fn NameWall.print(mut n: NameWall, name: str, aside: f32 = 0.0) {
     let now: Vec<bricks.Brick> = []
     for b in bricks.name(n.phone) {
         // It comes out of the bag and has not yet reached the beginning of the name.
@@ -39,17 +40,18 @@ priv fn NameWall.print(mut n: NameWall, name: str) {
             up: 0.27 * hops, roll: roll * hops, out: if near { 0.32 } else { 0.0 }, level: level + (1.0 - level) * wave, hot: wave, ..b
         })
     }
-    n.wall.draw(now, bricks.gaze(n.phone, 0.0, 0.0))
+    n.wall.draw(now, bricks.gaze(n.phone, aside, 0.0))
     n.wall.hang(mut n.bag, bricks.Hang {}, n.phone, 0.0)
 }
 
-/// One picture of the page's name on a desk while blood runs through all of it.
+/// One picture of the page's name on a desk while blood runs through it and the pointer moves. A wall that is asked for the same again only copies.
 pub fn bench_name(mut b: std.perf.Bencher) -> u64 {
     let n = NameWall.new(false)
     let _ = n.lay(1200.0, 451.0)
-    let ink: u64 = 0
+    let (ink, aside) = (0u64, 0.0f32)
     while b.step() {
-        n.print("name-wave")
+        aside = 0.1 - aside
+        n.print("name-wave", aside)
         ink ^= n.wall.finish()[4001].to_u64()
     }
     ink

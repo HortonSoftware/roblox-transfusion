@@ -27,6 +27,17 @@ test "a brick that begins to move looks like the one that lay still, though anot
     assert apart(lies, stirs) < 0.03
 }
 
+test "the same picture again comes out of memory, and another one does not" {
+    let wall = Wall.new()
+    while wall.learn() {}
+    wall.lay(801, 301, 11.0137, name(false))
+    wall.draw(name(false), gaze(false, 0.0, 0.0))
+    let first = std.slice.to_vec(wall.finish())
+    for _ in 0u32..3 { wall.draw(name(false), gaze(false, 0.0, 0.0)); assert wall.finish() == first }
+    wall.draw(name(false), gaze(false, 0.3, 0.0))
+    assert wall.finish() != first
+}
+
 /// Where the ink of a place of the wall stands in it, in bricks from the left and from the lowest edge.
 priv fn byte_at(x: f32, y: f32) -> u64 { ((301.0 - (FOOT + y) / 0.01375).to_u64() * 801 + (x / 0.01375).to_u64()) * 4 }
 

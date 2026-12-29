@@ -36,7 +36,8 @@ priv fn fits(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
                 for (const [s, a] of parts) for (const [u, b] of parts) if (s < u && meet(a, b)) bad.push(s + " and " + u + " overlap")
                 for (const e of all(":is(.squeeze, .key, .keys .red, .box, [role=tab])")) {
                     const { width, height } = box(e)
-                    if (Math.min(width, height) < 40 && e.checkVisibility({ visibilityProperty: true })) bad.push(e.className + e.id + " is only " + width + " x " + height)
+                    const shows = e.checkVisibility({ visibilityProperty: true })
+                    if (shows && Math.min(width, height) < 40) bad.push(e.className + e.id + " is only " + width + " x " + height)
                 }
                 const end = box(all(".keys")[0]).bottom + scrollY
                 if (innerWidth >= 1366 && end > innerHeight) bad.push("the keys end at " + end)
