@@ -15,6 +15,8 @@ pub enum Ask {
     Punch
     /// Buys it with the credits of whoever asks.
     Buy(Item)
+    /// Everything on the stand as it was, for whoever broke something.
+    PutBack
     /// Bridge or docks? Where do we stand?
     Stand(Stand)
     /// Enough of the film; it is over when all who look on say so.
@@ -78,6 +80,11 @@ fn ask_mech_punch(all_pilots: Things<Pilot>, mut all_mechs: Things<Mech>, mut al
 
 fn ask_shop_buy(mut all_pilots: Things<Pilot>, all_terminals: Things<Terminal>, the_mission: Mission, with: Item, hand: Hand, step: Step) fails { No } {
     all_pilots.row(hand.who) { mut by => shop.buy(mut by, with, all_terminals, the_mission)? }?
+}
+
+fn ask_stand_put_back(all_pilots: Things<Pilot>, mut all_exhibits: Things<Exhibit>, all_mechs: Things<Mech>, hand: Hand, step: Step) fails { No } {
+    let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
+    all_exhibits.about(hand) { mut it => stand.put_back(by, mut it, all_mechs, step)? }?
 }
 
 fn run_harbour_harbour(mut w: World, step: Step) {
@@ -183,6 +190,7 @@ impl Game for World {
         if ask == "Boost" { let _ = try ask_mech_boost(w.pilots, mut w.mechs, hand, step) }
         if ask == "Punch" { let _ = try ask_mech_punch(w.pilots, mut w.mechs, mut w.kaiju, mut w.plates, hand, step) }
         for with in all_of<Item>() { if ask == name_of(Ask.Buy(with)) { let _ = try ask_shop_buy(mut w.pilots, w.terminals, w.mission, with, hand, step) } }
+        if ask == "PutBack" { let _ = try ask_stand_put_back(w.pilots, mut w.exhibits, w.mechs, hand, step) }
         for with in all_of<Stand>() { if ask == name_of(Ask.Stand(with)) { let _ = try w.scenes.answer(hand.who, with) } }
         if ask == "Skip" { let _ = try w.scenes.skip(hand.who) }
     }
@@ -198,6 +206,7 @@ impl Game for World {
         if ask == "Boost" { let all_mechs = w.mechs.again(); return refusal(try ask_mech_boost(w.pilots, mut all_mechs, hand, step)) }
         if ask == "Punch" { let all_mechs = w.mechs.again(); let all_kaiju = w.kaiju.again(); let all_plates = w.plates.again(); return refusal(try ask_mech_punch(w.pilots, mut all_mechs, mut all_kaiju, mut all_plates, hand, step)) }
         for with in all_of<Item>() { if ask == name_of(Ask.Buy(with)) { let all_pilots = w.pilots.again(); return refusal(try ask_shop_buy(mut all_pilots, w.terminals, w.mission, with, hand, step)) } }
+        if ask == "PutBack" { let all_exhibits = w.exhibits.again(); return refusal(try ask_stand_put_back(w.pilots, mut all_exhibits, w.mechs, hand, step)) }
         for with in all_of<Stand>() { if ask == name_of(Ask.Stand(with)) { let scenes = w.scenes.again(); return refusal(try scenes.answer(hand.who, with)) } }
         if ask == "Skip" { let scenes = w.scenes.again(); return refusal(try scenes.skip(hand.who)) }
         ""
@@ -217,6 +226,7 @@ impl Game for World {
         if ask == "Board" { return "Mech" }
         if ask == "Boost" { return "Mech" }
         if ask == "Punch" { return "Mech" }
+        if ask == "PutBack" { return "Exhibit" }
         ""
     }
     fn upgrade(from: u32, mut old: Saved) { pilot.upgrade(from, mut old) }

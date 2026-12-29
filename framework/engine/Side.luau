@@ -201,7 +201,14 @@ local function list_prompts(side: any)
 	for _, row in side.order do
 		if row.tag == "Player" then continue end
 		for _, d in row.inst:GetDescendants() do
-			if d:IsA("ProximityPrompt") and d:GetAttribute("Asks") and side:thing_of(d) == row.id then table.insert(side.prompts, { row.id, d:GetAttribute("Asks"), d }) end
+			if not (d:IsA("ProximityPrompt") and d:GetAttribute("Asks") and side:thing_of(d) == row.id) then continue end
+			table.insert(side.prompts, { row.id, d:GetAttribute("Asks"), d })
+			-- The rules measure from the middle of the thing (`PROMPT_REACH` of framework/place/things.blood).
+			local on, whole = d.Parent, row.inst
+			if side.server and on:IsA("BasePart") and whole:IsA("PVInstance") then
+				local off = (on.Position - whole:GetPivot().Position).Magnitude
+				if off > 14 then side:say(`{d:GetFullName()} is {math.round(off)} studs from the middle of {whole.Name}, and nobody can use a prompt more than 14 studs from there. Move the pivot of {whole.Name} nearer to it.`) end
+			end
 		end
 	end
 end

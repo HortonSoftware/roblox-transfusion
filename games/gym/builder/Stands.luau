@@ -15,16 +15,15 @@ local DOOR, SHOP = V(100, 3, -30), V(-100, 3, -30)
 local WIDE, HIGH = 12.4, 6.6 -- a board; its letters are read from 25 studs
 local STILL = { CanCollide = false, CanQuery = false, CastShadow = false }
 
--- `at`: the middle of its back.
-local function board(stand: Model, title: string, at: Vector3, normal: Vector3, legs: boolean)
+-- `at`: the middle of its back. `words`: what it says; without any, the game writes there which keys there are.
+local function board(stand: Model, title: string, words: string, at: Vector3, normal: Vector3, legs: boolean): BasePart
 	local kit = Parts.kit(stand)
 	local side = Y:Cross(normal)
 	local part = kit:plate("Board", L.screen, WIDE, HIGH, 0.4, at, normal, Y, { CanCollide = false })
 	local gui = Parts.face(part, "Face", 0.15)
 	Parts.label(gui, "Title", title, Ink.orange, UDim2.fromScale(0.92, 0.3), UDim2.fromScale(0.04, 0.04), { TextXAlignment = Enum.TextXAlignment.Left })
 	Parts.make("Frame", "Line", gui, { Size = UDim2.fromScale(0.92, 0.015), Position = UDim2.fromScale(0.04, 0.37), BorderSizePixel = 0, BackgroundColor3 = Ink.orange })
-	-- The game writes the keys here.
-	Parts.label(gui, "Sign", "", Ink.white, UDim2.fromScale(0.92, 0.54), UDim2.fromScale(0.04, 0.42), {
+	Parts.label(gui, "Sign", words, Ink.white, UDim2.fromScale(0.92, 0.54), UDim2.fromScale(0.04, 0.42), {
 		FontFace = Ink.text,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Top,
@@ -39,6 +38,7 @@ local function board(stand: Model, title: string, at: Vector3, normal: Vector3, 
 		end
 	end
 	kit:plate("BoardTop", L.orange, WIDE, 0.4, 0.5, at + Y * (HIGH / 2 + 0.2), normal, Y)
+	return part
 end
 
 -- An exhibit: `at` is where the rules measure from, `Reach` how far one may go before it is put back.
@@ -84,18 +84,19 @@ local function dock(parent: Instance)
 end
 
 return function()
-	local mechSpot = stand("MechSpot", V(0, 3, -30), 90)
-	-- Left of the mech, turned to where one comes from.
-	board(mechSpot, "SCOUT 01", V(-20.5, 6.6, -9.5), V(0.6, 0, 0.8), true)
+	-- It stands where its board is, so that one can use the prompt there: left of the mech, turned to where one comes from.
+	local mechSpot = stand("MechSpot", V(-20, 3, -10), 90)
+	local mechBoard = board(mechSpot, "SCOUT 01", "", V(-20.5, 6.6, -9.5), V(0.6, 0, 0.8), true)
+	Parts.make("ProximityPrompt", "PutBack", mechBoard, { ActionText = "Put back", MaxActivationDistance = 10, RequiresLineOfSight = false }):SetAttribute("Asks", "PutBack")
 	dock(mechSpot)
 	buildMech(mechSpot, MECH)
 	buildKaiju(mechSpot, KAIJU, KAIJU_FACES)
 
 	local doorSpot = stand("DoorSpot", DOOR, 30)
-	board(doorSpot, "HANGAR DOOR", V(DOOR.X - 21, 8, DOOR.Z + 0.75), Z, false)
+	board(doorSpot, "HANGAR DOOR", "Opens at the prompt, and closes by itself.", V(DOOR.X - 21, 8, DOOR.Z + 0.75), Z, false)
 	buildDoor(doorSpot, DOOR)
 
 	local shopSpot = stand("ShopSpot", SHOP, 30)
-	board(shopSpot, "SUPPLY", V(SHOP.X - 14, 7.4, SHOP.Z - 7), Z, false)
+	board(shopSpot, "SUPPLY", "Power fists hit twice as hard. With Coolant you boost every 2 seconds.", V(SHOP.X - 14, 7.4, SHOP.Z - 7), Z, false)
 	buildTerminal(shopSpot, SHOP)
 end

@@ -5,7 +5,8 @@ pub struct Hud { kaiju: TextLabel, mech: TextLabel, radio: TextLabel, result: Te
 namespace hud
 
 pub fn show(mut hud: Hud, me: Pilot, mechs: Things<Mech>, kaiju: Things<Kaiju>, mission: Mission, scenes: Things<Scene>) {
-    if kaiju.first({ _ => true }) is .Some(k) { hud.kaiju.text = "${k.health.ceil().to_u32()} / ${k.full.to_u32()}" }
+    // In a mission from everywhere, else only for who stands before it.
+    if kaiju.first({ k => !mission.act.is(.Calm) || k.body.near(me.body.at, 90.0) }) is .Some(k) { hud.kaiju.text = "${k.health.ceil().to_u32()} / ${k.full.to_u32()}" }
     if mechs.first({ m => m.seat.who == me.who }) is .Some(m) { hud.mech.text = "${m.health.ceil().to_u32()}" }
     hud.radio.text = scenes.line()
     if mission.act.is(.Results) { hud.result.text = if mission.won { "Won" } else { "Lost" } }

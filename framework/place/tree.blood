@@ -404,6 +404,9 @@ pub fn misfits<G: Place + Game>(text: str) -> Vec<str> {
         match root { .Some(n) => thing_misfits(nodes, n, k, mut out), .None => out.push("the code fills in a screen `${k.tag}`; add `${k.tag} ScreenGui` under StarterGui") }
     }
     for ask in Game.asks<G>() {
+        // What is about a thing that this place does not have, nobody misses here.
+        let about = Game.about<G>(ask)
+        if about != "" && about != "Player" && !nodes.any({ n => n.tags.contains(about) }) { continue }
         let there = nodes.any { n => (n.class == "InputAction" && n.name == ask) || n.get("Asks") == .Text(ask.clone()) || (n.name != "" && ask.starts_with(n.name) && n.class == "TextButton") }
         if !there { out.push("nothing in the place asks for `$ask`: add an InputAction with this name, or `Asks=\"$ask\"` on a prompt or a button") }
     }

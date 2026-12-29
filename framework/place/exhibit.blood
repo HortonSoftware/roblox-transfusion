@@ -1,16 +1,27 @@
 /// A spot in the gym where something can be tried. What stands inside it in the place goes back as the builder left it
-/// when nobody has been within `Reach` for a while. Its sign says what can be pressed there.
+/// when nobody has been within `Reach` for a while, or at once when an ask marks `put_back`. A sign with words in the
+/// place keeps them. An empty one says which keys there are.
 @derive(Thing)
-pub struct Exhibit { body: Body, sign: Sign, reach: f64 = 80.0, wait: f64 = 5.0, visited: Moment, reset: Moment }
+pub struct Exhibit { body: Body, sign: Sign, reach: f64 = 80.0, wait: f64 = 5.0, visited: Moment, reset: Moment, put_back: Moment }
 
 /// For the build: the spots that go back now.
 pub fn Things.left_alone(mut t: Things<Exhibit>, step: Step) -> Vec<str> {
     let out: Vec<str> = []
     for i in 0..t.its.len() {
         if !t.slots[i].mine { continue }
-        t.its[i].sign.text = listing(["${name}: ${key}" for (name, key) in step.hands.keys])
+        if t.its[i].sign.text == "" { t.its[i].sign.text = listing(["${name}: ${key_word(key)}" for (name, key) in step.hands.keys]) }
         if step.hands.all.any({ h => h.at.distance(t.its[i].body.at) <= t.its[i].reach }) { t.its[i].visited.mark(step) }
-        else if t.its[i].visited.ago(step) > t.its[i].wait && t.its[i].visited.at > t.its[i].reset.at { t.its[i].reset.mark(step); out.push(t.slots[i].path.clone()) }
+        let left = t.its[i].visited.ago(step) > t.its[i].wait && t.its[i].visited.at > t.its[i].reset.at
+        if left || t.its[i].put_back.at > t.its[i].reset.at { t.its[i].reset.mark(step); out.push(t.slots[i].path.clone()) }
     }
     out
+}
+/// A key as people call it: `MouseLeftButton` is a click.
+priv fn key_word(key: str) -> str {
+    match key {
+        "MouseLeftButton" => "click"
+        "MouseRightButton" => "right click"
+        "MouseMiddleButton" => "middle click"
+        _ => key.clone()
+    }
 }

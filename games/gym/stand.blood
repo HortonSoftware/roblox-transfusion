@@ -1,0 +1,7 @@
+namespace stand
+
+/// Everything on the stand as it was, for whoever broke something.
+pub fn put_back(by: Pilot, mut spot: Exhibit, mechs: Things<Mech>, step: Step) fails { No } {
+    if mechs.any({ m => m.seat.who.is_some() && m.body.near(spot.body.at, spot.reach) }) { fail because("Somebody is in it") }
+    spot.put_back.again(step, 3.0)?
+}

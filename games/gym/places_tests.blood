@@ -83,10 +83,11 @@ Workspace :AuthorityMode="Server"
   Spawn SpawnLocation @0,3,0
   WallNorth Part @0,3,-140 :Size=400,40,10
   WallSouth Part @0,3,60 :Size=400,40,10
-  MechSpot Model #Exhibit @0,3,-30 Reach=90 Wait=5
+  MechSpot Model #Exhibit @-20,3,-10 Reach=90 Wait=5
     Board Part
       Face SurfaceGui
         Sign TextLabel
+      PutBack ProximityPrompt :ActionText="Put back" Asks="PutBack"
     Mech Model #Mech @0,3,-20 Model="Scout"
       Seat Seat
       Prompt ProximityPrompt :ActionText="Get in" Asks="Board"
@@ -96,14 +97,14 @@ Workspace :AuthorityMode="Server"
   DoorSpot Model #Exhibit @100,3,-30 Reach=30 Wait=5
     Board Part
       Face SurfaceGui
-        Sign TextLabel
+        Sign TextLabel :Text="Opens at the prompt, and closes by itself."
     Door Model #Door @100,3,-30 Stay=3
       Hinge HingeConstraint
       Prompt ProximityPrompt :ActionText="Open" Asks="Open"
   ShopSpot Model #Exhibit @-100,3,-30 Reach=30 Wait=5
     Board Part
       Face SurfaceGui
-        Sign TextLabel
+        Sign TextLabel :Text="Power fists hit twice as hard. With Coolant you boost every 2 seconds."
     Terminal Model #Terminal @-100,3,-30
 """
 
