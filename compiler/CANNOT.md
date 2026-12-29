@@ -36,7 +36,8 @@ With it, the rest is printed, and such a function stops with `not printed from B
 - `sort_unstable_by`: Blood does not say how equal items end up. Write `sort_by`.
 - `Box.set` and `Box.take`. Put the value in a struct, and change that.
 - A few small functions of the library that lead to raw memory: `text.find_from(word, at)` (cut the text first), `parse_u64_radix`, `fmt_f64_sci`,
-  and `std.text.byte(text, i)` (write `text.byte(i)`).
+  `std.text.byte(text, i)` (write `text.byte(i)`), `text.words_views()` (write `split_whitespace()`), and `map.ensure_default(key)`
+  (write `map.update_or_insert(key, { => first }, { mut v => .. })`).
 - An enum taken apart by a loop that changes its items (`for Only { n } in mut all` prints when `Only` is a struct). Give the item a new value.
 - A very long function. Luau allows a function 200 names at a time and does not load the file otherwise: cut it in two. `--allow-gaps` does not help here.
 - The other containers: `BinaryHeap`, `OrderedMap`, `BTreeMap`, `BTreeSet`, `BitSet`, `BitMatrix`, `IdSet`, `Worklist`, and parts of `Flags`.
