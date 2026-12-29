@@ -33,7 +33,7 @@ priv fn blood_parts() -> Vec<str> { ["std", "compiler", "pkg/core", "pkg/binfmt"
 pub fn sources_say(root: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
     let h = std.crypto.Sha256.new()
     h.update("[\"${tools.BLOOD_SHA}\",\"$BLOOD_SOURCES\",${std.json.encode(blood_parts())},${std.json.encode(programs())}]")
-    for d in ["front", "luau", "tree", "runtime", "shim"] {
+    for d in ["front", "luau", "tree", "runtime"] {
         for f in sys.names("$root/compiler/$d") {
             h.update("$d/$f\n")
             h.update(sys.read("$root/compiler/$d/$f")?)
@@ -88,7 +88,6 @@ pub fn build(root: str, out: str, tell: str -> ()) needs { sys.Here } fails { sy
     let say = sources_say(root)?
     tools.need_tools(root)?
     let env = tools.env_for(cache)?
-    for v in tools.need_linker(root, [])? { env.push(v.clone()) }
     let ws = blood_sources(root, tell)?
     for p in programs() {
         build_one(p, if p.name == "front" { ws.clone() } else { "$root/compiler" }, making, env)?

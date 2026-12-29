@@ -42,14 +42,14 @@ test "the table says the same as site/bands.ts, which site/look.ts reads" {
 test "what the words of the call ask for" {
     provide { std.sys.Host } {
         let root = parts.where_we_are()?.root
-        let few = page_of(root, ["--only", "fresh,yet", "--dev"], [])?
+        let few = page_of(root, ["--only", "fresh,yet", "--dev"])?
         assert few.at == "$root/site/.cache/dev/fresh,yet" && few.dist == "${few.at}/dist" && few.dev && !few.check
         assert [b.name.clone() for b in few.bands] == ["fresh", "yet"] && [i.name.clone() for i in few.islands] == ["fresh", "newer"]
         assert [m.name.clone() for m in bands.modules() if few.bands.any({ b => b.uses(m.name) })] == ["app", "fresh"]
-        let whole = page_of(root, ["--check", "--only"], [])?
+        let whole = page_of(root, ["--check", "--only"])?
         assert whole.at == "$root/site/.cache/all" && whole.dist == "$root/docs" && whole.bands.len() == bands.all().len() && whole.check
-        assert page_of(root, ["--out", "C:/x/../y"], [])?.dist == "C:/y"
-        assert (try page_of(root, ["--only", "shop,shoop"], [])) is .Err(sys.Stop { why }) && why.starts_with("there is no band \"shoop\" in ")
+        assert page_of(root, ["--out", "C:/x/../y"])?.dist == "C:/y"
+        assert (try page_of(root, ["--only", "shop,shoop"])) is .Err(sys.Stop { why }) && why.starts_with("there is no band \"shoop\" in ")
     }
 }
 

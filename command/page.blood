@@ -16,7 +16,6 @@ priv struct Page {
     bands: Vec<bands.Band>
     islands: Vec<bands.Island>    // those of all bands
     shown: str                    // the code and the data that it shows, as Blood
-    linkers: Vec<sys.Var>
     dev: bool
     check: bool
 }
@@ -36,10 +35,9 @@ pub fn run(words: [str]) -> u8 needs { sys.Here, std.sys.Clock } {
 priv fn build(words: [str]) needs { sys.Here, std.sys.Clock } fails { sys.Stop } {
     let root = parts.where_we_are()?.root
     tools.need_tools(root)?
-    let linkers = need_linkers(root)?
     let seconds = 0.0
     step(mut seconds, "blood-web, at the pinned commit") { => need_web("$root/site/.cache/blood-web")? }?
-    let p = page_of(root, words, linkers)?
+    let p = page_of(root, words)?
 
     let modules = [m.clone() for m in bands.modules() if p.bands.any({ b => b.uses(m.name) })]
     for m in modules {
@@ -79,7 +77,7 @@ priv fn right(text: str, wide: u64) -> str {
 }
 
 /// What the words of the call ask for.
-priv fn page_of(root: str, words: [str], linkers: Vec<sys.Var>) -> Page needs { sys.Here } fails { sys.Stop } {
+priv fn page_of(root: str, words: [str]) -> Page needs { sys.Here } fails { sys.Stop } {
     let all = bands.all()
     let only = after(words, "--only")
     let wanted = (only ?? "").split(",")
@@ -102,7 +100,7 @@ priv fn page_of(root: str, words: [str], linkers: Vec<sys.Var>) -> Page needs { 
     }
     let shown = written.shown(samples.of_bands(root, names)?, data_of(root)?)
     Page {
-        repo: root.clone(), at, dist, bands: on_it, islands, shown, linkers: [v.clone() for v in linkers]
+        repo: root.clone(), at, dist, bands: on_it, islands, shown
         dev: words.any { w => w == "--dev" }, check: words.any { w => w == "--check" }
     }
 }
@@ -139,39 +137,12 @@ priv fn git(at: str, words: [str]) -> str needs { sys.Here } fails { sys.Stop } 
     if r.ok { r.out.trim() } else { sys.stop<str>("git ${std.text.join(std.slice.to_vec(words), " ")}\n${r.out}")? }
 }
 
-/// What Blood needs besides itself to build for Windows, and the linker for WebAssembly.
-priv fn need_linkers(root: str) -> Vec<sys.Var> needs { sys.Here } fails { sys.Stop } {
-    let .Some(env) = tools.env_to_build(root, [])? else {
-        return sys.stop<Vec<sys.Var>>("the website needs what the compiler from Blood to Luau needs: README.md, \"What you need\"")?
-    }
-    if std.sys.Env.var("BLOOD_WASM_LD").is_none() { env.push(sys.var("BLOOD_WASM_LD", wasm_linker(root)?)) }
-    env
-}
-/// The linker is zig's. compiler/shim/forward.c, built under the name that Blood looks for, hands every call on to it.
-priv fn wasm_linker(root: str) -> str needs { sys.Here } fails { sys.Stop } {
-    let to = sys.win("$root/.cache/shim/wasm-ld.exe")
-    if sys.is_there(to) { return to }
-    let .Some(zig) = std.sys.which("zig", .BinaryOnly) else {
-        return sys.stop<str>("the website needs zig 0.17 on the PATH: README.md, \"What you need\"")?
-    }
-    std.sys.Stdio.eprintln("zig gets ready for this checkout, once: that takes a minute or more")
-    let cache = sys.win("$root/.cache/zig")
-    for d in ["shim", "zig"] { sys.folder("$root/.cache/$d")? }
-    let named = "-DZIG_EXE=L\"${sys.win(zig).replace("\\", "\\\\")}\""
-    let r = sys.run(sys.Call {
-        words: [zig.clone(), "cc", "-O2", "-s", "-DTOOL=L\"wasm-ld\"", named, "$root/compiler/shim/forward.c", "-o", to.clone()], at: root.clone()
-        env: [sys.var("ZIG_GLOBAL_CACHE_DIR", cache), sys.var("ZIG_LOCAL_CACHE_DIR", cache)]
-    })?
-    if r.ok { to } else { sys.stop<str>("cannot build the shim for wasm-ld with $zig (zig 0.17 is what it is made for): ${r.out}")? }
-}
-
 /// Blood, in the workspace of one part of the page. Each has a cache of its own: two that share one get in each other's way.
 priv fn blood(p: Page, part: str, words: [str]) needs { sys.Here } fails { sys.Stop } {
     let own = "${p.at}/$part"
     let env = parts.env_for(own)?
     env.push(sys.var("TMPDIR", sys.win("$own/tmp")))
     env.push(sys.var("BLOOD_CALLS", "off"))
-    for v in p.linkers { env.push(v.clone()) }
     let call: Vec<str> = [tools.blood(), "--db", sys.win("$own/db")]
     for w in words { call.push(w.clone()) }
     let r = sys.run(sys.Call { words: call, at: "$own/ws", env })?
