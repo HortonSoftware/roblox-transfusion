@@ -121,12 +121,18 @@ pub fn Field.new(letter: u8) -> Field {
     }
     f
 }
+/// Which number of the field is nearest to a place.
+@inline(always)
+priv fn nearest(x: f32, y: f32) -> u64 {
+    let (i, j) = ((std.f32.clamp(x, 0.0, 1.0) * FINE.to_f32() + 0.5).to_u32(), (std.f32.clamp(y, 0.0, HIGH) * FINE.to_f32() + 0.5).to_u32())
+    j.to_u64() * FIELD_WIDE + i.to_u64()
+}
 /// How much a slope into the letter looks to the light there, near the letter's rim: -1 to 1.
 @inline(always)
-pub fn Field.lit(f: Field, x: f32, y: f32) -> f32 {
-    let (i, j) = ((std.f32.clamp(x, 0.0, 1.0) * FINE.to_f32() + 0.5).to_u64(), (std.f32.clamp(y, 0.0, HIGH) * FINE.to_f32() + 0.5).to_u64())
-    f.slope[j * FIELD_WIDE + i]
-}
+pub fn Field.lit(f: Field, x: f32, y: f32) -> f32 { f.slope[nearest(x, y)] }
+/// As `at`, but only as fine as the field is: for looks into the letter, of which a picture has tens of thousands.
+@inline(always)
+pub fn Field.about(f: Field, x: f32, y: f32) -> f32 { f.far[nearest(x, y)] }
 
 /// How far a place of the brick's front lies inside of the letter.
 @inline(always)

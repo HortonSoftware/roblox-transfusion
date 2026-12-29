@@ -54,10 +54,17 @@ pub struct Wall {
 
 pub fn Wall.new() -> Wall {
     let which: Vec<u8> = b"ROBLXTANSFUI"
-    Wall { fields: [Field.new(c) for c in which], which, out: [], w: 0, h: 0, dot: 0.01, foot: 0.0, gaze: Gaze {}, plain: [], far: [], near: [] }
+    Wall { fields: [], which, out: [], w: 0, h: 0, dot: 0.01, foot: 0.0, gaze: Gaze {}, plain: [], far: [], near: [] }
 }
 
-/// Makes room for a picture of `w` times `h` cells, `across` bricks wide, with these bricks in it. Once for every size.
+/// Works out the next letter, and says whether there was one left. All of them at once would hold up a page for longer than a picture may take.
+pub fn Wall.learn(mut s: Wall) -> bool {
+    if s.fields.len() == s.which.len() { return false }
+    s.fields.push(Field.new(s.which[s.fields.len()]))
+    true
+}
+
+/// Makes room for a picture of `w` times `h` cells, `across` bricks wide, with these bricks in it. Once for every size, after `learn`.
 pub fn Wall.lay(mut s: Wall, w: u64, h: u64, across: f32, all: [Brick]) {
     s.w = w; s.h = h
     s.out = Vec.filled<u8>(w * h * 4, 0)
@@ -224,7 +231,7 @@ priv fn Wall.put_moving(mut s: Wall, b: Brick) {
     let (c0, c1) = (cell(west / s.dot - 1.0, s.w), cell(east / s.dot + 1.0, s.w))
     let (r0, r1) = (cell(s.foot - high / s.dot - 1.0, s.h), cell(s.foot - y0 / s.dot + 1.0, s.h))
     let (sin, cos) = std.f32.sin_cos(b.roll)
-    let (tilt, lamp, dim) = (lie(b), lamp_on(b), 1.0 - 0.55 * b.hot)
+    let (tilt, lamp, dim, glow) = (lie(b), lamp_on(b), 1.0 - 0.55 * b.hot, 0.75 / 255.0 * b.hot)
     for r in r0..r1 {
         let wy = s.up(r)
         let ky = (wy - g.y) / EYE_FAR
@@ -236,10 +243,14 @@ priv fn Wall.put_moving(mut s: Wall, b: Brick) {
             let (u, v) = (fx * cos + fy * sin + 0.5, fy * cos - fx * sin + HIGH * 0.5)
             let hit = Hit { ink: 0.0 }
             if u > GAP && u < 1.0 - GAP && v > GAP && v < HIGH - GAP {
-                let far = s.fields[field].at(u, v)
+                // The cell of this place while the brick lies still knows the rest; at the edge not quite that, or it would be the next brick's.
+                let (su, sv) = (0.008 + 0.984 * u, 0.012 + 0.984 * v)
+                let row = (s.foot - (b.row * HIGH + sv) / s.dot + 0.5).to_u32().to_u64()
+                let i = row * s.w + ((b.col + su) / s.dot - (row % 2).to_f32() * 0.5 + 0.5).to_u32().to_u64()
+                let far = s.far[i]
                 if far > 0.0 { hit = into(s.fields[field], b, lamp, u, v, kx, ky, s.dot, far) } else {
-                    hit = plastic(s.fields[field], far, u, v, lamp)
-                    hit.ink = hit.ink * dim + 0.75 * b.hot * ramp(far, -0.13, 0.0)
+                    hit.ink = s.plain[i * 4].to_f32() / 255.0 * dim + s.near[i].to_f32() * glow
+                    if s.plain[i * 4 + 1] == 0 { hit.white = 1.0 }
                     let at = band(kx + tilt.0, ky + tilt.1, g)
                     if far < -0.028 && hit.white == 0.0 && at > BAND.0 && at < BAND.1 { hit = mirrored(hit.ink, at, v) }
                 }
@@ -294,14 +305,14 @@ priv fn into(f: Field, b: Brick, lamp: f32, u: f32, v: f32, kx: f32, ky: f32, do
         let still = 0.3 + 0.22 * round
         return Hit { ink: still + (0.86 + 0.4 * round - still) * b.hot, white: if b.hot > 0.4 && round > 0.8 { ramp(0.3 - deep, 0.0, 0.3) * 0.8 } else { 0.0 } }
     }
-    let slope = std.f32.sqrt(kx * kx + ky * ky)
-    let d = far / slope
+    let short = 1.0 / std.f32.sqrt(kx * kx + ky * ky)
+    let d = far * short
     // Most looks get to the back; only of the others one must know where they end.
-    if d < CUT && (f.at(u + kx * CUT, v + ky * CUT) <= 0.0 || f.at(u + kx * CUT * 0.5, v + ky * CUT * 0.5) <= 0.0) {
+    if d < CUT && (f.about(u + kx * CUT, v + ky * CUT) <= 0.0 || f.about(u + kx * CUT * 0.5, v + ky * CUT * 0.5) <= 0.0) {
         for _ in 0u32..4 {
-            let here = f.at(u + kx * d, v + ky * d)
-            if here < 0.004 || d >= CUT { break }
-            d += here / slope
+            let here = f.about(u + kx * d, v + ky * d)
+            if here < 0.006 || d >= CUT { break }
+            d += here * short
         }
     } else { d = CUT }
     // The blood's upper side, seen from above.

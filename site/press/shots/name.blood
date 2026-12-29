@@ -7,13 +7,18 @@ priv fn name_still(name: str) -> dots.Screen {
     let phone = name == "name-phone"
     // As large as styles/hero.css makes it at 1200 and at 358 pixels.
     let (wide, high): (u64, u64) = if phone { (358, 350) } else { (1200, 451) }
-    let wall = NameWall { wall: bricks.Wall.new(), bag: bricks.Bag.new(), phone }
+    let wall = NameWall.new(phone)
     let (cols, rows) = wall.lay(wide.to_f32(), high.to_f32())
     wall.print(name)
     dots.Screen { cells: std.slice.to_vec(wall.wall.finish()), cols, rows, wide, high, side: 0.0, top: 0.0 }
 }
 
 priv struct NameWall { wall: bricks.Wall, bag: bricks.Bag, phone: bool }
+priv fn NameWall.new(phone: bool) -> NameWall {
+    let n = NameWall { wall: bricks.Wall.new(), bag: bricks.Bag.new(), phone }
+    while n.wall.learn() {}
+    n
+}
 /// Lays it out as `Toy.lay` does it on the page, and says how many cells that are.
 priv fn NameWall.lay(mut n: NameWall, wide: f32, high: f32) -> (u64, u64) {
     let pitch = dots.PITCH.to_f32()
@@ -36,7 +41,7 @@ priv fn NameWall.print(mut n: NameWall, name: str) {
 
 /// One picture of the page's name on a desk while blood runs through all of it.
 pub fn bench_name(mut b: std.perf.Bencher) -> u64 {
-    let n = NameWall { wall: bricks.Wall.new(), bag: bricks.Bag.new(), phone: false }
+    let n = NameWall.new(false)
     let _ = n.lay(1200.0, 451.0)
     let ink: u64 = 0
     while b.step() {

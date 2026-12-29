@@ -194,6 +194,8 @@ pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut c
     // `window`: left and top are how far it is scrolled, and the last number is how high the page is.
     if ev is .Measure(id, r) && id == HERO_READ { s.read = (r.top / std.f64.max(1.0, r.dpr - r.height)).to_f32(); s.top = r.top; s.level.x = hero_level(s); return false }
     let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return s.sheet.turns() }
+    // A letter a picture, while the still picture stands there.
+    if s.toy.wall.learn() { s.sheet.wake(mut cmds); return false }
     let (calm, level, moves) = (s.sheet.calm(), hero_level(s), false)
     s.toy.lay(s.sheet.port.size.width.to_f32(), s.sheet.port.size.height.to_f32(), s.sheet.ink.w, s.sheet.ink.h)
     if calm { s.level.x = level; s.bag.rest(); s.toy.rest() } else {

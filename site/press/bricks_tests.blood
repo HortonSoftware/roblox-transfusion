@@ -10,6 +10,7 @@ test "a letter knows its inside: a stem, a hole, and what lies beside" {
 /// The name on a desk, drawn with every brick changed by `how`: its cells, and how many of them there are.
 priv fn drawn(how: (Brick) -> Brick) -> Vec<u8> {
     let wall = Wall.new()
+    while wall.learn() {}
     wall.lay(801, 301, 11.0137, name(false))
     wall.draw([how(b) for b in name(false)], gaze(false, 0.0, 0.0))
     std.slice.to_vec(wall.finish())
