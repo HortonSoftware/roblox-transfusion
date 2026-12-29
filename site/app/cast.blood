@@ -5,7 +5,7 @@
 ///     s.sheet.ink.hall_floor()                    // floors first
 ///     s.cast.hall(mut s.sheet.ink, l, false)      // the gym around them, seen from above: without its roof
 ///     s.cast.put(mut s.sheet.ink, l)              // everybody, as the player's own device has them
-///     s.cast.beams(mut s.sheet.ink, l)            // the lamps of the mechs, and what flies around them; last of all
+///     s.cast.beams(mut s.sheet.ink, l)            // the lamps of the mechs, and what flies about; last of all
 ///
 /// The visitor is red, everybody else is paper. Two devices that see the same mech need a cast each.
 namespace site
@@ -101,19 +101,17 @@ priv fn Cast.kaiju_of(mut c: Cast, id: u64) -> u64 {
 pub fn Cast.walk(mut c: Cast, l: arena.Look, dt: f32) {
     for x in l.shapes {
         match x.sort {
-            .Mech => { let i = c.mech_of(x.id); let seen = mech_seen(x, l, c.mechs[i].1.now); c.mechs[i].1.see(seen, dt) }
+            .Mech => { let i = c.mech_of(x.id); c.mechs[i].1.see(mech_seen(x, l), dt) }
             .Kaiju => { let i = c.kaiju_of(x.id); let seen = kaiju_seen(x, l, c.kaiju[i].1.now, dt); c.kaiju[i].1.see(seen, dt) }
             .Crawler | .Pilot => c.goes(x, dt)
             _ => {}
         }
     }
 }
-/// Which of its blows it was is counted here: left, right, and every third is the heavy one.
-priv fn mech_seen(x: arena.Shape, l: arena.Look, last: shapes.ScoutSeen) -> shapes.ScoutSeen {
+priv fn mech_seen(x: arena.Shape, l: arena.Look) -> shapes.ScoutSeen {
     shapes.ScoutSeen {
-        swing: if x.b.to_f32() < last.swung { last.swing + 1 } else { last.swing }
         at: foot_of(x.at), faces: faces_of(x.facing), manned: x.with > 0, health: x.full.to_f32()
-        boosted: x.a.to_f32(), swung: x.b.to_f32(), flared: x.c.to_f32(), hurt: x.d.to_f32()
+        boosted: x.a.to_f32(), swung: x.b.to_f32(), swing: x.swing, flared: x.c.to_f32(), hurt: x.d.to_f32()
         prey: nearest_to(x, l) { y => y.sort is .Kaiju && y.state != 4 }
     }
 }
@@ -122,11 +120,13 @@ priv fn kaiju_seen(x: arena.Shape, l: arena.Look, last: shapes.BeastSeen, dt: f3
     let temper: shapes.Temper = match x.state { 0 => .Walking, 1 => .Roaring, 2 => .Charging, 3 => .Stunned, _ => .Dead }
     let health = x.full.to_f32()
     shapes.BeastSeen {
-        at: kaiju_stands(x, l), faces: faces_of(x.facing), temper, since: x.age.to_f32(), health
+        at: kaiju_stands(x, l), faces: faces_of(x.facing), temper, since: x.age.to_f32(), health, stomped: struck_ago(x.stomped)
         hurt: if health < last.health { 0.0 } else { last.hurt + dt }
         prey: nearest_to(x, l) { y => y.sort is .Mech && y.with > 0 }
     }
 }
+/// Seconds since its fists met the floor. The game counts from when it rears up.
+priv fn struck_ago(began: f64) -> f32 { began.to_f32() - shapes.BEAST_REARS }
 /// The game lets a kaiju run through a mech. Here it stops where the two bodies touch, and is through it in a moment.
 fn kaiju_stands(x: arena.Shape, l: arena.Look) -> shapes.At {
     let at = foot_of(x.at)
@@ -186,7 +186,10 @@ pub fn Cast.put(c: Cast, mut p: press.Print, l: arena.Look) {
                 if x.with != 0 { m.seat(mut p, if x.with == l.me { c.my_seat } else { c.a_seat }) }
                 if x.c < 4.0 { p.put(c.flare, press.Pose { at: m.flare_at(27.0) }, false) }
             }
-            .Kaiju => for (id, k) in c.kaiju { if id == x.id { k.body.put(mut p) } }
+            .Kaiju => {
+                for (id, k) in c.kaiju { if id == x.id { k.body.put(mut p) } }
+                put_ring(mut p, on_floor(x.crater), struck_ago(x.stomped), .Paper)
+            }
             .Crawler => p.put(c.crawler, c.gait(x))
             .Plate => p.put(c.plate, c.gait(x))
             .Pilot => if x.state == 0 { p.put(if x.id == l.me { c.me } else { c.other }, c.gait(x)) }
@@ -199,6 +202,28 @@ fn CastMech.flare_at(m: CastMech, high: f32) -> press.V3 {
     let (t, hand) = (m.now.flared, m.body.pose(m.body.limb("LeftFist")).of(press.v3(-4.3, 7.3, -4.4)))
     let over = press.v3(m.now.at.x, high - 1.4 * t, m.now.at.z)
     hand.add(over.sub(hand).mul(1.0 - std.f32.exp(-5.0 * std.f32.max(0.0, t - 0.12))))
+}
+/// The ring that runs out from where a kaiju struck the floor so many seconds ago. After one second nothing is left of it.
+fn put_ring(mut p: press.Print, at: press.V3, ago: f32, ink: press.Ink) {
+    for i in 0u32..3 {
+        let r = 45.0 * ago - 1.8 * i.to_f32()
+        if r > 1.0 && ago < 1.0 { p.ring(at, r, (1.2 - 0.35 * i.to_f32()) * (1.0 - ago), ink) }
+    }
+}
+/// A flash under its fists when they strike the floor, stones that jump up, and the dust that runs out with the ring.
+pub fn CastKaiju.air(k: CastKaiju, mut p: press.Print) {
+    let t = k.now.stomped
+    if t < 0.0 || t > 0.9 { return }
+    let at = on_feet(k.now.at, k.now.faces).of(press.v3(0.0, 0.3, -9.6))
+    if t < 0.2 { p.flash(at.add(press.v3(0.0, 1.5, 0.0)), 34.0, 3.0 * (1.0 - t / 0.2)) }
+    for i in 0u32..36 {
+        let fast = every_way(i).mul(8.0 + 14.0 * std.f32.fract(i.to_f32() * 0.755)).add(press.v3(0.0, 18.0, 0.0))
+        p.spark(flown(at, fast, std.f32.max(0.0, t - 0.04)), flown(at, fast, t), 1.6 * (1.0 - t / 0.9))
+    }
+    for i in 0u32..12 {
+        let (sin, cos) = std.f32.sin_cos(i.to_f32() * 2.4)
+        p.puff(at.add(press.v3(sin, 0.1, cos).mul(3.0 + 24.0 * t)), 1.6 + 3.0 * t, 0.5 * (1.0 - t / 0.9))
+    }
 }
 /// What is in the air around it. After it was hurt: a flash and sparks where it was hit, and its blood for a second. After a flare: what falls from
 /// it, `high` over the mech. Called when all is put.
@@ -249,9 +274,10 @@ pub fn Cast.outline(mut c: Cast, mut p: press.Print, x: arena.Shape, ink: press.
     for i in 0..c.mechs.len() { if c.mechs[i].0 == x.id { c.mechs[i].1.outline(mut p, at, ink) } }
     for i in 0..c.kaiju.len() { if c.kaiju[i].0 == x.id { c.kaiju[i].1.outline(mut p, at, ink) } }
 }
-/// The lamps of the mechs in which somebody sits, and what flies around them.
+/// The lamps of the mechs in which somebody sits, and what flies around mechs and kaiju.
 pub fn Cast.beams(c: Cast, mut p: press.Print, l: arena.Look) {
     for x in l.shapes {
+        if x.sort is .Kaiju && x.here { for (id, k) in c.kaiju { if id == x.id { k.air(mut p) } } }
         if !(x.sort is .Mech) || !x.here { continue }
         for (id, m) in c.mechs {
             if id != x.id { continue }

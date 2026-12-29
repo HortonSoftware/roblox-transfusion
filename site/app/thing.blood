@@ -282,8 +282,8 @@ priv fn thing_leaf(now: f32, stay: f32) -> (u64, f32) {
 /// The second at which a picture that must not move shows most.
 priv fn thing_calm(s: ThingState) -> f32 {
     match thing_picked(s) {
-        "flared" => 1.4, "heat" => 2.2, "swung" => 0.18, "hurt" => 0.08, "boosted" => 0.25, "health" | "spare" => 5.0, "mood" => 3.4
-        "leaf" | "stay" | "hinge" => 2.0, "squashed" => 1.2, _ => 0.0
+        "flared" => 1.4, "heat" => 2.2, "swung" => 0.18, "swing" => 0.26, "hurt" => 0.08, "boosted" => 0.25, "throw" => 0.4, "ringed" => 0.7
+        "health" | "spare" => 5.0, "mood" => 3.4, "dazed" => 1.6, "stomp" => 0.75, "leaf" | "stay" | "hinge" => 2.0, "squashed" => 1.2, _ => 0.0
     }
 }
 /// Whether the picked field is a number that one can write.
@@ -418,8 +418,8 @@ priv fn thing_value(s: ThingState, else_: str) -> f32 {
 /// Lets what the picked field is about happen again and again; true while anything of it moves.
 priv fn thing_live(mut s: ThingState, dt: f32) -> bool {
     let again: f32 = match thing_picked(s) {
-        "boosted" => 3.0, "flared" => 6.0, "heat" => 8.0, "swung" => 1.4, "hurt" => 2.6, "squashed" => 3.0
-        "mood" | "leaf" | "stay" | "hinge" => return true
+        "boosted" | "throw" | "squashed" => 3.0, "flared" => 6.0, "heat" => 8.0, "swung" => 1.4, "swing" => 1.8, "hurt" => 2.6
+        "ringed" | "stomp" => 3.6, "mood" | "dazed" | "leaf" | "stay" | "hinge" => return true
         "health" | "spare" => {
             let full: f32 = if s.at == 0 { 100.0 } else { 300.0 }
             let (from, to) = thing_numbers(s)
