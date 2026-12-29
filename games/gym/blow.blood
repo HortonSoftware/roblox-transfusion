@@ -3,10 +3,11 @@
 /// When something was thrown, and how fast which way. Give the field to anything that has a body.
 @derive(Cell)
 pub struct Throw { thrown: Moment, flies: Vector3 }
-/// Away from there, at so many studs a second.
-pub fn Throw.away(mut t: Throw, there: Vector3, at: Vector3, speed: f64, step: Step) {
+/// Away from there, at so many studs a second; backwards when it stands on that very spot.
+pub fn Throw.away(mut t: Throw, there: Vector3, body: Body, speed: f64, step: Step) {
+    let way = body.at.sub(there)
     t.thrown.mark(step)
-    t.flies = at.sub(there).unit().mul(speed)
+    t.flies = (if way.magnitude() > 0.0 { way.unit() } else { body.facing.mul(-1.0) }).mul(speed)
 }
 /// It is in the air still.
 pub fn Throw.is_on(t: Throw, step: Step) -> bool { t.thrown.ago(step) < blow.FLIES }
@@ -15,11 +16,11 @@ pub fn Throw.is_on(t: Throw, step: Step) -> bool { t.thrown.ago(step) < blow.FLI
 pub fn Mech.next_blow(m: Mech, step: Step) -> u32 { if m.swung.ago(step) < blow.COUNTS { m.swing + 1 } else { 0 } }
 pub fn Mech.is_heavy(m: Mech) -> bool { m.swing % 3 == 2 }
 
-/// What a blow does to it beside the harm. Nothing moves it in a charge or a stomp.
+/// What a blow does to it beside the harm. Nothing moves it in a charge or a stomp, or when it is dead.
 pub fn Kaiju.feels(mut k: Kaiju, by: Mech, step: Step) {
     k.stomp.blows += 1
-    if !by.is_heavy() || k.mood.is(.Charging) || k.stomp.is_on(step) { return }
-    k.throw.away(by.body.at, k.body.at, blow.THROWS, step)
+    if !by.is_heavy() || k.mood.is(.Charging) || k.mood.is(.Dead) || k.stomp.is_on(step) { return }
+    k.throw.away(by.body.at, k.body, blow.THROWS, step)
     if k.mood.is(.Roaring) { k.stun(blow.STUNS, step) }
 }
 

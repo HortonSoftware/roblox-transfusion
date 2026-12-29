@@ -72,6 +72,15 @@ test "who gets out at the roar has it walk on: with nobody to charge at, nothing
     assert s.text("Kaiju", "Mood") == "Walking"
 }
 
+test "a dead kaiju lies still, however often one hits it" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let p = facing(mut s, 8.0)
+    holds_still(mut s, 60.0); s.set("Kaiju", "Health", .Num(10.0))
+    let there = s.spot("Kaiju")
+    for _ in 0..3 { s.press(p, "Punch"); s.run(0.5) }
+    assert s.text("Kaiju", "Mood") == "Dead" && s.spot("Kaiju") == there
+}
+
 test "it stomps after six blows, or when somebody is close at the end of its walk, and else it roars" {
     for (studs, blows, soon, later) in [(50.0f64, 6.0f64, 1u32, 1u32), (30.0f64, 5.0f64, 0u32, 1u32), (50.0f64, 5.0f64, 0u32, 0u32)] {
         let s = Stage.open<World>(gym(), Net.good(), 1)
@@ -115,4 +124,12 @@ test "two rings, two mechs, and plates: each ring counts once for each" {
     s.press(ada, "Punch"); s.run(0.3)
     s.set("KaijuTwo", "Blows", .Num(6.0)); s.run(2.0)
     assert s.num("Kaiju", "Health") == 300.0 && s.num("MechA", "Health") == 60.0 && s.num("MechB", "Health") == 60.0
+}
+
+test "a mech that stands on the crater itself is thrown back too" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let _ = facing(mut s, 0.0)
+    let there = s.spot("Mech")
+    begins(mut s, "Kaiju", "Walking"); s.set("Kaiju", "Blows", .Num(6.0)); s.run(1.5)
+    assert s.num("Mech", "Health") == 80.0 && s.spot("Mech").z > there.z + 25.0
 }

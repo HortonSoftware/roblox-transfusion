@@ -48,6 +48,6 @@ pub fn ring(mut m: Mech, kaiju: Things<Kaiju>, step: Step) {
         if m.boosted.ago(step) < mech.BOOST_FOR { continue }
         m.hurt.mark(step)
         m.health = (m.health - HURTS).max(0.0)
-        m.throw.away(k.stomp.crater, m.body.at, THROWS, step)
+        m.throw.away(k.stomp.crater, m.body, THROWS, step)
     }
 }
