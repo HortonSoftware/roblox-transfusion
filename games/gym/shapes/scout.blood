@@ -14,7 +14,7 @@ priv fn scout_upright() -> Vec<Limb> {
     for l in scout_leg() { out.push(l.clone()) }
     for l in scout_claw_arm() { out.push(l.clone()) }
     for l in scout_fist_arm() { out.push(l.clone()) }
-    for l in [scout_jets(), scout_lens(), scout_veins(), scout_gauge()] { out.push(l.clone()) }
+    for l in [scout_nozzles(), scout_jets(), scout_lens(), scout_veins(), scout_gauge()] { out.push(l.clone()) }
     out
 }
 
@@ -211,20 +211,26 @@ priv fn scout_motor() -> Limb {
             block(.Frame, at(1.9, 2.5, 1.5), at(2.0, 8.7, 2.9))
             wedge(.Shell, at(1.7, 1.1, 1.6), at(2.1, 9.65, 3.05), at(0.0, 180.0, 0.0))
             block(.Trim, at(1.3, 0.16, 0.2), at(2.15, 8.85, 3.68)), block(.Trim, at(1.3, 0.16, 0.2), at(2.15, 8.55, 3.68))
-            // The nozzles of the boost, and the edges of the glass.
-            rod(.Trim, at(2.05, 7.9, 3.3), at(2.05, 7.5, 4.6), 1.6), rod(.Steel, at(2.05, 7.56, 4.4), at(2.05, 7.49, 4.64), 1.74)
-            rod(.Rubber, at(2.05, 7.6, 4.4), at(2.05, 7.47, 4.67), 1.3)
+            // The edges of the glass.
             rod(.Glass, at(0.98, well, back + 0.98), at(0.98, well + 4.2, back + 0.98), 0.16)
             rod(.Glass, at(0.98, well, back - 0.98), at(0.98, well + 4.2, back - 0.98), 0.16)
         ])
     ]) }
 }
 
+/// The nozzles of the boost, which turn to where they push.
+priv fn scout_nozzles() -> Limb {
+    Limb { name: "Nozzles", on: "Motor", hinge: at(0.0, 7.9, 3.3), pieces: scout_both([
+        ball(.Frame, at(1.5, 1.5, 1.5), at(2.05, 7.9, 3.3))
+        rod(.Trim, at(2.05, 7.84, 3.5), at(2.05, 7.5, 4.6), 1.6), rod(.Steel, at(2.05, 7.56, 4.4), at(2.05, 7.49, 4.64), 1.74)
+        rod(.Rubber, at(2.05, 7.6, 4.4), at(2.05, 7.47, 4.67), 1.3)
+    ]) }
+}
 /// The way out of the nozzles, and the fire of a boost: at rest it is hidden in them, and it is shifted out while it burns.
 priv const SCOUT_JET: At = At { x: 0.0, y: -0.294, z: 0.956 }
 priv fn scout_jets() -> Limb {
     let flame = ball(.Lamp, at(1.05, 1.05, 2.3), at(2.05, 7.86, 3.42), at(17.1, 0.0, 0.0))
-    Limb { name: "Jets", on: "Motor", hinge: at(0.0, 7.9, 3.3), pieces: scout_both([flame]) }
+    Limb { name: "Jets", on: "Nozzles", hinge: at(0.0, 7.9, 3.3), pieces: scout_both([flame]) }
 }
 
 /// Ten bricks, one on the other; the dark between them is a core that goes along.
