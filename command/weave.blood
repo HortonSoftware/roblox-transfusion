@@ -17,9 +17,9 @@ pub struct Woven { ok: bool, said: str }
 /// Writes `build.blood` and `order.txt` into the folder of a game.
 pub fn write(root: str, game: str) -> Woven needs { sys.Here } fails { sys.Stop } {
     let made = try { weave(root, game)? } catch { sys.Stop { why } => return Woven { ok: false, said: why } }
-    let count = [made.game.of(r).len() for r in [Role.Ask, Role.Rule, Role.Scene, Role.Screen, Role.Law]]
-    let said = "${made.game.fns.len()} functions: ${count[0]} asks, ${count[1]} rules, ${count[2]} scenes, ${count[3]} screens, ${count[4]} laws"
-    Woven { ok: true, said: "${made.hints}$said" }
+    let roles: [(Role, str)] = [(.Ask, "ask"), (.Rule, "rule"), (.Scene, "scene"), (.Screen, "screen"), (.Law, "law")]
+    let each = [many(made.game.of(r.0).len(), r.1) for r in roles]
+    Woven { ok: true, said: "${made.hints}${many(made.game.fns.len(), "function")}: ${std.text.join(each, ", ")}" }
 }
 /// What every function of a game is, and what it changes. The code is written as well, so that it fits what the list says.
 pub fn list(root: str, game: str) -> Woven needs { sys.Here } fails { sys.Stop } {
@@ -75,3 +75,5 @@ fn each_once(lines: Vec<str>) -> Vec<str> {
     for l in lines { if !out.contains(l) { out.push(l.clone()) } }
     out
 }
+/// `1 rule`, `2 rules`.
+priv fn many(n: u64, what: str) -> str { if n == 1 { "1 $what" } else { "$n ${what}s" } }
