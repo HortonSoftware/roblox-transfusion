@@ -1,6 +1,6 @@
 # hello
 
-A Roblox game, written in [Blood](https://github.com/anomalyco/blood) with [Roblox Transfusion](https://github.com/StephenSHorton/roblox-transfusion).
+A Roblox game, written in [Blood](https://github.com/anomalyco/blood) with [Roblox Transfusion](https://github.com/HortonSoftware/roblox-transfusion).
 Its README says what a computer needs. The first command fetches the rest.
 
 | | |

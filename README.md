@@ -1,11 +1,11 @@
 # Roblox Transfusion
 
-[![The name in two red bricks, and a mech that fills with red from its feet up.](site/public/card.png)](https://stephenshorton.github.io/roblox-transfusion/)
+[![The name in two red bricks, and a mech that fills with red from its feet up.](site/public/card.png)](https://hortonsoftware.github.io/roblox-transfusion/)
 
 Write a Roblox game in [Blood](https://github.com/anomalyco/blood). Its tests play it in a pretend Roblox, seconds after an edit. A
 compiler turns it into Luau, and [gate](https://github.com/StephenSHorton/gate) delivers it into Studio.
 
-**[See what it does, and play the gym in your browser](https://stephenshorton.github.io/roblox-transfusion/)**
+**[See what it does, and play the gym in your browser](https://hortonsoftware.github.io/roblox-transfusion/)**
 
 Unofficial: made by neither Roblox nor Anomaly. Early: played in Roblox Studio by one and by two players, never on a live server.
 
