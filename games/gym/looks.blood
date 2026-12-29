@@ -5,16 +5,19 @@
 pub struct ScoutLook { names: Vec<str>, moves: shapes.ScoutMoves }
 pub fn ScoutLook.new() -> ScoutLook { ScoutLook { names: [l.name.clone() for l in shapes.scout()], moves: shapes.ScoutMoves.new() } }
 
-/// The same of a kaiju. The game does not say when it was hit; its health does, when it falls.
-pub struct BeastLook { names: Vec<str>, moves: shapes.BeastMoves, health: f64, hurt: Moment }
+/// The same of a kaiju. The game does not say when it was hit; its health does, when it falls. `back` is how far it is drawn from where it is.
+pub struct BeastLook { names: Vec<str>, moves: shapes.BeastMoves, health: f64, hurt: Moment, back: Vector3 }
 pub fn BeastLook.new() -> BeastLook {
-    BeastLook { names: [l.name.clone() for l in shapes.beast()], moves: shapes.BeastMoves.new(), health: 0.0, hurt: Moment {} }
+    let names = [l.name.clone() for l in shapes.beast()]
+    BeastLook { names, moves: shapes.BeastMoves.new(), health: 0.0, hurt: Moment {}, back: Vector3 {} }
 }
 
 namespace looks
 
 /// The head of a mech follows a kaiju that is so near.
 const SEES: f64 = 90.0
+/// The rules let a kaiju come nearer to a mech than this, and there its head would be inside the mech.
+const APART: f64 = 12.5
 
 pub fn scout(mech: Mech, kaiju: Things<Kaiju>, mut joints: Joints, mut look: ScoutLook, frame: Frame) {
     look.moves.see(shapes.ScoutSeen {
@@ -29,7 +32,7 @@ pub fn scout(mech: Mech, kaiju: Things<Kaiju>, mut joints: Joints, mut look: Sco
         swing: mech.swing
         prey: if kaiju.nearest(mech.body.at, { k => k.body.near(mech.body.at, SEES) }) is .Some(k) { .Some(floor(k.body)) } else { .None }
     }, frame.dt.to_f32())
-    bend(mut joints, look.names, look.moves.bends())
+    bend(mut joints, look.names, look.moves.bends(), Vector3 {})
 }
 
 pub fn beast(k: Kaiju, mechs: Things<Mech>, mut joints: Joints, mut look: BeastLook, frame: Frame) {
@@ -45,7 +48,20 @@ pub fn beast(k: Kaiju, mechs: Things<Mech>, mut joints: Joints, mut look: BeastL
         stomped: since(k.stomp.stomped, frame) - stomp.STRIKES.to_f32()
         prey: if mechs.nearest(k.body.at, { m => m.seat.who.is_some() }) is .Some(m) { .Some(floor(m.body)) } else { .None }
     }, frame.dt.to_f32())
-    bend(mut joints, look.names, look.moves.bends())
+    if !(k.mood.now is .Dead) { look.back = look.back.add(yields(k, mechs).sub(look.back).mul((frame.dt * 10.0).min(1.0))) }
+    bend(mut joints, look.names, look.moves.bends(), from_inside(k.body, look.back))
+}
+
+/// How far the nearest mech keeps it away. A charge comes closer.
+fn yields(k: Kaiju, mechs: Things<Mech>) -> Vector3 {
+    let .Some(m) = mechs.nearest(k.body.at, { m => true }) else { return Vector3 {} }
+    let way = Vector3 { x: k.body.at.x - m.body.at.x, y: 0.0, z: k.body.at.z - m.body.at.z }
+    way.unit().mul((APART - way.magnitude()).max(0.0) * if k.mood.now is .Charging { 0.5 } else { 1.0 })
+}
+/// A way over the floor as somebody sees it who stands there like this body: to its right, up, and to its back.
+fn from_inside(body: Body, way: Vector3) -> Vector3 {
+    let to = body.facing
+    Vector3 { x: way.z * to.x - way.x * to.z, y: 0.0, z: 0.0 - way.x * to.x - way.z * to.z }
 }
 
 /// A body's middle is three studs above the floor that it stands on.
@@ -54,11 +70,11 @@ fn floor(body: Body) -> shapes.At { shapes.at(body.at.x, body.at.y - 3.0, body.a
 fn turned(body: Body) -> f32 { std.f32.atan2(-body.facing.x, -body.facing.z) }
 fn since(m: Moment, frame: Frame) -> f32 { m.ago(frame.step).to_f32() }
 
-/// One bend for each joint, in the order of their names.
-fn bend(mut joints: Joints, names: [str], bends: [shapes.Bend]) {
+/// One bend for each joint, in the order of their names. The whole body hangs on the first one, and goes where that is shifted `by`.
+fn bend(mut joints: Joints, names: [str], bends: [shapes.Bend], by: Vector3) {
     for i in 0..names.len() {
         let (b, to) = (bends[i], bends[i].shift)
-        let shift = Vector3 { x: to.x, y: to.y, z: to.z }
+        let shift = if i == 0 { Vector3 { x: to.x + by.x, y: to.y + by.y, z: to.z + by.z } } else { Vector3 { x: to.x, y: to.y, z: to.z } }
         joints.set(names[i], Joint { nod: b.nod.to_f64(), spin: b.spin.to_f64(), lean: b.lean.to_f64(), shift })
     }
 }

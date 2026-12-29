@@ -28,3 +28,14 @@ test "a kaiju that has enough rears up before it strikes the floor" {
     begins(mut s, "Kaiju", "Walking"); s.set("Kaiju", "Blows", .Num(6.0))
     assert most(mut s, ada, "Kaiju", "Chest") > walks + 0.2
 }
+
+test "a kaiju that stands too near to a mech is drawn further back" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ada = facing(mut s, 30.0)
+    begins(mut s, "Kaiju", "Walking"); s.run(0.5); holds_still(mut s, 9.0); s.draw(ada, 1.0)
+    let far = s.joint(ada, "Kaiju", "Hips").shift.z
+    s.set("Kaiju", ":Position", .Spot(s.spot("Mech").add(Vector3.new(0.0, 0.0, -7.0)))); s.run(0.5); s.draw(ada, 1.0)
+    // it looks at the mech, and z is behind it
+    let back = s.joint(ada, "Kaiju", "Hips").shift.z - far
+    assert back > 4.0 && back < 7.0
+}
