@@ -1,0 +1,112 @@
+/// `diff`: all tests on two versions of a game, and where and why they begin to go another way.
+namespace plays
+
+/// All tests on two versions of the game: where they begin to differ, and why. `other` is another folder of this repo.
+pub fn diff(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+    try { compared(g, other)? } catch { Over { said } => last_words(said), _ => ? }
+}
+
+/// Where a play first goes another way: after so many steps, in this value of this thing, and what that is there. Without a key the thing came or went.
+priv struct Fork { play: u64, step: u64, path: str, key: str, how: str }
+
+priv fn compared(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop, Over } {
+    let before = Side { name: "before", w: parts.Where { root: other.clone(), home: other.clone() }, game: "$other/${g.at}", dir: "${g.cache}/before" }
+    let sides = [before, as_it_stands(g)]
+    let joined = weave.write(g.w.root, sides[0].game)?
+    if !joined.ok { fail Over { said: "the build stops here; nothing was written\n${joined.said}" } }
+    for s in sides { let _ = in_luau(g, s)? }
+    let both = play_both(g, sides, "", true, [])?
+    for i in 0..2 { all_told(sides[i].name, both[i].plays)? }
+    let (old, new) = (both[0].plays.clone(), both[1].plays.clone())
+
+    // a test without a stage has nothing to write down, and does not count
+    let bare = names([p.name.clone() for p in new if p.told == .Some((0, false))])
+    let written = new.count({ p => !bare.contains(p.name) })
+    let at: Map<str, u64> = Map.new()
+    for i in 0..old.len() { at.insert("${old[i].name} ${old[i].seed}", i) }
+    let forks: Vec<Fork> = []
+    let fresh: Vec<str> = []
+    let same = 0u64
+    for i in 0..new.len() {
+        let .Some(j) = at.lookup("${new[i].name} ${new[i].seed}") else { fresh.push(new[i].name.clone()); continue }
+        if fork_of(old[j], new[i], i) is .Some(f) { forks.push(f.clone()) } else if !bare.contains(new[i].name) { same += 1 }
+    }
+    let gone = names([p.name.clone() for p in old if !(new.any { q => q.name == p.name })])
+    let changes = new.fold(0u64) { n, p => n + p.lines.len() }
+    let also = "${listed("new", names(fresh))}${listed("gone", gone)}"
+    sys.say("$same of $written plays go exactly as before ($changes changes compared)$also")
+
+    let groups: Map<str, Vec<Fork>> = Map.new()
+    for f in forks { groups.push_entry("${last_word(f.path)}.${f.key}", f.clone()) }
+    for i in 0..groups.len() { show(g, sides, new, groups.keys_view()[i], groups.values_view()[i].clone())? }
+    0
+}
+/// The plays of both sides beside each other.
+priv fn play_both(g: Game, sides: [Side], words: str, record: bool, asks: Vec<Ask>) -> Vec<Played> needs { sys.Here } fails { sys.Stop, Over } {
+    let all = calls(g, sides[0], words, record, asks)?
+    all.append_move(calls(g, sides[1], words, record, asks)?)
+    let ran = sys.run_all(all, 2 * JOBS)?
+    [told_by(sides[0], ran.view_of()[0..JOBS])?, told_by(sides[1], ran.view_of()[JOBS..2 * JOBS])?]
+}
+/// A play that says nothing must never count as a play that goes as before.
+priv fn all_told(side: str, plays: Vec<Play>) fails { Over } {
+    for p in plays {
+        let (n, stage) = p.told ?? (0, true)
+        if p.told.is_some() && n == p.lines.len() && !(stage && n == 0) { continue }
+        let why = if p.err.is_empty() || p.err[0] == "" { "" } else { ": ${p.err[0]}" }
+        fail Over { said: "$side: \"${p.name}\", seed ${p.seed}, was not written down (${p.lines.len()} lines of ${if p.told.is_some() { "$n" } else { "?" }})$why" }
+    }
+}
+/// Every name once, in the order in which they came.
+priv fn names(all: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in all { if !out.contains(n) { out.push(n.clone()) } }
+    out
+}
+priv fn listed(what: str, names: Vec<str>) -> str { if names.is_empty() { "" } else { "; $what: ${std.text.join(names, "; ")}" } }
+/// `Workspace.Mission.Door` is the thing `Door`.
+priv fn last_word(path: str) -> str { path[(path.rfind(".") ?? return path.clone()) + 1..path.len()].clone() }
+
+/// None when both plays of a test go alike. `play`: which of the new ones it is.
+priv fn fork_of(was: Play, is_now: Play, play: u64) -> Option<Fork> {
+    let at = 0u64
+    while at < was.lines.len() && at < is_now.lines.len() && was.lines[at] == is_now.lines[at] { at += 1 }
+    if at == was.lines.len() && at == is_now.lines.len() { return .None }
+    let step = std.num.min(step_of(was.lines, at), step_of(is_now.lines, at))
+    // everything that only one of them did in this step
+    let (old, new) = ([l.clone() for l in was.lines if l.starts_with("$step\t")], [l.clone() for l in is_now.lines if l.starts_with("$step\t")])
+    let apart = [l.split("\t") for l in old if !new.contains(l)]
+    for l in new { if !old.contains(l) { apart.push(l.split("\t")) } }
+    if apart.is_empty() { apart.push((if at < is_now.lines.len() { is_now.lines[at] } else { was.lines[at] }).split("\t")) }
+    // a state says more than a place, and a place more than nothing
+    let best = apart.find({ c => c[2] != "" && !c[2].starts_with(":") }) ?? apart.find({ c => c[2] == "" }) ?? apart[0].clone()
+    .Some(Fork { play, step, path: best[1].clone(), key: best[2].clone(), how: best[3].clone() })
+}
+/// The step of a line of a play; behind its end nothing comes any more.
+priv fn step_of(lines: Vec<str>, at: u64) -> u64 { if at < lines.len() { std.num.parse_u64(lines[at].split("\t")[0]) ?? 0 } else { std.u64.MAX } }
+priv fn seconds(steps: u64) -> str { std.text.fmt_f64_fixed(steps.to_f64() / 20.0, 2) }
+
+/// All plays that first go another way in the same value: the one that does so most quickly, with the reasons on both sides, and the names of the others.
+priv fn show(g: Game, sides: [Side], new: Vec<Play>, value: str, forks: Vec<Fork>) needs { sys.Here } fails { sys.Stop, Over } {
+    let all = forks.clone()
+    all.sort_by { a, b => a.step.cmp(b.step) }
+    let (f, p) = (all[0].clone(), new[all[0].play].clone())
+    sys.say("\n${all.len()} differ first in ${value.strip_suffix(".") ?? value.clone()}. Most quickly \"${p.name}\", after ${seconds(f.step)} s:")
+    if f.key == "" { sys.say("  ${f.path} ${f.how}") } else {
+        let both = play_both(g, sides, p.name, false, [Ask { thing: last_word(f.path), key: f.key.clone(), steps: f.step + 1 }])?
+        for i in 0..2 {
+            for q in both[i].plays {
+                if q.name != p.name || q.seed != p.seed { continue }
+                for w in q.whys { sys.say("  ${if i == 0 { "before" } else { "after " }}  ${indent(w, "          ")}") }
+            }
+        }
+    }
+    // sorted by their steps, so the first of a name is its quickest
+    let said: Vec<str> = [p.name.clone()]
+    for o in all {
+        let name = new[o.play].name.clone()
+        if said.contains(name) { continue }
+        sys.say("  also \"$name\", after ${seconds(o.step)} s")
+        said.push(name)
+    }
+}

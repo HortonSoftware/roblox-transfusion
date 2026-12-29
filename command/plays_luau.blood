@@ -1,0 +1,130 @@
+/// The game with its tests as one file of Luau, played.luau, which `luau.exe` plays: framework/tools/play.luau is the part of it that plays.
+namespace plays
+
+/// One version of the game. In `dir` stands what is made of it: `copy`, the Blood with its tests as functions; `printed`, that as Luau; and played.luau.
+priv struct Side { name: str, w: parts.Where, game: str, dir: str }
+priv fn as_it_stands(g: Game) -> Side { Side { name: "after", w: g.w.clone(), game: "${g.w.home}/${g.at}", dir: "${g.cache}/now" } }
+
+/// Sees to it that played.luau is there. It stands until the Blood in it, the compiler or these tools change; until then it is not made again. Answers
+/// the changes that go nowhere, a sentence each.
+priv fn in_luau(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop, Over } {
+    let _ = played.copy(s.w.root, s.w.home, g.name, "${s.dir}/copy", false)?
+    let (mark, number) = ("${s.dir}/played.luau.made", number_of(g, s)?)
+    if sys.is_there(mark) && sys.is_there("${s.dir}/played.luau") {
+        let was = sys.read(mark)?
+        if was.starts_with(number) { return was[number.len() + 1..was.len()].clone() }
+    }
+    sys.remove(mark)?
+    let said = print(g, s)?
+    let _ = sys.write(mark, "$number\n$said")?
+    said
+}
+/// Everything that played.luau is made of, as one number: the copy, the compiler by the number of its own build, and these tools.
+priv fn number_of(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop } {
+    let h = std.crypto.Sha256.new()
+    h.update(sys.read("${tools.bin(g.w.root)}/built.txt")?)
+    for dir in ["${s.dir}/copy/place", "${s.dir}/copy/stage", "${s.dir}/copy/game", "${g.w.root}/framework/tools", "${g.w.root}/command"] {
+        for f in sys.names(dir) {
+            if !f.ends_with(".blood") && !f.ends_with(".luau") { continue }
+            h.update(f)
+            h.update(sys.read("$dir/$f")?)
+        }
+    }
+    std.enc.hex_32(h.finish())
+}
+
+/// What the player of tests calls in the copy.
+const ROOTS: [str; 8] = ["play.run_test", "play.test_names", "play.lines_of", "play.why_then", "play.fields", "play.scenes_of", "play.shape", "play.lost_from"]
+/// What it listens to in the framework. A game that never uses one of them does not have it printed; one that the framework has no more is a mistake.
+const HEARD: [str; 8] = ["Stage.tick", "Stage.open", "Stage.resume", "mistake_in", "catches", "act", "rows_of", "came_to"]
+
+/// The copy is printed as Luau, and all of it is joined. Answers what `nowhere` says of it.
+priv fn print(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop, Over } {
+    let (printed, tree) = ("${s.dir}/printed", "${s.dir}/program.tree")
+    let roots = [r.clone() for r in ROOTS]
+    let r = printer.to_luau(g.w.root, printer.Job { project: "${s.dir}/copy", out: printed.clone(), roots, names: true, tree: tree.clone() })?
+    if r.code != 0 {
+        // Blood itself names the files that somebody edits, and not those of the copy
+        let c = sys.run(sys.Call { words: [tools.blood(), "check", "--all-errors"], at: parts.workspace_of(s.w, g.name, s.dir)?, env: parts.env_for(g.cache)? })?
+        fail Over { said: if c.ok { r.said.clone() } else { c.out.trim() } }
+    }
+    let _ = sys.write("${s.dir}/played.luau", joined(g, s, printed)?)?
+    let said = nowhere(g, s, tree)?
+    sys.remove(tree)?
+    said
+}
+/// All printed modules and the player of tests as one file.
+priv fn joined(g: Game, s: Side, printed: str) -> str needs { sys.Here } fails { sys.Stop, Over } {
+    let framework: Vec<str> = []
+    for part in ["place", "stage"] { for f in sys.names("${s.dir}/copy/$part") { framework.append_move(sys.read("${s.dir}/copy/$part/$f")?.split("\n")) } }
+    for name in HEARD {
+        if !(framework.any { l => begins(l, name) }) { fail Over { said: "play.luau listens to $name, and the framework has no such function" } }
+    }
+    let all: Vec<str> = ["--!nocheck", "--!optimize 2", "local ARGS = { ... }"]
+    all.append_move(parts.in_one(printed)?)
+    // what it says about itself at its top stays there
+    let player = sys.read("${g.w.root}/framework/tools/play.luau")?
+    all.push(player[(player.find("\nlocal ") ?? 0) + 1..player.len()].trim_end())
+    std.text.join(all, "\n")
+}
+/// Whether this line of Blood is where the function with this name begins.
+priv fn begins(line: str, name: str) -> bool {
+    for head in ["fn $name", "pub fn $name", "priv fn $name"] {
+        if line.starts_with(head) { return line.len() == head.len() || !in_word(line.byte(head.len())) }
+    }
+    false
+}
+
+/// Changes that go nowhere: `let k = p.kept; k.credits -= 5` changes a copy, and Blood does not say so. The compiler finds them in the typed tree.
+priv fn nowhere(g: Game, s: Side, tree: str) -> str needs { sys.Here } fails { sys.Stop, Over } {
+    let call = sys.Call { words: ["${tools.bin(g.w.root)}/print.exe", sys.win(tree), "--lost"], at: g.w.root.clone(), env: parts.env_for(g.cache)? }
+    let said = sys.run(call)?.out
+    if !said.contains("names changed in place") {
+        let from = if said.len() > 300 { said.floor_char_boundary(said.len() - 300) } else { 0 }
+        fail Over { said: "the look for lost changes said nothing: ${said[from..said.len()]}" }
+    }
+    let out: Vec<str> = []
+    for l in said.split("\n") {
+        let one = lost_in(l) ?? continue
+        let file = home_of(s, one.fn_name)? ?? continue
+        let code = sys.read("${s.game}/$file")?.split("\n").get(one.line - 1) ?? ""
+        let looked = if one.how == "LOST" { "" } else { "; it is only looked at afterwards" }
+        let instead = "Change the thing itself, without the name `${one.what}` in between; or write `.clone()`, use the copy, and nobody will ask"
+        out.push("${g.at}/$file:${one.line}: `${one.what}` is a copy, and what is changed in it goes nowhere$looked. $instead\n    ${code.trim()}")
+    }
+    std.text.join(out, "\n")
+}
+/// A name whose changes go nowhere, as the compiler says it: ``LOST: market.pick_up line 12: `k` ``.
+priv struct Lost { how: str, fn_name: str, line: u64, what: str }
+priv fn lost_in(said: str) -> Option<Lost> {
+    let p = said.split(": ")
+    if p.len() != 3 || !(["LOST", "ONLY LOOKED AT", "UNUSED"].any { how => how == p[0] }) { return .None }
+    let at = p[1].split(" line ")
+    if at.len() != 2 || !is_number(at[1]) || p[2].len() < 3 { return .None }
+    .Some(Lost { how: p[0].clone(), fn_name: at[0].clone(), line: std.num.parse_u64(at[1]) ?? return .None, what: p[2][1..p[2].len() - 1].clone() })
+}
+/// The file of the game in which a function stands, `mech.drive` or `Mech.speed`. None when it is one of the framework.
+priv fn home_of(s: Side, fn_name: str) -> Option<str> needs { sys.Here } fails { sys.Stop } {
+    let two = fn_name.split(".")
+    if two.len() != 2 { return .None }
+    for f in sys.names("${s.dir}/copy/game") {
+        if !f.ends_with(".blood") || f == "all_played.blood" { continue }
+        let lines = sys.read("${s.dir}/copy/game/$f")?.split("\n")
+        let ours = lines.any({ l => begins(l, fn_name) }) || (lines.contains("namespace ${two[0]}") && lines.any({ l => begins(l, two[1]) }))
+        if ours { return .Some(f.replace("_played.", "_tests.")) }
+    }
+    .None
+}
+
+/// Asks played.luau something about the game: `fields`, `shape`, `lost RELEASED`. Luau opens no file whose path has a letter past ASCII, and a user's
+/// name may have one: so it starts beside the file.
+priv fn answer(g: Game, s: Side, words: Vec<str>) -> str needs { sys.Here } fails { sys.Stop, Over } {
+    let r = sys.run(luau(g, s, words)?)?
+    if !r.ok { fail Over { said: r.out.trim() } }
+    r.out.trim()
+}
+priv fn luau(g: Game, s: Side, words: Vec<str>) -> sys.Call needs { sys.Here } fails { sys.Stop } {
+    let call: Vec<str> = [tools.luau(), "-O2", "played.luau", "-a"]
+    for w in words { call.push(w.clone()) }
+    sys.Call { words: call, at: s.dir.clone(), env: parts.env_for(g.cache)? }
+}

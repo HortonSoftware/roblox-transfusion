@@ -3,9 +3,74 @@ namespace played
 
 /// Makes the copy anew in the folder `to`. `only_copy`: without turning the tests into functions. Answers how many tests there are.
 pub fn copy(root: str, home: str, name: str, to: str, only_copy: bool) -> u32 needs { sys.Here } fails { sys.Stop } {
-    let words: Vec<str> = ["bun", "$root/framework/tools/played.ts", home.clone(), name.clone(), to.clone()]
-    if only_copy { words.push("names") }
-    let r = sys.run(sys.Call { words, at: root.clone(), env: [] })?
-    if !r.ok { return sys.stop<u32>(r.out.trim())? }
-    (std.num.parse_u64(r.out.split(" ")[0]) ?? 0).to_u32()
+    sys.remove(to)?
+    for part in ["place", "stage"] {
+        for f in blood_files("$root/framework/$part") { if !f.ends_with("_tests.blood") { same("$root/framework/$part/$f", "$to/$part/$f")? } }
+    }
+    let tests: Vec<Test> = []
+    for f in blood_files("$home/games/$name") {
+        if only_copy || !f.ends_with("_tests.blood") {
+            same("$home/games/$name/$f", "$to/game/$f")?
+            continue
+        }
+        let lines = [as_function(l, mut tests) for l in sys.read("$home/games/$name/$f")?.split("\n")]
+        let _ = sys.write("$to/game/${f.replace("_tests.", "_played.")}", std.text.join(lines, "\n"))?
+    }
+    if only_copy { return 0 }
+    let _ = sys.write("$to/game/all_played.blood", all_played(tests))?
+    let _ = sys.write("$to/game/package.blood", "Package { name: \"game\", caps: [], deps: [Dep { name: \"place\" }, Dep { name: \"stage\" }] }\n")?
+    let _ = sys.write("$to/workspace.blood", "Workspace { members: [\"place\", \"stage\", \"game\"] }\n")?
+    tests.len().to_u32()
+}
+priv fn blood_files(dir: str) -> Vec<str> needs { sys.Here } { [f.clone() for f in sys.names(dir) if f.ends_with(".blood")] }
+/// The same file in another folder, byte for byte.
+priv fn same(from: str, to: str) needs { sys.Here } fails { sys.Stop } {
+    sys.folder(std.path.parent(to) ?? ".")?
+    let _ = try { std.sys.Fs.copy_file(from, to)? } catch { _ => sys.stop<u64>("cannot copy $from to $to")? }
+}
+
+/// A test by its name. `seeds`: it takes a seed, and is played with eight of them.
+priv struct Test { name: str, seeds: bool }
+const BEGIN: str = "test \""
+
+/// The first line of a test, `test "it rains" (seed: u64) {`, as that of a function, `fn test_3(seed: u64) needs { std.test.Asserts } {`. Every other
+/// line stays as it is, so that a line of the copy is the same line of the game.
+priv fn as_function(line: str, mut tests: Vec<Test>) -> str {
+
+    if !line.starts_with(BEGIN) { return line.clone() }
+    let end = line.find_from("\"", BEGIN.len()) ?? return line.clone()
+    let rest = line[end + 1..line.len()].clone()
+    let seeds = rest.starts_with(" (seed: u64) {")
+    if end == BEGIN.len() || !(seeds || rest.starts_with(" {")) { return line.clone() }
+    tests.push(Test { name: line[BEGIN.len()..end].clone(), seeds })
+    let body = rest[(rest.find("{") ?? 0) + 1..rest.len()].clone()
+    "fn test_${tests.len()}(${if seeds { "seed" } else { "_seed" }}: u64) needs { std.test.Asserts } {$body"
+}
+
+/// What the player of tests calls: each test by its number, and what it asks a stage when a test is over.
+priv fn all_played(tests: Vec<Test>) -> str {
+    let arms = [" ${i + 1} => test_${i + 1}(seed)" for i in 0..tests.len()]
+    let names = [std.json.encode("${if t.seeds { "8 seeds: " } else { "" }}${t.name}") for t in tests]
+    """
+    namespace play
+    pub fn run_test(which: u32, seed: u64) { provide { Loud } { played(which, seed) } }
+    fn played(which: u32, seed: u64) needs { std.test.Asserts } {
+        match which {
+    ${std.text.join(["       $a" for a in arms], "\n")}
+            _ => {}
+        }
+    }
+    pub fn test_names() -> Vec<str> { [${std.text.join(names, ", ")}] }
+    /// Everything that changed in a play, and why a value was what it was after so many steps: for the comparison of two versions.
+    pub fn lines_of(s: Stage<World>) -> Vec<str> { s.lines() }
+    pub fn why_then(s: Stage<World>, thing: str, key: str, steps: u64) -> str { s.why_then(thing, key, steps) }
+    pub fn fields() -> str { field_table<World>() }
+    /// What players have in their saves with this version, and what of a released one would be lost.
+    pub fn shape() -> str { save_shape<World>() }
+    pub fn lost_from(released: str) -> Vec<str> { let out = lost_saves<World>(released); for one in left_over<World>(released) { out.push(one.clone()) }; out }
+    pub fn scenes_of(s: Stage<World>) -> Vec<str> { s.scenes() }
+    layer Loud: std.test.Asserts { fn check(_site: u64, ok: bool) { holds(ok) } }
+    fn holds(ok: bool) requires ok {}
+
+    """
 }

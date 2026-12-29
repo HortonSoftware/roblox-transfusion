@@ -3,22 +3,113 @@ namespace plays
 
 /// A game and what is made on the way for it. `at` is its folder as messages name it, `games/gym` or `framework/place`.
 pub struct Game { w: parts.Where, name: str, at: str, cache: str }
+/// The verb ends here with exit code 1, and these are its last words.
+priv struct Over { said: str }
 
 /// The tests as Blood itself plays them, those with `words` in their name or all. Seconds after an edit.
-pub fn quick(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } { old(g, "quick", words)? }
-/// The tests as the Luau that Roblox gets, and why a line fails.
-pub fn as_luau(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } { old(g, "test", words)? }
-/// All tests on two versions of the game: where they begin to differ, and why. `other` is another folder of this repo.
-pub fn diff(g: Game, other: str) -> u8 needs { sys.Here } fails { sys.Stop } { old(g, "diff", other)? }
-/// What every kind of thing has, what it costs to send, and when a player feels it.
-pub fn fields(g: Game) -> u8 needs { sys.Here } fails { sys.Stop } { old(g, "fields", "")? }
-/// Writes down what saves look like from now on, in saves.lock.
-pub fn release(g: Game) -> u8 needs { sys.Here } fails { sys.Stop } { old(g, "release", "")? }
-
-priv fn old(g: Game, what: str, more: str) -> u8 needs { sys.Here } fails { sys.Stop } {
-    let words: Vec<str> = ["bun", "${g.w.root}/blood.ts", what.clone(), g.name.clone()]
-    if more != "" { words.push(more.clone()) }
-    let r = sys.run(sys.Call { words, at: g.w.root.clone(), env: [] })?
-    sys.say(r.out.trim())
-    r.code.to_u8()
+pub fn quick(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+    let began = now(g)?
+    let env = parts.env_for(g.cache)?
+    let native = tools.env_to_build(g.w.root, env)?
+    let r = clean(sys.run(in_blood(g, words, native)?)?)
+    let said = r.out.replace("the VM stopped without a verdict (trap 7)", "too long for Blood's own machine")
+    sys.say(said)
+    if native.is_none() && (said != r.out || now(g)? - began > 20_000_000_000) {
+        sys.say("Blood's own machine played this, step by step. With zig and Microsoft's C++ build tools (README.md, \"What you need\") Blood builds the tests first, and they take seconds.")
+    }
+    // A test that looks for the bad case by itself runs only in Blood's own machine.
+    let left = only_by_steps(r.out)
+    let calls: Vec<sys.Call> = []
+    for t in left { calls.push(in_blood(g, t, .None)?) }
+    let fine = r.ok || (!left.is_empty() && r.out.contains(" failed=0 ") && r.out.contains(" refused=${left.len()}"))
+    let all = sys.run_all(calls, JOBS)?
+    for i in 0..all.len() {
+        if !all[i].ok { fine = false }
+        sys.say("in Blood's own machine: ${if all[i].ok { "ok ${left[i]}" } else { "FAILED ${left[i]}\n${clean(all[i].clone()).out}" }}")
+    }
+    if fine { 0 } else { 1 }
 }
+/// Blood plays the tests with `words` in their name: as a program that it builds with what `native` names, or else in its own machine, step by step.
+priv fn in_blood(g: Game, words: str, native: Option<Vec<sys.Var>>) -> sys.Call needs { sys.Here } fails { sys.Stop } {
+    let call: Vec<str> = [tools.blood(), "test", "--engine", if native.is_some() { "native" } else { "vm" }]
+    if words != "" { call.push("-k"); call.push(words.clone()) }
+    call.push(g.at.clone())
+    let env = match native { .Some(e) => e.clone(), .None => parts.env_for(g.cache)? }
+    sys.Call { words: call, at: parts.workspace_of(g.w, g.name, g.cache)?, env }
+}
+/// What Blood said, without what it says about itself.
+priv fn clean(r: sys.Ran) -> sys.Ran {
+    let lines = r.out.trim().split("\n")
+    if lines.len() > 1 && lines[0].starts_with("query-v2") { let _ = lines.try_remove(0) }
+    sys.Ran { ok: r.ok, code: r.code, out: std.text.join([without_depth(l) for l in lines], "\n") }
+}
+/// `failed "it rains" (depth 3, fresh) native` ends before the bracket.
+priv fn without_depth(line: str) -> str {
+    let at = line.rfind(" (depth ") ?? return line.clone()
+    let words = line[at + 8..line.len()].clone().replace(",", " ,").replace(")", " )").split(" ")
+    // 3 , fresh ) native
+    let ours = words.len() == 5 && is_number(words[0]) && words[1] == "," && is_word(words[2]) && words[3] == ")" && is_word(words[4])
+    if ours { line[0..at].clone() } else { line.clone() }
+}
+/// The names of the tests that only Blood's own machine plays: `refused it rains: .. require VM execution`.
+priv fn only_by_steps(out: str) -> Vec<str> {
+    let left: Vec<str> = []
+    for l in out.split("\n") {
+        if !l.starts_with("refused ") || !l.ends_with("require VM execution") { continue }
+        let end = l.rfind(": ") ?? continue
+        left.push(l[8..end].clone())
+    }
+    left
+}
+/// What time it is, in billionths of a second: that of a file which is written now, for `sys.Here` has no clock.
+priv fn now(g: Game) -> i64 needs { sys.Here } fails { sys.Stop } {
+    let mark = "${g.cache}/tmp/now"
+    sys.remove(mark)?
+    let _ = sys.write(mark, "now")?
+    try { std.sys.Fs.stat(mark)?.modified.ns } catch { _ => 0 }
+}
+
+/// The tests as the Luau that Roblox gets, and why a line fails.
+pub fn as_luau(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+    try { tested(g, words)? } catch { Over { said } => last_words(said), _ => ? }
+}
+/// What every kind of thing has, what it costs to send, and when a player feels it.
+pub fn fields(g: Game) -> u8 needs { sys.Here } fails { sys.Stop } {
+    try {
+        let s = as_it_stands(g)
+        let _ = in_luau(g, s)?
+        sys.say("Everybody who plays can read all of this, also what somebody keeps in their save.\n${answer(g, s, ["fields"])?}")
+        0
+    } catch { Over { said } => last_words(said), _ => ? }
+}
+/// Writes down what saves look like from now on, in saves.lock.
+pub fn release(g: Game) -> u8 needs { sys.Here } fails { sys.Stop } {
+    try {
+        let s = as_it_stands(g)
+        let _ = in_luau(g, s)?
+        let gone = lost_of_saves(g, s)?
+        if gone != "" { fail Over { said: "not released; players would lose something:\n$gone" } }
+        let shape = answer(g, s, ["shape"])?
+        let head = "# What the saves of players look like. Written by `release`; a test run refuses what would lose any of it."
+        let _ = sys.write("${s.game}/saves.lock", "$head\n${shape.replace("; ", "\n")}\n")?
+        sys.say(shape)
+        0
+    } catch { Over { said } => last_words(said), _ => ? }
+}
+priv fn last_words(said: str) -> u8 needs { sys.Here } {
+    sys.say(said)
+    1
+}
+/// What the saves that players have would lose with the game as it is: nothing when nothing has been released.
+priv fn lost_of_saves(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop, Over } {
+    let lock = "${s.game}/saves.lock"
+    if !sys.is_there(lock) { return "" }
+    let released = std.text.join([l.clone() for l in sys.read(lock)?.split("\n") if l != "" && !l.starts_with("#")], "; ")
+    if released == "" { "" } else { answer(g, s, ["lost", released])? }
+}
+
+/// Lines of a message below its first one.
+priv fn indent(text: str, by: str) -> str { text.replace("\n", "\n$by") }
+priv fn is_number(s: str) -> bool { s != "" && std.text.skip_bytes(s, 0, std.text.is_ascii_digit) == s.len() }
+priv fn is_word(s: str) -> bool { s != "" && std.text.skip_bytes(s, 0, in_word) == s.len() }
+priv fn in_word(b: u8) -> bool { b == '_' || std.text.is_ascii_alnum(b) }

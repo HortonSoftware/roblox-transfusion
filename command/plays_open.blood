@@ -1,0 +1,59 @@
+/// What no test has seen of a game: each line of it is something that could be wrong without anybody hearing of it.
+namespace plays
+
+/// `seen`: what the plays have said that they came upon, `ask Board`, `said Board TAB Taken`, `rule mech.drive`, `beat harbour.harbour TAB Now.`
+priv fn unproven(g: Game, seen: Vec<str>) -> Vec<str> needs { sys.Here } fails { sys.Stop } {
+    let all = weave.prove(g.w.root, "${g.w.home}/${g.at}")?
+    let (asked, said, ran, came) = (these(seen, "ask"), these(seen, "said"), these(seen, "rule"), these(seen, "beat"))
+    let out: Vec<str> = []
+    for asks in [all.asks, all.asked] {
+        for a in asks {
+            if !(asked.any { x => is_ask(x.0, a) }) { out.push("${g.at}/${a.at}: nobody ever got `${a.fn_name}`") }
+            for s in a.says {
+                if !(said.any { x => is_ask(x.0, a) && like(s.text, x.1) }) { out.push("${g.at}/${s.at}: `${a.fn_name}` never refused with \"${s.text}\"") }
+            }
+        }
+    }
+    for r in all.rules { if !(ran.any { x => x.0 == r.fn_name }) { out.push("${g.at}/${r.at}: `${r.fn_name}` never changed anything") } }
+    for s in all.scenes {
+        for b in s.beats {
+            if !(came.any { x => x.0 == s.fn_name && like(b.text, x.1) }) { out.push("${g.at}/${b.at}: ${s.name} never came to \"${b.text}\"") }
+        }
+    }
+    out
+}
+/// An ask that carries a word is seen with the word behind its name: `BuyPower`.
+priv fn is_ask(seen: str, a: weave.Ask) -> bool { seen == a.name || (a.many && seen.starts_with(a.name)) }
+/// What was seen of one kind: who, and the words behind it.
+priv fn these(seen: Vec<str>, kind: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for l in seen {
+        if !l.starts_with("$kind ") { continue }
+        let two = l[kind.len() + 1..l.len()].clone().split("\t")
+        out.push((two[0].clone(), two.get(1) ?? ""))
+    }
+    out
+}
+/// Whether `said` is this text of the code, with anything in the places of `$name` and `${..}`.
+priv fn like(text: str, said: str) -> bool {
+    let pieces = split_at_values(text)
+    let (first, last) = (pieces[0].clone(), pieces[pieces.len() - 1].clone())
+    if pieces.len() == 1 { return said == first }
+    if said.len() < first.len() + last.len() || !said.starts_with(first) || !said.ends_with(last) { return false }
+    let (at, end) = (first.len(), said.len() - last.len())
+    for p in pieces[1..pieces.len() - 1] {
+        at = (said.find_from(p, at) ?? return false) + p.len()
+        if at > end { return false }
+    }
+    true
+}
+priv fn split_at_values(text: str) -> Vec<str> {
+    let values = regex.Matcher.compile(r"\$\{[^}]*\}|\$\w+", regex.CompileOptions {}) ?? return [text.clone()]
+    let (pieces, at): (Vec<str>, u64) = ([], 0)
+    for v in regex.find_all(values, text).view_of() {
+        pieces.push(text[at..v.lo].clone())
+        at = v.hi
+    }
+    pieces.push(text[at..text.len()].clone())
+    pieces
+}
