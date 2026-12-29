@@ -126,7 +126,8 @@ namespace deliver
 test "the game goes on after a mistake, and the rest of its Luau stays as it was printed" {
     let head = "local own = {}\nfunction own.mistake_in(name, f)\n"
     let .Some(held) = holding("$head\tif x then\n\t\tf()\n\tend\n\treturn \"\"\nend\nreturn own\n") else { return std.test.fail_msg("it is not held") }
-    assert held.starts_with("$head\tlocal fine, why = xpcall(f,") && held.ends_with("else why\nend\nreturn own\n")
+    assert held.starts_with("$head\t-- the profiler") && held.contains("\n\tlocal fine, why = xpcall(f,")
+    assert held.ends_with("else why\nend\nreturn own\n")
     assert holding("local function mistake(f)\n\tf()\nend\n").is_none()
 }
 test "letters are counted as Studio counts them" {

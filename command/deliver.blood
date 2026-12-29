@@ -103,10 +103,16 @@ priv fn print(w: parts.Where, name: str, dir: str) needs { sys.Here } fails { sy
 /// The one place where the Luau says more than the Blood: a run of the game's code that stops is an answer, and not the end. Why it cannot be written
 /// in Blood says framework/place/past.blood. Nothing when `mistake_in` does not stand in this file.
 priv fn holding(text: str) -> Option<str> {
-    let head = text.find("function mistake_in(") ?? text.find("function own.mistake_in(") ?? return .None
+    let head = text.find("function mistake_in(name") ?? text.find("function own.mistake_in(name") ?? return .None
     let from = (text.find_from("\n", head) ?? return .None) + 1
     let to = text.find_from("\nend", from) ?? return .None
-    let body = "\tlocal fine, why = xpcall(f, function(e) return tostring(e) end)\n\treturn if fine then \"\" else why"
+    let body = std.text.join([
+        "\t-- the profiler shows each rule under its name"
+        "\tlocal named = pcall(debug.profilebegin, name)"
+        "\tlocal fine, why = xpcall(f, function(e) return tostring(e) end)"
+        "\tif named then debug.profileend() end"
+        "\treturn if fine then \"\" else why"
+    ], "\n")
     .Some("${text[0..from]}$body${text[to..text.len()]}")
 }
 
