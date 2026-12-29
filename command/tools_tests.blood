@@ -1,0 +1,11 @@
+namespace tools
+
+test "a line of Luau leads back to Blood by the rows of its .map" {
+    provide { std.sys.MemFs } {
+        let _ = sys.write("door.map", "# game/door.blood\n3 12\n7 14\n# game/lamp.blood\n20 5\n")?
+        assert blood_line("door.map", 2)?.is_none() && blood_line("nothing.map", 2)?.is_none()
+        assert blood_line("door.map", 3)? == .Some("game/door.blood:12") && blood_line("door.map", 19)? == .Some("game/door.blood:14")
+        assert blood_line("door.map", 900)? == .Some("game/lamp.blood:5")
+    }
+}
+test "a text is cut between letters" { assert beginning("aäb", 2) == "a" && beginning("aäb", 3) == "aä" && beginning("ab", 9) == "ab" }
