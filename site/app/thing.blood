@@ -92,7 +92,7 @@ priv fn bit(name: str, path: str, child: bool, says: str, round: f32, high: f32,
 /// Everything that stands about the fields, in the order of the structs.
 priv fn thing_bits() -> Vec<Vec<ThingBit>> {
     let f = THING_FRONT
-    let punched = thing_cut(THING_PUNCH, ["pub fn", "swung.again", "let power"])
+    let punched = thing_cut(THING_PUNCH, ["pub fn", "swung.again"])
     let blow = thing_cut(THING_PUNCH, ["pub fn", "if k.health"])
     let boards = thing_cut(THING_BOARD, ["pub fn", "if others", "= by.who", "}"])
     let wreck = "a number on the model. at 0 the mech is a wreck and throws its pilot out."
@@ -108,7 +108,7 @@ priv fn thing_bits() -> Vec<Vec<ThingBit>> {
         bit("heat", "Lit", false, "whatever has a heat can burn. 5 seconds after it was lit it is gone.", f, 0.3, "heat.lit.ago(step)", THING_BURN)
         bit("throw", "Thrown", false, "when it was last thrown back. for half a second it flies, wherever its pilot pushes.", f, 0.3, "throw.is_on(step)", THING_FLY)
         bit("swung", "Swung", false, "when it last swung a fist. again after 0.4 seconds.", f, 0.3, "mech.swung.again(step, 0.4)?", punched)
-        bit("swing", "Swing", false, "which blow that was. every third is worth double.", f, 0.3, "mech.is_heavy()", thing_cut(THING_PUNCH, ["pub fn", "mech.is_heavy()", "let power"]))
+        bit("swing", "Swing", false, "which blow that was. every third is worth double.", f, 0.3, "mech.is_heavy()", thing_cut(THING_PUNCH, ["pub fn", "mech.is_heavy()"]))
         bit("hurt", "Hurt", false, "when something last hurt it. a charge does that once.", -0.6, 0.3, "m.hurt.mark(step)", thing_cut(THING_HUNT, ["pub fn", ".Charging => mechs", "m.hurt"]))
         bit("ringed", "Ringed", false, "when the last ring began that has reached it. each one hurts it once.", -0.6, 0.3, "m.ringed = k.stomp.stomped", thing_cut(THING_RING, ["pub fn", "m.ringed ="]))
     ]
@@ -279,6 +279,7 @@ priv fn thing_leaf(now: f32, stay: f32) -> (u64, f32) {
     let t = std.f32.fract(now / (stay + 2.5)) * (stay + 2.5)
     if t < 0.75 { (0, t) } else if t < 1.25 { (1, t - 0.75) } else if t < 1.25 + stay { (2, t - 1.25) } else if t < 1.75 + stay { (3, t - 1.25 - stay) } else { (0, t - 1.0 - stay) }
 }
+priv const THING_BREATHES: f32 = 20.0
 /// The second at which a picture that must not move shows most.
 priv fn thing_calm(s: ThingState) -> f32 {
     match thing_picked(s) {
@@ -384,7 +385,8 @@ pub fn thing_notify(mut s: ThingState, kind: u32, req_id: u32, payload: str, mut
     let zooms = s.zoom.step(thing_zoom(thing_picked(s)), 0.7, dt)
     let draws = thing_draws_out(mut s, dt)
     let moves = turns || lifts || lives || zooms || draws || s.now < 1.2 * THING_RUN
-    s.sheet.still = !moves && s.at > 1
+    // Mech and kaiju breathe, but not for somebody who has long gone on to read something else.
+    s.sheet.still = !moves && (s.at > 1 || s.now > THING_BREATHES)
     // A thing that only breathes is not worth sixty pictures a second.
     s.half = !s.half
     if s.half && !moves && !sized && !s.sheet.calm() { return false }
