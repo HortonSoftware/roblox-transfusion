@@ -122,11 +122,23 @@ priv fn kaiju_seen(x: arena.Shape, l: arena.Look, last: shapes.BeastSeen, dt: f3
     let temper: shapes.Temper = match x.state { 0 => .Walking, 1 => .Roaring, 2 => .Charging, 3 => .Stunned, _ => .Dead }
     let health = x.full.to_f32()
     shapes.BeastSeen {
-        at: foot_of(x.at), faces: faces_of(x.facing), temper, since: x.age.to_f32(), health
+        at: kaiju_stands(x, l), faces: faces_of(x.facing), temper, since: x.age.to_f32(), health
         hurt: if health < last.health { 0.0 } else { last.hurt + dt }
         prey: nearest_to(x, l) { y => y.sort is .Mech && y.with > 0 }
     }
 }
+/// The game lets a kaiju run through a mech. Here it stops where the two bodies touch, and is through it in a moment.
+fn kaiju_stands(x: arena.Shape, l: arena.Look) -> shapes.At {
+    let at = foot_of(x.at)
+    for y in l.shapes {
+        if !(y.sort is .Mech) || !y.here || x.state == 4 { continue }
+        let way = shapes.at(x.at.x - y.at.x, 0.0, x.at.z - y.at.z)
+        let far = std.f32.sqrt(way.x * way.x + way.z * way.z)
+        if far > 0.01 && far < KAIJU_APART { return at.add(way.mul((KAIJU_APART / far - 1.0) * std.f32.min(1.0, far / 4.0))) }
+    }
+    at
+}
+priv const KAIJU_APART: f32 = 12.5
 /// The nearest one that is here and that it cares about: its head looks there.
 priv fn nearest_to(x: arena.Shape, l: arena.Look, cares: |arena.Shape| -> bool) -> Option<shapes.At> {
     let (best, far): (Option<shapes.At>, f64) = (.None, 90.0)
@@ -188,17 +200,24 @@ fn CastMech.flare_at(m: CastMech, high: f32) -> press.V3 {
     let over = press.v3(m.now.at.x, high - 1.4 * t, m.now.at.z)
     hand.add(over.sub(hand).mul(1.0 - std.f32.exp(-5.0 * std.f32.max(0.0, t - 0.12))))
 }
-/// What is in the air around it: its blood, for a second after it was hurt, and what falls from a flare that stands `high` over it. After all that
-/// is put.
+/// What is in the air around it. After it was hurt: a flash and sparks where it was hit, and its blood for a second. After a flare: what falls from
+/// it, `high` over the mech. Called when all is put.
 pub fn CastMech.air(m: CastMech, mut p: press.Print, high: f32) {
     let t = m.now.hurt
     if t < 1.1 {
         let from = m.body.spot(m.body.limb("Blood"), shapes.at(0.0, 9.35 + 4.0 * m.now.health, 3.3))
         // Away from whoever did it, and up.
         let they = m.now.prey ?? shapes.at(m.now.at.x, 0.0, m.now.at.z - 10.0)
-        let away = press.v3(m.now.at.x - they.x, 0.0, m.now.at.z - they.z).unit().mul(5.0).add(press.v3(0.0, 11.0, 0.0))
+        let away = press.v3(m.now.at.x - they.x, 0.0, m.now.at.z - they.z).unit()
+        // Between the two it would be hidden: on the side that one sees.
+        let hit = m.body.facing(p, m.body.limb("Chest")).sub(away.mul(4.5)).add(press.v3(0.0, 2.0, 0.0))
+        if t < 0.2 { p.flash(hit, 34.0, 2.4 * (1.0 - t / 0.2)) }
+        for i in 0u32..40 {
+            let fast = every_way(i).mul(24.0 + 44.0 * std.f32.fract(i.to_f32() * 0.755))
+            if t < 0.5 { p.spark(flown(hit, fast, t - 0.04), flown(hit, fast, t), 2.0 * (1.0 - t / 0.5)) }
+        }
         for i in 0u32..90 {
-            let fast = away.add(every_way(i).mul(4.0 + 14.0 * std.f32.fract(i.to_f32() * 0.755)))
+            let fast = away.mul(5.0).add(press.v3(0.0, 11.0, 0.0)).add(every_way(i).mul(4.0 + 14.0 * std.f32.fract(i.to_f32() * 0.755)))
             p.spark(flown(from, fast, t - 0.05), flown(from, fast, t), 1.8 * (1.0 - t / 1.1), .Red)
         }
     }
