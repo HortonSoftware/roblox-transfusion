@@ -69,10 +69,12 @@ pub fn copy(from: str, to: str) needs { std.sys.Fs } fails { sys.Stop } {
 }
 /// Whether both files are there and say the same, byte for byte.
 pub fn same(one: str, other: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.read(one) ?? return false) == (std.sys.Fs.read(other) ?? return false) }
-/// Fetches an archive, holds it against its sha256 if there is one, and opens it in the folder `to`: the parts that `only` names, or all of it.
+
+/// Fetches an archive, holds it against its sha256 if there is one, and opens it in the new folder `to`: the parts that `only` names, or all of it.
 pub fn unpack(url: str, sha: str, to: str, only: [str]) needs { sys.Here } fails { sys.Stop } {
     sys.say("fetching $url")
     sys.folder(to)?
+    errdefer { let _ = try sys.remove(to) }
     let packed = "$to${if url.ends_with(".zip") { ".zip" } else { ".tar.gz" }}"
     defer { let _ = try sys.remove(packed) }
     fetch(url, packed, to)?

@@ -1,0 +1,13 @@
+namespace advice
+
+test "a star stands for any words or none" {
+    assert fits("the layer Loud", "the layer *") && !fits("so the layer Loud", "the layer *") && fits("n past 2^53", "*past 2^53")
+    assert fits("the answer of f also stands in a list", "the answer of * also stands in a list")
+    assert fits("one", "one") && !fits("one more", "one") && !fits("aba", "aba*aba")
+}
+test "the first line that fits counts, and the library has words of its own" {
+    assert instead("the answer of f, an `Option` of a type that also stands in a list", "").starts_with("write in Blood")
+    assert instead("shop.f (shop.blood:3): an `Option` of a type that also stands in a list, handed on", "").starts_with("such an `Option`")
+    assert instead("a whole number past 2^53", "").starts_with("Luau's numbers") && instead("a whole number past 2^53", "std.f").starts_with("this function of the library")
+    assert instead("no function", "std.BTree.insert").starts_with("of the library's containers") && instead("nobody knows", "") == "look it up in compiler/CANNOT.md"
+}
