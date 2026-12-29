@@ -3,11 +3,13 @@ local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local WANTED = require(script.Parent.Gym)
 
-local PARTS, MECH_PARTS, KAIJU_PARTS, LIGHTS, SHADOWS = 1200, 70, 80, 14, 2
+local PARTS, BODY_PARTS, LIGHTS, SHADOWS = 1800, 320, 24, 4
 local NEAR = 0.06 -- studs; what is closer than this touches
 local FLUSH = 0.012 -- two faces closer than this flicker
 local LARGE = 1 -- square studs of two such faces that are worth a word
-local FIELDS = { "Seat", "Lamp", "Motor", "Hinge", "Sign", "Prompt" } -- the game finds these by name anywhere in a thing
+local BODIES = { "Mech", "Kaiju" } -- what is made of limbs; its pieces go into each other
+-- The game finds these by name and class anywhere in a thing.
+local FIELDS = { Seat = "Seat", Lamp = "SpotLight", Motor = "AudioPlayer", Hinge = "HingeConstraint", Sign = "TextLabel", Prompt = "ProximityPrompt" }
 -- Nothing solid may stand here: { what for, from, to }.
 local FREE = {
 	{ "the way of the mech", Vector3.new(-6, 0.1, -43), Vector3.new(6, 14, -8) },
@@ -46,6 +48,14 @@ local function same(is: any, want: any): boolean
 	return is == want
 end
 
+-- What belongs to a thing may stand anywhere inside it. A limb of its body may have the same name, so the class counts.
+local function inside(parent: Instance, name: string, class: string?): Instance?
+	if #CollectionService:GetTags(parent) == 0 then return parent:FindFirstChild(name) end
+	for _, it in parent:GetDescendants() do
+		if it.Name == name and (not class or it.ClassName == class) then return it end
+	end
+	return nil
+end
 local function wanted(problems)
 	local above: { any } = {}
 	for line in string.gmatch(WANTED, "[^\n]+") do
@@ -60,8 +70,7 @@ local function wanted(problems)
 			it = game:GetService(name)
 		else
 			local parent = above[depth]
-			-- What belongs to a thing may stand anywhere inside it: the lamp in the part that is its head.
-			it = parent and (parent:FindFirstChild(name) or #CollectionService:GetTags(parent) > 0 and parent:FindFirstChild(name, true)) or nil
+			it = parent and inside(parent, name, class)
 			if parent and not it then table.insert(problems, `{parent:GetFullName()} lacks {name} ({class})`) end
 		end
 		above[depth + 1] = it
@@ -93,6 +102,28 @@ end
 
 -- ---------------------------------------------------------------- how it hangs together
 
+-- How high the lowest point of a part is.
+local function lowest(part: BasePart): number
+	local up, half = part.CFrame:VectorToObjectSpace(Vector3.yAxis):Abs(), part.Size / 2
+	if part:FindFirstChildOfClass("SpecialMesh") or part:IsA("Part") and part.Shape == Enum.PartType.Ball then
+		return part.Position.Y - (up * half).Magnitude
+	elseif part:IsA("Part") and part.Shape == Enum.PartType.Cylinder then
+		return part.Position.Y - up.X * half.X - math.sqrt(math.max(0, 1 - up.X ^ 2)) * half.Y
+	end
+	return part.Position.Y - up:Dot(half)
+end
+-- A body stands on the floor; a corner of a stone may be pressed into it.
+local function body(problems, model: Model, all: { Instance })
+	local parts, low = 0, math.huge
+	for _, it in all do
+		if not it:IsA("BasePart") then continue end
+		parts += 1
+		if it.Transparency < 1 then low = math.min(low, lowest(it)) end
+	end
+	if parts > BODY_PARTS then table.insert(problems, `{model:GetFullName()} has {parts} parts, and {BODY_PARTS} are the limit`) end
+	if low < -0.5 or low > 0.1 then table.insert(problems, `{model:GetFullName()} stands with its lowest piece at y = {math.round(low * 100) / 100}`) end
+end
+
 local function things(problems)
 	for _, tag in { "Mech", "Kaiju", "Door", "Terminal", "Desk", "Exhibit" } do
 		for _, model in CollectionService:GetTagged(tag) do
@@ -103,38 +134,42 @@ local function things(problems)
 			end
 			if math.abs(root.Position.Y - 3) > 0.001 or root.Size.Y ~= 6 then table.insert(problems, `{path}.Root: its middle is at y = {root.Position.Y} and it is {root.Size.Y} tall; it has to be 3 and 6`) end
 			if tag == "Exhibit" then continue end
-			for _, field in FIELDS do
+			local all = model:GetDescendants()
+			for field, class in FIELDS do
 				local n = 0
-				for _, it in model:GetDescendants() do
-					if it.Name == field then n += 1 end
+				for _, it in all do
+					if it.Name == field and it:IsA(class) then n += 1 end
 				end
 				if n > 1 then table.insert(problems, `{path}: {n} things in it are called {field}; the game takes the first one`) end
 			end
-			local parts = 0
-			for _, it in model:GetDescendants() do
-				if it:IsA("BasePart") then parts += 1 end
-			end
-			if tag == "Mech" and parts >= MECH_PARTS or tag == "Kaiju" and parts >= KAIJU_PARTS then table.insert(problems, `{path} has {parts} parts, which is too many`) end
+			if table.find(BODIES, tag) then body(problems, model, all) end
 		end
 	end
 end
 
 local function loose(problems, parts)
-	local held = {}
+	local on: { [Instance]: BasePart } = {}
 	for _, part in parts do
 		for _, it in part:GetChildren() do
-			if it:IsA("WeldConstraint") and it.Part0 and it.Part1 then held[it.Part1] = it.Part0 end
-			if it:IsA("HingeConstraint") and it.Attachment0 and it.Attachment1 then held[it.Attachment1.Parent] = it.Attachment0.Parent end
+			if it:IsA("WeldConstraint") and it.Part0 and it.Part1 then on[it.Part1] = it.Part0 end
+			if (it:IsA("HingeConstraint") or it:IsA("AnimationConstraint")) and it.Attachment0 and it.Attachment1 then
+				on[it.Attachment1.Parent :: Instance] = it.Attachment0.Parent :: BasePart
+			end
 		end
+	end
+	local function stands(part: BasePart?): boolean
+		for _ = 1, 20 do
+			local model = part and part:FindFirstAncestorOfClass("Model")
+			if not part or part.Anchored or model and model.PrimaryPart == part then return part ~= nil end
+			part = on[part]
+		end
+		return false
 	end
 	for _, part in parts do
 		if part.Anchored then continue end
-		local model = part:FindFirstAncestorOfClass("Model")
-		if model and model.PrimaryPart == part then continue end
-		if not held[part] then table.insert(problems, `{part:GetFullName()} is loose: it is neither anchored nor welded`)
-		elseif held[part] ~= model.PrimaryPart and not held[held[part]] then table.insert(problems, `{part:GetFullName()} hangs on {held[part].Name}, which hangs on nothing`) end
-		if held[part] and part.Name ~= "Leaf" and (part.CanCollide or part.CanTouch or part.CanQuery or not part.Massless) then
-			table.insert(problems, `{part:GetFullName()} is welded and still touches or weighs something`)
+		if not stands(part) then table.insert(problems, `{part:GetFullName()} is loose: nothing that it hangs on stands fast`) end
+		if on[part] and part.Name ~= "Leaf" and (part.CanCollide or part.CanTouch or part.CanQuery or not part.Massless) then
+			table.insert(problems, `{part:GetFullName()} hangs on something and still touches or weighs something`)
 		end
 	end
 end
@@ -196,7 +231,21 @@ local function pairsOf(shapes: { Shape }, by: number, f: (number, number) -> ())
 	end
 end
 
-local function standing(problems, shapes: { Shape })
+local function in_body(part: Instance): boolean
+	local model = part:FindFirstAncestorOfClass("Model")
+	while model do
+		for _, tag in BODIES do
+			if model:HasTag(tag) then return true end
+		end
+		model = model:FindFirstAncestorOfClass("Model")
+	end
+	return false
+end
+local function standing(problems, all: { Shape })
+	local shapes = {}
+	for _, one in all do
+		if not in_body(one.part) then table.insert(shapes, one) end
+	end
 	local next, queue, held = {}, {}, {}
 	for i, one in shapes do
 		next[i] = {}

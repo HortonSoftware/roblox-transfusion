@@ -25,9 +25,13 @@ function Parts.make(class: string, name: string, parent: Instance, props: { [str
 	return it
 end
 
-function Parts.weld(part: BasePart, to: BasePart)
+-- Hangs on something, weighs nothing and touches nothing.
+function Parts.free(part: BasePart)
 	part.Anchored, part.Massless = false, true
 	part.CanCollide, part.CanQuery, part.CanTouch = false, false, false
+end
+function Parts.weld(part: BasePart, to: BasePart)
+	Parts.free(part)
 	Parts.make("WeldConstraint", "Weld", part, { Part0 = to, Part1 = part })
 end
 
@@ -132,7 +136,7 @@ function Parts.letters(kit: any, name: string, text: string, color: Color3, wide
 end
 
 -- Slanted warning stripes on the front of a part. They are square tiles in a row; two periods in the diagonal of each make them join.
-local a, b = Color3.fromRGB(222, 116, 34), Color3.fromRGB(24, 25, 27)
+local a, b = Ink.white, Ink.black
 local key = ColorSequenceKeypoint.new
 local BANDS = ColorSequence.new({
 	key(0, a), key(0.249, a), key(0.25, b), key(0.499, b), key(0.5, a), key(0.749, a), key(0.75, b), key(1, b),

@@ -1,4 +1,6 @@
 -- What everything is made of. One colour or material is changed here and nowhere else.
+--
+-- Three inks, as on the page: paper white, black, and red. Red is blood, or something that acts when one uses it; nothing else is ever red.
 local M = Enum.Material
 local rgb = Color3.fromRGB
 
@@ -10,50 +12,66 @@ export type Look = {
 	glows: boolean?, -- gives light, so it throws no shadow
 }
 
+local PAPER, RED = rgb(232, 228, 218), rgb(196, 14, 28)
+
 local Look = {
-	-- the hall
-	concrete = { color = rgb(96, 100, 104), material = M.Concrete },
-	concreteDark = { color = rgb(58, 63, 68), material = M.Concrete },
-	slab = { color = rgb(74, 79, 84), material = M.Concrete },
-	joint = { color = rgb(24, 26, 28), material = M.Concrete },
-	graphite = { color = rgb(44, 48, 54), material = M.Metal },
-	steel = { color = rgb(98, 107, 116), material = M.Metal },
-	bright = { color = rgb(164, 170, 176), material = M.Metal, shine = 0.12 },
-	black = { color = rgb(22, 24, 27), material = M.SmoothPlastic },
-	rubber = { color = rgb(28, 29, 31), material = M.Rubber },
-	tread = { color = rgb(66, 72, 78), material = M.DiamondPlate },
-	teal = { color = rgb(34, 98, 104), material = M.Metal },
-	tealDark = { color = rgb(22, 62, 68), material = M.Metal },
-	tealWall = { color = rgb(38, 74, 80), material = M.Metal },
-	orange = { color = rgb(216, 104, 34), material = M.Metal },
-	orangeDark = { color = rgb(150, 72, 28), material = M.Metal },
-	crate = { color = rgb(112, 92, 62), material = M.WoodPlanks },
-	paint = { color = rgb(206, 200, 180), material = M.SmoothPlastic },
-	paintOrange = { color = rgb(206, 108, 38), material = M.SmoothPlastic },
-	screen = { color = rgb(10, 18, 22), material = M.Glass },
-	glass = { color = rgb(120, 158, 176), material = M.Glass, clear = 0.45 },
+	-- the hall: concrete, black steel, white paint
+	concrete = { color = rgb(98, 98, 100), material = M.Concrete },
+	concreteDark = { color = rgb(58, 58, 61), material = M.Concrete },
+	slab = { color = rgb(74, 74, 77), material = M.Concrete },
+	joint = { color = rgb(16, 16, 17), material = M.Concrete },
+	iron = { color = rgb(38, 39, 42), material = M.Metal },
+	steel = { color = rgb(104, 106, 110), material = M.Metal },
+	bright = { color = rgb(178, 180, 184), material = M.Metal, shine = 0.1 },
+	black = { color = rgb(20, 20, 22), material = M.SmoothPlastic },
+	rubber = { color = rgb(24, 24, 25), material = M.Rubber },
+	tread = { color = rgb(58, 59, 62), material = M.DiamondPlate },
+	white = { color = PAPER, material = M.SmoothPlastic },
+	paper = { color = rgb(206, 202, 192), material = M.Plaster },
+	paint = { color = PAPER, material = M.SmoothPlastic },
+	crate = { color = rgb(118, 116, 110), material = M.WoodPlanks },
+	screen = { color = rgb(8, 8, 9), material = M.Glass },
+	glass = { color = rgb(214, 222, 226), material = M.Glass, clear = 0.72 },
+	-- the high windows: it is night, and a little of the harbour's light hangs in them
+	pane = { color = rgb(48, 50, 54), material = M.Neon, glows = true },
 	-- what gives light
-	-- nearly white: the more colour neon has, the more it glows lime
-	lamp = { color = rgb(255, 224, 196), material = M.Neon, glows = true },
-	ember = { color = rgb(255, 132, 44), material = M.Neon, glows = true },
-	cold = { color = rgb(96, 232, 255), material = M.Neon, glows = true },
-	-- the kaiju
-	hide = { color = rgb(46, 58, 68), material = M.Slate },
-	hideLight = { color = rgb(74, 90, 100), material = M.Slate },
-	shell = { color = rgb(26, 30, 37), material = M.Basalt },
-	bone = { color = rgb(188, 182, 160), material = M.Limestone },
+	lamp = { color = rgb(255, 250, 240), material = M.Neon, glows = true },
+	cold = { color = rgb(206, 228, 255), material = M.Neon, glows = true },
+	-- what acts when one uses it, and what waits for that
+	red = { color = RED, material = M.SmoothPlastic },
+	act = { color = rgb(220, 18, 32), material = M.Neon, glows = true },
 	-- there, but not seen
 	unseen = { color = rgb(255, 0, 255), material = M.SmoothPlastic, clear = 1, glows = true },
 } :: { [string]: Look }
 
+-- The two bodies: one for each `Coat` of games/gym/shapes.
+local Coat = {
+	Shell = { color = rgb(238, 235, 227), material = M.SmoothPlastic, shine = 0.05 },
+	Trim = { color = rgb(172, 168, 160), material = M.SmoothPlastic, shine = 0.03 },
+	Frame = { color = rgb(26, 27, 29), material = M.Metal },
+	Steel = { color = rgb(186, 189, 194), material = M.Metal, shine = 0.14 },
+	Rubber = Look.rubber,
+	Red = Look.red,
+	-- It lies behind glass and glows a little: dark red neon gives less light than bright.
+	Blood = { color = rgb(176, 8, 20), material = M.Neon, glows = true },
+	Glass = Look.glass,
+	Lamp = Look.lamp,
+	Ember = { color = rgb(255, 226, 190), material = M.Neon, glows = true },
+	Hide = { color = rgb(44, 45, 49), material = M.Slate },
+	Scale = { color = rgb(92, 94, 99), material = M.Slate },
+	Stone = { color = rgb(20, 21, 23), material = M.Basalt },
+	Horn = { color = rgb(200, 195, 182), material = M.Limestone },
+	Crack = { color = rgb(214, 232, 255), material = M.Neon, glows = true },
+} :: { [string]: Look }
+
 -- Text on walls and floors, and the light of lamps.
 local Ink = {
-	white = rgb(222, 218, 204),
-	orange = rgb(232, 128, 52),
-	black = rgb(20, 22, 24),
-	cold = rgb(140, 238, 255),
-	warm = rgb(255, 206, 150),
-	coldLight = rgb(150, 230, 255),
+	white = PAPER,
+	black = rgb(16, 16, 18),
+	red = rgb(226, 24, 38),
+	light = rgb(255, 246, 232),
+	coldLight = rgb(196, 222, 255),
+	bloodLight = rgb(255, 34, 40),
 	sign = Font.new("rbxasset://fonts/families/Oswald.json", Enum.FontWeight.Bold),
 	text = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Bold),
 }
@@ -66,4 +84,4 @@ local function worn(look: Look, n: number): Look
 	return { color = look.color:Lerp(to, math.abs(by)), material = look.material, shine = look.shine, clear = look.clear }
 end
 
-return { Look = Look, Ink = Ink, worn = worn }
+return { Look = Look, Coat = Coat, Ink = Ink, worn = worn }

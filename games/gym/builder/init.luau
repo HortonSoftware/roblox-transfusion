@@ -28,8 +28,8 @@ local function spawn()
 	local pad = Parts.kit(workspace):put("SpawnLocation", "Spawn", L.tread, Vector3.new(11, 0.06, 11), at * CFrame.new(0, 0.03, 0), { CanCollide = false, CanTouch = true, Neutral = true, Duration = 0, CastShadow = false })
 	local kit = Parts.kit(pad, at)
 	for s = -1, 1, 2 do
-		kit:box("PadSide", L.paintOrange, 5.2 * s - 0.2, 5.2 * s + 0.2, 0.06, 0.1, -5.4, 5.4, { CanCollide = false, CanQuery = false })
-		kit:box("PadEnd", L.paintOrange, -5, 5, 0.06, 0.1, 5.2 * s - 0.2, 5.2 * s + 0.2, { CanCollide = false, CanQuery = false })
+		kit:box("PadSide", L.paint, 5.2 * s - 0.2, 5.2 * s + 0.2, 0.06, 0.1, -5.4, 5.4, { CanCollide = false, CanQuery = false })
+		kit:box("PadEnd", L.paint, -5, 5, 0.06, 0.1, 5.2 * s - 0.2, 5.2 * s + 0.2, { CanCollide = false, CanQuery = false })
 	end
 end
 
