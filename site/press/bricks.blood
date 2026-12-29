@@ -83,7 +83,7 @@ pub fn Wall.lay(mut s: Wall, w: u64, h: u64, across: f32, all: [Brick]) {
                 let (u, v) = (s.along(c, r) - b.col, s.up(r) - b.row * HIGH)
                 let (far, at) = (s.fields[i].at(u, v), r * s.w + c)
                 s.far[at] = far
-                print(mut s.plain, at * 4, r, c, plastic(s.fields[i], far, u, v, lamp_on(b)))
+                print(mut s.plain, at * 4, r, c, plastic(s.fields[i], b, far, u, v))
                 s.plain[at * 4 + 2] = nearness(0.0)
                 if far <= 0.0 { s.near[at] = (ramp(far, -0.13, 0.0) * 255.0).to_u8() }
             }
@@ -309,15 +309,18 @@ priv fn lie(b: Brick) -> (f32, f32) {
 priv fn ramp(x: f32, a: f32, b: f32) -> f32 { std.f32.clamp((x - a) / (b - a), 0.0, 1.0) }
 
 /// The front without what is mirrored in it. Its rim is round: bright above and at its left, dark below and at its right.
-priv fn plastic(f: Field, far: f32, u: f32, v: f32, lamp: f32) -> Hit {
+priv fn plastic(f: Field, b: Brick, far: f32, u: f32, v: f32) -> Hit {
     if far > 0.0 { return Hit { ink: 0.0 } }
+    let lamp = lamp_on(b)
     if far > -0.028 {
         // It falls into the letter: what falls towards the light is dark, what falls away from it is bright.
         let to = f.lit(u, v)
         return Hit { ink: std.f32.clamp((0.62 + 0.7 * to) * lamp, 0.04, 1.0), white: if to > 0.76 { 1.0 } else { 0.0 } }
     }
-    if HIGH - v < 0.03 { return Hit { ink: 1.0, white: if u > 0.05 && u < 0.62 { 1.0 } else { 0.0 } } }
-    if u < 0.026 { return Hit { ink: 1.0, white: if v > HIGH * 0.62 && v < HIGH - 0.05 { 0.9 } else { 0.0 } } }
+    // The lamp glides along the edges, on each brick a little further or less far.
+    let far_along = std.f32.sin(b.col * 4.1 + b.row * 2.3)
+    if HIGH - v < 0.03 { return Hit { ink: 1.0, white: if u > 0.05 && u < 0.6 + 0.2 * far_along { 1.0 } else { 0.0 } } }
+    if u < 0.026 { return Hit { ink: 1.0, white: if v > HIGH * (0.62 - 0.14 * far_along) && v < HIGH - 0.05 { 0.9 } else { 0.0 } } }
     let light = (0.68 + 0.2 * v / HIGH - 0.08 * u) * lamp
     Hit { ink: if v < 0.034 || u > 0.97 { light * 0.36 } else { light } }
 }
