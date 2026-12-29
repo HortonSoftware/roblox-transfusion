@@ -193,7 +193,7 @@ priv fn Fight.shown(mut f: Fight, time: f32) -> FightSeen {
 priv fn Fight.apart(mut f: Fight, said: FightSeen, dt: f32, new: bool) -> FightSeen {
     let (m, k) = (v3_of(said.mech.at), v3_of(said.kaiju.at))
     // The game has no walls at its sides, but the hall has.
-    k.x = std.f32.clamp(k.x, -136.0, 84.0)
+    m.x = std.f32.clamp(m.x, -136.0, 84.0); k.x = std.f32.clamp(k.x, -136.0, 84.0)
     let way = v3(m.x - k.x, 0.0, m.z - k.z)
     let far = way.length()
     let off = turned_part(0.0, std.f32.atan2(way.x, way.z) - f.round, 1.0)

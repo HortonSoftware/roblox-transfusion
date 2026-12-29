@@ -33,7 +33,7 @@ pub struct GymState {
 /// Milliseconds from here to the server, and how uneven: enough to see its outline behind the mech.
 const GYM_LINE: (f64, f64) = (70.0, 15.0)
 /// How far one gets to the left and to the right, where the wall with the door is.
-const GYM_SIDES: (f32, f32) = (-118.0, 90.0)
+const GYM_SIDES: (f32, f32) = (-118.0, 84.0)
 /// Seconds from the beginning of a strike on the floor until the fists are there.
 const GYM_FALLS: f32 = 0.6
 /// Over so many pixels the waiting stage comes out of the dark, above and below. In a fight it is the whole window.
@@ -133,7 +133,8 @@ priv fn GymState.shows(mut s: GymState) {
     }
     let ring = m.at.distance(k.crater) / 45.0 + 0.6 - k.stomped
     if ring > -0.1 && ring < 0.15 { boosts = true }
-    s.a.push(0, push.x.to_f64(), push.z.to_f64())
+    let (x, z) = gym_kept(m.at.x, push.x, push.z)
+    s.a.push(0, x.to_f64(), z.to_f64())
     if punches && m.b > 0.4 { let _ = s.a.press(0, "Punch") }
     if boosts && m.a > 3.0 { let _ = s.a.press(0, "Boost") }
 }
@@ -148,6 +149,12 @@ priv fn GymState.let_go(mut s: GymState) {
     s.a.push(0, 0.0, 0.0)
 }
 priv fn gym_held(on: bool) -> f32 { if on { 1.0 } else { 0.0 } }
+/// Which way somebody at `at` goes who wants to go to `x`, `z`. The gym has no walls at its sides, but the hall of the picture has: there nobody goes
+/// on, and a boost that went too far is walked back.
+priv fn gym_kept(at: f32, x: f32, z: f32) -> (f32, f32) {
+    if at > GYM_SIDES.1 + 3.0 { (-1.0, 0.0) } else if at < GYM_SIDES.0 - 3.0 { (1.0, 0.0) }
+    else if at > GYM_SIDES.1 { (std.f32.min(x, 0.0), z) } else if at < GYM_SIDES.0 { (std.f32.max(x, 0.0), z) } else { (x, z) }
+}
 /// Holds the stick where the keys and the thumb say: up is away from the camera, whichever way it looks.
 pub fn GymState.steer(mut s: GymState) {
     if s.seat != .Drives { return }
@@ -155,8 +162,7 @@ pub fn GymState.steer(mut s: GymState) {
     let z = std.f32.clamp(gym_held(s.keys[1]) - gym_held(s.keys[0]) + s.stick.1, -1.0, 1.0)
     let ahead = s.fight.ahead()
     let (x, z) = (-ahead.z * x - ahead.x * z, ahead.x * x - ahead.z * z)
-    // To the sides the gym has no walls: there the picture ends.
-    if (s.me.x > GYM_SIDES.1 && x > 0.0) || (s.me.x < GYM_SIDES.0 && x < 0.0) { x = 0.0 }
+    let (x, z) = gym_kept(s.me.x, x, z)
     if std.f32.abs(x - s.pushed.0) < 0.03 && std.f32.abs(z - s.pushed.1) < 0.03 { return }
     s.pushed = (x, z)
     s.goal = .None; s.chase = false
