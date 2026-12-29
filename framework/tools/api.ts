@@ -15,7 +15,7 @@ export type Prop = { name: string; type: string; step: boolean }
 export function api(): Map<string, Prop[]> {
   const own = new Map<string, { of: string; props: Prop[] }>()
   for (const l of readFileSync(`${here}/api.txt`, "utf8").replace(/\r/g, "").split("\n")) { const m = /^(\S+) < (\S+): (.*)$/.exec(l); if (!m) continue
-    own.set(m[1], { of: m[2], props: m[3] ? m[3].split(", ").map(p => { const [name, type] = p.split(" "); return { name, type: type.replace("*", ""), step: type.endsWith("*") } }) : [] }) }
+    own.set(m[1], { of: m[2], props: m[3] ? m[3].split(", ").map(p => { const at = p.lastIndexOf(" "), type = p.slice(at + 1); return { name: p.slice(0, at), type: type.replace("*", ""), step: type.endsWith("*") } }) : [] }) }
   const out = new Map<string, Prop[]>()
   for (const [name] of own) { const all: Prop[] = []; for (let c = own.get(name); c; c = own.get(c.of)) all.push(...c.props); out.set(name, all) }
   return out

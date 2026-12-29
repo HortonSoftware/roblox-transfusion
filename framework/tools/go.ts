@@ -22,7 +22,7 @@ const cache = `${root}/.cache/games/${name}`, at = itself ? "framework/place" : 
 const { env, clang } = env_for(cache), run = (cmd: string[], cwd = root) => start(cmd, cwd, env)
 const from = performance.now(), done = (code: number): never => { console.log(`(${((performance.now() - from) / 1000).toFixed(1)} s)`); process.exit(code) }
 const need = async (cmd: string[], said = "") => { const r = await run(cmd); if (!r.ok) { console.log(said + r.out.trim()); done(1) } return r.out.trim() }
-const weave = (g: string, extra: string[] = []) => need(["bun", `${here}/weave.ts`, g, `${tools}/api/full.json`, ...extra], "the build stops here; nothing was written\n")
+const weave = (g: string, extra: string[] = []) => need(["bun", `${here}/weave.ts`, g, ...extra], "the build stops here; nothing was written\n")
 const check = (from = root, dir = cache) => run([blood, "check", "--all-errors"], workspace_of(name, dir, from))
 
 // `root`: the folder of this repo that it is made from; `game`: the folder of the game in it

@@ -1,7 +1,8 @@
-// bun weave.ts GAME_FOLDER API_DUMP: writes the joining code of a game, `build.blood`, from the heads of its functions.
+// bun weave.ts GAME_FOLDER [list|prove]: writes the joining code of a game, `build.blood`, from the heads of its functions.
 // Nobody registers anything: what a function takes says what it is. A trial; it reads text, the real one asks the syntax tree.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
-const [folder, dump] = process.argv.slice(2)
+import { api } from "./api"
+const [folder, also] = process.argv.slice(2)
 type Param = { name: string; type: string; mut: boolean }
 type Fn = { file: string; ns: string; name: string; line: number; doc: string; params: Param[]; ret: string; fails: string[] }
 type Type = { file: string; line: number; marks: string; name: string; derives: string[]; tag: string; one: boolean; body: string }
@@ -155,18 +156,16 @@ if (before.length) for (const n of order.filter(n => !before.includes(n))) { con
   if (touch.length) hints.push(`new: \`${n}\` runs ${[[touch.filter(x => x.j < i), "after"], [touch.filter(x => x.j > i), "before"]].filter(([a]) => (a as unknown[]).length).map(([a, w]) => `${w} ${(a as { o: string; on: string[] }[]).map(x => `\`${x.o}\` (${x.on.join(", ")})`).join(", ")}`).join(" and ")}; they touch the same things. Move its line in order.txt if that is wrong`) }
 let out = `// Written by the build from the heads of the functions. Do not edit.\n\n/// Everything a player can ask for. A key, a prompt or a button in the place asks by this name.\n@derive(Copy, Word)\npub enum Ask {\n${of("ask").map(f => `    /// ${f.doc.split("\n")[0]}\n    ${verb.get(f)}${carries(f) ? `(${carries(f)!.type})` : ""}`).concat([...choices].map(([k, c]) => `    /// ${c.said}\n    ${k}(${k})`), films ? ["    /// Enough of the film; it is over when all who look on say so.\n    Skip"] : []).join("\n")}\n}\n\n/// Everything there is.\n@derive(Place)\npub struct World {\n${[...known].map(t => `    ${field(t)}: ${only.has(t) ? `${t}\n    ${field(t)}_at: Placed` : `Things<${t}>`}`).join("\n")}\n}\n`
 // any class of Roblox as the type of a field, with the properties this game touches
-{ type M = { Name: string; MemberType: string; ValueType: { Name: string }; Security: { Read: string; Write: string }; Tags?: unknown[] }
-  const api = new Map((JSON.parse(readFileSync(dump, "utf8")).Classes as { Name: string; Superclass: string; Members: M[] }[]).map(c => [c.Name, c]))
-  const props = (n: string) => { const all: M[] = []; for (let c = api.get(n); c; c = api.get(c.Superclass)) all.push(...c.Members.filter(m => m.MemberType === "Property" && m.Security.Read === "None")); return all }
+{ const classes = api(), props = (n: string) => classes.get(n) ?? []
   const has = new Map<string, string>(), twice = new Set<string>(), used = new Map<string, Map<string, string>>(), mine = new Set(["Seat", "Body", "Hinge", "Sign", "Button"])
-  for (const t of types.values()) if (t.derives.some(d => ["Thing", "Cell", "Screen"].includes(d))) for (const m of t.body.matchAll(/(\w+)\s*:\s*([A-Z]\w+)\b(?!\s*<)/g)) if (api.has(m[2]) && !mine.has(m[2]) && !types.has(m[2])) { has.set(m[1], m[2]); if (!used.has(m[2])) used.set(m[2], new Map()) }
+  for (const t of types.values()) if (t.derives.some(d => ["Thing", "Cell", "Screen"].includes(d))) for (const m of t.body.matchAll(/(\w+)\s*:\s*([A-Z]\w+)\b(?!\s*<)/g)) if (classes.has(m[2]) && !mine.has(m[2]) && !types.has(m[2])) { has.set(m[1], m[2]); if (!used.has(m[2])) used.set(m[2], new Map()) }
   for (const t of types.values()) for (const m of t.body.matchAll(/(\w+)\s*:\s*(\w+)/g)) if (has.has(m[1]) && has.get(m[1]) !== m[2]) twice.add(m[1])
   for (const t of known) if (has.has(field(t))) twice.add(field(t))
-  const prop = (c: string, p: string) => props(c).some(x => snake(x.Name) === p)
+  const prop = (c: string, p: string) => props(c).some(x => snake(x.name) === p)
   for (const [f, t] of texts) t.split("\n").forEach((l, i) => { for (const [n, c] of has) for (const m of l.matchAll(new RegExp(`\\.${n}\\.(\\w+)`, "g"))) if (!used.get(c)!.has(m[1]) && (!twice.has(n) || prop(c, m[1]))) used.get(c)!.set(m[1], `${f}:${i + 1}`) })
   const as: Record<string, string> = { bool: "bool = false", float: "f64 = 0.0", double: "f64 = 0.0", int: "f64 = 0.0", int64: "f64 = 0.0", string: 'str = ""', Vector3: "Vector3 = Vector3 {}" }
   for (const [c, ps] of [...used].sort()) { const all = props(c), fields: string[] = []
-    for (const [p, where] of [...ps].sort()) { const m = all.find(x => snake(x.Name) === p); if (!m || !as[m.ValueType.Name]) wrong.push(`${where}: a ${c} has no \`${p}\` that a game can use here`); else fields.push(`${p}: ${as[m.ValueType.Name]}`) }
+    for (const [p, where] of [...ps].sort()) { const m = all.find(x => snake(x.name) === p); if (!m || !as[m.type]) wrong.push(`${where}: a ${c} has no \`${p}\` that a game can use here`); else fields.push(`${p}: ${as[m.type]}`) }
     out += `\n/// Roblox's \`${c}\`: the child with the name of the field. It holds what this game touches of it.\n@derive(${fields.some(x => x.includes("str")) ? "" : "Copy, "}Cell) @Cell(class: "${c}") pub struct ${c} { ${fields.join(", ")} }\n` } }
 out += `\nnamespace world\n`
 for (const f of of("ask")) { const c = carries(f), i = about.get(f), by = f.params[0], withs = c ? `, with: ${c.type}` : ""
@@ -209,7 +208,7 @@ if (hints.length) console.log(hints.join("\n"))
 // only a sound game may change the order
 if (order.join() !== before.join()) writeFileSync(orderFile, `# The rules in the order in which they run in a step, after what the players ask. Move a line to change it.\n${order.join("\n")}\n`)
 if (!existsSync(`${folder}/build.blood`) || readFileSync(`${folder}/build.blood`, "utf8") !== out) writeFileSync(`${folder}/build.blood`, out)
-if (process.argv[4] === "prove") {
+if (also === "prove") {
   // all that a game consists of, for the runner of the tests: it says what of this no test has seen
   const body = (f: Fn) => { const t = texts.get(f.file)!, from = t.indexOf(`pub fn ${f.name}(`), i = t.indexOf("\n}", from), one = t.indexOf("\n", from); return t.slice(from, t.slice(from, one).trimEnd().endsWith("}") ? one : i) }
   const lines = (f: Fn, re: RegExp) => { const t = texts.get(f.file)!, from = t.indexOf(`pub fn ${f.name}(`); return [...body(f).matchAll(re)].map(m => ({ text: m[1], at: `${f.file}:${t.slice(0, from + m.index!).split("\n").length}` })) }
@@ -219,7 +218,7 @@ if (process.argv[4] === "prove") {
     rules: of("rule").map(f => ({ fn: `${f.ns}.${f.name}`, at: at(f) })),
     scenes: of("scene").map(f => ({ fn: `${f.ns}.${f.name}`, at: at(f), name: pascal(f.name), beats: beatsOf.get(f)! })),
     asked: [...choices].map(([k, c]) => ({ fn: `the answer to "${c.said}"`, at: c.at, name: k, many: true, says: [] })).concat(films ? [{ fn: "Skip", at: at(of("scene")[0]), name: "Skip", many: false, says: [] }] : []) }))
-} else if (process.argv[4] === "list") { const seat = (t: string) => /:\s*Seat\b/.test(types.get(t)?.body ?? ""), pad = (s: string, n: number) => s.padEnd(n)
+} else if (also === "list") { const seat = (t: string) => /:\s*Seat\b/.test(types.get(t)?.body ?? ""), pad = (s: string, n: number) => s.padEnd(n)
   const changes = (f: Fn) => need(f).filter(n => n.mut).map(n => n.t.toLowerCase()), w = Math.max(...fns.map(f => `${f.ns}.${f.name}`.length)) + 2, v = Math.max(...[...verb.values()].map(x => x.length)) + 8
   const one = (f: Fn) => about.has(f) ? f.params[about.get(f)!].type.toLowerCase() : ""
   // when the one who asks sees it: a prompt is decided on the server; else their device works out ahead their own unsaved fields and what they sit in
