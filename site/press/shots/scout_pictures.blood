@@ -60,7 +60,8 @@ fn Models.moment(mut m: Models, mut p: press.Print, name: str, k: u32) {
     p.paint(true)
     p.spot_floor(press.v3(0.0, 0.0, 0.0), 24.0)
     m.scout.put(mut p)
-    p.put(m.sitting, press.Pose {})
+    // The game throws the pilot of a wreck out.
+    if name != "scout-wreck" { p.put(m.sitting, press.Pose {}) }
     p.paint(false)
 }
 
@@ -147,7 +148,7 @@ fn Models.scout_moment(mut m: Models, mut p: press.Print, name: str, behind: boo
     let (x, z) = (std.f32.floor(pose.at.x / 4.0) * 4.0, std.f32.floor(pose.at.z / 4.0) * 4.0)
     p.floor(pool, [l + x for l in SCOUT_LINES], [l + z for l in SCOUT_LINES])
     m.scout.put(mut p)
-    p.put(m.sitting, limb_pose(m.scout, "Seat"))
+    if seen.manned { p.put(m.sitting, limb_pose(m.scout, "Seat")) }
     p.paint(false)
 }
 /// Where a limb is, for what goes along with it.

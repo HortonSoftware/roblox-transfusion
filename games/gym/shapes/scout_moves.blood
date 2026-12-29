@@ -295,7 +295,7 @@ priv const SCOUT_WOUND: [ScoutBlow; 3] = [
 priv const SCOUT_STRUCK: [ScoutBlow; 3] = [
     ScoutBlow { arm: 92.0, wide: 10.0, fore: -84.0, spin: 8.0, turn: -34.0, bow: -9.0, ahead: 1.2, down: 0.3 }
     ScoutBlow { arm: 86.0, wide: -9.0, fore: -50.0, spin: -6.0, out: 3.3, turn: 40.0, bow: -11.0, ahead: 1.5, down: 0.45 }
-    ScoutBlow { arm: 86.0, wide: -10.0, fore: -69.0, spin: -6.0, out: 1.7, turn: 30.0, bow: -26.0, ahead: 1.7, down: 1.0 }
+    ScoutBlow { arm: 86.0, wide: 4.0, fore: -69.0, spin: -6.0, out: 1.7, turn: 22.0, bow: -26.0, ahead: 1.7, down: 1.0 }
 ]
 /// When each is wound up, struck, let go and over, in seconds.
 priv const SCOUT_WHEN: [[f32; 4]; 3] = [[0.08, 0.15, 0.23, 0.48], [0.09, 0.16, 0.27, 0.58], [0.17, 0.24, 0.42, 0.9]]
@@ -396,8 +396,16 @@ pub fn ScoutMoves.bends(m: ScoutMoves) -> Vec<Bend> {
     for side in 0u64..2 { p.leg(m.rig, m.stand(side), m.yaw.x) }
     m.put_claw(mut p)
     m.put_fist(mut p)
-    p.hang(m.rig, Turned {}, SCOUT_JET.mul(m.burns()))
+    m.put_lights(mut p)
     p.bends(m.rig)
+}
+/// What glows on it, shifted out of the dark or into it: the fire, the eyes, and the blood in its chest and its arm.
+priv fn ScoutMoves.put_lights(m: ScoutMoves, mut p: ScoutPose) {
+    let empty = smooth_step(m.down / 0.5)
+    p.hang(m.rig, Turned {}, SCOUT_JET.mul(m.burns()))
+    p.hang(m.rig, Turned {}, at(0.0, 0.0, 0.34 * (1.0 - std.f32.clamp(m.awake.x, 0.0, 1.0))))
+    p.hang(m.rig, Turned {}, at(0.0, -0.4 * empty, 1.9 * empty))
+    p.hang(m.rig, Turned {}, at(0.0, -0.13 * empty, 0.0))
 }
 /// How far the fire of a boost is out of its nozzles. It flickers.
 priv fn ScoutMoves.burns(m: ScoutMoves) -> f32 {
