@@ -153,7 +153,11 @@ priv const KAIJU_APART: f32 = 12.5
 /// The nearest one that is here and that it cares about: its head looks there.
 priv fn nearest_to(x: arena.Shape, l: arena.Look, cares: |arena.Shape| -> bool) -> Option<shapes.At> {
     let (best, far): (Option<shapes.At>, f64) = (.None, 90.0)
-    for y in l.shapes { if y.here && cares(y) && y.at.distance(x.at) < far { far = y.at.distance(x.at); best = .Some(foot_of(y.at)) } }
+    for y in l.shapes {
+        if !y.here || !cares(y) || y.at.distance(x.at) >= far { continue }
+        far = y.at.distance(x.at)
+        best = .Some(if y.sort is .Kaiju { kaiju_stands(y, l) } else { foot_of(y.at) })
+    }
     best
 }
 priv fn Cast.goes(mut c: Cast, x: arena.Shape, dt: f32) {
