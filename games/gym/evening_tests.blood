@@ -87,6 +87,8 @@ test "a scene that stopped is tried again, and goes on once its reason is gone" 
     s.set("Mission", "Run", .Num(4294967295.0))
     let _ = piloting(mut s, "Ada", "MechA")
     assert s.stopped.len() == 1 && s.stopped[0].what == "mission.first_contact" && s.text("Mission", "Act") == "Calm"
+    // She got in within the same step. Who asks why goes through it once more, and through the mistake.
+    assert s.why("MechA", "Seat:Occupant").contains("Ada asked for Board")
     s.set("Mission", "Run", .Num(0.0)); s.run(3.5)
     assert s.text("Mission", "Act") == "Calm"
     s.run(1.0)

@@ -32,28 +32,29 @@ fn note_stop(mut stopped: Vec<Stop>, what: str, why: str, thing: u64, now: f64) 
 /// pays for it. A rule stays out for a while, and only for the thing at which it stopped; an ask only in this step.
 pub fn one_step<G: Place + Game>(mut g: G, step: Step, mut stopped: Vec<Stop>) -> bool {
     let rules = Game.rules<G>()
-    for d in doers<G>(step) {
-        let name = match d { .Asks { ask, .. } => ask.clone(), .Rule(r) => rules[r.to_u64()].clone() }
-        let (without, lately): (Vec<u64>, u32) = ([], 0)
-        for s in stopped {
-            if s.what != name { continue }
-            if s.at == step.now { lately += 1 }
-            if if d is .Rule(_) { s.rests(step.now) } else { s.at == step.now } { without.push(s.thing) }
-        }
-        // 0: an ask, or a rule that was at no thing of its own.
-        if without.contains(0) { continue }
-        if without.len() > 0 { Place.leave_out(mut g, without) }
-        let why = mistake_in(name) { act(mut g, step, d) }
-        if without.len() > 0 { Place.leave_out(mut g, []) }
-        if why != "" {
-            let ats: Vec<u64> = []
-            Place.stopped_at(mut g, mut ats)
-            // One that stops at a third thing in the same step would stop at all of them.
-            note_stop(mut stopped, name, why, if ats.len() == 1 && lately < 2 { ats[0] } else { 0 }, step.now)
-            return false
-        }
-    }
+    for d in doers<G>(step) { if !one_deed(mut g, step, d, rules, mut stopped) { return false } }
     true
+}
+/// One deed of a step, without what has stopped. False when it stops now.
+priv fn one_deed<G: Place + Game>(mut g: G, step: Step, d: Doer, rules: Vec<str>, mut stopped: Vec<Stop>) -> bool {
+    let name = match d { .Asks { ask, .. } => ask.clone(), .Rule(r) => rules[r.to_u64()].clone() }
+    let (without, lately): (Vec<u64>, u32) = ([], 0)
+    for s in stopped {
+        if s.what != name { continue }
+        if s.at == step.now { lately += 1 }
+        if if d is .Rule(_) { s.rests(step.now) } else { s.at == step.now } { without.push(s.thing) }
+    }
+    // 0: an ask, or a rule that was at no thing of its own.
+    if without.contains(0) { return true }
+    if without.len() > 0 { Place.leave_out(mut g, without) }
+    let why = mistake_in(name) { act(mut g, step, d) }
+    if without.len() > 0 { Place.leave_out(mut g, []) }
+    if why == "" { return true }
+    let ats: Vec<u64> = []
+    Place.stopped_at(mut g, mut ats)
+    // One that stops at a third thing in the same step would stop at all of them.
+    note_stop(mut stopped, name, why, if ats.len() == 1 && lately < 2 { ats[0] } else { 0 }, step.now)
+    false
 }
 /// The deeds of a step in their order. Whoever does them one by one can leave out one that stopped, and time each.
 pub fn doers<G: Game>(step: Step) -> Vec<Doer> {
@@ -154,7 +155,7 @@ priv fn Past.game<G: Place>(p: Past, rows: Vec<Rec>) -> G {
 /// `catches` says so.
 fn mistake_in(name: str, f: || -> ()) -> str { let _ = name; f(); "" }
 pub fn catches() -> bool { false }
-priv fn rows_of<G: Place>(g: G) -> Vec<Rec> { let out: Vec<Rec> = []; Place.rows(g, .All, mut out); out }
+fn rows_of<G: Place>(g: G) -> Vec<Rec> { let out: Vec<Rec> = []; Place.rows(g, .All, mut out); out }
 
 /// One value of one thing. A state and its time count as one, and `key` is the first of the two.
 @derive(Copy, Eq) priv struct Spotted { id: u64, key: u64 }
@@ -173,7 +174,8 @@ priv fn vals_at(rows: Vec<Rec>, at: Spotted, wide: u64) -> Vec<Val> {
 priv fn vals_now<G: Place>(g: G, path: str, at: Spotted, wide: u64) -> Vec<Val> { let out: Vec<Rec> = []; Place.rows(g, .At(path.clone()), mut out); vals_at(out, at, wide) }
 
 /// Why this value is what it is: when it became so, who did it, and what that took. What it took is found by trying:
-/// an earlier change belongs here if the same step comes out differently without it.
+/// an earlier change belongs here if the same step comes out differently without it. In Blood itself nobody tries: without
+/// that change the game may stop with a mistake, and there that would be the end of everything.
 pub fn Past.why<G: Place + Game>(p: Past, now: Vec<Rec>, thing: str, key: str, upto: u64 = 1000000000) -> str {
     let kinds: Vec<Kind> = []
     Place.kinds<G>(mut kinds)
@@ -209,19 +211,19 @@ priv fn Past.tell<G: Place + Game>(p: Past, now: Vec<Rec>, kinds: Vec<Kind>, at:
         let now = after[row].vals[at.key].clone()
         "${std.text.repeat("  ", deep)}$name = .. ${other_lines(now, was)} since ${seconds(moment.now)} (was .. ${other_lines(was, now)})"
     } else { "$line since ${seconds(moment.now)} (was ${short(before, keys[at.key], was)})" }
-    // The same step again, one after the other, until the one who did it.
+    // The same step again, one after the other, until the one who did it. What stopped then stops again, and is left out again.
     let g = p.game<G>(before)
-    let all = doers<G>(moment)
+    let (all, rules, stopped) = (doers<G>(moment), Game.rules<G>(), Vec.new<Stop>())
     let (value, did, then) = (vals_now(g, path, at, wide), all.len(), [r.same() for r in before])
     for i in 0..all.len() {
         let was = rows_of(g)
-        act(mut g, moment, all[i])
+        while !one_deed(mut g, moment, all[i], rules, mut stopped) { g = p.game<G>(was) }
         let to = vals_now(g, path, at, wide)
         if to != value { value = move to; did = i; then = move was }
     }
     if did == all.len() { out.push("$since: ${if value == vals_at(p.rows_before(step + 1, now), at, wide) { "typed into Properties" } else { "the engine moved it" }}\n"); return }
     out.push("$since: ${said_of<G>(all[did], before)}\n")
-    if deep >= 4 { return }
+    if deep >= 4 || !catches() { return }
     // Everything that had changed before it, one after the other as if it had not: does the same come out?
     let tried: Vec<Spotted> = []
     for k in 0..p.changes.len() {
