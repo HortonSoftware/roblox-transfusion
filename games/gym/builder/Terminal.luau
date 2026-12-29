@@ -2,6 +2,7 @@
 -- One stands south of it (+Z). All numbers count from the floor under its middle.
 local Looks = require(script.Parent.Look)
 local Parts = require(script.Parent.Parts)
+local Body = require(script.Parent.Body)
 local L, Ink = Looks.Look, Looks.Ink
 local V = Vector3.new
 local Y, Z = Vector3.yAxis, Vector3.zAxis
@@ -42,24 +43,23 @@ local function wall(kit)
 	for s = -1, 1, 2 do
 		kit:box("WallPost", L.iron, if s < 0 then -HALF - 0.6 else HALF - 0.4, if s < 0 then -HALF + 0.4 else HALF + 0.6, 0, 15, WALL - 1.3, WALL + 0.5)
 	end
-	-- Two pairs of what is for sale: fists on the upper board, coolant on the lower.
-	kit:box("Rack", L.paper, 8, 20.4, 1, 12, WALL, WALL + 0.3)
-	for _, y in { 1.6, 6.8 } do
-		kit:box("Shelf", L.steel, 8.4, 20, y, y + 0.4, WALL + 0.3, WALL + 3.4)
-	end
-	for _, x in { 11.3, 17.1 } do
-		kit:box("FistCuff", L.iron, x - 1.3, x + 1.3, 7.2, 9.8, WALL + 0.4, WALL + 1.2)
-		kit:box("Fist", L.white, x - 1.45, x + 1.45, 7.2, 10, WALL + 1.2, WALL + 3)
-		kit:box("FistKnuckles", L.steel, x - 1.3, x + 1.3, 8.5, 9.7, WALL + 3, WALL + 3.3)
+	-- What is for sale: a pair of the mech's fists on hooks, and under them coolant, cold and bright in its bottles.
+	kit:box("Rack", L.iron, 8, 20.4, 1, 14.4, WALL, WALL + 0.3)
+	kit:box("Shelf", L.steel, 8.4, 20, 1.6, 2, WALL + 0.3, WALL + 3.4)
+	kit:box("Rail", L.steel, 8.4, 20, 13.6, 14.2, WALL + 0.3, WALL + 2.4)
+	for _, x in { 11.2, 17.2 } do
+		Body.lay(kit.parent, kit.origin * CFrame.lookAlong(V(x, 10.4, WALL + 2.2), -Y, Z), "scout", "RightFist", 3)
 	end
 	for i = 0, 3 do
 		local x = 10 + i * 2.8
-		kit:rod("Bottle", L.black, V(x, 2, WALL + 1.9), V(x, 5, WALL + 1.9), 1.7)
-		kit:rod("BottleBand", L.paint, V(x, 3.2, WALL + 1.9), V(x, 3.9, WALL + 1.9), 1.76)
-		kit:rod("BottleCap", L.bright, V(x, 5, WALL + 1.9), V(x, 5.6, WALL + 1.9), 0.8)
+		kit:rod("Bottle", L.glass, V(x, 2.3, WALL + 1.9), V(x, 4.9, WALL + 1.9), 1.6, STILL)
+		kit:rod("Coolant", L.cold, V(x, 2.3, WALL + 1.9), V(x, 4.5, WALL + 1.9), 1.1, STILL)
+		kit:rod("BottleFoot", L.black, V(x, 2, WALL + 1.9), V(x, 2.3, WALL + 1.9), 1.8, STILL)
+		kit:rod("BottleCap", L.black, V(x, 4.9, WALL + 1.9), V(x, 5.4, WALL + 1.9), 1.7, STILL)
 	end
-	local lamp = kit:box("RackLamp", L.lamp, 9, 19.4, 11.6, 11.9, WALL + 0.3, WALL + 1)
-	Parts.light("PointLight", "Light", lamp, Ink.light, 1.6, 30)
+	local lamp = kit:box("RackLamp", L.lamp, 9, 19.4, 13.4, 13.6, WALL + 2.6, WALL + 3.1)
+	kit:box("RackShade", L.iron, 8.6, 19.8, 13.6, 13.8, WALL + 2.4, WALL + 3.3, STILL)
+	Parts.light("SpotLight", "Light", lamp, Ink.light, 2.4, 26, { Face = Enum.NormalId.Bottom, Angle = 130 })
 end
 
 -- `at`: the middle of its root, three studs above the floor.

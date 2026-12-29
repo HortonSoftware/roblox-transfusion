@@ -13,6 +13,7 @@ local SHADOW = 1.2 -- cubic studs; a smaller piece throws none
 local PROUD, ROUND, THICK = 0.026, 5, 0.6
 
 local function vector(at: any): Vector3 return V(at.x, at.y, at.z) end
+local function turned(by: any): CFrame return CFrame.fromOrientation(math.rad(by.x), math.rad(by.y), math.rad(by.z)) end
 
 -- What the function `name` of the package `shapes` answers in the printed game. From a copy, because `require` remembers what it read before.
 local function limbsOf(name: string): { any }
@@ -35,7 +36,7 @@ local function piece(kit: any, p: any, n: number): BasePart
 	local look, size = Coat[p.coat], vector(p.size)
 	if math.min(size.X, size.Y, size.Z) > THICK then size += Vector3.one * (PROUD * (n % ROUND)) end
 	local round = p.form == "Ball" and p.size.x == p.size.y and p.size.y == p.size.z
-	local at = CFrame.new(vector(p.at)) * CFrame.fromOrientation(math.rad(p.turn.x), math.rad(p.turn.y), math.rad(p.turn.z))
+	local at = CFrame.new(vector(p.at)) * turned(p.turn)
 	local more: any = { CastShadow = not look.glows and p.coat ~= "Glass" and size.X * size.Y * size.Z >= SHADOW }
 	if p.form == "Rod" then more.Shape = Enum.PartType.Cylinder elseif round then more.Shape = Enum.PartType.Ball end
 	local part = kit:put(if p.form == "Wedge" then "WedgePart" else "Part", p.coat, look, size, at, more)
@@ -73,11 +74,11 @@ function Body.build(model: Model, root: BasePart, name: string): { [string]: Bas
 	return first
 end
 
--- One limb alone, as a thing that lies around: its hinge comes to `at`.
-function Body.lay(parent: Instance, at: CFrame, body: string, name: string)
+-- One limb alone, as a thing that lies around: its hinge comes to `at`, and its piece `straight` looks where `at` looks.
+function Body.lay(parent: Instance, at: CFrame, body: string, name: string, straight: number)
 	for _, limb in limbsOf(body) do
 		if limb.name ~= name then continue end
-		local kit = Parts.kit(Parts.make("Model", name, parent), at * CFrame.new(-vector(limb.hinge)))
+		local kit = Parts.kit(Parts.make("Model", name, parent), at * turned(limb.pieces[straight].turn):Inverse() * CFrame.new(-vector(limb.hinge)))
 		for n, p in limb.pieces do
 			piece(kit, p, n)
 		end

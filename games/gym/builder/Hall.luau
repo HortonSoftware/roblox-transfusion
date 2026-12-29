@@ -204,11 +204,32 @@ local function hanging(kit, name, x, z, from, low, wide)
 	return kit:rod(name, L.lamp, V(x, low, z), V(x, low + 0.2, z), wide - 0.6, { CanCollide = false, CanQuery = false })
 end
 
+-- The light of a lamp, as one sees it in the dust of the air: from the lamp down to `to`, `wide` studs across there.
+local function shaft(lamp: BasePart, to: Vector3, wide: number, clear: number)
+	local from = Parts.make("Attachment", "ShaftFrom", lamp)
+	local down = Parts.make("Attachment", "ShaftTo", lamp, { Position = lamp.CFrame:PointToObjectSpace(to) })
+	Parts.make("Beam", "Shaft", lamp, {
+		Attachment0 = from,
+		Attachment1 = down,
+		Texture = "rbxasset://textures/gradient.png", -- soft at both sides
+		TextureMode = Enum.TextureMode.Stretch,
+		Color = ColorSequence.new(Ink.light),
+		Transparency = NumberSequence.new(clear, 1),
+		LightEmission = 1,
+		LightInfluence = 0,
+		Width0 = 2,
+		Width1 = wide,
+		FaceCamera = true,
+		Segments = 12,
+	})
+end
+
 local function lamps(hall)
 	local kit = Parts.kit(folder(hall, "Lamps"))
 	for i = 1, BAYS - 1 do
 		for s = -1, 1, 2 do
 			local lamp = hanging(kit, "Lamp" .. (if s < 0 then "W" else "E") .. i, 25 * s, line(i), TRUSS, 31, 4.4)
+			shaft(lamp, V(25 * s, 12, line(i)), 16, 0.9)
 			-- Three of the ten light the room, the others only look lit.
 			if (i == 1 and s > 0) or (i == 3 and s < 0) or (i == 5 and s > 0) then
 				Parts.light("PointLight", "Light", lamp, Ink.light, 1.6, 60)
@@ -221,15 +242,30 @@ local function lamps(hall)
 		Parts.light("PointLight", "Light", lamp, Ink.light, 1.5, 46)
 	end
 	-- Two lights with shadows, aimed at what one came to see.
-	local function aimed(name, from, to, color, bright, angle)
+	local function aimed(name, from, to, color, bright, angle, wide)
 		local at = CFrame.lookAt(from, to)
 		kit:bar(name .. "Arm", L.black, V(from.X, TRUSS, from.Z), from, 0.4, 0.4)
 		local can = kit:put("Part", name, L.iron, V(2, 2, 3), at, { CanCollide = false, CastShadow = false })
-		kit:put("Part", name .. "Lens", L.lamp, V(1.6, 1.6, 0.1), at * CFrame.new(0, 0, -1.55), { Color = color })
+		shaft(kit:put("Part", name .. "Lens", L.lamp, V(1.6, 1.6, 0.1), at * CFrame.new(0, 0, -1.55), { Color = color }), to, wide, 0.72)
 		Parts.light("SpotLight", "Light", can, color, bright, 60, { Face = Enum.NormalId.Front, Angle = angle, Shadows = true })
 	end
-	aimed("KeyMech", V(13, 31, line(2)), V(0, 7, -20), Ink.light, 7, 48)
-	aimed("KeyKaiju", V(-16, 32, line(3)), V(0, 7, -70), Color3.fromRGB(190, 226, 255), 7, 56)
+	aimed("KeyMech", V(13, 31, line(2)), V(0, 7, -20), Ink.light, 7, 48, 20)
+	aimed("KeyKaiju", V(-16, 32, line(3)), V(0, 7, -70), Color3.fromRGB(190, 226, 255), 7, 56, 30)
+	-- Dust hangs in the air over the floor of the nave.
+	local air = kit:box("Air", L.unseen, -40, 40, 2, 26, -100, 20, FLAT)
+	Parts.make("ParticleEmitter", "Motes", air, {
+		Texture = "rbxasset://textures/particles/SquareParticle.png",
+		Color = ColorSequence.new(Ink.light),
+		LightEmission = 1,
+		LightInfluence = 0.6,
+		Size = NumberSequence.new(0.07),
+		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.2, 0.35), NumberSequenceKeypoint.new(0.8, 0.35), NumberSequenceKeypoint.new(1, 1) }),
+		Lifetime = NumberRange.new(9, 16),
+		Rate = 22,
+		Speed = NumberRange.new(0.2, 0.7),
+		SpreadAngle = Vector2.new(180, 180),
+		Rotation = NumberRange.new(0, 360),
+	})
 end
 
 -- The crane over the nave, with its hook on the east side.
@@ -409,7 +445,7 @@ local function props(hall)
 	-- Spare fists of the mech, on a sledge.
 	kit:box("Sledge", L.iron, 64, 78, 0, 1, 18, 26)
 	for i = 0, 1 do
-		Body.lay(kit.parent, CFrame.new(67.5 + i * 7, 3.6, 24.6) * CFrame.Angles(math.rad(90), 0, math.rad(180)), "scout", "RightFist")
+		Body.lay(kit.parent, CFrame.new(67.5 + i * 7, 2.5, 22.4), "scout", "RightFist", 3)
 	end
 end
 
