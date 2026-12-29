@@ -34,5 +34,6 @@ pub fn sends(mut p: eyes.Page, from: str, to: str, fast: u64) needs { eyes.Here 
 pub fn kept(of: str) -> str { "[...document.querySelectorAll('.$of-it .kept strong')].map(s => s.textContent).join(' | ')" }
 priv fn time(of: str) -> str { "Number(document.querySelector('.$of-it .moment .n').textContent.replace('Time=', ''))" }
 pub fn shown(of: str) -> str {
-    "!document.querySelector('.$of-it').classList.contains('away') && getComputedStyle(document.querySelector('.$of-it .track')).visibility === 'visible'"
+    let it = "document.querySelector('.$of-it')"
+    "!${it}.classList.contains('away') && getComputedStyle(${it}.querySelector('.track')).visibility === 'visible'"
 }

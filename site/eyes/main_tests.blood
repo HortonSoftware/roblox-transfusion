@@ -27,3 +27,9 @@ priv fn names_in(page: str, at: u64) -> Vec<str> {
     }
     names
 }
+
+test "whoever has no page yet hears how it is built" {
+    assert first(["fresh,newer"], ["fresh", "newer"]) == ": first, at the top of the repo, blood run start.page.main -- --only fresh"
+    assert first(["all"], all_looks()) == ": first, at the top of the repo, blood run start.page.main"
+    assert first(["yet", "--in", "D:/page"], ["yet"]) == ""
+}

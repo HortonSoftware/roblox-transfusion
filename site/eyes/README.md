@@ -14,7 +14,8 @@ no motion.
 | `blood run -- drip --keep` | plays it, and leaves the page up for a browser of your own: it says the address |
 
 It needs Chrome (or Edge; the variable `CHROME` names another one) and what `blood run -- test` needs. The page is served on 127.0.0.1 as GitHub
-Pages does it. Chrome has no window, no sound and a profile of its own, and only this one is ended.
+Pages does it. Chrome has no window, no sound and a profile of its own, and only this one is ended. It ends too when somebody ends the program; then
+its profile stays in `site/.cache/chrome` and can be deleted.
 
 It answers `ok` or `WRONG` for each look, and below it what is wrong. The exit code is 0 when all is well, 1 when something is wrong, and 2 when no
 look could be played. Pictures land in `site/.cache/looks`, as `drip-phone-end.png`: look at them, no test sees whether something is beautiful.
@@ -54,7 +55,7 @@ wrong as well: a click on something that is not there, JavaScript that throws. T
 | `p.text(".x-shop .said")?` | the text of an element, as one sees it |
 | `p.spot(".squeeze", 0.2, 0.5)?` | where in the window it is, `x` and `y`; the numbers say where in it, from 0 to 1. It is scrolled into the window first |
 | `let told: Story = eyes.data("site/data/story.json")?` | a JSON file of the repo, into a struct with `@derive(std.Json)` |
-| `eyes.file("games/gym/game/moves.blood")?` | any other file of the repo, as text |
+| `eyes.file("games/gym/shop.blood")?` | any other file of the repo, as text |
 
 ### Judge
 
@@ -66,6 +67,7 @@ wrong as well: a click on something that is not there, JavaScript that throws. T
 | `p.equal(n, 6, "how many pictures there are")` | notes `how many pictures there are is 5, not 6`. No `?` |
 | `p.equal<Vec<str>>([a, b], ["at once", far], "her side")` | two lists, whose type has to stand there |
 | `p.wrong.push("the line ends ${eyes.num(miss)} px beside the arm")` | what you judged yourself. `eyes.num` writes 8 where Blood writes 8.0 |
+| `eyes.stop<()>("the round never began")?` | ends the look here, and says why |
 | `eyes.say("4 ms of script")` | a line that is told and that nobody judges |
 
 ### Act
@@ -111,6 +113,8 @@ its quotes, for the middle of an expression.
 | `x.toFixed(2)` | `std.text.fmt_f64_fixed(x, 2)` |
 | `for (const [i, name] of names.entries())` | `for i in 0..names.len()`, with `names[i]` |
 | `performance.now()` | `std.sys.Clock.now()`, in billionths of a second |
+| `(await Bun.file(..).text()).split(/\r?\n/)` | `for l in eyes.file(..)?.split("\n") { lines.push(l.trim().clone()) }` |
+| `new Set<string>()` | `let seen: Vec<str> = []`, and `if !seen.contains(x) { seen.push(x) }` |
 
 `fresh` and `newer` stand in the same exhibit: `look.newer.sends(..)`, `kept(..)` and `shown(..)` are for both.
 
@@ -121,10 +125,10 @@ its quotes, for the middle of an expression.
   or a brace is `$$`, and a backslash is written twice: `/\\d+ credits$/`.
 - **`[..]` is a list of fixed length** when nothing says otherwise, without `push` and `contains`. Write `let all: Vec<str> = [..]`.
 - **A bare number needs a type somewhere**: `for i in 1u64..10`, `[(30.0f64, "1"), (65.0f64, "2")]`.
-- **A row of mixed values**, like `[4.65, "Ben punches"]` in `site/data/wild.json`, is no tuple for Blood's JSON. Take it as `Vec<std.json.Value>`, with
-  `row[0].as_f64() ?? 0.0` and `row[1].as_str() ?? ""`.
-- **A selector that is not there** makes JavaScript throw. In `until` that counts as "not yet": good for something that is still to come, and the reason
-  to read the selector first when a line "never came true".
+- **A row of mixed values**, like `[4.65, "Ben punches"]` in `site/data/wild.json`, is no tuple for Blood's JSON. Take it as `Vec<std.json.Value>`,
+  with `row[0].as_f64() ?? 0.0` and `row[1].as_str() ?? ""`.
+- **A selector that is not there** makes JavaScript throw. In `until` that counts as "not yet": good for something that is still to come, and the
+  reason to read the selector first when a line "never came true".
 - **A function that is handed a block** has to be told at every call what the block may fail with. Hence `watch` and `busy` instead of one verb around
   a block; a helper of your own is easier as a function, too.
 - **The first `blood run` takes about a minute**, one after an edit less, and one without an edit starts at once.

@@ -93,9 +93,7 @@ priv fn built_as(looks: [str]) -> str {
 priv fn go(words: Vec<str>) -> u8 needs { All } fails { Stop } {
     let site = try { std.sys.Fs.resolve("..")?.replace("\\", "/") } catch { _ => stop("cannot tell in which folder this runs")? }
     let plan = plan_of(words, site)?
-    if !(std.sys.Fs.exists("${plan.dist}/index.html") ?? false) {
-        stop<()>("${plan.dist} holds no site: first, at the top of the repo, blood run start.page.main -- --only ${built_as(plan.looks)}")?
-    }
+    if !(std.sys.Fs.exists("${plan.dist}/index.html") ?? false) { stop<()>("${plan.dist} holds no site${first(words, plan.looks)}")? }
     let bad = with_page<u64, Stop>(plan.dist, "$site/.cache", { mut p, url =>
         let bad = play_all(plan, mut p, url)?
         if plan.keep { say(url) }
@@ -103,6 +101,12 @@ priv fn go(words: Vec<str>) -> u8 needs { All } fails { Stop } {
         bad
     })?
     if bad > 0 { 1 } else { 0 }
+}
+/// What makes the page that is missing. A folder that the call named is the caller's own.
+priv fn first(words: Vec<str>, looks: Vec<str>) -> str {
+    if words.contains("--in") { return "" }
+    let only = if words.contains("all") { "" } else { " -- --only ${built_as(looks)}" }
+    ": first, at the top of the repo, blood run start.page.main$only"
 }
 /// Plays every look for every kind of visitor, and answers how much was wrong.
 priv fn play_all(plan: Plan, mut p: Page, url: str) -> u64 needs { Here } fails { Stop } {

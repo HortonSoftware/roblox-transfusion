@@ -219,7 +219,7 @@ priv fn Page.spent(mut p: Page) -> Spent needs { Here } fails { Stop } {
     s
 }
 
-/// A file of the repo as text, by its path from the top: `eyes.file("games/gym/game/moves.blood")?`.
+/// A file of the repo as text, by its path from the top: `eyes.file("games/gym/shop.blood")?`.
 pub fn file(path: str) -> str needs { std.sys.Fs } fails { Stop } {
     try { std.sys.Fs.read_text("../../$path")? } catch { _ => stop("cannot read $path")? }
 }

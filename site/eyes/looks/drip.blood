@@ -74,7 +74,8 @@ priv fn gets_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.says("#gym", "all of it is in")?
     let miss: f64 = p.eval("""
         (() => {
-            const a = document.querySelector(".x-drip .port .rim").getBoundingClientRect(), b = document.querySelector("#gym .inlet").getBoundingClientRect()
+            const a = document.querySelector(".x-drip .port .rim").getBoundingClientRect()
+            const b = document.querySelector("#gym .inlet").getBoundingClientRect()
             return Math.hypot(a.left + a.width / 2 - b.left - b.width / 2, a.top + a.height / 2 - b.top - b.height / 2)
         })()
         """)?
