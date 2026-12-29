@@ -2,7 +2,7 @@
 // engine's side with the functions of this game's types, and the place. It stops with a sentence, and the old .out stays, when
 // something would not load in Roblox or does not fit the place.
 import { dirname } from "node:path"
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from "node:fs"
 import { here, luau, print_game, read, root, run, slash, win } from "./parts"
 import { luau_compile } from "../../compiler/tools"
 import { sides } from "./sides"
@@ -146,10 +146,11 @@ export async function build(name: string, cache: string, with_checks: boolean): 
 function differs(want: Record<string, any>, has: Record<string, any>, at: string): string[] {
   return Object.entries(want).flatMap(([k, v]) => typeof v === "object" && !Array.isArray(v) ? differs(v, has?.[k] ?? {}, at ? `${at}.${k}` : k) : JSON.stringify(has?.[k]) === JSON.stringify(v) ? [] : [`${at}: "${k}": ${JSON.stringify(v)}`])
 }
-/// Makes a folder hold these files and no others, and touches only what differs.
+/// Makes a folder hold these files and no others, and touches only what differs. A folder with nothing left in it goes too, or gate would make one in Studio.
 function mirror(files: Map<string, string>, to: string): number {
   let changed = 0
   if (existsSync(to)) for (const f of readdirSync(to, { recursive: true, withFileTypes: true })) { const path = slash(`${f.parentPath}/${f.name}`).slice(slash(to).length + 1); if (f.isFile() && !files.has(path)) { rmSync(`${to}/${path}`); changed++ } }
+  if (existsSync(to)) for (const f of readdirSync(to, { recursive: true, withFileTypes: true }).filter(f => f.isDirectory()).map(f => slash(`${f.parentPath}/${f.name}`)).sort((a, b) => b.length - a.length)) if (!readdirSync(f).length) rmdirSync(f)
   for (const [f, t] of files) { if (existsSync(`${to}/${f}`) && readFileSync(`${to}/${f}`, "utf8") === t) continue; mkdirSync(dirname(`${to}/${f}`), { recursive: true }); writeFileSync(`${to}/${f}`, t); changed++ }
   return changed
 }
