@@ -13,9 +13,9 @@ fn Models.mech_at(mut m: Models, seconds: f32, seen: |f32| -> shapes.ScoutSeen, 
         t += 1.0 / 60.0
     }
     let bends = moves.bends()
-    let i = m.scout.limb(part)
+    let i = m.mech.limb(part)
     if i > 0 { let s = bends[i].shift; bends[i].shift = shapes.at(s.x + apart.x, s.y + apart.y, s.z + apart.z) }
-    m.scout.bend(press.Pose { at: press.v3(now.at.x, now.at.y, now.at.z), turn: press.Turn.spin(now.faces) }, bends)
+    m.mech.bend(press.Pose { at: press.v3(now.at.x, now.at.y, now.at.z), turn: press.Turn.spin(now.faces) }, bends)
 }
 fn Models.beast_at(mut m: Models, seconds: f32, seen: |f32| -> shapes.BeastSeen) {
     if m.posed { return }
@@ -26,16 +26,16 @@ fn Models.beast_at(mut m: Models, seconds: f32, seen: |f32| -> shapes.BeastSeen)
         moves.see(now, 1.0 / 60.0)
         t += 1.0 / 60.0
     }
-    m.beast.bend(press.Pose { at: press.v3(now.at.x, now.at.y, now.at.z), turn: press.Turn.spin(now.faces) }, moves.bends())
+    m.kaiju.bend(press.Pose { at: press.v3(now.at.x, now.at.y, now.at.z), turn: press.Turn.spin(now.faces) }, moves.bends())
 }
 fn Models.put_mech(m: Models, mut p: press.Print) {
-    m.scout.put(mut p)
-    p.put(m.sitting, limb_pose(m.scout, "Seat"))
+    m.mech.put(mut p)
+    p.put(m.pilot, m.mech.pose(m.mech.limb("Seat")))
 }
 
 fn Models.beam_of(m: Models, mut p: press.Print, t: f32) {
-    let lamp = m.scout.limb("Lamp")
-    p.beam(m.scout.spot(lamp, shapes.at(-2.72, 12.45, -0.9)), m.scout.spot(lamp, shapes.at(-2.72, 10.4, -18.0)), 4.6, t)
+    let lamp = m.mech.limb("Lamp")
+    p.beam(m.mech.spot(lamp, shapes.at(-2.72, 12.45, -0.9)), m.mech.spot(lamp, shapes.at(-2.72, 10.4, -18.0)), 4.6, t)
 }
 
 /// The eye of `thing`: round it and up in radians, with room for the struct on the left. The light comes from the left, and `near` says how much of
@@ -69,7 +69,7 @@ fn Models.cast_picture(mut m: Models, mut p: press.Print, name: str, t: f32) -> 
             m.mech_at(2.0) { _ => shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -20.0), prey: .Some(shapes.at(0.0, 8.0, -70.0)), ..ahead } }
             m.beast_at(1.5) { _ => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -70.0), faces: std.f32.PI, prey: .Some(shapes.at(0.0, 8.0, -20.0)) } }
             m.put_mech(mut p)
-            m.beast.put(mut p)
+            m.kaiju.put(mut p)
             m.beam_of(mut p, t)
         }
         // Mech against kaiju: a blow of the right fist.
@@ -81,7 +81,7 @@ fn Models.cast_picture(mut m: Models, mut p: press.Print, name: str, t: f32) -> 
             m.mech_at(1.12) { t => shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -28.0), swung: if t < 1.0 { 1000.0 } else { t - 1.0 }, swing: 1, prey: .Some(shapes.at(0.0, 9.0, -46.0)), ..ahead } }
             m.beast_at(1.7) { t => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -46.0), faces: std.f32.PI, temper: if t < 1.0 { .Walking } else { .Roaring }, since: if t < 1.0 { t } else { t - 1.0 }, prey: .Some(shapes.at(0.0, 8.0, -28.0)) } }
             m.put_mech(mut p)
-            m.beast.put(mut p)
+            m.kaiju.put(mut p)
             m.beam_of(mut p, t)
         }
         // From above, as one plays: with a reach, a line and players.
@@ -110,10 +110,10 @@ fn Models.cast_picture(mut m: Models, mut p: press.Print, name: str, t: f32) -> 
             m.mech_at(2.0, { _ => ahead }, "Lamp", shapes.at(0.0, 0.0, -1.5))
             m.put_mech(mut p)
             p.tint(.Red)
-            m.scout.put_limb(mut p, m.scout.limb("Lamp"))
+            m.mech.put_limb(mut p, m.mech.limb("Lamp"))
             p.tint(.Paper)
-            let lamp = m.scout.limb("Lamp")
-            p.beam(m.scout.spot(lamp, shapes.at(-2.72, 12.45, -0.9)), m.scout.spot(lamp, shapes.at(-2.72, 11.0, -18.0)), 4.6, t)
+            let lamp = m.mech.limb("Lamp")
+            p.beam(m.mech.spot(lamp, shapes.at(-2.72, 12.45, -0.9)), m.mech.spot(lamp, shapes.at(-2.72, 11.0, -18.0)), 4.6, t)
         }
         "part" => {
             p.begin(thing_eye(-2.4, 0.36, mid, 18.6, 6.4))
@@ -121,16 +121,16 @@ fn Models.cast_picture(mut m: Models, mut p: press.Print, name: str, t: f32) -> 
             m.mech_at(2.0, { _ => ahead }, "Motor", shapes.at(0.0, 0.0, 2.6))
             m.put_mech(mut p)
             p.tint(.Red)
-            m.scout.put_limb(mut p, m.scout.limb("Motor"))
+            m.mech.put_limb(mut p, m.mech.limb("Motor"))
             p.tint(.Paper)
         }
         "seat" => {
-            p.begin(thing_eye(-0.62, 0.42, press.v3(0.0, 7.6, -0.6), 19.6, 6.4))
+            p.begin(thing_eye(-0.62, 0.42, press.v3(0.0, 8.4, -0.6), 21.6, 7.4))
             p.plate_floor(press.v3(0.0, 0.0, -0.6), 9.5, 9.0)
             m.mech_at(2.0, { _ => ahead }, "Seat", shapes.at(0.0, 4.6, -0.6))
-            m.scout.put(mut p)
+            m.mech.put(mut p)
             p.tint(.Red)
-            m.scout.put_limb(mut p, m.scout.limb("Seat"), 0.34)
+            m.mech.put_limb(mut p, m.mech.limb("Seat"), 0.34)
             p.tint(.Paper)
         }
         "fist" => {
@@ -139,7 +139,7 @@ fn Models.cast_picture(mut m: Models, mut p: press.Print, name: str, t: f32) -> 
             m.mech_at(1.18) { t => shapes.ScoutSeen { swung: if t < 1.0 { 1000.0 } else { t - 1.0 }, swing: 1, ..ahead } }
             m.put_mech(mut p)
             p.tint(.Red)
-            m.scout.put_limb(mut p, m.scout.limb("RightFist"), 0.34)
+            m.mech.put_limb(mut p, m.mech.limb("RightFist"), 0.34)
             p.tint(.Paper)
         }
         // Its health at less than a half: so much blood is left in the glass on its back.
@@ -154,7 +154,7 @@ fn Models.cast_picture(mut m: Models, mut p: press.Print, name: str, t: f32) -> 
             p.begin(thing_eye(-0.95, 0.2, press.v3(0.0, 8.4, 2.0), 27.0, 8.6, 0.45))
             p.plate_floor(press.v3(0.0, 0.0, 2.0), 15.0, 21.0)
             m.beast_at(2.2) { t => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -20.0 * std.f32.max(0.0, t - 1.9)), temper: if t < 1.9 { .Roaring } else { .Charging }, since: if t < 1.9 { t } else { t - 1.9 } } }
-            m.beast.put(mut p)
+            m.kaiju.put(mut p)
         }
         _ => return false
     }

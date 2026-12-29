@@ -13,7 +13,7 @@ fn thing_view(at: u32) -> ThingView {
     }
 }
 /// How much farther away one stands while more than the thing itself is to be seen: a flare over it, a seat lifted out of it, a roar.
-fn thing_zoom(name: str) -> f32 { match name { "flared" => 1.42, "seat" => 1.1, "mood" => 1.16, _ => 1.0 } }
+fn thing_zoom(name: str) -> f32 { match name { "flared" => 1.42, "seat" => 1.16, "mood" => 1.16, _ => 1.0 } }
 
 /// The mech's fields that are parts of it: the number of the field, the limb, and the way it is drawn out of the machine.
 priv struct ThingPart { field: u64, name: str, limb: str, way: shapes.At }
@@ -134,7 +134,6 @@ priv fn thing_mech(mut s: ThingState, name: str, ago: f32, dt: f32) -> press.V3 
         "seat" | "lamp" | "motor" | "swung" => {
             s.sheet.ink.tint(.Red)
             s.mech.body.put_limb(mut s.sheet.ink, limb, 0.34)
-            if name == "motor" { s.mech.body.put_limb(mut s.sheet.ink, s.mech.body.limb("Blood")) }
             s.sheet.ink.tint(.Paper)
             if name == "lamp" { s.mech.beam(mut s.sheet.ink, s.now) }
         }

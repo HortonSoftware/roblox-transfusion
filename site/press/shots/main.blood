@@ -49,18 +49,18 @@ priv fn still(mut models: Models, name: str) -> dots.Screen {
         if name.starts_with("phone-") { (390, 340, 30.0, 30.0) } else { (1200, 660, 120.0, 70.0) }
     let cols = std.f64.ceil(wide.to_f64() / dots.PITCH).to_u64()
     let rows = std.f64.ceil(high.to_f64() / dots.PITCH).to_u64()
-    if is_strip(name) { return dots.Screen { cells: strip(mut models, name, cols, rows), cols, rows, wide, high, side: 0.0, top: 0.0 } }
+    if is_strip(name) { return dots.Screen { cells: strip(name, cols, rows), cols, rows, wide, high, side: 0.0, top: 0.0 } }
     let p = press.Print.new(cols.to_u32(), rows.to_u32())
     models.print(mut p, name.replace("phone-", ""), 0.0)
     dots.Screen { cells: std.slice.to_vec(p.finish()), cols, rows, wide, high, side, top }
 }
 /// Eight small pictures in a large one, four over four.
-priv fn strip(mut models: Models, name: str, cols: u64, rows: u64) -> Vec<u8> {
+priv fn strip(name: str, cols: u64, rows: u64) -> Vec<u8> {
     let (w, h) = (cols / 4, rows / 2)
     let all = Vec.filled<u8>(cols * rows * 4, 255)
     let p = press.Print.new(w.to_u32(), h.to_u32())
     for k in 0u64..8 {
-        models.moment(mut p, name, k.to_u32())
+        scout_moment(mut p, name, k.to_u32())
         let small = p.finish()
         for y in 0..h {
             for i in 0..w * 4 { all[((k / 4 * h + y) * cols + k % 4 * w) * 4 + i] = small[y * w * 4 + i] }

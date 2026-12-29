@@ -37,9 +37,18 @@ pub fn Body.bend(mut b: Body, pose: Pose, bends: [shapes.Bend]) {
 }
 
 pub fn Body.put(b: Body, mut p: Print, shadow: bool = true) { for i in 0..b.blocks.len() { p.put(b.blocks[i], b.poses[i], shadow) } }
-/// One limb once more, for one that was chosen or struck. What is darker than `least` in it is as light as that, so that one sees its ink.
+/// One limb once more, with all that hangs on it, for one that was chosen or struck. What is darker than `least` in it is as light as that, so
+/// that one sees its ink.
 pub fn Body.put_limb(b: Body, mut p: Print, limb: u64, least: f32 = 0.0) {
-    p.put([Block { shade: std.f32.max(q.shade, least), ..q } for q in b.blocks[limb]], b.poses[limb], false)
+    for i in 0..b.blocks.len() {
+        if b.hangs(i, limb) { p.put([Block { shade: std.f32.max(q.shade, least), ..q } for q in b.blocks[i]], b.poses[i], false) }
+    }
+}
+/// Whether a limb is this one, or hangs on it, or on one that does. The first limb hangs on nothing.
+priv fn Body.hangs(b: Body, limb: u64, on: u64) -> bool {
+    let i = limb
+    while i != on && i > 0 { i = b.on[i] }
+    i == on
 }
 /// The number of a limb; 0, the whole body, for a name that it has not.
 pub fn Body.limb(b: Body, name: str) -> u64 { index_in(b.names, name) }

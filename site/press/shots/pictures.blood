@@ -16,15 +16,16 @@ fn all() -> Vec<str> {
 }
 
 struct Models {
-    gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju, scout: press.Body, beast: press.Body, sitting: Vec<press.Block>
+    gym: press.Gym, scout: press.Body, beast: press.Body
     crawler: Vec<press.Block>, peg: Vec<press.Block>, plate: Vec<press.Block>, flare: Vec<press.Block>
-    /// The last picture, and whether this one is the same, so that everybody in it stands already.
-    last: str, posed: bool
+    /// Mech and kaiju in the last picture, somebody to sit in it, and whether the next picture is the same, so that everybody stands already.
+    mech: press.Body, kaiju: press.Body, pilot: Vec<press.Block>, last: str, posed: bool
 }
 fn Models.new() -> Models {
     Models {
-        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), scout: press.Body.new(shapes.scout()), beast: press.Body.new(shapes.beast()), sitting: sitting()
-        crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare(), last: "", posed: false
+        gym: press.Gym.new(), scout: scout_standing(), beast: press.Body.new(shapes.beast())
+        crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare()
+        mech: press.Body.new(shapes.scout()), kaiju: press.Body.new(shapes.beast()), pilot: press.sitting(.Paper), last: "", posed: false
     }
 }
 
@@ -33,7 +34,7 @@ fn Models.print(mut m: Models, mut p: press.Print, name: str, t: f32) {
     let sway = std.f32.sin(t) * 3.0
     m.posed = m.last == name
     m.last = name.clone()
-    if name.starts_with("scout") { m.scout_picture(mut p, name, sway); return }
+    if name.starts_with("scout") { scout_picture(mut p, m.scout, name, sway); return }
     if beast_picture(mut p, name) { return }
     if m.cast_picture(mut p, name, t) { return }
     match name {
@@ -65,7 +66,7 @@ fn Models.print(mut m: Models, mut p: press.Print, name: str, t: f32) {
             m.mech_at(1.2) { t => shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -20.0 - 20.0 * (t - 1.2)), swung: if t < 1.0 { 1000.0 } else { t - 1.0 }, manned: true } }
             m.beast_at(1.4) { t => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -70.0), faces: std.f32.PI, temper: .Roaring, since: t } }
             m.put_mech(mut p)
-            m.beast.put(mut p)
+            m.kaiju.put(mut p)
             for i in 0u32..12 {
                 let a = i.to_f32() * 0.52 + t
                 p.put(m.crawler, press.Pose.facing(press.v3(std.f32.cos(a) * 16.0, 0.0, -20.0 + std.f32.sin(a) * 16.0), press.v3(0.0, 0.0, -20.0)))
