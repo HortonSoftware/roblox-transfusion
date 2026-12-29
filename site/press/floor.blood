@@ -12,32 +12,31 @@ priv const SEAM: f32 = 0.16
 /// (places on x) and `along` (on z).
 pub fn Print.floor(mut p: Print, pools: [Pool], across: [f32], along: [f32]) {
     if p.eye.y <= 0.0 { return }
-    p.face += 1
-    let mark = FLAT | BARE | ((p.face & 0xFFFF) << 16)
-    let small = 1.0 / (p.sharp * p.sharp)
-    let (dx, dz) = (p.right_way.x * small, p.right_way.z * small)
-    let (up_x, up_y, up_z) = (p.down_way.x * small, p.down_way.y * small, p.down_way.z * small)
-    let half = p.mx
+    let mark = p.cells.numbered(Stamp { word: FLAT | BARE }, Face {}).word
+    let small = 1.0 / (p.cells.sharp * p.cells.sharp)
+    let (dx, dz) = (p.cells.right_way.x * small, p.cells.right_way.z * small)
+    let (up_x, up_y, up_z) = (p.cells.down_way.x * small, p.cells.down_way.y * small, p.cells.down_way.z * small)
+    let half = p.cells.mx
     for r in 0..p.h {
         // One row of the picture lies at one distance, as long as the eye does not lean to a side.
-        let y = r.to_f32() + 0.5 - p.my
-        let fall = -(p.ahead.y + y * up_y)
+        let y = r.to_f32() + 0.5 - p.cells.my
+        let fall = -(p.cells.ahead.y + y * up_y)
         if fall <= 0.0 { continue }
         let near = fall / p.eye.y
-        if near < p.dark { continue }
+        if near < p.cells.dark { continue }
         let far = 1.0 / near
-        let (x0, z0) = (p.eye.x + far * (p.ahead.x + y * up_x - half * dx), p.eye.z + far * (p.ahead.z + y * up_z - half * dz))
+        let (x0, z0) = (p.eye.x + far * (p.cells.ahead.x + y * up_x - half * dx), p.eye.z + far * (p.cells.ahead.z + y * up_z - half * dz))
         let (sx, sz) = (far * dx, far * dz)
-        let at = row(p, r)
+        let at = p.cells.row(r)
         let lit = p.lit.view_of_mut()
         lit.fill(0.0)
         for pool in pools { shine(mut lit, pool, x0, z0, sx, sz) }
         // How far the next row is, so that a line between slabs is never thinner than a row.
         let deep = far * far * std.f32.abs(up_y) / p.eye.y * 0.5
-        for x in across { seam(mut lit, x, x0, sx, deep * std.f32.abs(p.ahead.x)) }
-        for z in along { seam(mut lit, z, z0, sz, deep * std.f32.abs(p.ahead.z)) }
-        let depth = p.near.slice_mut(at, at + p.w)
-        let what = p.what.slice_mut(at, at + p.w)
+        for x in across { seam(mut lit, x, x0, sx, deep * std.f32.abs(p.cells.ahead.x)) }
+        for z in along { seam(mut lit, z, z0, sz, deep * std.f32.abs(p.cells.ahead.z)) }
+        let depth = p.cells.near.slice_mut(at, at + p.w)
+        let what = p.cells.what.slice_mut(at, at + p.w)
         floor_row(mut depth, mut what, lit, near, mark)
     }
 }
@@ -112,21 +111,20 @@ priv const ROUND: f32 = 0.3
 /// from there and sinks into the dark on its way. Shadows fall on it.
 pub fn Print.plate_floor(mut p: Print, at: V3, half_x: f32, half_z: f32) {
     if p.eye.y <= STUD * 2.0 { return }
-    p.face += 1
-    let mark = FLAT | BARE | ((p.face & 0xFFFF) << 16)
-    let small = 1.0 / (p.sharp * p.sharp)
-    let (dx, dz) = (p.right_way.x * small, p.right_way.z * small)
-    let (up_x, up_y, up_z) = (p.down_way.x * small, p.down_way.y * small, p.down_way.z * small)
+    let mark = p.cells.numbered(Stamp { word: FLAT | BARE }, Face {}).word
+    let small = 1.0 / (p.cells.sharp * p.cells.sharp)
+    let (dx, dz) = (p.cells.right_way.x * small, p.cells.right_way.z * small)
+    let (up_x, up_y, up_z) = (p.cells.down_way.x * small, p.cells.down_way.y * small, p.cells.down_way.z * small)
     let most = p.w.to_f32()
     for r in 0..p.h {
-        let y = r.to_f32() + 0.5 - p.my
-        let fall = -(p.ahead.y + y * up_y)
+        let y = r.to_f32() + 0.5 - p.cells.my
+        let fall = -(p.cells.ahead.y + y * up_y)
         if fall <= 0.0 { continue }
         let near = fall / p.eye.y
-        if near < p.dark { continue }
+        if near < p.cells.dark { continue }
         let far = 1.0 / near
         let (sx, sz) = (far * dx, far * dz)
-        let (x0, z0) = (p.eye.x - at.x + far * (p.ahead.x + y * up_x) + (0.5 - p.mx) * sx, p.eye.z - at.z + far * (p.ahead.z + y * up_z) + (0.5 - p.mx) * sz)
+        let (x0, z0) = (p.eye.x - at.x + far * (p.cells.ahead.x + y * up_x) + (0.5 - p.cells.mx) * sx, p.eye.z - at.z + far * (p.cells.ahead.z + y * up_z) + (0.5 - p.cells.mx) * sz)
         // Between which cells the row lies on the plate.
         let (ax, az, gx, gz) = (x0 / half_x, z0 / half_z, sx / half_x, sz / half_z)
         let (g2, g1, g0) = (gx * gx + gz * gz, ax * gx + az * gz, ax * ax + az * az - 1.0)
@@ -145,9 +143,9 @@ pub fn Print.plate_floor(mut p: Print, at: V3, half_x: f32, half_z: f32) {
             x: x0 + from.to_f32() * sx, z: z0 + from.to_f32() * sz, sx, sz, by_x: 1.0 / half_x, by_z: 1.0 / half_z, eye_x: p.eye.x - at.x, eye_z: p.eye.z - at.z, lean: STUD / p.eye.y,
             steps: steps.to_u32(), soft: 1.0 / (2.0 * ROUND * std.f32.max(step, 0.01)), fine: std.f32.clamp(1.25 - deep * 1.5, 0.0, 1.0), sun_x: p.sun.x / ROUND, sun_z: p.sun.z / ROUND,
         }
-        let i = row(p, r) + from
-        let depth = p.near.slice_mut(i, i + groups)
-        let what = p.what.slice_mut(i, i + groups)
+        let i = p.cells.row(r) + from
+        let depth = p.cells.near.slice_mut(i, i + groups)
+        let what = p.cells.what.slice_mut(i, i + groups)
         studs(mut depth, mut what, near, mark, k)
     }
 }
@@ -201,10 +199,11 @@ priv fn within(x: simd<f32, 4>) -> simd<f32, 4> {
 pub fn Print.line(mut p: Print, from: V3, to: V3, wide: f32, ink: Ink) {
     let way = to.sub(from)
     let side = v3(-way.z, 0.0, way.x).unit().mul(wide * 0.5)
-    let u = seen_from(p, way.mul(0.5))
-    let v = seen_from(p, side)
+    let u = seen_from(p.cells, way.mul(0.5))
+    let v = seen_from(p.cells, side)
     // A little nearer than it is, so that the floor under it does not come through.
-    quad(mut p, seen_from(p, from.add(to).mul(0.5).add(v3(0.0, 0.06, 0.0)).sub(p.eye)), u, v, word(p, 1.0, ink) | FLAT)
+    let m = seen_from(p.cells, from.add(to).mul(0.5).add(v3(0.0, 0.06, 0.0)).sub(p.eye))
+    quad(mut p.cells, m, u, v, p.cells.numbered(Stamp { word: FLAT | p.marks & RED | (if ink == .Red || (ink == .Paint && p.painted) { RED } else { 0 }), lift: p.lift, paint: 1.0 }, Face { paint: 1.0 }))
 }
 
 /// A flat ring: how far something reaches.

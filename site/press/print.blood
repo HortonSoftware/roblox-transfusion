@@ -30,9 +30,10 @@
 namespace press
 
 /// Where one looks from and to. `fov` is how many degrees one sees from top to bottom. What is nearer than `clear` studs
-/// is printed in full, and what is farther than `dark` is lost in the dark.
+/// is printed in full, and what is farther than `dark` is lost in the dark. `sun` is the way to the strong light; without it that
+/// comes over the left shoulder of whoever looks, and turns with them.
 @derive(Copy)
-pub struct Eye { pub at: V3, pub look: V3, pub fov: f32 = 50.0, pub clear: f32 = 50.0, pub dark: f32 = 180.0 }
+pub struct Eye { pub at: V3, pub look: V3, pub fov: f32 = 50.0, pub clear: f32 = 50.0, pub dark: f32 = 180.0, pub sun: Option<V3> = .None }
 
 /// `Paint` is what the gym's own models have where their blocks are orange: paper at 80 percent, so that red is free to mean
 /// something, or red after `p.paint(true)`.
@@ -48,13 +49,16 @@ pub struct Cell { pub x: f32 = 0.0, pub y: f32 = 0.0, pub far: f32 = 0.0, pub fr
 pub struct Print {
     pub w: u64
     pub h: u64
-    /// Rows lie this many cells apart: around the picture there is a border, so that nobody has to ask where it ends.
-    priv wide: u64
-    /// For every cell 1 / how far away it is (0: nothing is there), and a word: which face, what kind, which ink, how light.
-    priv near: Vec<f32>
-    priv what: Vec<u32>
-    /// The same for a ghost while it is printed, and what is left of ghosts: the colour that goes over everything.
-    priv veil: Vec<f32>
+    /// The picture's cells, a ghost while it is printed, and what the strong light sees.
+    priv cells: Layer
+    priv veil: Layer
+    priv sunny: Layer
+    /// Where one asks around a cell what stands close by.
+    priv taps: Vec<Tap>
+    /// How much light comes from every cell, of paper and of red.
+    priv white: Vec<f32>
+    priv red: Vec<f32>
+    /// What is left of ghosts: the colour that goes over everything.
     priv over: Vec<u32>
     /// Light on its way to somewhere else, noise for the dust in it, and one row of that.
     priv haze: Vec<f32>
@@ -62,25 +66,14 @@ pub struct Print {
     priv dust: Vec<f32>
     priv hazy: bool
     priv rgba: Vec<u8>
-    /// Where a face begins and ends in each row, while it is filled; how much light falls on a row of the floor.
-    priv left: Vec<f32>
-    priv right: Vec<f32>
+    /// How much light falls on a row of the floor.
     priv lit: Vec<f32>
     priv eye: V3
-    /// The eye's ways: `right` and `down` as long as `sharp`, how many cells a stud is wide at a distance of one stud.
-    priv right_way: V3
-    priv down_way: V3
-    priv ahead: V3
-    priv sharp: f32
-    /// The middle of the picture.
-    priv mx: f32
-    priv my: f32
-    /// Where the light comes from, and a little more of it.
+    /// Where the strong light comes from, a little more light from the other side, and a rim of light from behind what one looks at.
     priv sun: V3
     priv fill: V3
+    priv back: V3
     priv clear: f32
-    priv dark: f32
-    priv face: u32
     /// Whether the models' own red paint is printed in red.
     priv painted: bool
     /// What goes into the word of every face that is put now, and how much nearer than it is it counts: what is tinted lies over
@@ -93,18 +86,18 @@ pub struct Print {
     /// Whether what is put now is a ghost, and whether there was one in this picture.
     priv ghostly: bool
     priv haunted: bool
-    /// The cells a ghost has touched: x from, x to, y from, y to.
-    priv seen: [u64; 4]
 }
 
-/// What a word says: bits 0 to 7 how light, then one bit each, and from bit 16 on which face.
+/// What a word says: bits 0 to 7 how light the floor is, then one bit each, and from bit 16 on which face.
 priv const RED: u32 = 256
 /// It lies on the floor and has no edge.
 priv const FLAT: u32 = 512
-/// The floor itself: a shadow can fall on it.
+/// The floor itself: its light is in its word, and a shadow takes most of it.
 priv const BARE: u32 = 1024
 /// Blood rises in it: below the level it is red.
 priv const FILL: u32 = 2048
+/// It gives light, and gets none.
+priv const GLOW: u32 = 4096
 /// Nothing nearer than this is printed.
 priv const NEAR: f32 = 0.6
 
@@ -113,37 +106,39 @@ pub fn Print.new(w: u32, h: u32) -> Print {
     let w: u64 = std.num.max(w.to_u64(), 8)
     let h: u64 = std.num.max(h.to_u64(), 8)
     let n = (w + 8) * (h + 2)
+    // What the strong light sees is about as fine as the picture itself.
+    let side = std.num.clamp(w * 5 / 32 * 8, 256, 1024)
+    let cells = Layer.new(w, h, false, false)
+    let taps = rings(cells)
     Print {
-        w, h, wide: w + 8, near: Vec.filled<f32>(n, 0.0), what: Vec.filled<u32>(n, 0), veil: Vec.filled<f32>(n, 0.0), over: Vec.filled<u32>(n, 0), haze: Vec.filled<f32>(n, 0.0), grain: grains(), dust: Vec.filled<f32>(w + 32, 0.0), hazy: false,
-        rgba: Vec.filled<u8>(w * h * 4, 255),
-        left: Vec.filled<f32>(h, 0.0), right: Vec.filled<f32>(h, 0.0), lit: Vec.filled<f32>(w, 0.0),
-        eye: V3 {}, right_way: V3 {}, down_way: V3 {}, ahead: V3 {}, sharp: 1.0, mx: w.to_f32() / 2.0, my: h.to_f32() / 2.0, sun: V3 {}, fill: V3 {}, clear: 0.0, dark: 0.0,
-        face: 1, painted: false, marks: 0, lift: 1.0, level: 0.0, filled: false, ghostly: false, haunted: false, seen: [w, 0, h, 0],
+        w, h, cells, taps, veil: Layer.new(w, h, true, false), sunny: Layer.new(side, side, true, true), white: Vec.filled<f32>(n, 0.0), red: Vec.filled<f32>(n, 0.0)
+        over: Vec.filled<u32>(n, 0), haze: Vec.filled<f32>(n, 0.0), grain: grains(), dust: Vec.filled<f32>(w + 32, 0.0), hazy: false,
+        rgba: Vec.filled<u8>(w * h * 4, 255), lit: Vec.filled<f32>(w, 0.0), eye: V3 {}, sun: V3 {}, fill: V3 {}, back: V3 {}, clear: 0.0,
+        painted: false, marks: 0, lift: 1.0, level: 0.0, filled: false, ghostly: false, haunted: false,
     }
 }
 
-/// Where a row of the picture begins in the buffers.
-@inline
-priv fn row(p: Print, y: u64) -> u64 { (y + 1) * p.wide + 4 }
-
-/// A new picture, black, seen from `eye`, without tint, blood, light and ghosts. The sun always comes over the left shoulder of whoever
-/// looks, so that the top, the left and the right of a block are never equally light.
+/// A new picture, black, seen from `eye`, without tint, blood, light and ghosts.
 pub fn Print.begin(mut p: Print, eye: Eye) {
     let ahead = eye.look.sub(eye.at).unit()
     let right = ahead.cross(v3(0.0, 1.0, 0.0)).unit()
     // Straight down there is no right side: the picture's top is north.
     if right.dot(right) < 0.5 { right = v3(1.0, 0.0, 0.0) }
+    let half = std.f32.tan(eye.fov * std.f32.PI / 360.0)
     p.eye = eye.at
-    p.ahead = ahead
-    p.sharp = p.my / std.f32.tan(eye.fov * std.f32.PI / 360.0)
-    p.right_way = right.mul(p.sharp)
-    p.down_way = ahead.cross(right).mul(p.sharp)
-    let level = v3(0.0, 1.0, 0.0).cross(right)
-    p.sun = right.mul(-0.58).add(v3(0.0, 0.74, 0.0)).sub(level.mul(0.42)).unit()
-    p.fill = right.mul(0.9).add(v3(0.0, 0.1, 0.0)).sub(level.mul(0.4)).unit()
-    p.dark = 1.0 / eye.dark
+    p.cells.look(eye.at, ahead, right, p.h.to_f32() * 0.5 / half)
+    p.cells.dark = 1.0 / eye.dark
+    p.veil.look(eye.at, ahead, right, p.cells.sharp)
+    p.veil.dark = p.cells.dark
     p.clear = 1.0 / (1.0 / eye.clear - 1.0 / eye.dark)
-    p.face = 1
+    // Over the left shoulder, so that the top, the left and the right of a block are never equally light.
+    let level = v3(0.0, 1.0, 0.0).cross(right)
+    p.sun = (eye.sun ?? right.mul(-0.58).add(v3(0.0, 0.74, 0.0)).sub(level.mul(0.42))).unit()
+    p.fill = right.mul(0.9).add(v3(0.0, 0.1, 0.0)).sub(level.mul(0.4)).unit()
+    p.back = right.mul(0.5).add(v3(0.0, 0.6, 0.0)).add(level.mul(0.7)).unit()
+    let wide = eye.look.sub(eye.at).length() * half * std.f32.max(1.0, p.w.to_f32() / p.h.to_f32())
+    p.sunny.wipe()
+    p.sunny.shine_on(eye.look, p.sun, std.f32.clamp(wide * 1.8, 12.0, 100.0))
     p.ghostly = false
     p.marks = 0
     p.lift = 1.0
@@ -153,15 +148,39 @@ pub fn Print.begin(mut p: Print, eye: Eye) {
         let haze = p.haze.view_of_mut()
         haze.fill(0.0)
     }
-    let near = p.near.view_of_mut()
+    let near = p.cells.near.view_of_mut()
     near.fill(0.0)
-    let what = p.what.view_of_mut()
+    let what = p.cells.what.view_of_mut()
     what.fill(0)
     if p.haunted {
         p.haunted = false
         let over = p.over.view_of_mut()
         over.fill(0)
     }
+}
+
+/// From now on this layer is seen from `at`, straight `ahead`.
+fn Layer.look(mut l: Layer, at: V3, ahead: V3, right: V3, sharp: f32) {
+    l.eye = at
+    l.ahead = ahead
+    l.sharp = sharp
+    l.right_way = right.mul(sharp)
+    l.down_way = ahead.cross(right).mul(sharp)
+    // Number 0 is nothing.
+    l.faces.clear()
+    l.faces.push(Face {})
+}
+
+/// The strong light comes from `sun` and sees `reach` studs around a place. While it stands still in the world it moves on only by whole
+/// cells, or the edges of shadows would swim.
+fn Layer.shine_on(mut l: Layer, at: V3, sun: V3, reach: f32) {
+    // Its size grows in steps too.
+    let steps = std.f32.ceil(std.f32.log2(reach) * 3.0)
+    let sharp = l.mx / std.f32.exp2(steps / 3.0)
+    let right = (if std.f32.abs(sun.y) > 0.99 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 1.0, 0.0).cross(sun) }).unit()
+    l.look(V3 {}, sun, right, sharp)
+    let (x, y) = (std.f32.round(at.dot(l.right_way)), std.f32.round(at.dot(l.down_way)))
+    l.eye = right.mul(x / sharp).add(l.down_way.mul(y / (sharp * sharp)))
 }
 
 /// Whether the models' own red paint is red from now on. It is not after `new`.
@@ -186,8 +205,8 @@ pub fn Print.fill_off(mut p: Print) { p.marks = p.marks & RED }
 /// Which place on the floor one sees in a cell, for somebody who clicks there; `.None` above the horizon. The inverse of `cell`: what
 /// stands in between does not count.
 pub fn Print.floor_under(p: Print, x: f32, y: f32) -> Option<V3> {
-    let small = 1.0 / (p.sharp * p.sharp)
-    let way = p.ahead.add(p.right_way.mul((x - p.mx) * small)).add(p.down_way.mul((y - p.my) * small))
+    let small = 1.0 / (p.cells.sharp * p.cells.sharp)
+    let way = p.cells.ahead.add(p.cells.right_way.mul((x - p.cells.mx) * small)).add(p.cells.down_way.mul((y - p.cells.my) * small))
     if way.y * p.eye.y >= -0.000_01 { return .None }
     let at = p.eye.add(way.mul(-p.eye.y / way.y))
     .Some(v3(at.x, 0.0, at.z))
@@ -195,46 +214,38 @@ pub fn Print.floor_under(p: Print, x: f32, y: f32) -> Option<V3> {
 
 /// Where a point of the world is printed; `.None` behind the eye. It may lie outside of the picture.
 pub fn Print.cell(p: Print, at: V3) -> Option<Cell> {
-    let q = seen_from(p, at.sub(p.eye))
+    let q = seen_from(p.cells, at.sub(p.eye))
     if q.z < NEAR { return .None }
-    let c = Cell { x: q.x / q.z + p.mx, y: q.y / q.z + p.my, far: q.z, free: true }
+    let c = Cell { x: q.x / q.z + p.cells.mx, y: q.y / q.z + p.cells.my, far: q.z, free: true }
     if c.x >= 0.0 && c.y >= 0.0 && c.x < p.w.to_f32() && c.y < p.h.to_f32() {
-        c.free = 1.02 / q.z >= p.near[row(p, c.y.to_u64()) + c.x.to_u64()]
+        c.free = 1.02 / q.z >= p.cells.near[p.cells.row(c.y.to_u64()) + c.x.to_u64()]
     }
     .Some(c)
 }
 
-/// A way in the world as the eye sees it: x and y already as large as cells at a distance of one stud, z is ahead.
-@inline
-priv fn seen_from(p: Print, v: V3) -> V3 { V3 { x: v.dot(p.right_way), y: v.dot(p.down_way), z: v.dot(p.ahead) } }
-
 /// From now on until `solid`, whatever is put is a ghost.
-pub fn Print.ghost(mut p: Print) { p.ghostly = true; p.seen = [p.w, 0, p.h, 0] }
+pub fn Print.ghost(mut p: Print) { p.ghostly = true }
 
 /// Ends a ghost: of what was put since `ghost` only the outline is printed, over everything else.
 pub fn Print.solid(mut p: Print, ink: Ink) {
     if !p.ghostly { return }
     p.ghostly = false
-    let (x0, x1, y0, y1) = (p.seen[0], p.seen[1], p.seen[2], p.seen[3])
+    let (x0, x1, y0, y1) = (p.veil.seen[0], p.veil.seen[1], p.veil.seen[2], p.veil.seen[3])
     // Nothing of it was in the picture.
     if x0 >= x1 { return }
     p.haunted = true
     let colour = if ink == .Red { RED_INK } else { PAPER_INK }
-    let wide = p.wide
+    let wide = p.veil.wide
     for y in y0..y1 {
         for x in x0..x1 {
-            let i = row(p, y) + x
-            let here = p.veil[i]
+            let i = p.veil.row(y) + x
+            let here = p.veil.near[i]
             if here == 0.0 { continue }
             // Farther than this and it is another part, or nothing at all.
             let least = here * 0.94
-            let edge = (x > 0 && p.veil[i - 1] < least) || (x + 1 < p.w && p.veil[i + 1] < least) || (y > 0 && p.veil[i - wide] < least) || (y + 1 < p.h && p.veil[i + wide] < least)
+            let edge = (x > 0 && p.veil.near[i - 1] < least) || (x + 1 < p.w && p.veil.near[i + 1] < least) || (y > 0 && p.veil.near[i - wide] < least) || (y + 1 < p.h && p.veil.near[i + wide] < least)
             if edge { p.over[i] = colour }
         }
     }
-    for y in y0..y1 {
-        let at = row(p, y)
-        let veil = p.veil.slice_mut(at + x0, at + x1)
-        veil.fill(0.0)
-    }
+    p.veil.wipe()
 }

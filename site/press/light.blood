@@ -1,0 +1,183 @@
+//! Light on cells: the strong light with its shadows, the little that fills the dark, gloss, and a rim of light from behind.
+namespace press
+
+/// What does not change along a row of looks, `d0 + x * dx`, with x counted from the middle of the picture; and where the strong light sees
+/// what lies so many studs along such a look: `at + far * (m0 + x * m1)`.
+@derive(Copy)
+struct Looks { d0: V3, dx: V3, dy: V3, long: f32, small: f32, at: V3, m0: V3, m1: V3, sun: V3, fill: V3, back: V3, shaded: bool }
+fn Print.looks(p: Print, y: u64) -> Looks {
+    let small = 1.0 / (p.cells.sharp * p.cells.sharp)
+    let d0 = p.cells.ahead.add(p.cells.down_way.mul((y.to_f32() + 0.5 - p.cells.my) * small))
+    let dx = p.cells.right_way.mul(small)
+    Looks {
+        d0, dx, dy: p.cells.down_way.mul(small), long: d0.dot(d0), small, at: seen_from(p.sunny, p.eye.sub(p.sunny.eye)).add(v3(p.sunny.mx, p.sunny.my, 0.0)), m0: seen_from(p.sunny, d0), m1: seen_from(p.sunny, dx)
+        sun: p.sun, fill: p.fill, back: p.back, shaded: p.sunny.seen[0] < p.sunny.seen[1]
+    }
+}
+
+/// The light on a face, from how straight it looks into the strong light. More than straight makes the difference between two faces large
+/// enough to see in dots.
+priv const KEY: f32 = 1.8
+priv const DUSK: f32 = 0.07
+priv const FILL_LIGHT: f32 = 0.2
+priv const RIM: f32 = 1.1
+priv const SHINE: f32 = 0.9
+
+/// What is the same for all cells of a flat face.
+fn Face.light(mut f: Face, sun: V3, fill: V3, back: V3) {
+    if f.round { return }
+    let s = std.f32.max(0.0, f.n.dot(sun))
+    f.key = f.paint * KEY * s * (0.2 + 0.8 * s)
+    f.rest = f.paint * (DUSK * (0.7 + 0.3 * f.n.y) + FILL_LIGHT * std.f32.max(0.0, f.n.dot(fill)))
+    f.back = std.f32.max(0.0, f.n.dot(back))
+}
+
+/// Light for every cell of row `y`, into `white` and `red`.
+@overflow(wrap)
+priv fn light_row(k: Looks, sunny: Layer, l: Layer, taps: [Tap], y: u64, clear: f32, mut white: [f32], mut red: [f32]) {
+    let (zero, one, none) = (f4(0.0), f4(1.0), u4(0))
+    let x = f4(0.5 - l.mx) + std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    let (faces, what, all, at, dark) = (l.faces.view_of(), l.what.view_of(), l.near.view_of(), l.row(y), l.dark)
+    let room = std.num.min(std.num.min(y, l.h - 1 - y), RINGS - 1)
+    let i: u64 = 0
+    while i + 4 <= white.len() {
+        let words = std.simd.u32x4.load_slice(what, at + i)
+        let (tone, is_red) = (zero, words & u4(RED) != none)
+        if std.simd.boolx4.any(words != none) {
+            let here = std.simd.f32x4.load_slice(all, at + i)
+            // The ring of cells around these that is asked what stands close by. It ends at the edge of the picture.
+            let ring = std.num.min(std.num.min(std.f32.min(std.simd.f32x4.lane(here, 0) * l.sharp * CLOSE, 100.0).to_u64(), room), std.num.min(i, if i + 4 < l.w { l.w - 4 - i } else { 0 }))
+            let around = Around { sharp: f4(l.sharp), near: all, at: at + i, taps: if ring < 2 { taps[..0] } else { taps[((y & 1) * RINGS + ring) * 8..][..8] } }
+            let ids = words >> u4(16)
+            let left = std.simd.boolx4.bitmask(ids != none)
+            // Most of the time all four are of one face.
+            while left != 0 {
+                let word = std.simd.u32x4.lane(words, left.trailing_zeros().to_u64())
+                let mine = ids == u4(word >> 16)
+                tone = std.simd.f32x4.select(mine, lit(k, sunny, faces[(word >> 16).to_u64()], word, words, here, x, around), tone)
+                left = left & ~std.simd.boolx4.bitmask(mine)
+            }
+            // Bright light grows ever slower.
+            tone = std.simd.f32x4.min(f4(2.0), tone)
+            tone = (tone - tone * tone * f4(0.25)) * std.simd.f32x4.max(zero, std.simd.f32x4.min(one, (here - f4(dark)) * f4(clear)))
+        }
+        std.simd.f32x4.store_slice(std.simd.f32x4.select(is_red, zero, tone), mut white, i)
+        std.simd.f32x4.store_slice(std.simd.f32x4.select(is_red, tone, zero), mut red, i)
+        x = x + f4(4.0)
+        i += 4
+    }
+}
+
+/// The light that comes from four cells of one face.
+@inline(always) @overflow(wrap)
+priv fn lit(k: Looks, sunny: Layer, f: Face, word: u32, words: simd<u32, 4>, near: simd<f32, 4>, x: simd<f32, 4>, around: Around) -> simd<f32, 4> {
+    if word & (GLOW | FLAT) != 0 && word & BARE == 0 { return f4(f.paint * 1.6) }
+    let (zero, one) = (f4(0.0), f4(1.0))
+    let far = one / std.simd.f32x4.max(near, f4(0.000_01))
+    if word & BARE != 0 {
+        let own = number_of(words & u4(255)) * f4(1.0 / 255.0) * around.open(far, f4(k.d0.y) + x * f4(k.dx.y), f4(k.dx.y), f4(k.dy.y))
+        return if k.shaded { own * (f4(0.13) + f4(0.87) * k.free(sunny, far, x, f4(0.1))) } else { own }
+    }
+    let (toward, sun, key, rest, back, open) = (zero, f4(f.n.dot(k.sun)), f4(f.key), f4(f.rest), f4(f.back), one)
+    // 1 / how long the look is, near enough without a root.
+    let t = f4(k.long - 1.0) + x * x * f4(k.small)
+    let seen = one - t * (f4(0.4937) - t * (f4(0.2925) - t * f4(0.0917)))
+    if f.round {
+        // From its middle to the cell, and from that the way it looks there.
+        let (px, py, pz) = (far * (f4(k.d0.x) + x * f4(k.dx.x)) - f4(f.middle.x), far * (f4(k.d0.y) + x * f4(k.dx.y)) - f4(f.middle.y), far * (f4(k.d0.z) + x * f4(k.dx.z)) - f4(f.middle.z))
+        let (nx, ny, nz) = (px * f4(f.bend.x.x) + py * f4(f.bend.x.y) + pz * f4(f.bend.x.z), px * f4(f.bend.y.x) + py * f4(f.bend.y.y) + pz * f4(f.bend.y.z), px * f4(f.bend.z.x) + py * f4(f.bend.z.y) + pz * f4(f.bend.z.z))
+        let by = one / std.simd.f32x4.sqrt(nx * nx + ny * ny + nz * nz)
+        sun = (nx * f4(k.sun.x) + ny * f4(k.sun.y) + nz * f4(k.sun.z)) * by
+        let (straight, nu) = (nx * f4(k.d0.x) + ny * f4(k.d0.y) + nz * f4(k.d0.z), nx * f4(k.dx.x) + ny * f4(k.dx.y) + nz * f4(k.dx.z))
+        toward = -(straight + x * nu) * by * seen
+        open = around.open(far, (straight + x * nu) * by, nu * by, (nx * f4(k.dy.x) + ny * f4(k.dy.y) + nz * f4(k.dy.z)) * by)
+        back = std.simd.f32x4.max(zero, nx * f4(k.back.x) + ny * f4(k.back.y) + nz * f4(k.back.z)) * by
+        let s = std.simd.f32x4.max(zero, sun)
+        key = f4(f.paint * KEY) * s * (f4(0.2) + f4(0.8) * s)
+        rest = f4(f.paint) * (f4(DUSK) * (f4(0.7) + f4(0.3) * ny * by) + f4(FILL_LIGHT) * std.simd.f32x4.max(zero, nx * f4(k.fill.x) + ny * f4(k.fill.y) + nz * f4(k.fill.z)) * by)
+    } else {
+        let straight = f4(f.n.dot(k.d0)) + x * f4(f.n.dot(k.dx))
+        toward = -straight * seen
+        open = around.open(far, straight, f4(f.n.dot(k.dx)), f4(f.n.dot(k.dy)))
+    }
+    let low = std.simd.f32x4.max(zero, one - toward)
+    let tone = (rest + back * low * low * f4(RIM)) * open
+    if std.simd.boolx4.any(sun > zero) {
+        let free = if k.shaded { k.free(sunny, far, x, f4(0.12) + f4(0.25) * (one - sun)) } else { one }
+        // Where the face throws the strong light at the eye it shines. Never less than a tenth: numbers next to nothing cost a processor a
+        // hundred times as much.
+        let across = -(f4(k.sun.dot(k.d0)) + x * f4(k.sun.dot(k.dx))) * seen
+        let thrown = std.simd.f32x4.max(f4(0.1), sun * (toward + toward) - across)
+        let (t2, on) = (thrown * thrown, std.simd.f32x4.select(sun > zero, free, zero))
+        tone = tone + on * (key + f4(f.gloss * SHINE) * t2 * t2 * t2) * (f4(0.4) + f4(0.6) * open)
+    }
+    tone
+}
+
+/// Cells around a cell that are asked what stands close by: how far off in the buffer, on the picture, and 1 / how far that is.
+@derive(Copy)
+struct Tap { at: u64, x: f32, y: f32, by: f32 }
+/// So many studs around a place count as close, and never more cells than this.
+priv const CLOSE: f32 = 2.6
+priv const RINGS: u64 = 44
+/// Eight taps for each size of ring, in two circles, and once more turned a little for every second row.
+@overflow(wrap)
+fn rings(l: Layer) -> Vec<Tap> {
+    let all = Vec.with_capacity<Tap>(RINGS * 16)
+    for turned in 0u32..2 {
+        for ring in 0u64..RINGS {
+            for i in 0u32..8 {
+                let way = (i.to_f32() + turned.to_f32() * 0.5) * std.f32.PI / 4.0
+                let far = ring.to_f32() * (if i & 1 == 0 { 1.0f32 } else { 0.42 })
+                let (x, y) = (std.f32.round(std.f32.cos(way) * far), std.f32.round(std.f32.sin(way) * far))
+                all.push(Tap { at: (y.to_i64() * l.wide.to_i64() + x.to_i64()).to_u64(), x, y, by: 1.0 / std.f32.max(1.0, std.f32.sqrt(x * x + y * y)) })
+            }
+        }
+    }
+    all
+}
+/// Four cells, and what is asked around them.
+@derive(Copy)
+struct Around { near: [f32], at: u64, taps: [Tap], sharp: simd<f32, 4> }
+/// How open four places of a face are, from 1 down to 0.2: what stands before the plane of the face close by takes light from them. The look
+/// to a place goes `straight` against the way the face looks, and that much more from cell to cell and from row to row.
+@inline(always) @overflow(wrap)
+fn Around.open(a: Around, far: simd<f32, 4>, straight: simd<f32, 4>, nu: simd<f32, 4>, nv: simd<f32, 4>) -> simd<f32, 4> {
+    if a.taps.len() == 0 { return f4(1.0) }
+    let (zero, one, sum) = (f4(0.0), f4(1.0), f4(0.0))
+    for t in a.taps {
+        // Where the plane would be there, against what is there: how steeply one looks up at it.
+        let there = std.simd.f32x4.load_slice(a.near, a.at + t.at) * far
+        let up = (nu * f4(t.x) + nv * f4(t.y) - straight * (there - one)) * f4(t.by)
+        sum = sum + std.simd.f32x4.max(zero, std.simd.f32x4.min(one, up * a.sharp - f4(0.08))) * std.simd.f32x4.max(zero, std.simd.f32x4.min(one, f4(1.8) - up * a.sharp * f4(0.3)))
+    }
+    std.simd.f32x4.max(f4(0.2), one - sum * f4(0.2))
+}
+
+/// How much of the strong light reaches four places so far along their looks: 1 all, 0 none. An edge is as soft as three cells of what the
+/// light sees are wide. `lift` studs they count nearer to the light than they are. Outside of what was touched nothing stands in its way.
+@inline(always) @overflow(wrap)
+fn Looks.free(k: Looks, sunny: Layer, far: simd<f32, 4>, x: simd<f32, 4>, lift: simd<f32, 4>) -> simd<f32, 4> {
+    let (u, v) = (f4(k.at.x - 1.5) + far * (f4(k.m0.x) + x * f4(k.m1.x)), f4(k.at.y - 1.5) + far * (f4(k.m0.y) + x * f4(k.m1.y)))
+    let touched = sunny.seen
+    let inside = (u > f4(std.f32.max(0.0, touched[0].to_f32() - 3.0))) & (v > f4(std.f32.max(0.0, touched[2].to_f32() - 3.0))) & (u < f4(std.f32.min(sunny.w.to_f32() - 4.0, touched[1].to_f32()))) & (v < f4(std.f32.min(sunny.h.to_f32() - 4.0, touched[3].to_f32())))
+    let some = std.simd.boolx4.bitmask(inside)
+    if some == 0 { return f4(1.0) }
+    // Half a cell less, and rounded: the cell in which it lies.
+    let (cu, cv) = (whole_of(u - f4(0.5)), whole_of(v - f4(0.5)))
+    let (tu, tv) = (std.simd.f32x4.to_array(u - number_of(cu)), std.simd.f32x4.to_array(v - number_of(cv)))
+    let from = std.simd.u32x4.to_array(cv * u4(sunny.wide.to_u32()) + cu + u4(sunny.row(0).to_u32()))
+    let high = std.simd.f32x4.to_array(f4(k.at.z) + far * (f4(k.m0.z) + x * f4(k.m1.z)) + lift)
+    let out: [f32; 4] = [1.0; 4]
+    let (near, wide) = (sunny.near.view_of(), sunny.wide)
+    for i in 0u64..4 {
+        if some >> i.to_u32() & 1 == 0 { continue }
+        let at = from[i].to_u64()
+        let (here, none) = (f4(high[i]), f4(0.0))
+        let (a, b, c, d) = (std.simd.f32x4.load_slice(near, at), std.simd.f32x4.load_slice(near, at + wide), std.simd.f32x4.load_slice(near, at + 2 * wide), std.simd.f32x4.load_slice(near, at + 3 * wide))
+        let across = std.simd.f32x4.from_array([1.0 - tu[i], 1.0, 1.0, tu[i]])
+        let sum = std.simd.f32x4.select(a > here, across, none) * f4(1.0 - tv[i]) + std.simd.f32x4.select(b > here, across, none) + std.simd.f32x4.select(c > here, across, none) + std.simd.f32x4.select(d > here, across, none) * f4(tv[i])
+        out[i] = 1.0 - std.simd.f32x4.reduce_add(sum) * (1.0 / 9.0)
+    }
+    std.simd.f32x4.from_array(out)
+}
