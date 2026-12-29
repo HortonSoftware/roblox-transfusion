@@ -130,14 +130,22 @@ priv fn kaiju_seen(x: arena.Shape, l: arena.Look, last: shapes.BeastSeen, dt: f3
 }
 /// Seconds since its fists met the floor. The game counts from when it rears up.
 priv fn struck_ago(began: f64) -> f32 { began.to_f32() - shapes.BEAST_REARS }
-/// The game lets a kaiju run through a mech. Here it stops where the two bodies touch, and is through it in a moment.
+/// The game lets a kaiju run through a mech. Here it stops where the two bodies touch. One that charges is held there until the game has it
+/// some studs behind the mech, and then it is through in a moment.
 fn kaiju_stands(x: arena.Shape, l: arena.Look) -> shapes.At {
     let at = foot_of(x.at)
     for y in l.shapes {
         if !(y.sort is .Mech) || !y.here || x.state == 4 { continue }
         let way = shapes.at(x.at.x - y.at.x, 0.0, x.at.z - y.at.z)
         let far = std.f32.sqrt(way.x * way.x + way.z * way.z)
-        if far > 0.01 && far < KAIJU_APART { return at.add(way.mul((KAIJU_APART / far - 1.0) * std.f32.min(1.0, far / 4.0))) }
+        if far < 0.01 || far > KAIJU_APART { continue }
+        let (past, aside) = (way.x * x.facing.x + way.z * x.facing.z, way.x * x.facing.z - way.z * x.facing.x)
+        if x.state == 2 && std.f32.abs(aside) < 5.0 {
+            let edge = std.f32.sqrt(KAIJU_APART * KAIJU_APART - aside * aside)
+            let stands = mix(-edge, edge, std.f32.clamp((past - 6.0) / (edge - 6.0), 0.0, 1.0))
+            return at.add(shapes.at(x.facing.x, 0.0, x.facing.z).mul(stands - past))
+        }
+        return at.add(way.mul((KAIJU_APART / far - 1.0) * std.f32.min(1.0, far / 4.0)))
     }
     at
 }

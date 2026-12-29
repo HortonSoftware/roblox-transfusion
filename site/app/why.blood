@@ -127,7 +127,7 @@ pub fn why_new(_init: str) -> WhyState {
     let shot = why_shot(0)
     let s = WhyState {
         lines: move story.lines, film: move film, seconds: "${why_two(sits)} ${why_two(roars)} ${why_two(charges)} ${why_two(hurts)}"
-        tab: 0, link: 0, t: shot.to, mood: 2, hurt: true, sits: true, was: shot.eye, to: shot.eye, was_t: shot.to, was_wide: 22.0, to_wide: 22.0, gone: 1.0, playing: false, shake: 0.0
+        tab: 0, link: 0, t: shot.to, mood: 2, hurt: true, sits: true, was: shot.eye, to: shot.eye, was_t: shot.to, was_wide: why_wide(0), to_wide: why_wide(0), gone: 1.0, playing: false, shake: 0.0
         sheet: Sheet.new(".x-why .scene"), cast: Cast.new()
     }
     s.lives()
@@ -242,7 +242,7 @@ pub fn why_on(mut s: WhyState, move msg: WhyMsg, ev: web.Event, mut cmds: web.Cm
 /// kaiju runs to: so one sees its front.
 priv fn WhyState.eye_now(s: WhyState) -> press.Eye { press.Eye { sun: .Some(press.v3(0.35, 0.65, 0.67)), ..between(s.was, s.to, smooth(s.gone)) } }
 priv fn WhyState.wide_now(s: WhyState) -> f32 { mix(s.was_wide, s.to_wide, smooth(s.gone)) }
-priv fn why_wide(link: u32) -> f32 { match link { 0 => 30.0, 1 => 46.0, 5 => 52.0, _ => 22.0 } }
+priv fn why_wide(link: u32) -> f32 { match link { 0 => 42.0, 1 => 46.0, 4 => 32.0, 5 => 52.0, _ => 22.0 } }
 /// What stands over kaiju and mech at this second; true when it has changed.
 priv fn WhyState.said(mut s: WhyState) -> bool {
     let l = s.film_at(s.t)
