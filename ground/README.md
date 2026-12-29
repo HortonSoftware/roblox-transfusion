@@ -3,7 +3,7 @@
 The framework wants to leave a lot to Roblox's Server Authority: one function runs on the server and on the player's device, the
 device runs ahead, and Roblox puts it back when it was wrong. This folder tries that by hand, in plain Luau, without compiler and
 framework, before anything is built on it. `src/ground/init.luau` is the trial, `results/` holds every run,
-`bun save.ts NAME` takes the newest run out of the session's log and prints it as a table.
+`bun save.ts LOG NAME` takes the newest run out of the log of a Claude Code session and prints it as a table.
 
 All runs: 29 December 2026, real Roblox (a hidden copy of the place "Blood Proof"), `AuthorityMode = Server`, the step at 60 Hz,
 one player in one Studio process (two in the last part), on a busy PC. The slow lines are Studio's own imitation, with Roblox's presets: "4G" is 100 ms

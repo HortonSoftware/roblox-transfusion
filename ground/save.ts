@@ -1,5 +1,7 @@
-// bun save.ts NAME: takes the newest answer of the trial out of this session's log into results/NAME.json, and prints it as a table
-const log = "C:/Users/Stephen/.claude/projects/C--Users-Stephen/6bba873b-6a45-4787-91c8-86cddab4b488.jsonl"
+// bun save.ts LOG NAME: takes the newest answer of the trial into results/NAME.json, and prints it as a table. LOG is what Claude Code
+// keeps of the session that asked for it, a .jsonl file in ~/.claude/projects
+const [log, name] = process.argv.slice(2)
+if (!log || !name) { console.error("bun save.ts LOG NAME"); process.exit(2) }
 const f = Bun.file(log), size = f.size, text = await f.slice(Math.max(0, size - 40_000_000)).text()
 let found: any[] | undefined, state = ""
 for (const line of text.split("\n").reverse()) {
@@ -14,7 +16,7 @@ for (const line of text.split("\n").reverse()) {
 	if (found) break
 }
 if (!found) throw new Error("no answer in the log")
-await Bun.write(import.meta.dir + "/results/" + process.argv[2] + ".json", JSON.stringify({ state, results: found }, null, 1))
+await Bun.write(import.meta.dir + "/results/" + name + ".json", JSON.stringify({ state, results: found }, null, 1))
 const n = (x: any, d = 2) => x === undefined ? "" : typeof x === "number" ? x.toFixed(d) : String(x)
 console.log("case      touch  2nd | off   away    place back  field back | put back  replayed  last jump  >1 >2 | kbps   mixed spread | step ms dev/srv  health/seat")
 for (const r of found) {
