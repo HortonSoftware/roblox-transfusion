@@ -1,0 +1,81 @@
+/// What the website is made of, from top to bottom. The build writes the register of islands and the frame of every band from this list, so a new
+/// exhibit is a line here, a file site/app/NAME.blood and, if it needs one, a sheet site/styles/NAME.css.
+namespace bands
+
+pub const BASE: str = "roblox-transfusion"
+pub const ORIGIN: str = "https://stephenshorton.github.io"
+pub const REPO: str = "https://github.com/StephenSHorton/roblox-transfusion"
+
+/// One WebAssembly file. All public names of a Blood workspace are one list, so two games cannot stand in one of them: `game` is the folder of the one
+/// that plays there, `arena` says whether the functions of site/arena are wanted, and `edits` changes lines of the copy, for new code that comes into
+/// a running game.
+pub struct Module { name: str, game: str, arena: bool = false, edits: Vec<Edit> = [] }
+pub struct Edit { file: str, from: str, to: str }
+
+pub fn modules() -> Vec<Module> {
+    [
+        Module { name: "app", game: "gym", arena: true }
+        Module { name: "lamp", game: "hello" }
+        Module {
+            name: "fresh", game: "gym", arena: true
+            edits: [Edit { file: "mech.blood", from: "const WALK: f64 = 24.0", to: "const WALK: f64 = 48.0" }]
+        }
+    ]
+}
+
+/// An exhibit that runs in the browser: site/app/NAME.blood, with NameState, NameMsg and the functions NAME_new, NAME_init, NAME_draw, NAME_on and
+/// NAME_notify. `on` is when it wakes: Load, Idle, Visible (shortly before it comes into view), Interact or Manual.
+pub struct Island { name: str, module: str = "app", on: str = "Visible" }
+
+@derive(Copy, Eq)
+pub enum Shape {
+    /// A column of words, NAME_rail, and beside it the island.
+    Framed
+    /// The same, with NAME_body instead of an island.
+    Still
+    /// The island and nothing around it.
+    Bare
+    /// Bare too, but over the whole page and before everything else.
+    Sheet
+}
+/// `also`: islands of other files that belong into the same body.
+pub struct Band { name: str, module: str = "app", on: str = "Visible", shape: Shape = .Framed, also: Vec<Island> = [] }
+
+/// The island that is the band itself.
+pub fn Band.own(b: Band) -> Island { Island { name: b.name.clone(), module: b.module.clone(), on: b.on.clone() } }
+/// The islands of a band, its own first.
+pub fn Band.islands(b: Band) -> Vec<Island> {
+    let all: Vec<Island> = []
+    if b.shape != .Still { all.push(b.own()) }
+    all.append_cloned(b.also)
+    all
+}
+/// Whether anything of this band stands in that module.
+pub fn Band.uses(b: Band, module: str) -> bool { b.module == module || b.also.any({ i => i.module == module }) }
+/// The names of the files in site/app and site/styles that are this band's.
+pub fn Band.names(b: Band) -> Vec<str> {
+    let all = [b.name.clone()]
+    for i in b.also { all.push(i.name.clone()) }
+    all
+}
+
+pub fn all() -> Vec<Band> {
+    [
+        Band { name: "drip", shape: .Sheet, on: "Load" }                              // the bag, and the line that runs down past every exhibit to the mech at the end
+        Band { name: "hero", shape: .Bare, on: "Load" }
+        Band { name: "inside", shape: .Still }                                        // what is in the bag: everything, a line each
+        Band { name: "thing" }                                                        // a thing is a struct
+        Band { name: "lamp", module: "lamp" }                                         // a whole game
+        Band { name: "shop" }                                                         // asks that say no
+        Band { name: "boost" }                                                        // felt at once
+        Band { name: "saves" }                                                        // saves that hold
+        Band { name: "scenes" }                                                       // scenes, top to bottom
+        Band { name: "fresh", also: [Island { name: "newer", module: "fresh" }] }     // new code, same game: a second file takes the game over
+        Band { name: "wild" }                                                         // tests that play
+        Band { name: "why" }                                                          // why it is wrong
+        Band { name: "refused" }                                                      // no, write this instead
+        Band { name: "luau" }                                                         // Luau you can read
+        Band { name: "yet", shape: .Still }                                           // not yet
+        Band { name: "gym", shape: .Bare }                                            // into Roblox: the mech is full, get in
+    ]
+}

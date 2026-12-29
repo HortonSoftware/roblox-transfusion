@@ -1,0 +1,187 @@
+/// The Blood that the build of the website writes itself: the register of islands for the browser, the program that draws the first picture of every
+/// band, and the code and the data that the page shows.
+/// A text between three quotes has no line break at its end, unless an empty line stands there.
+namespace written
+
+/// `line` once for every island: NAME becomes shop, Name becomes Shop.
+priv fn each(names: [str], line: str) -> str { std.text.join([of(n, line) for n in names], "\n") }
+priv fn of(name: str, text: str) -> str {
+    let upper = "${std.text.ascii_upper_str(name[0..1].clone())}${name[1..].clone()}"
+    text.replace("NAME", name).replace("Name", upper)
+}
+
+/// slots.blood: every island of one file, and the functions that js/blood-dom.js calls.
+pub fn register(names: [str]) -> str {
+    """
+    /// Written by page.main from command/page_bands.blood: every island of this file, and the functions that js/blood-dom.js calls.
+    namespace site
+
+    pub enum Slot {
+    ${each(names, "    Name(web.IslandHost<NameState, NameMsg>)")}
+    }
+
+    priv fn open_slot(entry: str, init: str) -> Slot {
+    ${each(names[1..], "    if entry == \"NAME\" { return Slot.Name(web.IslandHost.new<NameState, NameMsg>(NAME_new(init))) }")}
+    ${each(names[..1], "    Slot.Name(web.IslandHost.new<NameState, NameMsg>(NAME_new(init)))")}
+    }
+
+    priv fn host_notify<S: std.Storable, M: std.Storable>(
+        mut h: web.IslandHost<S, M>, kind: u32, req_id: u32, payload: str,
+        notify: fn(mut S, u32, u32, str, mut web.Cmds<M>) -> bool, on: fn(mut S, move M, web.Event, mut web.Cmds<M>) -> bool, draw: fn(S, mut web.View<M>) -> (),
+        mut out: [u8],
+    ) -> u32 {
+        h.cmds.clear()
+        let dirty = notify(mut h.state, kind, req_id, payload, mut h.cmds)
+        h.settle(dirty, on, draw, mut out)
+    }
+
+    ${pass_on(names, "mount", "", "h.mount_with(NAME_init, NAME_draw, mut out)")}
+    ${pass_on(names, "resume", "", "h.resume_with(NAME_init, NAME_draw, mut out)")}
+    ${pass_on(names, "event", "at: u32, payload: str, ", "h.dispatch(at, payload, NAME_on, NAME_draw, mut out)")}
+    ${pass_on(names, "notify", "kind: u32, req_id: u32, payload: str, ",
+        "host_notify<NameState, NameMsg>(mut h, kind, req_id, payload, NAME_notify, NAME_on, NAME_draw, mut out)")}
+    ${pass_on(names, "flush", "", "h.flush(mut out)")}
+    @export("bw_open_entry")
+    pub fn bw_open_entry(entry_bytes: [u8], state_bytes: [u8]) -> u64 {
+        std.hot.box_new<Slot>(open_slot(std.text.from_utf8_lossy(entry_bytes), std.text.from_utf8_lossy(state_bytes)))
+    }
+
+    @export("bw_close")
+    pub fn bw_close(handle: u64) -> u32 { if std.hot.try_box_drop<Slot>(handle) { 1u32 } else { 0u32 } }
+    ${door("mount", "", "", "")}${door("resume", "", "", "")}${
+        door("event", "at: u32, payload: [u8], ", "    let said = std.text.from_utf8_lossy(payload)\n", "at, said, ")}${
+        door("notify", "kind: u32, req_id: u32, payload: [u8], ", "    let said = std.text.from_utf8_lossy(payload)\n", "kind, req_id, said, ")}${
+        door("flush", "", "", "")}
+    /// Blood builds only what its root reaches, so the root names every door, behind a flag that nobody gives.
+    @export("bw_root")
+    pub fn root(flag: u32) -> u32 {
+        if flag == 0x4257_4f50u32 {
+            let empty: [u8; 1] = [0u8]
+            let scratch: [u8; 256] = [0u8; 256]
+            let h = bw_open_entry(empty, empty)
+            let _ = bw_mount(h, mut scratch)
+            let _ = bw_resume(h, mut scratch)
+            let _ = bw_event(h, 0u32, empty, mut scratch)
+            let _ = bw_notify(h, 5u32, 1u32, empty, mut scratch)
+            let _ = bw_flush(h, mut scratch)
+            let _ = bw_close(h)
+        }
+        0x4257_4f50u32
+    }
+
+    """
+}
+/// Hands one call on to the island that a slot holds. `call` is what the island does with it.
+priv fn pass_on(names: [str], verb: str, params: str, call: str) -> str {
+    """
+    priv fn slot_$verb(move slot: Slot, ${params}mut out: [u8]) -> (Slot, u32) {
+        match slot {
+    ${each(names, "        .Name(h) => { let h = h; let n = $call; (Slot.Name(move h), n) }")}
+        }
+    }
+
+    """
+}
+/// A function that JavaScript calls: it takes the slot out of its place, hands the call on, and puts the slot back.
+priv fn door(verb: str, params: str, before: str, given: str) -> str {
+    """
+
+    @export("bw_$verb")
+    pub fn bw_$verb(handle: u64, ${params}mut out: [u8]) -> u32 {
+        let .Some(slot) = std.hot.try_box_take<Slot>(handle) else { return 0u32 }
+    $before    let (next, n) = slot_$verb(move slot, ${given}mut out)
+        let _ = std.hot.try_box_put<Slot>(handle, move next)
+        n
+    }
+
+    """
+}
+
+/// The program that draws the first picture of every band, with the same functions as the browser. The page needs no script to be read.
+pub fn painter(here: [bands.Band], islands: [bands.Island]) -> str {
+    let names = [b.name.clone() for b in here]
+    let bodies = [body_of(b) for b in here]
+    for i in islands {
+        if names.contains(i.name) { continue }
+        names.push(i.name.clone())
+        bodies.push(island(i, "x-NAME"))
+    }
+    let pieces = [of(names[i], "priv fn NAME(mut v: web.View<web.NoMsg>) {\n    ${bodies[i]}\n}\n") for i in 0..names.len()]
+    """
+    /// Written by page.main from command/page_bands.blood.
+    namespace bands
+
+    ${std.text.join(pieces, "\n")}
+    priv fn write(to: str, name: str, draw: fn(mut web.View<web.NoMsg>) -> ()) -> () needs { std.sys.Fs } fails { std.sys.IoError } {
+        let v = web.View.new<web.NoMsg>()
+        draw(mut v)
+        let out = std.bytes.Bytes.new()
+        out.push_str(v.render_html(.Static))
+        std.sys.Fs.write("$$to/$$name.html", out.into_vec())?
+    }
+
+    pub fn main() -> u8 {
+        provide { std.sys.Host } {
+            let to = std.os.args()[0]
+            try {
+    ${each(names, "            write(to, \"NAME\", NAME)?")}
+                0u8
+            } catch { e => { std.sys.Stdio.eprintln("bands: $$e"); 1u8 } }
+        }
+    }
+
+    """
+}
+priv fn body_of(b: bands.Band) -> str {
+    if b.shape is .Bare | .Sheet { return island(b.own(), "x-NAME") }
+    """
+    v.section { v =>
+            v.id("NAME"); v.class("band")
+            v.div { v => v.class("rail"); site.NAME_rail(mut v) }
+            v.div { v => v.class("body x-NAME"); ${if b.shape == .Still { "site.NAME_body(mut v)" } else { island(b.own(), "") }} }
+        }
+    """
+}
+priv fn island(i: bands.Island, class: str) -> str {
+    let spec = "web.IslandSpec { name: \"NAME\", entry: \"NAME\", src: \"/@${i.module}.wasm\", trigger: .${i.on}, class_name: \"$class\" }"
+    "v.island_of<web.NoMsg, site.NameState, site.NameMsg>($spec, site.NAME_new, site.NAME_draw)"
+}
+
+/// samples.blood: the code that the page shows, and what lies in site/data.
+pub fn shown(cuts: [samples.Sample], data: [(str, str)]) -> str {
+    let code = ["/// ${c.file}:${c.line}\npub const ${std.text.ascii_upper_str(c.name)}: str = ${literal(c.text)}" for c in cuts]
+    let said = ["pub const DATA_${std.text.ascii_upper_str(d.0)}: str = ${literal(d.1)}" for d in data]
+    """
+    /// Written by page.main: code of this repo that the page shows, cut out of the files it stands in, and what lies in data/.
+    namespace site
+
+    ${std.text.join(code, "\n")}
+
+    ${std.text.join(said, "\n")}
+
+    """
+}
+/// A text of Blood.
+pub fn literal(s: str) -> str {
+    let inside = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "$$$$").replace("\t", "\\t").replace("\n", "\\n")
+    "\"$inside\""
+}
+
+/// package.blood of the islands. `deps` are the packages they may use; the website itself is allowed nothing.
+pub fn site_package(deps: [str]) -> str {
+    """
+    Package {
+        name: "site", src: ".", entry: "site.root", caps: [], test_caps: []
+        deps: [Dep { name: "web", caps: [] }, ${std.text.join(["Dep { name: \"$d\" }" for d in deps], ", ")}]
+        ffi: Ffi { symbols: ["bw_*"] }
+    }
+
+    """
+}
+pub const PAINTER_PACKAGE: str = """
+    Package {
+        name: "bands", src: ".", entry: "bands.main", caps: [.Fs, .Stdio, .Env], test_caps: []
+        deps: [Dep { name: "web", caps: [] }, Dep { name: "site", caps: [] }]
+    }
+
+    """
