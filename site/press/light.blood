@@ -33,7 +33,7 @@ priv const RIM: f32 = 1.5
 priv const BRIM: f32 = 0.16
 /// How much of the light in the air one sees, and how much of it falls on what is as near as that which glows.
 priv const AIR: f32 = 0.9
-priv const NEARBY: f32 = 0.6
+priv const NEARBY: f32 = 0.9
 priv const SHINE: f32 = 0.9
 
 /// What is the same for all cells of a flat face.
@@ -76,6 +76,16 @@ priv fn light_row(
             let others = none
             for t in around.taps { others = others | (load_u(what, at + i + t.at) ^ words) }
             if !any(others > u4(0xFFFF)) { around.taps = taps[..0] }
+            let (pale, rose, close, aim, facing) = (zero, zero, zero, (zero, zero), zero)
+            if air.len() > 0 {
+                let (white, red, near) = lit_air(air, i)
+                if any(white + red > f4(0.01)) {
+                    pale = white
+                    rose = red
+                    close = near
+                    aim = lit_from(air, i, white + red)
+                }
+            }
             let ids = words >> u4(16)
             let left = std.simd.boolx4.bitmask(ids != none)
             let open = one
@@ -84,9 +94,10 @@ priv fn light_row(
                 let word = std.simd.u32x4.lane(words, left.trailing_zeros().to_u64())
                 let mine = ids == u4(word >> 16)
                 let f = faces[(word >> 16).to_u64()]
-                let (light, free) = lit(k, sunny, f, word, words, here, x, around)
+                let (light, free, side) = lit(k, sunny, f, word, words, here, x, around, aim)
                 tone = pick(mine, light, tone)
                 open = pick(mine, free, open)
+                facing = pick(mine, side, facing)
                 paint = pick(mine, f4(f.paint), paint)
                 left = left & ~std.simd.boolx4.bitmask(mine)
             }
@@ -106,13 +117,12 @@ priv fn light_row(
             // Bright light grows ever slower.
             tone = smaller(f4(2.0), tone)
             tone = (tone - tone * tone * f4(0.25)) * share((here - f4(dark)) * f4(clear))
-            if air.len() > 0 {
-                let (pale, rose, near) = lit_air(air, i)
-                // What is as far away as that which glows is close to it.
-                let apart = here * (pale + rose) / (near + f4(0.000_001)) - one
-                let close = paint * f4(NEARBY) / (one + apart * apart * f4(16.0))
-                tone = tone + pale * close
-                ruby = rose * close
+            if any(close > zero) {
+                // What is as far away as that which glows is close to it. Its light falls on what looks there.
+                let apart = here * (pale + rose) / (close + f4(0.000_001)) - one
+                let falls = paint * f4(NEARBY) * share(f4(0.35) + facing * f4(l.sharp * 0.65)) / (one + apart * apart * f4(16.0))
+                tone = tone + pale * falls
+                ruby = rose * falls
             }
         }
         store(pick(is_red, zero, tone), mut white, i)
@@ -122,13 +132,15 @@ priv fn light_row(
     }
 }
 
-/// The light that comes from four cells of one face, and how open they are.
+/// The light that comes from four cells of one face, how open they are, and how much they look the way that `aim` goes on the picture.
 @inline(always) @overflow(wrap)
 priv fn lit(
     k: Looks, sunny: Layer, f: Face, word: u32, words: simd<u32, 4>, near: simd<f32, 4>, x: simd<f32, 4>, around: Around
-) -> (simd<f32, 4>, simd<f32, 4>) {
+    aim: (simd<f32, 4>, simd<f32, 4>)
+) -> (simd<f32, 4>, simd<f32, 4>, simd<f32, 4>) {
     let (zero, one) = (f4(0.0), f4(1.0))
-    if word & (GLOW | FLAT) != 0 && word & BARE == 0 { return (f4(f.paint * 1.6), one) }
+    if word & (GLOW | FLAT) != 0 && word & BARE == 0 { return (f4(f.paint * 1.6), one, zero) }
+    let side = f4(f.lies.x) * aim.0 + f4(f.lies.y) * aim.1
     let far = one / larger(near, f4(0.000_01))
     // How straight the looks go against the way a flat face looks.
     let straight = f4(f.lies.z + f.lies.y * k.v) + x * f4(f.lies.x)
@@ -141,7 +153,7 @@ priv fn lit(
             if k.shaded { own = own * (f4(0.13) + f4(0.87) * k.free(sunny, far, x, f4(0.1))) }
         }
         if k.flash_light > 0.0 { own = own + f4(0.5) * k.flashed(far, x, f4(f.flash) - far * straight) }
-        return (own, open)
+        return (own, open, side)
     }
     let (toward, sun, key, rest, back, open, high) = (zero, f4(f.sun), f4(f.key), f4(f.rest), f4(f.back), one, zero)
     // 1 / how long the look is, near enough without a root.
@@ -158,7 +170,9 @@ priv fn lit(
         sun = along(n, k.sun) * by
         toward = -against * seen
         if k.flash_light > 0.0 { high = along(n, k.flash) * by - far * against }
-        open = around.open(far, against, nu, along(n, k.dy) * by)
+        let nv = along(n, k.dy) * by
+        side = nu * aim.0 + nv * aim.1
+        open = around.open(far, against, nu, nv)
         back = larger(zero, along(n, k.back)) * by
         let s = larger(zero, sun)
         key = f4(f.paint * KEY) * s * (f4(0.2) + f4(0.8) * s)
@@ -181,7 +195,7 @@ priv fn lit(
         let t4 = t2 * t2
         tone = tone + on * (key + f4(f.gloss * SHINE) * t4 * t4) * (f4(0.4) + f4(0.6) * open)
     }
-    (tone, open)
+    (tone, open, side)
 }
 
 /// How far four ways go along `v`.

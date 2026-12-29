@@ -69,6 +69,20 @@ priv fn lit_air(line: [f32], x: u64) -> (simd<f32, 4>, simd<f32, 4>, simd<f32, 4
     (f4(lane(a, 0)) + t * f4(lane(more, 0)), f4(lane(a, 1)) + t * f4(lane(more, 1)), f4(lane(a, 2)) + t * f4(lane(more, 2)))
 }
 
+/// From which side the light in the air comes to four cells, as the picture has it: to the right and down, together not longer than 1.
+@inline(always) @overflow(wrap)
+priv fn lit_from(line: [f32], x: u64, light: simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>) {
+    let c = x / 4 * 4
+    let (last, a, b, next) = (load(line, if c == 0 { 0 } else { c - 4 }), load(line, c), load(line, c + 4), load(line, c + 8))
+    let (left, right) = (b - last, next - a)
+    let t = f4((x & 3).to_f32() * 0.25) + std.simd.f32x4.from_array([0.125, 0.375, 0.625, 0.875])
+    let (from, to) = (lane(left, 0) + lane(left, 1), lane(right, 0) + lane(right, 1))
+    let (u, v) = (f4(from) + t * f4(to - from), f4(lane(a, 3)) + t * f4(lane(b, 3) - lane(a, 3)))
+    // In the middle of what glows it comes from no side.
+    let by = f4(1.0) / std.simd.f32x4.sqrt(u * u + v * v + light * light * f4(0.004) + f4(0.000_001))
+    (u * by, v * by)
+}
+
 /// What glows shines into the air, and so do red lines on the floor.
 @overflow(wrap)
 fn Print.gather(mut p: Print) {
@@ -110,6 +124,12 @@ fn Print.spread(mut p: Print) {
         // Much light does not become much more.
         store(v * f4(1.0 / (1.0 + (lane(v, 0) + lane(v, 1)))), mut p.air.at, i)
         i += 4
+    }
+    // The fourth number: how much more light there is under a place than over it.
+    let next = p.air.w * 4
+    for i in next / 4..(p.air.h - 1) * p.air.w {
+        let (over, under) = (i * 4 - next, i * 4 + next)
+        p.air.at[i * 4 + 3] = p.air.at[under] + p.air.at[under + 1] - p.air.at[over] - p.air.at[over + 1]
     }
 }
 
