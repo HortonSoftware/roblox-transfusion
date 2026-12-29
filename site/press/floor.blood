@@ -12,7 +12,7 @@ priv const SEAM: f32 = 0.16
 /// (places on x) and `along` (on z).
 pub fn Print.floor(mut p: Print, pools: [Pool], across: [f32], along: [f32]) {
     if p.eye.y <= 0.0 { return }
-    let mark = p.cells.numbered(Stamp { word: FLAT | BARE }).word
+    let mark = p.cells.numbered(Stamp { word: FLAT | BARE }, Face {}).word
     let small = 1.0 / (p.cells.sharp * p.cells.sharp)
     let (dx, dz) = (p.cells.right_way.x * small, p.cells.right_way.z * small)
     let (up_x, up_y, up_z) = (p.cells.down_way.x * small, p.cells.down_way.y * small, p.cells.down_way.z * small)
@@ -111,7 +111,7 @@ priv const ROUND: f32 = 0.3
 /// from there and sinks into the dark on its way. Shadows fall on it.
 pub fn Print.plate_floor(mut p: Print, at: V3, half_x: f32, half_z: f32) {
     if p.eye.y <= STUD * 2.0 { return }
-    let mark = p.cells.numbered(Stamp { word: FLAT | BARE }).word
+    let mark = p.cells.numbered(Stamp { word: FLAT | BARE }, Face {}).word
     let small = 1.0 / (p.cells.sharp * p.cells.sharp)
     let (dx, dz) = (p.cells.right_way.x * small, p.cells.right_way.z * small)
     let (up_x, up_y, up_z) = (p.cells.down_way.x * small, p.cells.down_way.y * small, p.cells.down_way.z * small)
@@ -203,7 +203,7 @@ pub fn Print.line(mut p: Print, from: V3, to: V3, wide: f32, ink: Ink) {
     let v = seen_from(p.cells, side)
     // A little nearer than it is, so that the floor under it does not come through.
     let m = seen_from(p.cells, from.add(to).mul(0.5).add(v3(0.0, 0.06, 0.0)).sub(p.eye))
-    quad(mut p.cells, m, u, v, Stamp { word: 255 | FLAT | p.marks & RED | (if ink == .Red || (ink == .Paint && p.painted) { RED } else { 0 }), lift: p.lift })
+    quad(mut p.cells, m, u, v, p.cells.numbered(Stamp { word: FLAT | p.marks & RED | (if ink == .Red || (ink == .Paint && p.painted) { RED } else { 0 }), lift: p.lift, paint: 1.0 }, Face { paint: 1.0 }))
 }
 
 /// A flat ring: how far something reaches.

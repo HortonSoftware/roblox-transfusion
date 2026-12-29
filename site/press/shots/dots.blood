@@ -21,10 +21,13 @@ priv fn pixel(s: Screen, x: u64, y: u64) -> [u8; 3] {
     if col < 0.0 || col >= s.cols.to_f64() || row >= s.rows.to_f64() { return bytes(BLACK) }
     let cell = s.cells[(row.to_u64() * s.cols + col.to_u64()) * 4..]
     let faded = near(col, s.wide, s.side) * near(row, s.high, s.top)
-    let ink = cell[0].to_f64() / 255.0 * faded * (1.0 + 0.16 * (chance(col.to_u32(), row.to_u32()) * 2.0 - 1.0))
+    let tone = cell[0].to_f64() / 255.0 * faded
+    // The lighter it is, the calmer: from light grey on the dots grow into each other, and white is one sheet.
+    let ink = tone * (1.0 + 0.18 * (1.0 - tone) * (chance(col.to_u32(), row.to_u32()) * 2.0 - 1.0))
     if ink < 0.014 { return bytes(BLACK) }
     let size = std.f64.min(1.08, std.f64.sqrt(ink))
-    let covered = if ink >= 0.97 { 1.0 } else { cover(size, along - col) * cover(size, down - row) }
+    let alone = cover(size, along - col) * cover(size, down - row)
+    let covered = alone + (1.0 - alone) * smooth((ink - 0.45) / 0.55)
     let hot = smooth((ink - 0.7) / (1.1 - 0.7))
     let red = mixed([220.0, 31.0, 58.0], [255.0, 77.0, 97.0], hot)
     let paper = mixed([238.0, 236.0, 230.0], [255.0, 254.0, 252.0], hot)

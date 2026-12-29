@@ -21,7 +21,14 @@ pub fn Print.finish(mut p: Print) -> [u8] {
         p.cells.near[last_row + x + wide] = p.cells.near[last_row + x]
         p.cells.what[last_row + x + wide] = p.cells.what[last_row + x]
     }
-    for y in 0..h { light_row(mut p, y) }
+    for f in mut p.cells.faces { f.light(p.sun, p.fill, p.back) }
+    for y in 0..h {
+        let (k, at) = (p.looks(y), p.cells.row(y))
+        // Groups of four; the border has room for the rest of the last one.
+        let to = at + (w + 3) / 4 * 4
+        let (white, red) = (p.white.slice_mut(at, to), p.red.slice_mut(at, to))
+        light_row(k, p.sunny, p.cells, p.taps, y, p.clear, mut white, mut red)
+    }
     // How fast a look through a row climbs: with how far it goes that gives the height of what it meets.
     let small = 1.0 / (p.cells.sharp * p.cells.sharp)
     let clean = !p.hazy && !p.haunted
@@ -64,12 +71,15 @@ priv fn four(p: Print, i: u64, climb: f32, clean: bool) -> simd<u32, 4> {
         let most = near * f4(1.03)
         let beside = ((up > most) & (up_not > other) & ((up_is & flat) == none)) | ((down > most) & (down_not > other) & ((down_is & flat) == none)) | ((west > most) & (west_not > other) & ((west_is & flat) == none)) | ((east > most) & (east_not > other) & ((east_is & flat) == none))
         tone = std.simd.f32x4.select(beside, tone * f4(0.1), tone)
-        // An edge is where the next cell is another face, and farther. It is only a little lighter than its face, and far away there
-        // are none: they would be noise.
+        // An edge is where the next cell is another face, and farther. Far away there are none: they would be noise.
         let least = near * f4(0.97)
         let edge = ((up < least) & (up_not > other)) | ((down < least) & (down_not > other)) | ((west < least) & (west_not > other)) | ((east < least) & (east_not > other))
-        let sharp = edge & ((what & flat) == none) & (fade > f4(0.34))
-        tone = std.simd.f32x4.select(sharp, tone * f4(1.5) + fade * f4(0.16), tone)
+        let close = ((what & flat) == none) & (fade > f4(0.34))
+        let sharp = edge & close
+        // 1 / distance is a plane over every face, so where two of them meet it bends, and edges are worn there: they catch light where they
+        // stand out, the brighter the lighter their face is.
+        let bent = std.simd.f32x4.max(f4(0.0), near + near - std.simd.f32x4.min(up + down, west + east)) * f4(p.cells.sharp * 0.4) / std.simd.f32x4.max(near, f4(0.000_01))
+        tone = std.simd.f32x4.select(close, tone + std.simd.f32x4.min(f4(1.0), bent) * (tone * f4(0.6) + fade * f4(0.13)), tone)
         kind = kind | std.simd.u32x4.select(sharp, std.simd.u32x4.splat(IS_EDGE), none)
     }
     if std.simd.boolx4.any((what & std.simd.u32x4.splat(RED | FILL)) != none) {

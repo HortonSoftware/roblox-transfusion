@@ -6,9 +6,9 @@ namespace press
 pub enum Shape { Box, Wedge, Rod, Ball }
 
 /// One block: how large, where its middle is, how it is turned, how light its paint is from 0 to 1, and its ink. What
-/// glows is as light on every side.
+/// glows is as light on every side. `gloss` is how bright a highlight wanders over it, from 0, chalk, to 1, enamel.
 @derive(Copy)
-pub struct Block { pub shape: Shape = .Box, pub size: V3, pub at: V3, pub turn: Turn = Turn {}, pub shade: f32 = 0.4, pub ink: Ink = .Paper, pub glow: bool = false }
+pub struct Block { pub shape: Shape = .Box, pub size: V3, pub at: V3, pub turn: Turn = Turn {}, pub shade: f32 = 0.4, pub ink: Ink = .Paper, pub glow: bool = false, pub gloss: f32 = 0.2 }
 
 /// The blocks of a table in `models`.
 priv fn unpacked(table: [i16]) -> Vec<Block> {
@@ -67,7 +67,7 @@ priv fn put_block(mut l: Layer, b: Block, pose: Pose, how: How) {
         if reach < 0.4 * q.z { return }
     }
     let turn = pose.turn.with(b.turn)
-    let stamp = Stamp { word: if l.bare { 0 } else { how.word(b) }, lift: how.lift }
+    let stamp = how.stamp(b)
     match b.shape {
         .Box => box_faces(mut l, c, q, turn, half, stamp)
         .Wedge => wedge_faces(mut l, c, q, turn, half, stamp)
@@ -76,16 +76,13 @@ priv fn put_block(mut l: Layer, b: Block, pose: Pose, how: How) {
     }
 }
 
-/// What a block is made of, as a word: how light its paint is, its ink, and whether it is light itself.
-fn How.word(how: How, b: Block) -> u32 {
+/// What a block is made of: its ink, whether it is light itself, and how light its paint is.
+fn How.stamp(how: How, b: Block) -> Stamp {
     let red = b.ink == .Red || (b.ink == .Paint && how.painted) || how.marks & RED != 0
     // Red paint that may not be red is a little darker than paper.
     let faint: f32 = if b.ink == .Paint && !red { 0.8 } else { 1.0 }
-    let light = if b.glow { faint } else { (0.2 + 1.35 * b.shade) * faint * PAINT }
-    (std.f32.min(1.0, light) * 255.0).to_u32() | how.marks | (if red { RED } else { 0 }) | (if b.glow { GLOW } else { 0 })
+    Stamp { word: how.marks | (if red { RED } else { 0 }) | (if b.glow { GLOW } else { 0 }), lift: how.lift, paint: if b.glow { faint } else { (0.2 + 1.35 * b.shade) * faint }, gloss: b.gloss }
 }
-/// Paint may be lighter than 1; in a word it is so much smaller.
-priv const PAINT: f32 = 0.5
 
 priv fn box_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {
     let u = seen_from(l, turn.x.mul(half.x))
@@ -93,21 +90,21 @@ priv fn box_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp
     let w = seen_from(l, turn.z.mul(half.z))
     // Of two faces across from each other at most one looks at the eye, and from inside a block none does.
     let sx = turn.x.dot(c)
-    if sx < -half.x { quad(mut l, q.add(u), v, w, stamp.to(turn.x)) } else if sx > half.x { quad(mut l, q.sub(u), v, w, stamp.to(turn.x.mul(-1.0))) }
+    if sx < -half.x { quad(mut l, q.add(u), v, w, l.flat(stamp, turn.x)) } else if sx > half.x { quad(mut l, q.sub(u), v, w, l.flat(stamp, turn.x.mul(-1.0))) }
     let sy = turn.y.dot(c)
-    if sy < -half.y { quad(mut l, q.add(v), u, w, stamp.to(turn.y)) } else if sy > half.y { quad(mut l, q.sub(v), u, w, stamp.to(turn.y.mul(-1.0))) }
+    if sy < -half.y { quad(mut l, q.add(v), u, w, l.flat(stamp, turn.y)) } else if sy > half.y { quad(mut l, q.sub(v), u, w, l.flat(stamp, turn.y.mul(-1.0))) }
     let sz = turn.z.dot(c)
-    if sz < -half.z { quad(mut l, q.add(w), u, v, stamp.to(turn.z)) } else if sz > half.z { quad(mut l, q.sub(w), u, v, stamp.to(turn.z.mul(-1.0))) }
+    if sz < -half.z { quad(mut l, q.add(w), u, v, l.flat(stamp, turn.z)) } else if sz > half.z { quad(mut l, q.sub(w), u, v, l.flat(stamp, turn.z.mul(-1.0))) }
 }
 
 priv fn wedge_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {
     let u = seen_from(l, turn.x.mul(half.x))
     let v = seen_from(l, turn.y.mul(half.y))
     let w = seen_from(l, turn.z.mul(half.z))
-    if turn.y.dot(c) > half.y { quad(mut l, q.sub(v), u, w, stamp.to(turn.y.mul(-1.0))) }
-    if turn.z.dot(c) < -half.z { quad(mut l, q.add(w), u, v, stamp.to(turn.z)) }
+    if turn.y.dot(c) > half.y { quad(mut l, q.sub(v), u, w, l.flat(stamp, turn.y.mul(-1.0))) }
+    if turn.z.dot(c) < -half.z { quad(mut l, q.add(w), u, v, l.flat(stamp, turn.z)) }
     let slope = turn.y.mul(half.z).sub(turn.z.mul(half.y)).unit()
-    if slope.dot(c) < 0.0 { quad(mut l, q, u, v.add(w), stamp.to(slope)) }
+    if slope.dot(c) < 0.0 { quad(mut l, q, u, v.add(w), l.flat(stamp, slope)) }
     let sx = turn.x.dot(c)
     if sx < -half.x || sx > half.x {
         let side = if sx < 0.0 { 1.0f32 } else { -1.0f32 }
@@ -116,7 +113,7 @@ priv fn wedge_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Sta
         corner(mut s, m.sub(v).sub(w))
         corner(mut s, m.sub(v).add(w))
         corner(mut s, m.add(v).add(w))
-        face(mut l, mut s, m, v, w, stamp.to(turn.x.mul(side)))
+        face(mut l, mut s, m, v, w, l.flat(stamp, turn.x.mul(side)))
     }
 }
 
@@ -130,6 +127,7 @@ priv fn rod_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp
     let u = seen_from(l, turn.x.mul(half.x))
     let v = seen_from(l, turn.y.mul(half.y))
     let w = seen_from(l, turn.z.mul(half.z))
+    let side = l.round(stamp, c, turn, v3(0.0, half.y, half.z))
     // A thin rod gets eight sides, a thick one sixteen.
     let step: u64 = if l.even || half.y * l.sharp < 5.0 * q.z { 2 } else { 1 }
     let (cy, cz) = (turn.y.dot(c), turn.z.dot(c))
@@ -140,8 +138,7 @@ priv fn rod_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp
         let (cm, sm) = ((c0 + c1) * 0.5, (s0 + s1) * 0.5)
         let long = std.f32.sqrt(cm * cm + sm * sm)
         if cm * cy + sm * cz < -flat * long {
-            let n = turn.y.mul(cm / long).add(turn.z.mul(sm / long))
-            quad(mut l, q.add(v.mul(cm)).add(w.mul(sm)), u, v.mul((c1 - c0) * 0.5).add(w.mul((s1 - s0) * 0.5)), stamp.to(n))
+            quad(mut l, q.add(v.mul(cm)).add(w.mul(sm)), u, v.mul((c1 - c0) * 0.5).add(w.mul((s1 - s0) * 0.5)), side)
         }
         i += step
     }
@@ -155,6 +152,6 @@ priv fn rod_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp
             corner(mut s, m.add(v.mul(AROUND[i * 2])).add(w.mul(AROUND[i * 2 + 1])))
             i += step
         }
-        face(mut l, mut s, m, v, w, stamp.to(turn.x.mul(side)))
+        face(mut l, mut s, m, v, w, l.flat(stamp, turn.x.mul(side)))
     }
 }

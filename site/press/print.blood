@@ -53,6 +53,8 @@ pub struct Print {
     priv cells: Layer
     priv veil: Layer
     priv sunny: Layer
+    /// Where one asks around a cell what stands close by.
+    priv taps: Vec<Tap>
     /// How much light comes from every cell, of paper and of red.
     priv white: Vec<f32>
     priv red: Vec<f32>
@@ -67,9 +69,10 @@ pub struct Print {
     /// How much light falls on a row of the floor.
     priv lit: Vec<f32>
     priv eye: V3
-    /// Where the strong light comes from, and a little more light from the other side.
+    /// Where the strong light comes from, a little more light from the other side, and a rim of light from behind what one looks at.
     priv sun: V3
     priv fill: V3
+    priv back: V3
     priv clear: f32
     /// Whether the models' own red paint is printed in red.
     priv painted: bool
@@ -85,7 +88,7 @@ pub struct Print {
     priv haunted: bool
 }
 
-/// What a word says: bits 0 to 7 how light, then one bit each, and from bit 16 on which face.
+/// What a word says: bits 0 to 7 how light the floor is, then one bit each, and from bit 16 on which face.
 priv const RED: u32 = 256
 /// It lies on the floor and has no edge.
 priv const FLAT: u32 = 512
@@ -105,10 +108,12 @@ pub fn Print.new(w: u32, h: u32) -> Print {
     let n = (w + 8) * (h + 2)
     // What the strong light sees is about as fine as the picture itself.
     let side = std.num.clamp(w * 5 / 32 * 8, 256, 1024)
+    let cells = Layer.new(w, h, false, false)
+    let taps = rings(cells)
     Print {
-        w, h, cells: Layer.new(w, h, false, false), veil: Layer.new(w, h, true, false), sunny: Layer.new(side, side, true, true), white: Vec.filled<f32>(n, 0.0), red: Vec.filled<f32>(n, 0.0)
+        w, h, cells, taps, veil: Layer.new(w, h, true, false), sunny: Layer.new(side, side, true, true), white: Vec.filled<f32>(n, 0.0), red: Vec.filled<f32>(n, 0.0)
         over: Vec.filled<u32>(n, 0), haze: Vec.filled<f32>(n, 0.0), grain: grains(), dust: Vec.filled<f32>(w + 32, 0.0), hazy: false,
-        rgba: Vec.filled<u8>(w * h * 4, 255), lit: Vec.filled<f32>(w, 0.0), eye: V3 {}, sun: V3 {}, fill: V3 {}, clear: 0.0,
+        rgba: Vec.filled<u8>(w * h * 4, 255), lit: Vec.filled<f32>(w, 0.0), eye: V3 {}, sun: V3 {}, fill: V3 {}, back: V3 {}, clear: 0.0,
         painted: false, marks: 0, lift: 1.0, level: 0.0, filled: false, ghostly: false, haunted: false,
     }
 }
@@ -130,6 +135,7 @@ pub fn Print.begin(mut p: Print, eye: Eye) {
     let level = v3(0.0, 1.0, 0.0).cross(right)
     p.sun = (eye.sun ?? right.mul(-0.58).add(v3(0.0, 0.74, 0.0)).sub(level.mul(0.42))).unit()
     p.fill = right.mul(0.9).add(v3(0.0, 0.1, 0.0)).sub(level.mul(0.4)).unit()
+    p.back = right.mul(0.5).add(v3(0.0, 0.6, 0.0)).add(level.mul(0.7)).unit()
     let wide = eye.look.sub(eye.at).length() * half * std.f32.max(1.0, p.w.to_f32() / p.h.to_f32())
     p.sunny.wipe()
     p.sunny.shine_on(eye.look, p.sun, std.f32.clamp(wide * 1.8, 12.0, 100.0))
@@ -160,7 +166,9 @@ fn Layer.look(mut l: Layer, at: V3, ahead: V3, right: V3, sharp: f32) {
     l.sharp = sharp
     l.right_way = right.mul(sharp)
     l.down_way = ahead.cross(right).mul(sharp)
-    l.face = 1
+    // Number 0 is nothing.
+    l.faces.clear()
+    l.faces.push(Face {})
 }
 
 /// The strong light comes from `sun` and sees `reach` studs around a place. While it stands still in the world it moves on only by whole

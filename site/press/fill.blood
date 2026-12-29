@@ -7,11 +7,10 @@ struct Layer {
     h: u64
     /// Rows lie this many cells apart: around them there is a border, so that nobody has to ask where they end.
     wide: u64
-    /// For every cell 1 / how far away it is (0: nothing is there); a word: which face, what kind, which ink, how light its paint is; and
-    /// the way that its face looks. A layer that is `bare` has only the first.
+    /// For every cell 1 / how far away it is (0: nothing is there), and a word: which face, what kind, which ink. A layer that is `bare`
+    /// has only the first.
     near: Vec<f32>
     what: Vec<u32>
-    way: Vec<u32>
     bare: bool
     /// Seen from infinitely far away: `near` says how far ahead a cell lies, and what is farther ahead hides the rest.
     even: bool
@@ -28,7 +27,8 @@ struct Layer {
     mx: f32
     my: f32
     dark: f32
-    face: u32
+    /// What the light has to know of every face, by its number.
+    faces: Vec<Face>
     /// The cells that a bare layer was touched in: x from, x to, y from, y to.
     seen: [u64; 4]
 }
@@ -36,9 +36,9 @@ struct Layer {
 fn Layer.new(w: u64, h: u64, bare: bool, even: bool) -> Layer {
     let (n, words): (u64, u64) = ((w + 8) * (h + 2), if bare { 0 } else { (w + 8) * (h + 2) })
     Layer {
-        w, h, wide: w + 8, near: Vec.filled<f32>(n, if even { LOWEST } else { 0.0 }), what: Vec.filled<u32>(words, 0), way: Vec.filled<u32>(words, 0), bare, even,
+        w, h, wide: w + 8, near: Vec.filled<f32>(n, if even { LOWEST } else { 0.0 }), what: Vec.filled<u32>(words, 0), bare, even,
         left: Vec.filled<f32>(h, 0.0), right: Vec.filled<f32>(h, 0.0), eye: V3 {}, right_way: V3 {}, down_way: V3 {}, ahead: V3 {},
-        sharp: 1.0, mx: w.to_f32() / 2.0, my: h.to_f32() / 2.0, dark: 0.0, face: 1, seen: [w, 0, h, 0],
+        sharp: 1.0, mx: w.to_f32() / 2.0, my: h.to_f32() / 2.0, dark: 0.0, faces: Vec.with_capacity<Face>(if bare { 1 } else { MOST_FACES }), seen: [w, 0, h, 0],
     }
 }
 /// Lower than anything stands, in the layer of the light.
@@ -66,14 +66,48 @@ fn Layer.wipe(mut l: Layer) {
 @inline
 priv fn seen_from(l: Layer, v: V3) -> V3 { V3 { x: v.dot(l.right_way), y: v.dot(l.down_way), z: v.dot(l.ahead) } }
 
-/// What every cell of a face gets: its word, the way it looks, and how much nearer than it is it counts.
+/// A face as the light sees it. It looks to `n`, or is `round`: then `bend` makes of the way from its middle to a point the way it looks there.
 @derive(Copy)
-struct Stamp { word: u32, way: u32 = 0, lift: f32 = 1.0 }
-/// The same on a face that looks to `n`, one stud long.
+struct Face {
+    n: V3 = V3 {}
+    paint: f32 = 0.0
+    gloss: f32 = 0.0
+    round: bool = false
+    middle: V3 = V3 {}
+    bend: Turn = Turn {}
+    /// The light on it, when the strong light reaches it and without that, and what comes from behind.
+    key: f32 = 0.0
+    rest: f32 = 0.0
+    back: f32 = 0.0
+}
+/// More faces than any picture has. What comes later gets the number of the last.
+priv const MOST_FACES: u64 = 9000
+
+/// What a face is stamped with: its word, and how much nearer than it is it counts.
+@derive(Copy)
+struct Stamp { word: u32, lift: f32 = 1.0, paint: f32 = 0.0, gloss: f32 = 0.0 }
+
+/// A new face gets a number, so that one sees where it ends. It looks to `n`, one stud long.
 @inline
-fn Stamp.to(s: Stamp, n: V3) -> Stamp { Stamp { way: packed(n), ..s } }
+fn Layer.flat(mut l: Layer, s: Stamp, n: V3) -> Stamp { l.numbered(s, Face { n, paint: s.paint, gloss: s.gloss }) }
+/// A round one about `middle`, seen from the eye. In the directions of `turn` it reaches as far as `half` says, and 0 is without an end.
+fn Layer.round(mut l: Layer, s: Stamp, middle: V3, turn: Turn, half: V3) -> Stamp {
+    if l.bare { return s }
+    let (x, y, z) = (turn.x.mul(squared(half.x)), turn.y.mul(squared(half.y)), turn.z.mul(squared(half.z)))
+    // The ways of the turn, each stretched, and back again: the same whether one reads it by rows or by columns.
+    let bend = Turn {
+        x: turn.x.mul(x.x).add(turn.y.mul(y.x)).add(turn.z.mul(z.x)), y: turn.x.mul(x.y).add(turn.y.mul(y.y)).add(turn.z.mul(z.y)), z: turn.x.mul(x.z).add(turn.y.mul(y.z)).add(turn.z.mul(z.z)),
+    }
+    l.numbered(s, Face { round: true, middle, bend, paint: s.paint, gloss: s.gloss })
+}
 @inline
-priv fn packed(n: V3) -> u32 { (n.x * 511.0 + 512.0).to_u32() | (n.y * 511.0 + 512.0).to_u32() << 10 | (n.z * 511.0 + 512.0).to_u32() << 20 }
+priv fn squared(half: f32) -> f32 { if half == 0.0 { 0.0 } else { 1.0 / (half * half) } }
+@overflow(wrap)
+fn Layer.numbered(mut l: Layer, s: Stamp, f: Face) -> Stamp {
+    if l.bare { return s }
+    if l.faces.len() < MOST_FACES { l.faces.push(f) }
+    Stamp { word: s.word | (l.faces.len() - 1).to_u32() << 16, ..s }
+}
 
 /// The corners of a face as the eye sees them, one after the other around it. A face is flat and has no dents.
 priv struct Corners { x: [f32; 20], y: [f32; 20], z: [f32; 20], n: u64 }
@@ -176,41 +210,31 @@ priv fn edges(mut l: Layer, s: Corners) -> (u64, u64) {
 
 /// A piece of one row: whatever is farther than the face gives way.
 @overflow(wrap)
-priv fn span(mut near: [f32], mut what: [u32], mut way: [u32], from: f32, step: f32, stamp: Stamp) {
+priv fn span(mut near: [f32], mut what: [u32], from: f32, step: f32, word: u32) {
     let n = near.len()
     let i: u64 = 0
     if n >= 4 {
         let z = std.simd.f32x4.splat(from) + std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0]) * std.simd.f32x4.splat(step)
         let on = std.simd.f32x4.splat(step * 4.0)
-        let (words, ways) = (std.simd.u32x4.splat(stamp.word), std.simd.u32x4.splat(stamp.way))
+        let words = std.simd.u32x4.splat(word)
         while i + 4 <= n {
             let old = std.simd.f32x4.load_slice(near, i)
             let nearer = z > old
             std.simd.f32x4.store_slice(std.simd.f32x4.select(nearer, z, old), mut near, i)
             std.simd.u32x4.store_slice(std.simd.u32x4.select(nearer, words, std.simd.u32x4.load_slice(what, i)), mut what, i)
-            std.simd.u32x4.store_slice(std.simd.u32x4.select(nearer, ways, std.simd.u32x4.load_slice(way, i)), mut way, i)
             z = z + on
             i += 4
         }
     }
     while i < n {
         let z = from + step * i.to_f32()
-        if z > near[i] { near[i] = z; what[i] = stamp.word; way[i] = stamp.way }
+        if z > near[i] { near[i] = z; what[i] = word }
         i += 1
     }
 }
 
-/// Every face has its own number, so that one sees where one ends.
-@overflow(wrap) @inline
-fn Layer.numbered(mut l: Layer, stamp: Stamp) -> Stamp {
-    l.face += 1
-    Stamp { word: stamp.word | (l.face & 0xFFFF) << 16, ..stamp }
-}
-
 /// Fills the rows that `edges` found: 1 / distance is a * x + b * y + c.
 priv fn fill_face(mut l: Layer, r0: u64, r1: u64, a: f32, b: f32, c: f32, stamp: Stamp) {
-    if r0 >= r1 { return }
-    let mark = l.numbered(stamp)
     let w = l.w.to_f32()
     for r in r0..r1 {
         let (x0, x1) = (first(l.left[r], w), first(l.right[r], w))
@@ -218,8 +242,7 @@ priv fn fill_face(mut l: Layer, r0: u64, r1: u64, a: f32, b: f32, c: f32, stamp:
         let at = l.row(r)
         let near = l.near.slice_mut(at + x0, at + x1)
         let what = l.what.slice_mut(at + x0, at + x1)
-        let way = l.way.slice_mut(at + x0, at + x1)
-        span(mut near, mut what, mut way, a * (x0.to_f32() + 0.5) + b * (r.to_f32() + 0.5) + c, a, mark)
+        span(mut near, mut what, a * (x0.to_f32() + 0.5) + b * (r.to_f32() + 0.5) + c, a, stamp.word)
     }
 }
 
@@ -257,7 +280,7 @@ priv fn own(turn: Turn, half: V3, v: V3) -> V3 { v3(turn.x.dot(v) / half.x, turn
 /// is `d0 + x * dx`; the eye is at `o`.
 @overflow(wrap)
 priv fn ball(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {
-    if l.even { ball_rim(mut l, q, turn, half); return }
+    if l.bare { ball_rim(mut l, if l.even { l.ahead } else { c }, q, turn, half); return }
     let o = own(turn, half, c).mul(-1.0)
     let out = o.dot(o) - 1.0
     if out <= 0.001 { return }
@@ -265,15 +288,12 @@ priv fn ball(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {
     let dx = own(turn, half, l.right_way.mul(small))
     let dy = own(turn, half, l.down_way.mul(small))
     let ahead = own(turn, half, l.ahead)
-    let mark = l.numbered(stamp)
+    let mark = l.round(stamp, c, turn, half)
     let (w, h) = (l.w.to_f32(), l.h.to_f32())
     let round = std.f32.max(half.x, std.f32.max(half.y, half.z)) * l.sharp
     let z = q.z - round / l.sharp
     let (r0, r1) = if z < NEAR { (0u64, l.h) } else { (first((q.y - round) / (if q.y < round { z } else { q.z + round / l.sharp }) + l.my - 1.0, h), first((q.y + round) / (if q.y > -round { z } else { q.z + round / l.sharp }) + l.my + 1.0, h)) }
-    // The way that a point of it looks: the turn of what is in its own measure, once more by its size.
-    let looks = Turn { x: turn.x.mul(1.0 / half.x), y: turn.y.mul(1.0 / half.y), z: turn.z.mul(1.0 / half.z) }
-    let (n0, nx) = (looks.of(o), looks.of(dx))
-    let (one, four) = (f4(1.0), std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0]))
+    let four = std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
     for r in r0..r1 {
         let d0 = ahead.add(dy.mul(r.to_f32() + 0.5 - l.my))
         // The way hits the ball where g(x) = (d . o)^2 - (d . d) * out is not below 0: a curve over the row that opens down.
@@ -291,8 +311,6 @@ priv fn ball(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {
         let groups = (x1 - x0 + 3) / 4 * 4
         let near = l.near.slice_mut(at, at + groups)
         let what = l.what.slice_mut(at, at + groups)
-        let way = l.way.slice_mut(at, at + groups)
-        let ny = looks.of(d0)
         let x = f4(x0.to_f32() + 0.5 - l.mx) + four
         let i: u64 = 0
         while i + 4 <= groups {
@@ -300,21 +318,16 @@ priv fn ball(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {
             let z = (std.simd.f32x4.sqrt(std.simd.f32x4.max(f4(0.0), g)) - f4(e) - x * f4(f)) * f4(mark.lift / out)
             let old = std.simd.f32x4.load_slice(near, i)
             let on = (z > old) & (g > f4(0.0))
-            if std.simd.boolx4.any(on) {
-                let far = one / z
-                let n = Ways { x: f4(n0.x) + far * (f4(ny.x) + x * f4(nx.x)), y: f4(n0.y) + far * (f4(ny.y) + x * f4(nx.y)), z: f4(n0.z) + far * (f4(ny.z) + x * f4(nx.z)) }
-                std.simd.f32x4.store_slice(std.simd.f32x4.select(on, z, old), mut near, i)
-                std.simd.u32x4.store_slice(std.simd.u32x4.select(on, std.simd.u32x4.splat(mark.word), std.simd.u32x4.load_slice(what, i)), mut what, i)
-                std.simd.u32x4.store_slice(std.simd.u32x4.select(on, n.packed(), std.simd.u32x4.load_slice(way, i)), mut way, i)
-            }
+            std.simd.f32x4.store_slice(std.simd.f32x4.select(on, z, old), mut near, i)
+            std.simd.u32x4.store_slice(std.simd.u32x4.select(on, std.simd.u32x4.splat(mark.word), std.simd.u32x4.load_slice(what, i)), mut what, i)
             x = x + f4(4.0)
             i += 4
         }
     }
 }
-/// What of a ball stands in the way of light from infinitely far: its rim, as the light sees it.
-priv fn ball_rim(mut l: Layer, q: V3, turn: Turn, half: V3) {
-    let to = own(turn, half, l.ahead).unit()
+/// What of a ball stands in the way of light, or of a look: its rim, seen along `way`.
+priv fn ball_rim(mut l: Layer, way: V3, q: V3, turn: Turn, half: V3) {
+    let to = own(turn, half, way).unit()
     let e = (if std.f32.abs(to.x) < 0.7 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 1.0, 0.0) }).cross(to).unit()
     let f = to.cross(e)
     let u = seen_from(l, turn.of(v3(e.x * half.x, e.y * half.y, e.z * half.z)))
@@ -324,25 +337,18 @@ priv fn ball_rim(mut l: Layer, q: V3, turn: Turn, half: V3) {
     face(mut l, mut s, q, u, v, Stamp { word: 0 })
 }
 
-/// Four ways at once.
-@derive(Copy)
-struct Ways { x: simd<f32, 4>, y: simd<f32, 4>, z: simd<f32, 4> }
-@inline(always)
-fn Ways.dot(a: Ways, b: V3) -> simd<f32, 4> { a.x * f4(b.x) + a.y * f4(b.y) + a.z * f4(b.z) }
-/// Four words that say which ways these are. They may be of any length.
-@inline(always) @overflow(wrap)
-fn Ways.packed(n: Ways) -> simd<u32, 4> {
-    let by = f4(511.0) / std.simd.f32x4.sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
-    let (x, y, z) = (std.simd.f32x4.to_u32(n.x * by + f4(512.0)), std.simd.f32x4.to_u32(n.y * by + f4(512.0)), std.simd.f32x4.to_u32(n.z * by + f4(512.0)))
-    x | y << std.simd.u32x4.splat(10) | z << std.simd.u32x4.splat(20)
-}
-@inline(always) @overflow(wrap)
-priv fn ways(w: simd<u32, 4>) -> Ways {
-    let (ten, by, middle) = (std.simd.u32x4.splat(1023), f4(1.0 / 511.0), f4(512.0 / 511.0))
-    Ways {
-        x: std.simd.u32x4.to_f32(w & ten) * by - middle, y: std.simd.u32x4.to_f32(w >> std.simd.u32x4.splat(10) & ten) * by - middle
-        z: std.simd.u32x4.to_f32(w >> std.simd.u32x4.splat(20) & ten) * by - middle
-    }
-}
 @inline(always)
 priv fn f4(x: f32) -> simd<f32, 4> { std.simd.f32x4.splat(x) }
+@inline(always)
+priv fn u4(x: u32) -> simd<u32, 4> { std.simd.u32x4.splat(x) }
+/// The bits of four numbers, and the numbers of such bits.
+@inline(always)
+priv fn bits(v: simd<f32, 4>) -> simd<u32, 4> { let b: [u8; 16] = [0; 16]; std.simd.f32x4.store(v, mut b, 0); std.simd.u32x4.load(b, 0) }
+@inline(always)
+priv fn numbers(v: simd<u32, 4>) -> simd<f32, 4> { let b: [u8; 16] = [0; 16]; std.simd.u32x4.store(v, mut b, 0); std.simd.f32x4.load(b, 0) }
+/// Whole numbers below 4,000,000, there and back: with a large number added, the last bits of a float are the number itself. A half goes to
+/// either side.
+@inline(always)
+priv fn whole_of(v: simd<f32, 4>) -> simd<u32, 4> { bits(v + f4(12_582_912.0)) & u4(0x3F_FFFF) }
+@inline(always)
+priv fn number_of(v: simd<u32, 4>) -> simd<f32, 4> { numbers(v | u4(0x4B00_0000)) - f4(8_388_608.0) }

@@ -199,3 +199,23 @@ test "a plate has a stud on every stud, ends in the dark, and takes a shadow" {
     p.put(above, Pose {})
     assert p.finish()[(66 * 120 + 66) * 4] < stud / 4 && p.finish()[(54 * 120 + 54) * 4] == stud
 }
+
+test "where two things meet it is darker than where the face is alone" {
+    let p = small()
+    p.begin(Eye { at: v3(0.0, 5.0, 10.0), look: v3(0.0, 5.0, 0.0), fov: 90.0 })
+    let wall: [Block; 1] = [Block { size: v3(40.0, 40.0, 1.0), at: v3(0.0, 5.0, -5.5), shade: 1.0 }]
+    p.put(wall, Pose {}, false)
+    let alone = tone_at(mut p, Cell { x: 60.0, y: 40.0 })
+    let post: [Block; 1] = [Block { size: v3(2.0, 40.0, 2.0), at: v3(4.0, 5.0, -4.0), shade: 0.0 }]
+    p.put(post, Pose {}, false)
+    assert tone_at(mut p, Cell { x: 60.0, y: 40.0 }) < alone && tone_at(mut p, Cell { x: 20.0, y: 40.0 }) == tone_at(mut p, Cell { x: 16.0, y: 40.0 })
+}
+
+test "a ghost may hold a ball" {
+    let p = small()
+    p.ghost()
+    let ball: [Block; 1] = [Block { shape: .Ball, size: v3(6.0, 6.0, 6.0), at: v3(0.0, 5.0, 0.0) }]
+    p.put(ball, Pose {})
+    p.solid(.Red)
+    assert ink_at(mut p, 60, 40) == 0
+}
