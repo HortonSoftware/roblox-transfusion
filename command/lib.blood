@@ -8,28 +8,32 @@ pub struct Tool { name: str, folder: str, deps: Vec<str> }
 /// The tools of the game in the folder `game`, in the order of its package.blood. `home`: the folder that has `lib` in it.
 pub fn tools_of(home: str, game: str) -> Vec<Tool> needs { std.sys.Fs } fails { sys.Stop } {
     let named = deps_in(sys.read("$game/package.blood")?)?
+    let here = "$game/package.blood".replace("$home/", "")
     let out: Vec<Tool> = []
     for name in named {
+        if name == "place" { continue }
         let folder = "$home/lib/$name"
-        if name == "place" || !sys.is_there("$folder/package.blood") { continue }
+        if !sys.is_there("$folder/package.blood") {
+            sys.stop<()>("$here: there is no tool `$name`, a folder lib/$name with a package.blood in it; lay it there, or take `$name` out of `deps`")?
+        }
         out.push(Tool { name: name.clone(), deps: deps_in(sys.read("$folder/package.blood")?)?, folder })
     }
     // what joins a game and its tools stands in the game, and may speak of all of them
     for t in out {
         for d in t.deps {
             if named.contains(d) { continue }
-            sys.stop<()>("$game/package.blood: the tool `${t.name}` needs `$d`; write `Dep { name: \"$d\" }` into `deps` as well")?
+            sys.stop<()>("$here: the tool `${t.name}` needs `$d`; write `Dep { name: \"$d\" }` into `deps` as well")?
         }
     }
     out
 }
 pub fn folders_of(home: str, game: str) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } { [t.folder.clone() for t in tools_of(home, game)?] }
 
-/// The names in `deps: [Dep { name: "place" }]`; those in `test_deps` are not among them.
+/// The names in `deps: [Dep { name: "place" }]`. Not those in `test_deps`, and none with a `source`: such a package Blood fetches by itself.
 priv fn deps_in(package: str) -> Vec<str> fails { sys.Stop } {
     let found = pattern.of(r"\bdeps: \[([^\]]*)\]")?.all(package)
     if found.is_empty() { return [] }
-    [d.all[1].clone() for d in pattern.of("name: \"(\\w+)\"")?.all(found[0].all[1])]
+    [d.all[1].clone() for d in pattern.of("\\{\\s*name: \"(\\w+)\"\\s*\\}")?.all(found[0].all[1])]
 }
 /// The package.blood and the workspace.blood of a copy.
 pub fn package(name: str, deps: Vec<str>) -> str {

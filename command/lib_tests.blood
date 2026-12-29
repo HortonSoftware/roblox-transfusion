@@ -1,0 +1,20 @@
+namespace lib
+
+fn lay(name: str, deps: str) needs { std.sys.Fs } fails { sys.Stop } {
+    let _ = sys.write("home/$name/package.blood", "/// Words.\nPackage { name: \"x\", caps: [], deps: [$deps] }\n")?
+}
+fn said() -> str needs { std.sys.Fs } {
+    try { std.text.join([t.name.clone() for t in tools_of("home", "home/games/town")?], " ") } catch { sys.Stop { why } => why }
+}
+
+test "lib: a game takes the tools that its package.blood names" {
+    provide { std.sys.MemFs } {
+        lay("games/town", "Dep { name: \"place\" }, Dep { name: \"doors\" },\n    Dep { name: \"json\", source: .Path(\"x\") }], test_deps: [Dep { name: \"stage\" }")?
+        assert said().starts_with("games/town/package.blood: there is no tool `doors`, a folder lib/doors with a package.blood in it;")
+        lay("lib/doors", "Dep { name: \"place\" }, Dep { name: \"words\" }")?
+        assert said() == "games/town/package.blood: the tool `doors` needs `words`; write `Dep { name: \"words\" }` into `deps` as well"
+        lay("lib/words", "Dep { name: \"place\" }")?
+        lay("games/town", "Dep { name: \"place\" }, Dep { name: \"words\" }, Dep { name: \"doors\" }")?
+        assert said() == "words doors" && folders_of("home", "home/games/town")? == ["home/lib/words", "home/lib/doors"]
+    }
+}
