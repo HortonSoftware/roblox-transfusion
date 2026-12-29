@@ -1,0 +1,21 @@
+{
+  "name": "gym-with-its-builder",
+  "servePlaceIds": [90020004544678],
+  "gate": { "world": "world" },
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Blood": { "$path": ".out/Blood" },
+      "Inputs": { "$path": ".out/Inputs.model.json" },
+      "Cues": { "$path": ".out/Cues.model.json" }
+    },
+    "ServerStorage": { "$className": "ServerStorage", "Builder": { "$path": "builder" } },
+    "StarterGui": {
+      "$className": "StarterGui",
+      "Hud": { "$path": ".out/Hud.model.json" },
+      "Shop": { "$path": ".out/Shop.model.json" }
+    },
+    "StarterPlayer": { "$className": "StarterPlayer", "$attributes": { "Credits": 500 } }
+  }
+}
