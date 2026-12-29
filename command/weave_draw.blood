@@ -155,11 +155,18 @@ fn drawn_with(f: Func, i: u64, kind: str, k: Kinds) -> str {
     if f.about == .Some(i) || p.ty == kind { return "it" }
     given(f, i, Whose { name: "it", kind: kind.clone() }, k)
 }
-/// The part of `impl Game` for the rules that draw; nothing in a game that has none.
+const NOTHING_DRAWN: str = """
+    fn draws() -> Vec<str> { [] }
+    fn draw(mut _w: Self, _rule: u32, _frame: Frame) {}
+    fn joints(_w: Self, _id: u64) -> Vec<Bent> { [] }
+
+"""
+/// The part of `impl Game` for the rules that draw. A game that has none says so: a default of the trait would be printed beside the trait, name the
+/// world there, and so pull half of `place` into the game's own module, which is then too long for Studio.
 fn write_drawing(g: Game) -> str {
     let k = g.kinds
     let all = g.of(.Draw)
-    if all.is_empty() { return "" }
+    if all.is_empty() { return NOTHING_DRAWN }
     let (draws, joints): (Vec<str>, Vec<str>) = ([], [])
     for i in 0..all.len() {
         let kinds = drawn_by(all[i], k)

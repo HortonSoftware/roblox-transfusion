@@ -72,19 +72,3 @@ pub fn Things.nth<T: Thing>(t: Things<T>, i: u64) -> Option<view T> from { t } {
 pub fn Things.only<T: Thing>(move it: T, at: Placed) -> Things<T> {
     if at.id == 0 { Things<T> { its: [], slots: [] } } else { Things<T> { its: [move it], slots: [Placed { id: at.id }] } }
 }
-
-/// One picture on a device. A rule that stops with a mistake is left out for the thing at which it stopped, as in a step; everything else is drawn.
-pub fn one_picture<G: Place + Game>(mut g: G, frame: Frame, mut stopped: Vec<Stop>) {
-    let rules = Game.draws<G>()
-    for i in 0..rules.len() {
-        let without = [s.thing for s in stopped if s.what == rules[i] && s.rests(frame.step.now)]
-        if without.contains(0) { continue }
-        if without.len() > 0 { Place.leave_out(mut g, without) }
-        let why = mistake_in(rules[i]) { Game.draw(mut g, i.to_u32(), frame) }
-        if without.len() > 0 { Place.leave_out(mut g, []) }
-        let ats: Vec<u64> = []
-        Place.stopped_at(mut g, mut ats)
-        // One that stops at a third thing would stop at all of them.
-        if why != "" { note_stop(mut stopped, rules[i], why, if ats.len() == 1 && without.len() < 2 { ats[0] } else { 0 }, frame.step.now) }
-    }
-}
