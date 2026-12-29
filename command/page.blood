@@ -258,11 +258,11 @@ priv fn paint(p: Page, module: str) needs { sys.Here } fails { sys.Stop } {
 /// Everything into one folder: heads, sheets, the files of the islands, and the bands in their order.
 priv fn put_together(p: Page, modules: [bands.Module]) needs { sys.Here } fails { sys.Stop } {
     let exe = sys.win("${p.at}/pages.exe")
-    let plan = sys.win("${p.at}/plan.txt")
+    let plan = "${p.at}/plan.txt"
     blood(p, "pages", ["build", "pages.main", "-o", exe.clone(), "--opt", "0"])?
     let _ = sys.write(plan, plan_of(p, modules))?
     sys.remove(p.dist)?
-    let r = sys.run(sys.Call { words: [exe, plan], at: "${p.at}/pages/ws", env: [] })?
+    let r = sys.run(sys.Call { words: [exe, sys.win(plan)], at: "${p.at}/pages/ws", env: [] })?
     if !r.ok { sys.stop<()>("the pages cannot be written (${r.code}): ${r.out}")? }
 }
 /// What site/pages/main.blood is told.
