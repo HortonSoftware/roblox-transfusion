@@ -1,7 +1,21 @@
-/// Not written in Blood yet: what it has to try stands in site/looks/shop.ts.
+/// Walks to the terminal, buys, is told why not, and sends the ask from afar as a changed game would.
 namespace look.shop
 
+const BUYS: str = "[...document.querySelectorAll('.x-shop .buy')].map(b => b.textContent).join(' | ')"
+/// How the lines of code begin that are lit.
+const LIT: str = "[...document.querySelectorAll('.x-shop .ln.on')].map(l => l.textContent.trim().slice(0, 24)).join(' | ')"
+
 pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.until("document.querySelector('.x-shop .bay canvas').width > 100")?
+    p.until("$BUYS.includes('Too far')")?
     p.picture("", "#shop")?
-    p.wrong.push("this look is not written in Blood yet; site/looks/shop.ts has it")
+    p.click(".x-shop .floor")?
+    p.until("$BUYS === 'buy | buy'", 9000)?
+    p.click(".x-shop .counter p:nth-child(2) button")?
+    p.until("$BUYS === 'You have it | You need 30 more'")?
+    p.picture("bought", "#shop")?
+    p.click("#shop-tab-1")?
+    p.click(".x-shop .counter p:nth-child(3) button")?
+    p.until("$LIT.includes('if by.kept.credits')")?
+    p.picture("cheat", "#shop")?
 }
