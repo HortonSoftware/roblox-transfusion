@@ -1,13 +1,253 @@
-//! The kaiju. This is only its beginning: a chest, a head and a tail in a few pieces, with the limbs in their right order.
+//! The kaiju: a beast of black stone, a mountain that came down to walk. It is heavy in front and stands on its fists. What light it has is
+//! inside: it comes out between its stones, from its mouth, from the horn that broke, and where a plate was once.
 namespace shapes
 
 pub fn beast() -> Vec<Limb> {
-    [
-        Limb { name: "Hips", on: "", hinge: at(0.0, 6.0, 3.0), pieces: [ball(.Hide, at(6.0, 6.0, 7.0), at(0.0, 6.0, 3.0))] }
-        Limb { name: "Chest", on: "Hips", hinge: at(0.0, 6.4, 1.0), pieces: [ball(.Hide, at(7.6, 7.4, 8.0), at(0.0, 7.6, -1.6))] }
-        Limb { name: "Head", on: "Chest", hinge: at(0.0, 9.0, -4.6), pieces: [ball(.Scale, at(4.2, 3.6, 5.0), at(0.0, 9.4, -6.8)), between(.Crack, at(-1.2, 9.8, -9.2), at(1.2, 10.1, -8.9))] }
-        Limb { name: "Tail1", on: "Hips", hinge: at(0.0, 5.6, 6.0), pieces: [ball(.Hide, at(3.4, 3.2, 6.0), at(0.0, 4.8, 8.4))] }
+    let out: Vec<Limb> = [beast_hips(), beast_chest(), beast_neck(), beast_head(), beast_jaw()]
+    for l in [beast_arm(), beast_fore(), beast_hand(), beast_thigh(), beast_shin(), beast_foot()] {
+        out.push(mirrored(l))
+        out.push(l.clone())
+    }
+    beast_tail(mut out)
+    beast_plates(mut out)
+    out
+}
+
+/// A crag: a ridge that climbs from its front to a point at its back and falls off steeply on both sides. `at` is the middle of its foot.
+priv fn peak(coat: Coat, core: Coat, size: At, at: At, turn: At) -> Vec<Piece> {
+    let half = std.f32.atan2(size.x * 0.5, size.y) * DEGREE
+    let side = std.f32.hypot(size.x * 0.5, size.y)
+    let thick = size.x * 0.3
+    let made: Vec<Piece> = [
+        wedge(coat, At { x: thick, y: side, z: size.z }, At { x: size.x * -0.25 + thick * 0.4, y: size.y * 0.5, z: 0.0 }, At { z: -half })
+        wedge(coat, At { x: thick, y: side * 0.94, z: size.z * 0.92 }, At { x: size.x * 0.25 - thick * 0.4, y: size.y * 0.47, z: size.z * 0.04 }, At { z: half })
+        wedge(core, At { x: size.x * 0.5, y: size.y * 0.8, z: size.z * 1.08 }, At { x: 0.0, y: size.y * 0.4, z: size.z * -0.04 }, At {})
     ]
+    set_down(made, at, turn)
+}
+/// A boulder with its edges off: two blocks through each other.
+priv fn boulder(coat: Coat, other: Coat, size: At, at: At, turn: At) -> Vec<Piece> {
+    let made: Vec<Piece> = [
+        block(coat, size, At {}, At {})
+        block(other, At { x: (size.x + size.y) * 0.39, y: (size.x + size.y) * 0.39, z: size.z * 0.94 }, At { y: size.y * 0.03 }, At { z: 45.0 })
+    ]
+    set_down(made, at, turn)
+}
+/// A horn, a claw or a crack: stones from point to point, each as wide as its number says.
+priv fn chain(coat: Coat, points: [At], wide: [f32]) -> Vec<Piece> { [edgewise(rod(coat, points[i], points[i + 1], wide[i])) for i in 0..wide.len()] }
+/// The rod as a square stone that stands on one of its edges, a little longer, so that it reaches into the next one.
+priv fn edgewise(r: Piece) -> Piece {
+    Piece { form: .Block, size: At { x: r.size.x + r.size.y * 0.6, ..r.size }, turn: Axes.of_degrees(r.turn).with(Axes.of_degrees(At { x: 45.0 })).degrees(), ..r }
+}
+/// Pieces that were made around the middle of nothing, brought to their place as one.
+priv fn set_down(pieces: [Piece], at: At, turn: At) -> Vec<Piece> {
+    let whole = Axes.of_degrees(turn)
+    [Piece { at: at.plus(whole.turn(p.at)), turn: whole.with(Axes.of_degrees(p.turn)).degrees(), ..p } for p in pieces]
+}
+priv fn all_of(lists: [Vec<Piece>]) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    for l in lists { out.append_copy(l) }
+    out
+}
+
+priv fn beast_hips() -> Limb {
+    Limb { name: "Hips", on: "", hinge: at(0.0, 6.2, 4.4), pieces: all_of([
+        boulder(.Hide, .Stone, at(6.0, 4.6, 6.0), at(0.0, 6.5, 4.6), at(12.0, 0.0, 0.0))
+        // The saddle, and a stone on each haunch.
+        [
+            block(.Scale, at(2.6, 0.9, 3.6), at(-1.9, 8.7, 4.9), at(8.0, 14.0, 34.0))
+            block(.Scale, at(2.6, 0.9, 3.2), at(1.9, 8.7, 5.2), at(8.0, -10.0, -34.0))
+            wedge(.Hide, at(4.4, 2.6, 3.0), at(0.0, 5.4, 7.6), at(-20.0, 180.0, 0.0))
+        ]
+    ]) }
+}
+
+priv fn beast_chest() -> Limb {
+    Limb { name: "Chest", on: "Hips", hinge: at(0.0, 7.4, 2.2), pieces: all_of([
+        boulder(.Hide, .Stone, at(8.4, 5.8, 8.0), at(0.0, 9.3, -1.0), at(24.0, 0.0, 0.0))
+        // The breast: four slabs, and between them the light, which is not straight.
+        [
+            block(.Scale, at(3.5, 3.6, 1.6), at(-2.45, 8.4, -5.2), at(18.0, 24.0, 12.0))
+            block(.Scale, at(3.8, 3.4, 1.6), at(2.1, 8.6, -5.2), at(20.0, -22.0, -8.0))
+            block(.Scale, at(3.0, 3.0, 1.3), at(-1.45, 5.7, -4.9), at(8.0, 16.0, -14.0))
+            block(.Scale, at(2.9, 3.2, 1.3), at(2.2, 5.9, -4.8), at(6.0, -20.0, -10.0))
+            block(.Crack, at(2.2, 6.6, 0.6), at(0.15, 7.2, -4.6), at(-16.0, 0.0, 0.0))
+            wedge(.Hide, at(4.6, 1.6, 3.4), at(0.2, 4.6, -1.8), at(-8.0, 0.0, 180.0))
+        ]
+        // The hump between the shoulders.
+        boulder(.Hide, .Stone, at(6.4, 3.2, 5.0), at(0.0, 12.0, -2.6), at(10.0, 8.0, 6.0))
+        // A long crack over each flank, that runs up to the shoulder.
+        chain(.Crack, [at(-4.24, 6.2, 2.4), at(-4.26, 7.9, 1.5), at(-4.24, 8.3, 0.2), at(-4.28, 10.2, -0.6)], [0.22, 0.34, 0.26])
+        chain(.Crack, [at(4.24, 6.6, 2.7), at(4.28, 7.4, 1.2), at(4.24, 9.0, 0.8), at(4.28, 9.8, -0.4), at(4.24, 11.0, -0.6)], [0.2, 0.3, 0.36, 0.24])
+    ]) }
+}
+
+priv fn beast_neck() -> Limb {
+    Limb { name: "Neck", on: "Chest", hinge: at(0.0, 10.4, -4.4), pieces: all_of([
+        boulder(.Stone, .Hide, at(3.8, 3.4, 3.6), at(0.0, 10.2, -5.6), at(-10.0, 0.0, 0.0))
+    ]) }
+}
+
+priv fn beast_head() -> Limb {
+    let half: Vec<Piece> = [
+        // The heavy brow, and the eye under it.
+        block(.Scale, at(3.0, 0.9, 2.7), at(-1.4, 11.35, -9.0), at(-20.0, 16.0, 18.0))
+        wedge(.Hide, at(2.4, 1.0, 2.4), at(-1.3, 11.7, -7.4), at(6.0, 10.0, 12.0))
+        block(.Crack, at(1.35, 0.36, 0.5), at(-1.36, 10.5, -9.95), at(-8.0, 20.0, 20.0))
+        // The cheek, swept back.
+        wedge(.Scale, at(0.9, 2.2, 4.4), at(-2.35, 9.7, -7.0), at(-6.0, 172.0, 10.0))
+        wedge(.Hide, at(0.9, 2.0, 3.6), at(-2.9, 10.9, -5.6), at(-24.0, 160.0, 26.0))
+        // Half of the snout, like the bow of a ship, and its fangs.
+        block(.Hide, at(1.5, 1.2, 3.4), at(-0.72, 9.1, -9.85), at(-10.0, 20.0, -4.0))
+        wedge(.Horn, at(0.55, 0.6, 1.3), at(-0.7, 7.95, -11.1), at(-84.0, 0.0, 0.0))
+        wedge(.Horn, at(0.4, 0.5, 0.8), at(-1.25, 8.3, -9.7), at(-90.0, 0.0, 0.0))
+        wedge(.Horn, at(0.4, 0.5, 0.7), at(-1.35, 8.4, -8.9), at(-90.0, 0.0, 0.0))
+    ]
+    Limb { name: "Head", on: "Neck", hinge: at(0.0, 10.2, -6.0), pieces: all_of([
+        [
+            block(.Hide, at(3.8, 2.4, 4.4), at(0.0, 10.3, -7.6), at(-10.0, 0.0, 0.0))
+            // The snout: a slope of stone, a dark gum under it, light in the throat.
+            wedge(.Scale, at(2.3, 1.4, 3.1), at(0.0, 10.15, -10.5), at(-7.0, 0.0, 0.0))
+            block(.Crack, at(2.5, 1.0, 0.5), at(0.0, 8.5, -7.4), at(0.0, 0.0, 0.0))
+            block(.Crack, at(2.1, 0.3, 3.2), at(0.0, 8.5, -9.0), at(-10.0, 0.0, 0.0))
+        ]
+        half
+        [flipped(p) for p in half]
+        chain(.Horn, [at(-1.8, 11.2, -6.6), at(-3.4, 11.8, -6.6), at(-4.8, 12.9, -7.4), at(-5.5, 14.4, -8.8), at(-5.3, 15.8, -10.2)], [1.7, 1.45, 1.15, 0.8])
+        [spike(.Horn, at(-5.33, 15.6, -10.0), at(-4.5, 17.0, -11.9), 0.75)]
+        // The other one broke off long ago, and the blow went on through the skull.
+        chain(.Horn, [at(1.8, 11.2, -6.6), at(3.4, 11.8, -6.6), at(4.2, 12.4, -7.0)], [1.7, 1.4])
+        chain(.Crack, [at(3.7, 12.05, -6.75), at(4.5, 12.65, -7.15)], [0.85])
+        chain(.Crack, [at(2.5, 12.3, -7.4), at(2.0, 11.95, -8.4), at(2.5, 11.75, -9.3), at(2.1, 11.2, -10.35)], [0.24, 0.3, 0.24])
+    ]) }
+}
+/// A stone that ends in an edge at `to`.
+priv fn spike(coat: Coat, from: At, to: At, wide: f32) -> Piece {
+    let d = to.less(from)
+    let turn = at(std.f32.atan2(d.y, std.f32.hypot(d.x, d.z)) * DEGREE, std.f32.atan2(-d.x, -d.z) * DEGREE, 0.0)
+    wedge(coat, At { x: wide, y: wide, z: std.f32.hypot(d.y, std.f32.hypot(d.x, d.z)) }, middle(from, to), turn)
+}
+
+priv fn beast_jaw() -> Limb {
+    let half: Vec<Piece> = [
+        block(.Hide, at(1.0, 1.1, 4.2), at(-1.6, 7.5, -8.3), at(-9.0, -7.0, 10.0))
+        // A tusk that goes out and up, past the snout.
+        edgewise(rod(.Horn, at(-1.5, 7.5, -10.5), at(-2.0, 8.4, -11.3), 0.62))
+        spike(.Horn, at(-1.95, 8.25, -11.2), at(-1.95, 9.8, -11.5), 0.55)
+        wedge(.Horn, at(0.4, 0.45, 0.9), at(-1.0, 8.1, -10.5), at(90.0, 180.0, 0.0))
+        wedge(.Horn, at(0.4, 0.45, 0.7), at(-1.35, 8.2, -9.3), at(90.0, 180.0, 0.0))
+    ]
+    Limb { name: "Jaw", on: "Head", hinge: at(0.0, 9.0, -6.6), pieces: all_of([
+        [
+            block(.Stone, at(2.8, 0.8, 4.6), at(0.0, 7.2, -8.9), at(-9.0, 0.0, 0.0))
+            wedge(.Scale, at(2.3, 1.2, 2.4), at(0.0, 6.75, -10.6), at(-4.0, 0.0, 180.0))
+            block(.Crack, at(1.7, 0.2, 3.4), at(0.0, 7.6, -8.9), at(-9.0, 0.0, 0.0))
+        ]
+        half
+        [flipped(p) for p in half]
+    ]) }
+}
+
+priv fn beast_arm() -> Limb {
+    Limb { name: "LeftArm", on: "Chest", hinge: at(-4.8, 11.2, -3.0), pieces: all_of([
+        boulder(.Hide, .Stone, at(4.4, 4.6, 4.8), at(-5.8, 10.6, -2.8), at(18.0, 38.0, 16.0))
+        boulder(.Stone, .Hide, at(3.2, 3.2, 4.6), at(-6.6, 8.2, -2.3), at(80.0, 12.0, 30.0))
+        // The shoulder: a crag that climbs outward and back.
+        peak(.Scale, .Hide, at(4.8, 3.4, 6.4), at(-6.6, 12.0, -2.4), at(-6.0, -42.0, 14.0))
+        [block(.Scale, at(2.6, 2.4, 1.0), at(-6.0, 10.3, -5.4), at(-14.0, 24.0, 32.0))]
+    ]) }
+}
+priv fn beast_fore() -> Limb {
+    Limb { name: "LeftFore", on: "LeftArm", hinge: at(-7.0, 6.9, -2.0), pieces: all_of([
+        boulder(.Hide, .Stone, at(3.7, 3.5, 5.0), at(-6.9, 4.8, -3.1), at(-62.0, 8.0, 24.0))
+        // A cuff of stones that point back to the elbow.
+        peak(.Scale, .Hide, at(3.0, 1.6, 4.8), at(-7.7, 5.0, -4.2), at(-58.0, 0.0, 38.0))
+        [
+            spike(.Scale, at(-8.3, 3.9, -2.9), at(-9.2, 7.7, -0.9), 1.5)
+            block(.Hide, at(2.4, 2.8, 1.2), at(-5.9, 3.9, -5.0), at(-34.0, -14.0, 12.0))
+        ]
+    ]) }
+}
+priv fn beast_hand() -> Limb {
+    Limb { name: "LeftHand", on: "LeftFore", hinge: at(-6.4, 2.6, -4.4), pieces: all_of([
+        boulder(.Stone, .Hide, at(4.4, 2.4, 3.6), at(-6.5, 1.8, -4.4), at(-16.0, 10.0, 4.0))
+        [
+            block(.Scale, at(1.05, 1.9, 1.6), at(-8.2, 1.05, -5.7), at(-22.0, 22.0, 6.0))
+            block(.Scale, at(1.1, 2.2, 1.8), at(-7.15, 1.15, -6.3), at(-26.0, 10.0, -3.0))
+            block(.Scale, at(1.1, 2.0, 1.7), at(-5.95, 1.1, -6.35), at(-18.0, 0.0, 3.0))
+            block(.Scale, at(0.95, 1.7, 1.5), at(-4.9, 0.95, -5.8), at(-24.0, -12.0, -5.0))
+            block(.Hide, at(1.0, 1.0, 2.2), at(-4.3, 1.4, -4.2), at(-14.0, 14.0, 20.0))
+        ]
+    ]) }
+}
+
+priv fn beast_thigh() -> Limb {
+    Limb { name: "LeftThigh", on: "Hips", hinge: at(-2.9, 6.2, 4.6), pieces: all_of([
+        boulder(.Hide, .Stone, at(3.0, 4.0, 4.6), at(-3.7, 5.3, 3.8), at(38.0, 14.0, 0.0))
+        [wedge(.Scale, at(0.9, 3.0, 4.4), at(-5.1, 6.0, 4.4), at(34.0, 6.0, 10.0))]
+    ]) }
+}
+priv fn beast_shin() -> Limb {
+    Limb { name: "LeftShin", on: "LeftThigh", hinge: at(-4.2, 4.0, 2.4), pieces: all_of([
+        boulder(.Stone, .Hide, at(2.2, 2.2, 4.2), at(-4.1, 2.7, 3.7), at(-46.0, 6.0, 0.0))
+        [wedge(.Scale, at(1.8, 0.9, 2.2), at(-4.3, 3.9, 1.9), at(-40.0, 8.0, 0.0))]
+    ]) }
+}
+priv fn beast_foot() -> Limb {
+    Limb { name: "LeftFoot", on: "LeftShin", hinge: at(-4.0, 1.3, 5.0), pieces: [
+        block(.Hide, at(2.9, 1.2, 4.0), at(-4.1, 0.65, 4.2), at(0.0, 10.0, 0.0))
+        wedge(.Horn, at(0.8, 0.9, 1.7), at(-5.4, 0.47, 1.7), at(0.0, 18.0, 0.0))
+        wedge(.Horn, at(0.8, 1.0, 1.9), at(-4.4, 0.52, 1.3), at(0.0, 10.0, 0.0))
+        wedge(.Horn, at(0.8, 0.9, 1.7), at(-3.4, 0.47, 1.5), at(0.0, 2.0, 0.0))
+    ] }
+}
+
+/// One stone behind the other, each with a small crag, and a weight at the end.
+priv fn beast_tail(mut out: Vec<Limb>) {
+    let joints: [At; 7] = [at(0.0, 6.0, 7.0), at(0.0, 5.2, 9.8), at(0.0, 4.2, 12.3), at(0.0, 3.2, 14.6), at(0.0, 2.5, 16.8), at(0.0, 2.1, 18.8), at(0.0, 2.0, 21.4)]
+    let wide: [f32; 6] = [3.6, 3.0, 2.5, 2.0, 1.6, 1.4]
+    for i in 0u64..6 {
+        let (a, b, w) = (joints[i], joints[i + 1], wide[i])
+        let long = std.f32.hypot(b.y - a.y, b.z - a.z)
+        let slope = std.f32.atan2(a.y - b.y, b.z - a.z) * DEGREE
+        let mid = middle(a, b)
+        let pieces = all_of([
+            boulder(if i % 2 == 0 { .Hide } else { .Stone }, .Hide, at(w, w * 0.85, long + 0.9), mid, at(slope, 0.0, 0.0))
+            if i < 5 { peak(.Scale, .Hide, at(w * 0.8, w * 0.55, long), at(0.0, mid.y + w * 0.45, mid.z), at(slope + 4.0, 0.0, 0.0)) } else { [] }
+        ])
+        if i == 5 { pieces.append_copy(beast_weight(at(0.0, 2.0, 21.4))) }
+        out.push(Limb { name: "Tail${i + 1}", on: if i == 0 { "Hips" } else { "Tail$i" }, hinge: a, pieces })
+    }
+}
+priv fn beast_weight(at: At) -> Vec<Piece> {
+    all_of([
+        boulder(.Hide, .Stone, At { x: 3.0, y: 2.8, z: 3.4 }, at, At { x: 8.0, y: 20.0, z: 14.0 })
+        peak(.Scale, .Hide, At { x: 1.8, y: 1.6, z: 2.6 }, at.plus(At { y: 1.0, z: 0.3 }), At { x: 10.0 })
+        peak(.Scale, .Hide, At { x: 1.6, y: 1.5, z: 2.4 }, at.plus(At { x: -1.2, y: 0.2, z: 0.4 }), At { x: 6.0, z: 84.0 })
+        peak(.Scale, .Hide, At { x: 1.6, y: 1.5, z: 2.4 }, at.plus(At { x: 1.2, y: 0.2, z: 0.4 }), At { x: 6.0, z: -84.0 })
+    ])
+}
+
+/// The crags along its back in the order in which they break off, the largest last: the middle of the foot, the size, the turn. Under each lies a
+/// wound of light, that one sees when it is gone.
+priv const RIDGE: [(At, At, At); 5] = [
+    (At { x: 0.4, y: 9.0, z: 6.6 }, At { x: 2.6, y: 2.8, z: 3.8 }, At { x: -12.0, y: -8.0, z: -8.0 })
+    (At { x: 1.5, y: 12.8, z: -3.4 }, At { x: 3.0, y: 4.2, z: 4.6 }, At { x: 8.0, y: -22.0, z: -20.0 })
+    (At { x: -0.8, y: 10.4, z: 4.0 }, At { x: 3.2, y: 4.2, z: 4.8 }, At { x: -6.0, y: 12.0, z: 12.0 })
+    (At { x: -1.2, y: 12.8, z: -1.4 }, At { x: 3.8, y: 5.6, z: 5.6 }, At { x: 10.0, y: 18.0, z: 15.0 })
+    (At { x: 0.9, y: 12.0, z: 1.4 }, At { x: 4.2, y: 6.4, z: 6.0 }, At { x: 2.0, y: -12.0, z: -10.0 })
+]
+priv fn beast_plates(mut out: Vec<Limb>) {
+    for i in 0u64..RIDGE.len() {
+        let (foot, size, turn) = RIDGE[i]
+        let on = if i % 2 == 0 && i < 4 { "Hips" } else { "Chest" }
+        out.push(Limb { name: "Plate${i + 1}", on: on.clone(), hinge: foot, pieces: peak(.Scale, .Hide, size, foot, turn) })
+        let wound: Vec<Piece> = [
+            block(.Crack, At { x: size.x * 0.34, y: 0.5, z: size.z * 0.5 }, At { y: 0.6, z: size.z * 0.14 }, At { y: 24.0 })
+            block(.Stone, At { x: size.x * 0.4, y: 1.1, z: size.z * 0.3 }, At { x: size.x * 0.12, y: 0.4, z: size.z * 0.2 }, At { x: 20.0, y: -20.0, z: 30.0 })
+        ]
+        for l in mut out { if l.name == on { l.pieces.append_copy(set_down(wound, foot, turn)) } }
+    }
 }
 
 test "the kaiju stands well" { assert std.text.join(wrong(beast()), "\n") == "" }

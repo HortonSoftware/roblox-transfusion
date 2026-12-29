@@ -5,7 +5,7 @@ namespace shots
 fn all() -> Vec<str> {
     let names: Vec<str> = [
         "mech", "kaiju", "hall", "fight", "above", "door", "shop", "briefing", "part", "blood", "plate", "card"
-        "beast", "beast-front", "beast-side", "beast-back"
+        "beast", "beast-front", "beast-side", "beast-back", "beast-around", "beast-head", "beast-low", "beast-player", "beast-bare"
         "phone-mech", "phone-above", "phone-fight", "all"
     ]
     for n in scout_names() { names.push(n.clone()) }
@@ -27,7 +27,7 @@ fn Models.new() -> Models {
 fn Models.print(mut m: Models, mut p: press.Print, name: str, t: f32) {
     let sway = std.f32.sin(t) * 3.0
     if name.starts_with("scout") { m.scout_picture(mut p, name, sway); return }
-    if name.starts_with("beast") { portrait(mut p, m.beast, 6.0, name, sway); return }
+    if beast_picture(mut p, name) { return }
     match name {
         // The mech from the front.
         "mech" => {
@@ -177,4 +177,41 @@ priv fn drawn(mut b: std.perf.Bencher, name: str, w: u32, h: u32) -> u64 {
         t += 0.02
     }
     ink
+}
+
+/// The kaiju from where one meets it. Says no to a name that is not one of these.
+priv fn beast_picture(mut p: press.Print, name: str) -> bool {
+    if !name.starts_with("beast") { return false }
+    let body = press.Body.new(shapes.beast())
+    match name {
+        "beast" => alone(mut p, body, press.v3(-24.0, 7.5, -31.0), press.v3(0.6, 7.6, 1.0), 34.0)
+        "beast-front" => alone(mut p, body, press.v3(0.0, 8.0, -40.0), press.v3(0.0, 8.2, 0.0), 32.0)
+        "beast-side" => alone(mut p, body, press.v3(-48.0, 9.0, 4.0), press.v3(0.0, 7.6, 4.0), 32.0)
+        "beast-back" => alone(mut p, body, press.v3(-22.0, 15.0, 42.0), press.v3(0.0, 6.4, 3.0), 34.0)
+        "beast-head" => alone(mut p, body, press.v3(-10.0, 9.6, -24.0), press.v3(0.0, 10.4, -7.6), 36.0)
+        "beast-low" => alone(mut p, body, press.v3(-11.0, 1.4, -22.0), press.v3(0.6, 8.8, -2.0), 56.0)
+        // As the one who plays sees it.
+        "beast-player" => alone(mut p, body, press.v3(5.0, 14.0, -42.0), press.v3(0.0, 7.0, 0.0), 46.0)
+        // All its crags are broken off.
+        "beast-bare" => {
+            body.bend(press.Pose {}, [shapes.Bend { shift: if l.name.starts_with("Plate") { shapes.at(0.0, -60.0, 0.0) } else { shapes.At {} } } for l in shapes.beast()])
+            alone(mut p, body, press.v3(-22.0, 17.0, 38.0), press.v3(0.0, 7.4, 1.0), 34.0)
+        }
+        // Six of it, each turned a little more: what it is as a black shape, from everywhere.
+        "beast-around" => {
+            p.begin(press.Eye { at: press.v3(0.0, 30.0, -250.0), look: press.v3(0.0, -2.0, 0.0), fov: 14.5, clear: 400.0, dark: 700.0 })
+            for i in 0u32..6 {
+                let here = press.v3(-44.0 + (i % 3).to_f32() * 44.0, if i < 3 { 9.0 } else { -20.0 }, 0.0)
+                body.bend(press.Pose { at: here, turn: press.Turn.spin(i.to_f32() * std.f32.PI / 3.0) }, [])
+                body.put(mut p, false)
+            }
+        }
+        _ => return false
+    }
+    true
+}
+priv fn alone(mut p: press.Print, body: press.Body, from: press.V3, to: press.V3, fov: f32) {
+    p.begin(press.Eye { at: from, look: to, fov, clear: 90.0, dark: 260.0 })
+    p.spot_floor(press.v3(0.0, 0.0, 0.0), 30.0)
+    body.put(mut p)
 }
