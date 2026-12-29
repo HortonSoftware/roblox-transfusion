@@ -7,7 +7,7 @@
 ///     s.cast.put(mut s.sheet.ink, l)              // everybody, as the player's own device has them
 ///     s.cast.truth(mut s.sheet.ink, l, id)        // the outline of one of them where the server has it
 ///
-/// The visitor is the red peg, everybody else is paper.
+/// The visitor is red, everybody else is paper.
 namespace site
 
 /// How a thing walks: which part of a step it is in, how far it steps, where it faces.
@@ -27,7 +27,7 @@ pub struct Cast {
 
 pub fn Cast.new() -> Cast {
     Cast {
-        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), me: press.peg(.Red), other: press.peg(.Paper)
+        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), me: press.player(.Red), other: press.player(.Paper)
         crawler: press.crawler(.Paper), plate: press.plate(.Paper), flare: press.flare(), gaits: []
     }
 }

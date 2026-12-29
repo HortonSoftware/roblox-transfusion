@@ -30,11 +30,11 @@ export default async (p: Page) => {
   await p.eval(`navigator.clipboard.writeText = async t => { window.__copied = t }`)
   const before = await p.eval<number>(keys)
   await p.click("#start-tab-1")
-  await p.until(`${shown}.includes("git clone https://github.com/StephenSHorton/roblox-transfusion cd roblox-transfusion && bun blood.ts new harbour")`, 2000)
+  await p.until(`${shown}.includes("git clone https://github.com/StephenSHorton/roblox-transfusion cd roblox-transfusion blood run -- new harbour")`, 2000)
   p.equal(await p.eval(keys), before, "the place of the keys")
   await p.click(".x-hero .one-of > :not(.away) .box")
   await p.until(`document.querySelector(".x-hero .one-of > :not(.away) .copied").checkVisibility({ visibilityProperty: true })`, 1000)
-  p.equal(await p.eval("window.__copied"), "git clone https://github.com/StephenSHorton/roblox-transfusion\ncd roblox-transfusion && bun blood.ts new harbour", "what was copied")
+  p.equal(await p.eval("window.__copied"), "git clone https://github.com/StephenSHorton/roblox-transfusion\ncd roblox-transfusion\nblood run -- new harbour", "what was copied")
   await sleep(330)
   await p.picture("copied", ".x-hero .start")
   await p.eval(`document.querySelector("#start-tab-1").focus()`)
@@ -65,8 +65,8 @@ export default async (p: Page) => {
   const top = await p.eval<number>("scrollY"), above = Math.max(0, top - 200), below = above + (top ? 350 : 60)
   const level = async (y: number) => { await p.scroll(y); await sleep(1500); return (await seen(p, ".x-hero .squeeze", 0, 0.5)).red }
   const full = await level(above), less = await level(below), again = await level(above)
-  if (!(less < full - 0.03)) p.wrong.push(`the level does not fall: ${full.toFixed(3)} of it is red, and further down ${less.toFixed(3)}`)
-  if (Math.abs(again - full) > 0.03) p.wrong.push(`the level does not come back: ${full.toFixed(3)}, then ${again.toFixed(3)}`)
+  if (!(less < full - 0.02)) p.wrong.push(`the level does not fall: ${full.toFixed(3)} of it is red, and further down ${less.toFixed(3)}`)
+  if (Math.abs(again - full) > 0.012) p.wrong.push(`the level does not come back: ${full.toFixed(3)}, then ${again.toFixed(3)}`)
   await p.scroll(top)
 
   if (p.kind !== "calm") {

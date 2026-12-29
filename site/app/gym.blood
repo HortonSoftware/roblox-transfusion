@@ -42,7 +42,7 @@ const GYM_REPO: str = "https://github.com/StephenSHorton/roblox-transfusion"
 
 /// What there is to see and to do, one line for each state; which one, says `gym_line`.
 const GYM_LINES: [(str, str); 9] = [
-    ("", "read on, its lamp comes last.")
+    ("", "scroll on, its lamp comes last.")
     ("all of it is in.", "get in.")
     ("you sit in it.", "drive with W A S D, the arrows, or a click on the floor.")
     ("it roars, then it charges straight ahead.", "step aside: a wall stuns it.")
@@ -60,16 +60,16 @@ pub fn gym_draw(s: GymState, mut v: web.View<GymMsg>) {
         v.id("gym"); v.class(if over { "plays over" } else if playing { "plays" } else { "waits" })
         v.div { v =>
             v.class("rail")
-            v.h2 { v => v.text("into Roblox") }
-            v.p { v => v.text("Roblox gets Luau, and a sync tool puts it into Studio.") }
-            v.p { v => v.text("this is the gym of the framework. 474 lines of Blood.") }
+            v.h2 { v => v.text("play the gym") }
+            v.p { v => v.text("the gym is a game made to try the framework: 474 lines of Blood. it plays here, in the page.") }
+            v.p { v => v.text("Roblox gets the same code as Luau, and a sync tool puts it into Studio.") }
             v.p { v => v.a("$GYM_REPO/tree/main/games/gym") { v => v.class("red"); v.text("games/gym") } }
         }
         v.div { v =>
             v.class("say")
             one_of(mut v, s.words.line, GYM_LINES.len().to_u32()) { v, i =>
                 let (what, act) = GYM_LINES[i.to_u64()]
-                try_line(mut v, if i == 0 { "$percent% of it is in." } else { what }, act)
+                try_line(mut v, if i == 0 { "$percent% of the blood is in." } else { what }, act)
             }
             v.p { v =>
                 v.class("get")

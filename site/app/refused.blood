@@ -4,8 +4,8 @@ namespace site
 
 pub fn refused_rail(mut v: web.View<web.NoMsg>) {
     words(mut v, "no, write this instead", [
-        "what a game would swallow in silence stops here. the message says what to write."
-        "it is strong against a wrong shape and nearly blind to a wrong idea. a reviewer planted 20 new mistakes. 16 of them went through every test of that day in silence."
+        "a mistake that a game would hide stops here, with a sentence that says what is wrong."
+        "it knows a wrong name, a missing part, a wrong kind of value. it does not know a wrong idea: a reviewer planted 20 new mistakes, and 16 of them went through every test of that day in silence."
     ])
     source(mut v, "framework/tools/weave.ts", 134)
 }
@@ -118,7 +118,7 @@ pub fn refused_draw(s: RefusedState, mut v: web.View<RefusedMsg>) {
                 v.div { v =>
                     v.class("back")
                     one_of(mut v, if fixed && s.typed <= 0.0 { 1 } else { 0 }, 2) { v, k =>
-                        if k == 1 { v.p { v => v.class("says nothing"); v.aria_hidden(); v.text("nothing comes back.") } } else { refused_says(mut v, t, if now { s.typed.to_u64() } else { 9999 }) }
+                        if k == 1 { v.p { v => v.class("says nothing"); v.aria_hidden(); v.text("no message. it is right now.") } } else { refused_says(mut v, t, if now { s.typed.to_u64() } else { 9999 }) }
                     }
                 }
                 v.div { v =>
@@ -129,7 +129,7 @@ pub fn refused_draw(s: RefusedState, mut v: web.View<RefusedMsg>) {
             }
         }
         let t = s.all[s.at.to_u64()]
-        v.p { v => v.class("unseen"); v.aria("live", "polite"); v.text(if s.fixed { "nothing comes back." } else { "${t.place}${t.says}" }) }
+        v.p { v => v.class("unseen"); v.aria("live", "polite"); v.text(if s.fixed { "no message. it is right now." } else { "${t.place}${t.says}" }) }
     }
 }
 

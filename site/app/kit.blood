@@ -31,7 +31,7 @@ pub fn try_line<M: std.Storable>(mut v: web.View<M>, what: str, act: str) {
     v.p { v =>
         v.class("try")
         prose(mut v, what)
-        if act != "" { v.text(" "); v.span { v => v.class("do"); v.text(act) } }
+        if act != "" { v.text(" "); v.span { v => v.class("do"); prose(mut v, act) } }
     }
 }
 

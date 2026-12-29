@@ -3,6 +3,7 @@
 // bun site/look.ts shop --desktop    only there; also --phone, --calm
 // bun site/look.ts shop,boost        a build with several bands: plays the look of each
 // bun site/look.ts                   every look on the finished site in docs/
+// bun site/look.ts shop --in FOLDER  this look on a finished site that lies elsewhere
 //   more: --keep   leaves the server up and prints the address, for a browser of your own
 //
 // The site is served like GitHub Pages does it: under /roblox-transfusion/, gzip, 404.html for what is not there. Chrome has no window,
@@ -14,7 +15,7 @@ import { BANDS, SITE } from "./bands"
 const site = import.meta.dir.replace(/\\/g, "/"), cache = `${site}/.cache`
 export const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms))
 
-const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "application/javascript; charset=utf-8", wasm: "application/wasm", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", woff2: "font/woff2", xml: "application/xml", txt: "text/plain; charset=utf-8", json: "application/json" }
+const TYPES: Record<string, string> = { html: "text/html; charset=utf-8", css: "text/css; charset=utf-8", js: "application/javascript; charset=utf-8", wasm: "application/wasm", svg: "image/svg+xml", png: "image/png", webp: "image/webp", jpg: "image/jpeg", woff2: "font/woff2", xml: "application/xml", txt: "text/plain; charset=utf-8", json: "application/json" }
 export function serve(dist: string) {
   const zipped = new Map<string, Uint8Array<ArrayBuffer>>()
   const give = (path: string, status: number, zip: boolean) => {
@@ -73,8 +74,8 @@ export class Page {
     return false
   }
   text(sel: string): Promise<string> { return this.eval(`document.querySelector(${JSON.stringify(sel)})?.innerText ?? "(no ${sel})"`) }
-  /** Notes when the text of `sel` does not hold `part`, waiting for it for two seconds. */
-  says(sel: string, part: string) { return this.until(`(document.querySelector(${JSON.stringify(sel)})?.innerText ?? "").includes(${JSON.stringify(part)})`, 2000) }
+  /** Notes when the text of `sel` does not hold `part`, waiting for it. */
+  says(sel: string, part: string) { return this.until(`(document.querySelector(${JSON.stringify(sel)})?.innerText ?? "").includes(${JSON.stringify(part)})`) }
   equal(is: unknown, should: unknown, what = "") { if (JSON.stringify(is) !== JSON.stringify(should)) this.wrong.push(`${what} is ${JSON.stringify(is)}, not ${JSON.stringify(should)}`) }
 
   /** Where something is in the window, after it was scrolled into it. */
@@ -110,7 +111,10 @@ export class Page {
       if (!r) throw new Error(`there is no ${sel}`)
       clip = { x: Math.max(0, r.x - room), y: Math.max(0, r.y - room), width: r.width + 2 * room, height: Math.min(6000, r.height + 2 * room), scale: 1 }
     }
+    // For a picture larger than the window Chrome makes the window larger, and a long page then stands somewhere else.
+    const at = await this.eval<number>("scrollY")
     const r = await this.send("Page.captureScreenshot", { format: "png", ...(clip ? { clip, captureBeyondViewport: true } : {}) })
+    if (clip) await this.scroll(at)
     await Bun.write(file, Buffer.from(r.data, "base64"))
     console.log(`       ${file}`)
     return file
@@ -168,8 +172,10 @@ export async function chrome() {
 }
 
 if (import.meta.main) {
-  const args = process.argv.slice(2), only = args.find(a => !a.startsWith("--")), names = only?.split(",") ?? BANDS.flatMap(b => [b.name, ...(b.also ?? []).map(i => i.name)])
-  const dist = only ? `${cache}/dev/${only}/dist` : `${site}/../docs`
+  const args = process.argv.slice(2), at = args.indexOf("--in"), here = at < 0 ? undefined : args.splice(at, 2)[1], only = args.find(a => !a.startsWith("--")), names = only?.split(",") ?? BANDS.flatMap(b => [b.name, ...(b.also ?? []).map(i => i.name)])
+  // a second exhibit of a band is built with its band
+  const home = (n: string) => BANDS.find(b => b.also?.some(i => i.name === n))?.name ?? n
+  const dist = here ?? (only ? `${cache}/dev/${[...new Set(only.split(",").map(home))].join()}/dist` : `${site}/../docs`)
   if (!existsSync(`${dist}/index.html`)) { console.error(`${dist} holds no site: first bun site/build.ts${only ? ` --only ${only}` : ""}`); process.exit(1) }
   const s = serve(dist)
   if (args.includes("--keep")) { console.log(s.url); await new Promise(() => {}) }

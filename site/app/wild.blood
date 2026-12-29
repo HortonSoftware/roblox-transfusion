@@ -4,7 +4,7 @@ namespace site
 
 pub fn wild_rail(mut v: web.View<web.NoMsg>) {
     words(mut v, "tests that play", [
-        "a test lets players in, walks them, presses their buttons and reads their screens. the server, the line and the data store are in it. Roblox is not."
+        "a test lets players in, walks them, presses their buttons and reads their screens. the server, the network and the data store are in it. Roblox is not."
         "the stand-in has walls and speeds, no real physics. how a game looks, sounds and feels you see only in Roblox."
     ])
     source(mut v, "games/gym/wild_tests.blood", 3)
@@ -199,7 +199,7 @@ pub fn wild_draw(s: WildState, mut v: web.View<WildMsg>) {
 }
 priv fn wild_panel(s: WildState, mut v: web.View<WildMsg>) {
     one_of(mut v, s.at, 2) { v, i =>
-        if i == 0 { try_line(mut v, "three made-up players press whatever they find, for half a minute. after every step the law is checked: nobody sits in two.", "press play.") }
+        if i == 0 { try_line(mut v, "three made-up players press whatever they find, for half a minute. after every step the law is checked: nobody sits in two mechs.", "press play.") }
         else { try_line(mut v, "whoever came in last has a changed device. it asks for anything, from anywhere, and steers as it likes. the same law is checked.", "press play.") }
     }
     sheet_with(mut v, "town", "The town from high above, with three players, their mechs and a kaiju") { v =>
@@ -210,7 +210,7 @@ priv fn wild_panel(s: WildState, mut v: web.View<WildMsg>) {
     v.div { v =>
         v.class("keys")
         v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Play); v.text(if s.running { "wait" } else { "play" }) }
-        act(mut v, "other dice", .Dice)
+        act(mut v, "another seed", .Dice)
         v.button { v =>
             v.type_attr("button"); v.class("act hold"); v.aria("pressed", if s.fast { "true" } else { "false" })
             v.on_pointer_down(.Fast); v.on_pointer_up(.Slow); v.on_pointer_cancel(.Slow); v.on_lost_pointer_capture(.Slow); v.on_blur(.Slow)
@@ -230,10 +230,10 @@ priv fn wild_panel(s: WildState, mut v: web.View<WildMsg>) {
             v.p { v => v.text("seed"); v.strong { v => v.text("${s.seed}") } }
             if s.at == 0 { v.p { v => v.text("changes made"); v.strong { v => v.text(wild_thousands(s.changes)) } } }
             else { v.p { v => v.text("the cheat asked"); v.strong { v => v.text("${s.asked} times") } } }
-            v.p { v => v.text("nobody sits in two"); v.strong { v => v.text("checked ${s.law} times") } }
+            v.p { v => v.text("nobody sits in two mechs"); v.strong { v => v.text("checked ${s.law} times") } }
         }
     }
-    v.p { v => v.class("unseen"); v.aria("live", "polite"); v.text(if s.step >= wild_steps(s.at) { "${wild_steps(s.at) / 20} seconds are over. ${wild_thousands(s.changes)} changes, and nobody sat in two." } else { "" }) }
+    v.p { v => v.class("unseen"); v.aria("live", "polite"); v.text(if s.step >= wild_steps(s.at) { "${wild_steps(s.at) / 20} seconds are over. ${wild_thousands(s.changes)} changes, and nobody sat in two mechs." } else { "" }) }
     one_of(mut v, s.at, 2) { v, i => if i == 0 { plain_code(mut v, WILD_TEST, .Blood, "wild(30.0)") } else { plain_code(mut v, WILD_CHEAT, .Blood, "wild(20.0, true)") } }
 }
 priv fn wild_thousands(n: u64) -> str { if n < 1000 { "$n" } else { let low = "${n % 1000}"; while low.len() < 3 { low = "0$low" }; "${n / 1000},$low" } }

@@ -19,7 +19,7 @@
   --ground:#0a0a0a; --box:#131211;
   --red:#dc1f3a; --red-lit:#f23652; --red-deep:#c0182f;   /* printed crimson: at rest, pointer on it, pressed */
   --hot:#ff4258;                                          /* red that must be read: warnings, numbers, notes */
-  --white:#fff; --title:#f2f2f2; --ink:#e3e1dd; --ink-2:#a2a2a2; --try:#9a9791; --ink-3:#898989; --quiet:#757575;
+  --white:#fff; --title:#f2f2f2; --ink:#e3e1dd; --ink-2:#a2a2a2; --try:#9a9791; --ink-3:#898989; --quiet:#7e7e7e;
   --text:"Kinky","Kinky Stand-in",ui-monospace,Menlo,Consolas,monospace;
   --head:"Cond","Cond Signs","Cond Stand-in",var(--text);
   --word:"Anton","Anton Stand-in",Impact,sans-serif;
@@ -48,7 +48,7 @@ main, footer { position:relative; width:100%; max-width:calc(1200px + 2*var(--gu
 main { padding-top:22px }
 
 /* ---------- corner ---------- */
-.corner { position:fixed; z-index:50; top:20px; right:24px; display:inline-flex; align-items:center; gap:14px; color:#8a8a8a }
+.corner { position:absolute; z-index:50; top:20px; right:24px; display:inline-flex; align-items:center; gap:14px; color:#8a8a8a }
 .corner a { transition:color .16s }
 .corner a:hover { color:#f0f0f0 }
 .corner .bar { width:1px; height:12px; background:#333 }
@@ -107,7 +107,7 @@ button.stamp::after, .act::after { content:""; position:absolute; inset:-8px } .
 /* ---------- code: no box, the page's own size, one stamp a block. Lines that are not lit step back while one is ---------- */
 .code { color:var(--ink); font-variant-ligatures:contextual common-ligatures; font-feature-settings:"calt" 1; tab-size:4 }
 .code .ln { display:block; min-height:1lh; padding-left:2ch; text-indent:-2ch; white-space:pre-wrap; overflow-wrap:anywhere; transition:opacity .18s }
-.code.has-lit .ln:not(.on) { opacity:.6 }
+.code.has-lit .ln:not(.on) { opacity:.72 }
 @media (prefers-contrast:more) { .code.has-lit .ln:not(.on) { opacity:.85 } }
 .code mark { position:relative; isolation:isolate; display:inline-block; text-indent:0; background:none; color:#090909; font-weight:700 }
 .code mark::before { inset:-.02em -.26ch .12em; padding:0 .26ch; background-size:100% calc(100% - 3px),1ch 5px; filter:url(#stamp-4) }

@@ -4,7 +4,7 @@ namespace site
 
 pub fn why_rail(mut v: web.View<web.NoMsg>) {
     words(mut v, "why it is wrong", [
-        "a failed line tells how the wrong value came about, back to the press that began it."
+        "a failed test tells how the wrong value came about, back to the press that began it."
         "this is the longer run, 19 seconds here. the quick one, 3 to 13 seconds, names the line and the two values and no more."
     ])
     source(mut v, "games/gym/kaiju.blood", 10)
@@ -166,7 +166,7 @@ pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
     tabs(mut v, "why", "Why it is wrong", ["a failed test", "two versions"], s.tab, { i => WhyMsg.Tab(i) }, .Key)
     panel(mut v, "why", s.tab) { v =>
         one_of(mut v, s.tab, 2) { v, i =>
-            if i == 0 { try_line(mut v, "a mech that stands still should keep its health. it did not.", "click a line of the story.") }
+            if i == 0 { try_line(mut v, "a test written to fail, for this page: a mech that stands still should keep its health.", "press a line below the picture.") }
             else { try_line(mut v, "the kaiju hits for 30 instead of 25. both versions play the same tests. here they part.", "play both.") }
         }
         sheet_with(mut v, "scene", "The hall in the dark. A kaiju runs into a mech that stands still.") { v =>
@@ -186,7 +186,7 @@ pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
                 v.div { v =>
                     v.class("next")
                     v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(if s.link == 4 { WhyMsg.Play } else { WhyMsg.Because }); v.text(if s.link == 4 { "play it" } else { "because" }) }
-                    v.span { v => v.class("by"); v.aria("live", "polite"); v.text("games/gym/${did.file}:${did.line}") }
+                    v.span { v => v.class("by"); v.aria("live", "polite"); v.text(if s.link == 1 { "no line of ours. the engine moved it, and games/gym/kaiju.blood:24 asks how near it is." } else { "games/gym/${did.file}:${did.line}" }) }
                 }
                 one_of(mut v, if did.board { 1 } else { 0 }, 2) { v, k =>
                     if k == 0 { why_code(mut v, WHY_HUNT, if did.board { "" } else { did.part }, did.stamp) } else { why_code(mut v, WHY_BOARD, "mech.seat.who = by.who", "by.who") }

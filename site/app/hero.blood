@@ -52,8 +52,8 @@ priv fn hero_name() -> web.SafeHtml {
 
 priv fn hero_stamp(mut v: web.View<HeroMsg>, word: str, to: str) { v.a(to) { v => v.class("stamp"); v.text(word) } }
 
-/// What goes into the clipboard: a line for an agent, or two for a terminal.
-priv fn hero_command(at: u32) -> str { if at == 0 { "Set up $HERO_REPO and read its guide." } else { "git clone $HERO_REPO\ncd roblox-transfusion && bun blood.ts new harbour" } }
+/// What goes into the clipboard: a line for an agent, or three for a terminal, each a command of its own, because not every shell knows `&&`.
+priv fn hero_command(at: u32) -> str { if at == 0 { "Set up $HERO_REPO and read its guide." } else { "git clone $HERO_REPO\ncd roblox-transfusion\nblood run -- new harbour" } }
 
 /// The address of the repository. A narrow screen breaks it behind a slash.
 priv fn hero_address(mut v: web.View<HeroMsg>) { v.span { v => v.class("url"); v.text("https://github.com/"); v.wbr(); v.text("StephenSHorton/"); v.wbr(); v.text("roblox-transfusion") } }
@@ -65,7 +65,8 @@ priv fn hero_box(mut v: web.View<HeroMsg>, at: u32) {
         v.span { v =>
             v.class("said")
             v.span { v => v.text(if at == 0 { "Set up " } else { "git clone " }); hero_address(mut v) }
-            v.span { v => v.text(if at == 0 { "and read its guide." } else { "cd roblox-transfusion && bun blood.ts new harbour" }) }
+            v.span { v => v.text(if at == 0 { "and read its guide." } else { "cd roblox-transfusion" }) }
+            if at == 1 { v.span { v => v.text("blood run -- new harbour") } }
         }
         v.span { v => v.class("copy"); v.text("copy") }
         v.span { v => v.class("copied"); v.aria_hidden(); v.span { v => v.class("stamp"); v.text("copied") } }
@@ -105,13 +106,14 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
     v.header { v =>
         v.class("hero"); v.id("hero")
         v.h1 { v => v.class("name"); v.span { v => v.class("unseen"); v.text("Roblox Transfusion") }; v.raw_html(hero_name()) }
+        v.p { v => v.class("what"); v.text("a free framework for Roblox games written in Blood, a new programming language.") }
         v.p { v =>
             v.class("lead")
             v.text("give a Roblox game "); hero_stamp(mut v, "whole blood", "#lamp"); v.text("."); v.br()
             v.text("a thing is a "); hero_stamp(mut v, "struct", "#thing"); v.text(". what it does is a "); hero_stamp(mut v, "function", "#shop"); v.text("."); v.br()
             v.text("it goes in as "); hero_stamp(mut v, "luau", "#luau"); v.text(".")
         }
-        v.p { v => v.class("warn"); v.span { v => v.class("hot"); v.text("unofficial.") }; v.text(" made by neither Roblox nor Anomaly.") }
+        v.p { v => v.class("warn"); v.span { v => v.class("hot"); v.text("unofficial.") }; v.text(" made by neither Roblox nor Anomaly, the makers of Blood.") }
         v.p { v => v.class("warn"); v.text("early. played in Roblox Studio by one and by two players, never on a live server.") }
         v.div { v =>
             v.class("start")
@@ -119,7 +121,7 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
             panel(mut v, "start", s.at) { v => one_of(mut v, s.at, 2) { v, i => hero_box(mut v, i) } }
             v.div { v =>
                 v.class("under")
-                v.p { v => v.class("needs"); v.text("it needs Windows, git and bun.") }
+                v.p { v => v.class("needs"); v.text("it needs Windows, git and Blood, with Clang and Microsoft's C++ build tools.") }
                 v.p { v =>
                     v.class("keys")
                     v.a("#gym") { v => v.class("key"); v.text("Play the gym") }
@@ -170,8 +172,8 @@ pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web
     pressed
 }
 
-/// The level falls quickly at first, while one still sees the bag, and at the end of the page a quarter is left.
-priv fn hero_level(read: f32) -> f32 { 1.0 - 0.74 * std.f32.sqrt(std.f32.clamp(read, 0.0, 1.0)) }
+/// Most of it falls while one still sees the bag, however long the page is, and at the end of the page a quarter is left.
+priv fn hero_level(s: HeroState) -> f32 { 1.0 - 0.45 * std.f32.clamp(s.top.to_f32() / 900.0, 0.0, 1.0) - 0.29 * std.f32.clamp(s.read, 0.0, 1.0) }
 
 pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<HeroMsg>) -> bool {
     let ev = web.HostEvent.decode(kind, req_id, payload)
@@ -183,10 +185,10 @@ pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut c
         return false
     }
     // `window`: left and top are how far it is scrolled, and the last number is how high the page is.
-    if ev is .Measure(id, r) && id == HERO_READ { s.read = (r.top / std.f64.max(1.0, r.dpr - r.height)).to_f32(); s.top = r.top; s.level.x = hero_level(s.read); return false }
+    if ev is .Measure(id, r) && id == HERO_READ { s.read = (r.top / std.f64.max(1.0, r.dpr - r.height)).to_f32(); s.top = r.top; s.level.x = hero_level(s); return false }
     let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return false }
-    let calm = s.sheet.calm()
-    if calm { s.level.x = hero_level(s.read); s.bag.rest() } else { let _ = s.level.step(hero_level(s.read), 0.4, dt); s.bag.step(dt) }
+    let (calm, level) = (s.sheet.calm(), hero_level(s))
+    if calm { s.level.x = level; s.bag.rest() } else { let _ = s.level.step(level, 0.4, dt); s.bag.step(dt) }
     s.bag.full = s.level.x
     let (w, h) = (s.sheet.ink.w, s.sheet.ink.h)
     s.sheet.show_tones(s.bag.print(w, h), mut cmds)

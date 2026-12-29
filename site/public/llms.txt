@@ -6,7 +6,7 @@
 
 Begin here, in this order, in https://github.com/StephenSHorton/roblox-transfusion
 
-- README.md: what it needs (Windows, git, bun), and the first commands
+- README.md: what it needs (Windows, git and Blood, with Clang and Microsoft's C++ build tools), and the first commands
 - framework/GUIDE.md: how a game is written. Read all of it before you write a line; Blood is probably not in your training
 - games/hello: a whole game in 37 lines, a lamp that players switch and a count that is saved. The pattern for a new one
 - games/gym: the exhibit, a mech, a kaiju, a door, a shop, a briefing, with tests that play it
@@ -14,7 +14,7 @@ Begin here, in this order, in https://github.com/StephenSHorton/roblox-transfusi
 
 Commands, from the root of the repo:
 
-- `bun blood.ts new harbour` begins a game called harbour
-- `bun blood.ts quick hello` plays the tests of a game as Blood; `bun blood.ts quick gym "mech"` only those with that word
-- `bun blood.ts list gym` says what each function was understood as
-- `bun blood.ts test gym` plays them as Luau; `bun blood.ts build gym` prints what goes into Roblox. Both need two tools more, see README.md
+- `blood run -- new harbour` begins a game called harbour
+- `blood run -- quick hello` plays the tests of a game as Blood; `blood run -- quick gym "mech"` only those with that word
+- `blood run -- list gym` says what each function was understood as
+- `blood run -- test gym` plays them as Luau; `blood run -- build gym` prints what goes into Roblox. The first of them builds the compiler too, once, about a quarter of an hour
