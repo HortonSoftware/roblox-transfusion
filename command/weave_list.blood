@@ -7,11 +7,10 @@ fn write_list(g: Game) -> str fails { sys.Stop } {
     // two columns: the name for the place, and the name in the code
     let (wide, broad): (u64, u64) = (0, 0)
     for f in g.fns { wide = std.num.max(wide, f.full().len() + 2) }
-    for f in asks { broad = std.num.max(broad, verb(f, asks).len() + 8) }
+    for f in asks { broad = std.num.max(broad, f.verb.len() + 8) }
     let out: Vec<str> = ["asks: a player wants it; refused, it says why"]
     for f in asks {
-        let list = if list_with(f, k) is .Some(names) { "($names)" } else { "" }
-        out.push("  ${pad("${verb(f, asks)}$list", broad)}${pad(f.full(), wide)}${whose(f, k)}changes ${changes(f, k)}; ${when_felt(f, g)?}")
+        out.push("  ${pad(f.verb_with(), broad)}${pad(f.full(), wide)}${whose(f, k)}changes ${changes(f, k)}; ${when_felt(f, g)?}")
     }
     for c in g.story.choices { out.push("  ${pad("${c.list}(${c.list})", broad)}${pad("a scene asks", wide)}\"${c.said}\"; after the server") }
     if g.story.films { out.push("  ${pad("Skip", broad)}${pad("a film is on", wide)}for those who look on; after the server") }
@@ -51,9 +50,7 @@ fn has_seat(kind: str, k: Kinds) -> bool { !k.fields(kind, "Seat").is_empty() }
 /// what they sit in.
 fn when_felt(f: Func, g: Game) -> str fails { sys.Stop } {
     let k = g.kinds
-    let name = verb(f, g.of(.Ask))
-    let list = list_with(f, k).is_some()
-    if g.prompts.any({ p => p == name || (list && p.starts_with(name)) }) { return "after the server" }
+    if g.prompts.any({ p => p == f.verb || (f.list.is_some() && p.starts_with(f.verb)) }) { return "after the server" }
     let (now, later): (Vec<str>, Vec<str>) = ([], [])
     for field in written_by(f, g)? {
         let saved = k.saves(field)

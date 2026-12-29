@@ -103,6 +103,7 @@ fn having_of(f: Func, k: Kinds) -> Vec<str> {
     if parts.is_empty() || !(f.role is .Some(.Rule)) { return [] }
     [t.name.clone() for t in k.types if t.derives.contains("Thing") && parts.all({ p => !k.fields(t.name, p.ty).is_empty() })]
 }
+fn list_of(f: Func, k: Kinds) -> Option<str> { if f.params.find({ p => k.is(p.ty, "Word") }) is .Some(p) { .Some(p.ty.clone()) } else { .None } }
 fn parts_of(f: Func, k: Kinds) -> Vec<Param> { [p.clone() for p in f.params if k.is_part(p.ty)] }
 
 /// The functions with all that follows from their heads.
@@ -112,6 +113,13 @@ fn understand(move fns: Vec<Func>, k: Kinds) -> Vec<Func> {
         f.role = role_of(f, k)
         f.about = about_of(f, k)
         f.having = having_of(f, k)
+    }
+    let asks = those(fns, .Ask)
+    for f in mut fns {
+        if !(f.role is .Some(.Ask)) { continue }
+        let twins = [a.name.clone() for a in asks if a.name == f.name]
+        f.verb = if twins.len() > 1 { "${pascal(f.ns)}${pascal(f.name)}" } else { pascal(f.name) }
+        f.list = list_of(f, k)
     }
     fns
 }
@@ -151,15 +159,3 @@ struct Game {
 /// All functions of one role, in the order of the files.
 fn those(fns: [Func], role: Role) -> Vec<Func> { [f.clone() for f in fns if f.role == .Some(role)] }
 fn Game.of(g: Game, role: Role) -> Vec<Func> { those(g.fns, role) }
-
-/// The list of names that an ask carries with it: `item: Item`.
-fn list_with(f: Func, k: Kinds) -> Option<str> {
-    for p in f.params { if k.is(p.ty, "Word") { return .Some(p.ty.clone()) } }
-    .None
-}
-/// What the place asks for: `Boost`, and `ShopBuy` when another file has a `buy` too.
-fn verb(f: Func, asks: [Func]) -> str {
-    let same: u64 = 0
-    for a in asks { if a.name == f.name { same += 1 } }
-    if same > 1 { "${pascal(f.ns)}${pascal(f.name)}" } else { pascal(f.name) }
-}

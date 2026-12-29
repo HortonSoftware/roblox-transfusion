@@ -2,7 +2,7 @@
 namespace weave
 
 /// A file of the game. `ns` is what stands behind `namespace`, "" when it has no such line; the line begins at `ns_at`.
-struct Page { name: str, text: str, ns: str, ns_at: u64 }
+struct Page { name: str, text: str, lines: Vec<Line>, ns: str, ns_at: u64 }
 /// `i` as a person looks it up: `mech.blood:12`.
 fn Page.place(p: Page, i: u64) -> str { "${p.name}:${line_at(p.text, i)}" }
 
@@ -15,12 +15,12 @@ fn pages_of(game: str) -> Vec<Page> needs { std.sys.Fs } fails { sys.Stop } {
 /// The game itself, and not its tests or what the build writes.
 fn Page.is_game(p: Page) -> bool { !p.name.ends_with("_tests.blood") && p.name != "package.blood" && p.name != "build.blood" }
 fn page(name: str, move text: str) -> Page {
-    for l in lines_of(text) {
-        if !l.text.starts_with("namespace ") { continue }
-        let ns = word_at(l.text, 10)
-        if !ns.is_empty() && l.text.len() == 10 + ns.len() { return Page { name: name.clone(), text, ns, ns_at: l.at } }
+    let p = Page { name: name.clone(), lines: lines_of(text), text, ns: "", ns_at: 0 }
+    if p.lines.find({ l => l.text.starts_with("namespace ") && is_name(l.text[10..l.text.len()]) }) is .Some(l) {
+        p.ns = word_at(l.text, 10)
+        p.ns_at = l.at
     }
-    Page { name: name.clone(), text, ns: "", ns_at: 0 }
+    p
 }
 
 /// A struct, or an enum, which is a list of names.
@@ -37,7 +37,7 @@ struct Type {
 }
 fn types_in(p: Page) -> Vec<Type> {
     let out: Vec<Type> = []
-    let lines = lines_of(p.text)
+    let lines = p.lines.view_of()
     for n in 0..lines.len() {
         let .Some(head) = type_head(lines[n].text) else { continue }
         let first = n
@@ -112,6 +112,8 @@ struct Func {
     role: Option<Role> = .None
     about: Option<u64> = .None    // which parameter is the one thing that it is about
     having: Vec<str> = []         // a rule for parts: every kind of thing that has them
+    verb: str = ""                // an ask, as the place asks for it: `Boost`, and `ShopBuy` when another file has a `buy` too
+    list: Option<str> = .None     // the list of names that an ask carries with it: `item: Item`
 }
 /// `mech.boost`, as others call it.
 fn Func.full(f: Func) -> str { "${f.ns}.${f.name}" }
@@ -122,7 +124,7 @@ fn Func.one(f: Func) -> Option<str> { if f.about is .Some(i) { .Some(f.params[i]
 
 fn fns_in(p: Page) -> Vec<Func> {
     let out: Vec<Func> = []
-    let lines = lines_of(p.text)
+    let lines = p.lines.view_of()
     for n in 0..lines.len() {
         let public = lines[n].text.starts_with("pub fn ")
         if !public && !lines[n].text.starts_with("fn ") { continue }
@@ -143,7 +145,7 @@ fn fns_in(p: Page) -> Vec<Func> {
             public
             ns: p.ns.clone()
             name
-            doc: first_words([l.text.clone() for l in lines.view_of()[first..n]])
+            doc: first_words([l.text.clone() for l in lines[first..n]])
             params: [param(q) for q in split(without_notes(p.text[open + 1..std.num.max(shut, open + 1)].clone()))]
             ret: tail.ret
             fails: tail.fails

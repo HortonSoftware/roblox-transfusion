@@ -21,12 +21,14 @@ fn write_code(g: Game, c: Classes, mut wrong: Vec<str>) -> str {
     out
 }
 
+/// `Boost`, and `Buy(Item)` for an ask with a list.
+fn Func.verb_with(f: Func) -> str { if f.list is .Some(names) { "${f.verb}($names)" } else { f.verb.clone() } }
+
 fn write_asks_and_world(g: Game) -> str {
     let k = g.kinds
     let asks: Vec<str> = []
     for f in g.of(.Ask) {
-        let list = if list_with(f, k) is .Some(names) { "($names)" } else { "" }
-        asks.push("    /// ${f.doc}\n    ${verb(f, g.of(.Ask))}$list")
+        asks.push("    /// ${f.doc}\n    ${f.verb_with()}")
     }
     for c in g.story.choices { asks.push("    /// ${c.said}\n    ${c.list}(${c.list})") }
     if g.story.films { asks.push("    /// Enough of the film; it is over when all who look on say so.\n    Skip") }
@@ -74,7 +76,7 @@ fn pictures(f: Func, k: Kinds) -> str { std.text.join(["    let still_${k.many(s
 
 fn write_ask(f: Func, k: Kinds) -> str {
     let takes = heads(f, k)
-    if list_with(f, k) is .Some(names) { takes.push("with: $names") }
+    if f.list is .Some(names) { takes.push("with: $names") }
     let does = "${call(f, k)}${if f.fails.is_empty() { "" } else { "?" }}"
     if f.one() is .Some(one) { does = "${k.handed(one)}.about(hand) { mut it => $does }?" }
     let players = k.handed(k.player)
@@ -194,11 +196,10 @@ fn write_game(g: Game) -> str {
         runs.push("            $i => ${if does.contains("; ") { "{ $does }" } else { does }}\n")
     }
     for f in g.of(.Ask) {
-        let (name, list) = (verb(f, g.of(.Ask)), list_with(f, k))
-        let more = if list.is_some() { "with, hand, step" } else { "hand, step" }
-        asks.push(when_asked(name, list, on_world(f, k, "let _ = try ask", more)))
-        whys.push(when_asked(name, list, on_copies(f, k, more)))
-        if f.one() is .Some(one) { abouts.push(when_asked(name, list, "return \"${if k.find(one) is .Some(t) { t.tag.clone() } else { one.clone() }}\"")) }
+        let more = if f.list.is_some() { "with, hand, step" } else { "hand, step" }
+        asks.push(when_asked(f.verb, f.list, on_world(f, k, "let _ = try ask", more)))
+        whys.push(when_asked(f.verb, f.list, on_copies(f, k, more)))
+        if f.one() is .Some(one) { abouts.push(when_asked(f.verb, f.list, "return \"${if k.find(one) is .Some(t) { t.tag.clone() } else { one.clone() }}\"")) }
     }
     // what a film and a question of a scene let a player ask
     for c in g.story.choices {
