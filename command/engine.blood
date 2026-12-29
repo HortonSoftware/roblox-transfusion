@@ -1,0 +1,45 @@
+/// The server's side of the engine with a built game, on a stand-in for Roblox in plain Luau. framework/tools/roblox.luau is the stand-in, and
+/// framework/tools/visit.luau lets three people loose in the game. It needs no Studio and says within a minute what breaks there for sure. Whether
+/// it holds in Roblox, only Roblox says.
+namespace engine
+
+/// `blood run start.engine.main -- GAME`
+pub fn run(words: [str]) -> u8 needs { sys.Here } {
+    try { visit(if words.is_empty() { "gym" } else { words[0].clone() })? } catch {
+        sys.Stop { why } => {
+            std.sys.Stdio.eprintln(why)
+            1
+        }
+    }
+}
+priv fn visit(name: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+    let w = parts.where_we_are()?
+    let (made, rows) = ("${w.cache(name)}/build", "${w.game(name)}/.out/Blood/game/rows.luau")
+    if !sys.is_there("$made/printed") || !sys.is_there(rows) { return sys.stop<u8>("first: blood run -- build $name")? }
+    let (tools_at, engine_at) = ("${w.root}/framework/tools", "${w.root}/framework/engine")
+    let all: Vec<str> = [sys.read("$tools_at/roblox.luau")?]
+    all.append_move(parts.in_one("$made/printed")?)
+    all.push(module("rows", sys.read(rows)?))
+    for f in sys.names(engine_at) { if f.ends_with(".luau") { all.push(module(f[0..f.len() - 5], sys.read("$engine_at/$f")?)) } }
+    all.push("local NAME = \"$name\"")
+    all.push(sys.read("$tools_at/visit.luau")?)
+    let _ = sys.write("$made/plain/engine.luau", std.text.join(all, "\n"))?
+    let r = sys.run(sys.Call { words: [tools.luau(), "-O2", "engine.luau"], at: "$made/plain", env: [] })?
+    sys.say(r.out.trim())
+    if r.ok { 0 } else { 1 }
+}
+/// A file of the engine as a part of the one file.
+fn module(name: str, text: str) -> str {
+    // init.luau is the folder itself, and the others stand in it
+    let first = if name == "init" { "local script = script.Parent" } else { "" }
+    let pieces = text.replace("\nexport type", "\ntype").split("require(")
+    for i in 1..pieces.len() { pieces[i] = needed(pieces[i]) }
+    "make[\"$name\"] = function()\n$first\n${std.text.join(pieces, "")}\nend"
+}
+/// `script.Parent.Key :: any)` and what follows it as `need("Key")` and the same.
+priv fn needed(rest: str) -> str {
+    let end = rest.find(")") ?? rest.len()
+    let inside: str = rest[0..end].clone()
+    let path = inside.split(" ")[0].clone()
+    "need(\"${path[(path.rfind(".") ?? 0) + 1..path.len()]}\"${rest[end..rest.len()]}"
+}

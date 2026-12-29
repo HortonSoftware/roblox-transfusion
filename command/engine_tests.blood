@@ -1,0 +1,7 @@
+namespace engine
+
+test "a file of the engine finds the others in the one file" {
+    let made = module("init", "local Key = require(script.Key)\nexport type Row = any\nhost = require(script.Host :: any).new(side)\n")
+    assert made.starts_with("make[\"init\"] = function()\nlocal script = script.Parent\nlocal Key = need(\"Key\")\ntype Row = any\n")
+    assert made.ends_with("host = need(\"Host\").new(side)\n\nend")
+}

@@ -37,6 +37,10 @@ not load in Roblox or does not fit the place.
 - **Named checks.** `blood run -- build gym checks` puts `games/gym/checks.luau` in as well. It begins by itself when a copy
   plays, presses what a player would press, and says one line for each check, in the output and in
   `ReplicatedStorage.Blood.Checks.Lines` on the device. Never land such a build: build again without the word.
+- **The engine without Studio.** After `blood run -- build gym`, `blood run start.engine.main -- gym` lets three people loose
+  in the game for ten minutes, through the server's side of `engine/` and on a stand-in for Roblox in plain Luau
+  (`tools/roblox.luau`). It says what broke off, and where the tables and the instances do not agree. Whether it holds in
+  Roblox, only Studio says.
 - **What a player keeps** stands in `PlayerGui.BloodKept`, which Roblox sends to that player and to nobody else. A group with
   `seen: "all"` stands on the `Player`.
 - **Switches.** An attribute on `ReplicatedStorage.Blood` goes before the number in `engine/Settings.luau`, while it runs.
