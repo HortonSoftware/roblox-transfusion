@@ -126,9 +126,9 @@ test "a field and its group together may have a name of fifty letters" {
 }
 
 test "a name with more than letters stands in quotes, and a service may have a tag" {
-    let nodes = nodes_of("Workspace #Yard\n  \"Left Arm\" Part #Banner @1,2,3 Says=\"a \\q b\"\n    -- 4 more\n    \"Hook \\q1\\q\" Model\n")
+    let nodes = nodes_of("Workspace #Yard\n  \"Left Arm\" Part #Banner #\"Kill Brick\" @1,2,3 Says=\"a \\q b\"\n    -- 4 more\n    \"Hook \\q1\\q\" Model\n")
     assert [n.path.clone() for n in nodes] == ["Workspace", "Workspace.Left Arm", "Workspace.Left Arm.Hook \"1\""]
-    assert nodes[0].class == "Workspace" && nodes[0].tags == ["Yard"] && nodes[1].class == "Part" && nodes[1].at.y == 2.0
+    assert nodes[0].class == "Workspace" && nodes[0].tags == ["Yard"] && nodes[1].class == "Part" && nodes[1].at.y == 2.0 && nodes[1].tags == ["Banner", "Kill Brick"]
     assert nodes[1].get("Says") == .Text("a \" b")
 }
 test "how something is turned says where it looks to" {

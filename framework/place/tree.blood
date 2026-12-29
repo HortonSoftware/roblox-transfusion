@@ -85,7 +85,7 @@ pub fn nodes_of(text: str) -> Vec<Node> {
         }
         for i in (if has_class { 2u64 } else { 1u64 })..w.len() {
             let one = w[i]
-            if one.starts_with("#") { node.tags.push(one[1..one.len()].clone()) }
+            if one.starts_with("#") { let tag = one[1..one.len()].clone(); node.tags.push(called(tag)) }
             else if one.starts_with("@") { node.at = spot(one[1..one.len()]) }
             else if (try one.find("=")) is .Ok(eq) {
                 node.vals.push((one[0..eq].clone(), value(one[eq + 1..one.len()])))
