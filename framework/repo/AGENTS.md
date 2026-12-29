@@ -13,7 +13,7 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
 |---|---|
 | after an edit | `blood run -- check`, then `blood run -- quick "words"`: the tests with these words in their name |
 | before you hand in | `blood run -- test` once, all tests as the Luau that Roblox gets. It also names what no test has seen |
-| in Roblox | `blood run -- build`, then gate brings it into a copy of a place (`lib/GUIDE.md`, "Into Roblox"; gate has a skill of its own, `roblox-gate`) |
+| in Roblox | `blood run -- build`, then gate, into a copy of a place (`lib/GUIDE.md`, "Into Roblox"; gate has a skill, `roblox-gate`) |
 
 - A test shows what the game decides. How it looks, sounds and feels you know only when you have seen it in the copy.
 - Written by the build, never by hand: `games/*/build.blood`, `games/*/.out`, `.cache`, `lib/from.txt`.

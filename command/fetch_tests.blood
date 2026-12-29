@@ -1,0 +1,12 @@
+namespace fetch
+
+test "a row of from.txt, and the tags that git tells" {
+    let commit = std.text.repeat("a1", 20)
+    let row = From { name: "doors", address: "C:/my tools/box", tag: "v0.1.0", commit: commit.clone(), laid: "0f" }
+    assert row_in("doors C:/my tools/box v0.1.0 $commit 0f") == .Some(row)
+    assert row_in("doors v0.1.0 $commit 0f").is_none() && row_in("doors ../box v0.1.0 a1a1 0f").is_none()
+    // a tag with words of its own is an object of its own; the commit stands behind it
+    let tags = tags_in("c1\trefs/tags/v2.0\nob\trefs/tags/v1.0\nc0\trefs/tags/v1.0^{}\n")
+    assert ["${t.name} ${t.commit}" for t in tags] == ["v2.0 c1", "v1.0 c0"]
+    assert is_numbered("v0.10.0") && is_numbered("2") && !is_numbered("v2.0-rc1") && !is_numbered("nightly") && !is_numbered("v")
+}

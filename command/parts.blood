@@ -1,8 +1,8 @@
 /// What the commands share: where things are, the copy of a game that Blood sees, and all printed Luau as one file.
 namespace parts
 
-/// `home` is the folder whose `games` are meant, and `root` the framework with its compiler. In the framework's own repo both are the same. A repo of a
-/// game has in `lib` what came from others, and lib/from.txt names the version of the framework, which stands once on this computer.
+/// `home` is the folder whose `games` are meant, and `root` the framework with its compiler. In the framework's own repo both are the same. The repo
+/// of a game has in `lib` what came from others, and lib/from.txt names the version of the framework, which stands once on this computer.
 pub struct Where { root: str, home: str }
 
 pub fn where_we_are() -> Where needs { sys.Here } fails { sys.Stop } {
@@ -12,7 +12,9 @@ pub fn where_we_are() -> Where needs { sys.Here } fails { sys.Stop } {
     Where { root, home }
 }
 /// Where the repo has `place`, `stage` or `GUIDE.md`: in `framework`, or in `lib` when it is the repo of a game.
-pub fn Where.own(w: Where, part: str) -> str needs { std.sys.Fs } { if sys.is_there("${w.home}/lib/$part") { "lib/$part" } else { "framework/$part" } }
+pub fn Where.own(w: Where, part: str) -> str needs { std.sys.Fs } {
+    if sys.is_there("${w.home}/lib/$part") { "lib/$part" } else { "framework/$part" }
+}
 /// The tools of a game: the folders in lib that its package.blood names, and those that they name in turn.
 pub fn Where.tools(w: Where, name: str) -> Vec<str> needs { std.sys.Fs } {
     let all: Vec<str> = []

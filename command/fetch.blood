@@ -1,9 +1,9 @@
-/// What comes from other repos: a version of one is fetched once for this computer, by the user's own git, and stays as it is. And how a game in a repo
-/// of its own starts the command: its lib/start is this file, sys.blood and start.blood, and lib/from.txt names the version of the framework.
+/// What comes from other repos: a version of one is fetched once for this computer, by the user's own git, and stays as it is. And how the repo of a
+/// game starts the command: its lib/start is this file, sys.blood and start.blood, and lib/from.txt names the version of the framework.
 namespace fetch
 
-/// A row of lib/from.txt: `framework` or the name of a tool, the git address, the tag and the commit that it came from, and the number of what was laid
-/// there, by which one sees whether somebody has changed it.
+/// A row of lib/from.txt: `framework` or the name of a tool, the git address, the tag and the commit that it came from, and the number of what was
+/// laid there, by which one sees whether somebody has changed it.
 @derive(Eq)
 pub struct From { name: str, address: str, tag: str, commit: str, laid: str = "-" }
 
@@ -25,7 +25,8 @@ priv fn row_in(line: str) -> Option<From> {
     let w = line.split(" ")
     if w.len() < 5 || w[w.len() - 2].len() < 40 { return .None }
     let n = w.len() - 3
-    .Some(From { name: w[0].clone(), address: std.text.join(w.slice(1, n), " "), tag: w[n].clone(), commit: w[n + 1].clone(), laid: w[n + 2].clone() })
+    let address = std.text.join(w.slice(1, n), " ")
+    .Some(From { name: w[0].clone(), address, tag: w[n].clone(), commit: w[n + 1].clone(), laid: w[n + 2].clone() })
 }
 pub fn write(home: str, all: Vec<From>) needs { std.sys.Fs } fails { sys.Stop } {
     let lines = ["${f.name} ${f.address} ${f.tag} ${f.commit} ${f.laid}" for f in all]

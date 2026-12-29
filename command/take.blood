@@ -38,7 +38,7 @@ priv fn said_of(c: Change) -> str {
         else { "${c.f.name}: ${c.was} -> ${c.f.tag}, ${if n == 0 { "and nothing in it is different" } else { "$files changed" }}" }
 }
 priv fn need_repo_of_game(w: parts.Where) fails { sys.Stop } {
-    if w.root == w.home { fail sys.Stop { why: "`take` and `drop` work in a repo that a game has for itself; `blood run -- begin ../harbour` makes one" } }
+    if w.root == w.home { fail sys.Stop { why: "`take` and `drop` work in the repo of a game; `blood run -- begin ../harbour` makes one" } }
 }
 /// Which version of what the words of the call mean. A word with `/` or `:` in it is an address, and any other a tag.
 priv fn wished(name: str, words: [str], was: Option<fetch.From>) -> fetch.From needs { sys.Here } fails { sys.Stop } {
@@ -47,7 +47,7 @@ priv fn wished(name: str, words: [str], was: Option<fetch.From>) -> fetch.From n
     let is_address = rest.len() > 0 && (rest[0].contains("/") || rest[0].contains(":") || rest[0].contains("\\"))
     let tags = if is_address { rest[1..] } else { rest }
     let address = if is_address { rest[0].clone() } else if was is .Some(r) { r.address.clone() } else {
-        sys.stop<str>("lib/from.txt has no $name yet: blood run -- take $name ADDRESS [TAG], with the address of a git repo that has it in lib/$name")?
+        sys.stop<str>("lib/from.txt has no $name yet: blood run -- take $name ADDRESS [TAG]. ADDRESS is a git repo that has it in lib/$name")?
     }
     // a folder of this computer
     if !address.contains(":") { address = sys.full(address)? }
@@ -88,10 +88,15 @@ priv fn change_to(home: str, f: fetch.From, was: Option<fetch.From>) -> Change n
     let old = here.clone()
     if number(here) != w.laid {
         need_committed(home, f.name)?
-        old = files_of(f.name, fetch.have(w)?)?
+        let before = try { fetch.have(w)? } catch { sys.Stop { why } => sys.stop<str>("$why\n$GONE")? }
+        old = files_of(f.name, before)?
     }
     Change { f: f.clone(), was: w.tag.clone(), new, here, old }
 }
+const GONE: str = """
+    You have changed it in lib, and your changes can be joined with a newer version only by the one that it came from.
+    Without that one: `drop` it, `take` it anew, and make your changes again.
+    """
 /// The files of a version. The tests of a tool stay in its own repo: they have a place and players of their own.
 priv fn files_of(name: str, at: str) -> Map<str, Vec<u8>> needs { std.sys.Fs } fails { sys.Stop } {
     let all: Map<str, Vec<u8>> = Map.new()
@@ -105,7 +110,8 @@ priv fn files_of(name: str, at: str) -> Map<str, Vec<u8>> needs { std.sys.Fs } f
 priv fn files_here(name: str, home: str) -> Map<str, Vec<u8>> needs { std.sys.Fs } fails { sys.Stop } {
     let all: Map<str, Vec<u8>> = Map.new()
     for part in in_lib(name) {
-        if part.contains(".") { if sys.is_there("$home/lib/$part") { all.insert(part.clone(), content("$home/lib/$part")?) } } else { gather("$home/lib/$part", part, true, mut all)? }
+        let at = "$home/lib/$part"
+        if part.contains(".") && sys.is_there(at) { all.insert(part.clone(), content(at)?) } else { gather(at, part, true, mut all)? }
     }
     all
 }
@@ -217,8 +223,8 @@ pub fn drop(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop
     sys.say("lib/$name is gone")
     for g in w.games() {
         let file = "${w.game(g)}/package.blood"
-        let text = sys.read(file)?
-        if sys.write(file, text.replace(", Dep { name: \"$name\" }", "").replace("Dep { name: \"$name\" }, ", ""))? { sys.say("games/$g/package.blood names it no more") }
+        let without = sys.read(file)?.replace(", Dep { name: \"$name\" }", "").replace("Dep { name: \"$name\" }, ", "")
+        if sys.write(file, without)? { sys.say("games/$g/package.blood names it no more") }
     }
     for t in tools {
         let is_used = w.games().any { g => w.tools(g).contains(t) }

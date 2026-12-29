@@ -68,8 +68,8 @@ priv fn checked(w: parts.Where, name: str) -> bool needs { sys.Here } fails { sy
 pub fn begin(w: parts.Where, folder: str) -> u8 needs { sys.Here } fails { sys.Stop } {
     let to = sys.full(folder)?
     let name = std.path.file_name(to) ?? ""
-    let why = if folder == "" || unfit(name) != "" { "blood run -- begin FOLDER, like ../harbour. Its last word is the name of the game: ${unfit(name)}" }
-        else if sys.names(to).any({ f => f != ".git" }) { "$folder has something in it already; `begin` wants a new folder, or a repo with nothing in it" }
+    let why = if folder == "" || unfit(name) != "" { "blood run -- begin FOLDER, like ../harbour. The game is named like the folder. ${unfit(name)}" }
+        else if sys.names(to).any({ f => f != ".git" }) { "$folder has something in it; `begin` wants a new folder, or an empty git repo" }
         else { "" }
     if why != "" {
         std.sys.Stdio.eprintln(why)
@@ -99,7 +99,7 @@ pub fn begin(w: parts.Where, folder: str) -> u8 needs { sys.Here } fails { sys.S
 priv fn version_of(w: parts.Where) -> fetch.From needs { sys.Here } fails { sys.Stop } {
     if w.root != w.home { return fetch.framework(w.home)? }
     let address = git(w, ["remote", "get-url", "origin"]) ?? "file:///${w.root}"
-    if git(w, ["status", "--porcelain"])? != "" { sys.say("the new repo gets the framework of the last commit; what is not committed here is not in it") }
+    if git(w, ["status", "--porcelain"])? != "" { sys.say("what is not committed here is not in the framework that the new repo gets") }
     if !address.starts_with("file:") && git(w, ["branch", "-r", "--contains", "HEAD"])? == "" {
         sys.say("the last commit is not at $address yet; until it is, the new repo works on this computer only")
     }
