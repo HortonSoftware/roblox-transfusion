@@ -72,7 +72,7 @@ fn Night.run(mut n: Night, seconds: f64, scene: |mut Story<Bay>| -> Result<(), L
         play_scene(mut n.w, mut n.it, n.now, scene)
         if n.cold { let vals: Vec<Val> = []; n.it.put(mut vals); let from = Reader { vals }; n.it = Scene.take(mut from, blank<Scene>()) }
         let last = if n.heard.is_empty() { "" } else { n.heard[n.heard.len() - 1].clone() }
-        if n.it.said.text != last { n.heard.push(n.it.said.text.clone()) }
+        if n.it.said.text != "" && n.it.said.text != last { n.heard.push(n.it.said.text.clone()) }
     }
 }
 fn Night.play(mut n: Night, seconds: f64) { n.run(seconds) { mut s => try evening(mut s) } }
@@ -114,6 +114,18 @@ test "a scene that is written down and read again after every step goes on to th
         assert a.page() == b.page()
     }
     assert a.it.chapter == "Heart" && a.w.sailors.all().all { p => p.credits == 300 }
+}
+
+test "a line is on the radio for its seconds, and one without any stays until the next" {
+    let (a, b) = (new_night(1), new_night(1))
+    a.it.chapter = "Heart"
+    a.play(2.9)
+    assert a.it.said.text == "The harbour stands."
+    a.play(0.3)
+    assert a.it.said.text == ""
+    b.it.chapter = "Dam"
+    b.play(9.0)
+    assert b.it.said.text == "Somebody has to cut the wires."
 }
 
 test "only who is new looks on, and an answer from somewhere else does not count" {

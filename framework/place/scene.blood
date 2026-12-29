@@ -98,7 +98,7 @@ priv fn cut_short(t: str) -> str {
     "${t[0..cut]}.."
 }
 
-/// What was said last, by any scene.
+/// What is on the radio: the line said last, by any scene, until its time is over.
 pub fn Things.line(t: Things<Scene>) -> str {
     let (line, at): (str, f64) = ("", NEVER)
     for s in t.its { if s.said.at > at { at = s.said.at; line = s.said.text.clone() } }

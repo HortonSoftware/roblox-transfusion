@@ -58,18 +58,22 @@ pub fn Story.within<W>(mut s: Story<W>, beat: str, seconds: f64, so: |W| -> bool
 pub fn Story.wait<W>(mut s: Story<W>, beat: str, seconds: f64) fails { Later } {
     match s.arrive(beat) { .Here(i) => { s.stays(i, seconds)?; s.pass(i, "") }, .Still => fail .Wait, _ => {} }
 }
-/// Says a line on the radio and stays on it for so many seconds.
+/// Says a line on the radio for so many seconds, and goes on when they are over. Without any it goes on at once, and the
+/// line stays until the next one.
 pub fn Story.say<W>(mut s: Story<W>, line: str, seconds: f64 = 0.0) fails { Later } {
     match s.arrive(line) {
         .Here(i) => {
             if s.begins && !s.fast { s.it.said = Said { text: line.clone(), at: s.now } }
             s.stays(i, seconds)?
+            if seconds > 0.0 { s.hush(line) }
             s.pass(i, "")
         }
         .Still => fail .Wait
         _ => {}
     }
 }
+/// The radio falls silent, unless something else has been said since.
+priv fn Story.hush<W>(mut s: Story<W>, line: str) { if s.it.said.text == line { s.it.said.text = "" } }
 /// Asks everybody. Each has one voice, which belongs to this beat, and may think better of it until all have spoken or
 /// the time is over. Then it goes on with what most of them want; a draw goes to the first in the list. The buttons
 /// ask for `StandBridge` and `StandDocks`: the name of the list, and a name in it.
@@ -92,6 +96,7 @@ pub fn Story.choose<W: Place, T: Word>(mut s: Story<W>, question: str, seconds: 
     let (best, most) = (0u32, 0u64)
     for n in 0u32..T.count() { let many = s.it.voices.count { v => v.word == T.name_at(n) }; if many > most { most = many; best = n } }
     s.it.question = ""
+    s.hush(question)
     s.pass(i, T.name_at(best))
     T.at(best)
 }
