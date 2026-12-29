@@ -135,7 +135,8 @@ fn write_draw(f: Func, g: Game) -> str {
         runs.push("    drawn.${k.field(kind)}.keep($all, { => Joints.new() })")
         for p in f.params { if p.is_memory(k) { runs.push("    drawn.${memory_of(f, p, kind, k)}.keep($all, { => ${begun(p.ty, g)} })") } }
         let gets = commas([drawn_with(f, i, kind, k) for i in 0..f.params.len()])
-        runs.append_move(["    for i in 0..$all.all().len() {", "        if $all.draws(i, frame) && $all.nth(i) is .Some(it) { ${f.full()}($gets) }", "    }"])
+        let call = "if $all.draws(i, frame) { $all.nth(i) { it => ${f.full()}($gets) } }"
+        runs.append_move(["    for i in 0..$all.all().len() {", "        $call", "    }"])
     }
     takes.append_move(["mut drawn: Drawn", "frame: Frame"])
     """

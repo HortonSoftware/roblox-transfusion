@@ -66,8 +66,8 @@ pub fn Things.draws<T: Thing>(mut t: Things<T>, i: u64, frame: Frame) -> bool {
     let seen = t.its[i].here() && t.its[i].stands().distance(frame.eye) <= DRAWN_WITHIN
     seen && !(t.without.len() > 0 && t.without.contains(t.at))
 }
-/// This one of the table, by a name of its own.
-pub fn Things.nth<T: Thing>(t: Things<T>, i: u64) -> Option<view T> from { t } { .Some(t.its[i]) }
+/// Hands this one of the table over as it lies there. A rule may take several parts of it, and the compiler cannot print two of `its[i]` in one call.
+pub fn Things.nth<T: Thing>(t: Things<T>, i: u64, f: |T| -> ()) { f(t.its[i]) }
 /// The only one of its kind as a table, for such a rule. Without an instance in the place the table is empty.
 pub fn Things.only<T: Thing>(move it: T, at: Placed) -> Things<T> {
     if at.id == 0 { Things<T> { its: [], slots: [] } } else { Things<T> { its: [move it], slots: [Placed { id: at.id }] } }
