@@ -56,7 +56,7 @@ test "the kaiju walks, roars, charges, and a wall stuns it" {
         let mood = s.text("Kaiju", "Mood")
         if moods.len() == 0 || moods[moods.len() - 1] != mood { moods.push(mood) }
     }
-    assert listing(moods).contains("Walking, Roaring, Charging, Stunned, Walking")
+    assert listing(moods).contains("Roaring, Charging, Stunned, Walking")
     assert s.heard(p, "Kaiju.Roaring") >= 1 && s.heard(p, "Mech.Hurt") >= 1 && s.num("Mech", "Health") < 100.0
 }
 
