@@ -21,3 +21,9 @@ test "a program runs in its folder, with what its environment is given and witho
         assert full("a/../b")?.ends_with("/b") && full("C:\\x\\y")? == "C:/x/y"
     }
 }
+test "a program that does not come to an end is stopped, and one hears which and after how long" {
+    let c = Call { words: ["C:\\tools\\luau.exe", "loop.luau"], at: ".", env: [], minutes: 2 }
+    provide { std.sys.Host } { assert command_of(c).timeout_ns == 120_000_000_000 }
+    let r = try { ran(c, std.sys.Output { status: .Unknown, stdout: "", stderr: "", timed_out: true })?.out } catch { Stop { why } => why }
+    assert r == "luau.exe did not come to an end within 2 minutes, and was stopped"
+}
