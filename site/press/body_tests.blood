@@ -1,0 +1,45 @@
+//! What a body promises about its limbs. How it looks is for the eye: `blood run -- mech kaiju` in shots/.
+namespace press
+
+/// A post, an arm at its top that reaches to the right, and a hand at the end of the arm. All of it gives light.
+priv fn crane() -> Body {
+    let limb = [
+        shapes.Limb { name: "Post", on: "", hinge: shapes.at(0.0, 0.0, 0.0), pieces: [bright(1.0, 8.0, shapes.at(0.0, 4.0, 0.0))] }
+        shapes.Limb { name: "Arm", on: "Post", hinge: shapes.at(0.0, 8.0, 0.0), pieces: [bright(5.0, 1.0, shapes.at(3.0, 7.5, 0.0))] }
+        shapes.Limb { name: "Hand", on: "Arm", hinge: shapes.at(6.0, 7.5, 0.0), pieces: [bright(2.0, 2.0, shapes.at(6.5, 7.5, 0.0))] }
+    ]
+    Body.new(limb)
+}
+priv fn bright(wide: f32, high: f32, at: shapes.At) -> shapes.Piece { shapes.block(.Lamp, shapes.at(wide, high, 1.0), at) }
+
+test "what hangs on a chosen limb is red with it, and nothing else is" {
+    let (p, body) = (small(), crane())
+    body.put(mut p)
+    p.tint(.Red)
+    body.put_limb(mut p, body.limb("Arm"))
+    p.tint(.Paper)
+    assert ink_at(mut p, 60, 40) == 1 && ink_at(mut p, 72, 30) == 2 && ink_at(mut p, 88, 30) == 2
+}
+
+test "a wire to a limb ends on the side of it that one sees, wherever the limb has gone" {
+    let (p, body) = (small(), crane())
+    let hand = body.limb("Hand")
+    let right = body.facing(p, hand)
+    assert std.f32.abs(right.x - 6.5) < 1.0 && right.z > 0.3
+    body.bend(Pose { turn: Turn.spin(std.f32.PI) }, [])
+    let left = body.facing(p, hand)
+    assert std.f32.abs(left.x + 6.5) < 1.0 && left.z > 0.3
+}
+
+test "a model of one limb stands around its own middle" {
+    let body = crane()
+    let hand = body.model(body.limb("Hand"), 3.0)
+    assert hand.len() == 1 && hand[0].at.length() < 0.001 && hand[0].size.x == 6.0
+}
+
+test "the limbs that the page shows alone are there" {
+    // `limb` answers 0, the whole body, for a name that it does not know.
+    let (mech, kaiju) = (Body.new(shapes.scout()), Body.new(shapes.beast()))
+    for name in ["Chest", "Seat", "Lamp", "Motor", "Blood", "RightFist"] { assert mech.limb(name) > 0 }
+    for name in ["Chest", "Head", "Plate1", "Plate2", "Plate3", "Plate4", "Plate5"] { assert kaiju.limb(name) > 0 }
+}
