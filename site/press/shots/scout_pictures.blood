@@ -12,7 +12,14 @@ fn scout_names() -> Vec<str> {
     ]
 }
 
-/// Prints the picture `name`, one of `scout_names()` that is no strip, with the body at rest.
+/// The mech as it stands in the game when nothing happens.
+fn scout_standing() -> press.Body {
+    let (body, moves) = (press.Body.new(shapes.scout()), shapes.ScoutMoves.new())
+    moves.see(shapes.ScoutSeen { manned: true }, 0.02)
+    body.bend(press.Pose {}, moves.bends())
+    body
+}
+/// Prints the picture `name`, one of `scout_names()` that is no strip, of a body that stands.
 fn scout_picture(mut p: press.Print, body: press.Body, name: str, sway: f32) {
     if name == "scout-steps" { scout_steps(mut p); return }
     scout_alone(mut p, body, scout_eye(name, sway), true)
@@ -126,7 +133,7 @@ priv fn scout_blows(t: f32, s: shapes.ScoutSeen) -> shapes.ScoutSeen {
 
 /// Moment `k` of the strip `name`, from 0 to 7.
 fn scout_moment(mut p: press.Print, name: str, k: u32) {
-    let body = press.Body.new(shapes.scout())
+    let body = scout_standing()
     if scout_film(name) is .Some(film) { scout_filmed(mut p, mut body, name, film, k); return }
     // One pose from eight sides. The game throws the pilot of a wreck out.
     let wreck = name == "scout-wreck"

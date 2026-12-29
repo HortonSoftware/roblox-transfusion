@@ -18,7 +18,7 @@ struct Models {
 }
 fn Models.new() -> Models {
     Models {
-        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), scout: press.Body.new(shapes.scout()), beast: press.Body.new(shapes.beast())
+        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), scout: scout_standing(), beast: press.Body.new(shapes.beast())
         crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare()
     }
 }
