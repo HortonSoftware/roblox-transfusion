@@ -1,7 +1,17 @@
-/// Not written in Blood yet: what it has to try stands in site/looks/fresh.ts.
+/// The other number is typed and sent, and the other file goes on with the same game at twice the speed.
 namespace look.fresh
 
 pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    p.until("document.querySelector('.fresh-it .track canvas').width > 100")?
+    let kept = "${look.newer.kept("fresh")} === '24 studs a second | Ada | 500 | Fight'"
+    p.until("$kept && ${look.newer.shown("fresh")} && !(${look.newer.shown("newer")})")?
     p.picture("", "#fresh")?
-    p.wrong.push("this look is not written in Blood yet; site/looks/fresh.ts has it")
+    if p.kind != .Calm {
+        p.watch()?
+        eyes.rest(3000)
+        eyes.say(p.busy()?.told())
+    }
+    look.newer.sends(mut p, "fresh", "newer", 48)?
+    eyes.rest(700)
+    p.picture("sent", "#fresh")?
 }
