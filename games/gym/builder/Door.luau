@@ -3,6 +3,7 @@
 -- All numbers count from the floor in the middle of the doorway.
 local Looks = require(script.Parent.Look)
 local Parts = require(script.Parent.Parts)
+local Body = require(script.Parent.Body)
 local L, Ink, worn = Looks.Look, Looks.Ink, Looks.worn
 local V = Vector3.new
 local Y, Z = Vector3.yAxis, Vector3.zAxis
@@ -57,6 +58,15 @@ local function bay(kit)
 		local lamp = kit:box("BayLamp", L.lamp, x - 0.5, x + 0.5, 8, 18, -DEEP, -DEEP + 0.4)
 		if x < 0 then Parts.light("PointLight", "Light", lamp, Ink.light, 1.8, 36) end
 	end
+	-- What one finds when it opens: the second scout, half done. It has legs, and its chest hangs over them on two chains.
+	local floor = kit.origin * CFrame.new(0, 0, -25) * CFrame.Angles(0, math.pi, 0)
+	local legs = { "Hips" }
+	for _, side in { "Left", "Right" } do
+		for _, part in { "Thigh", "Shin", "Foot", "Toes", "Ram", "Rod" } do table.insert(legs, side .. part) end
+	end
+	Body.stand(kit.parent, floor, "scout", legs)
+	Body.stand(kit.parent, floor * CFrame.new(0, 4.4, 0), "scout", { "Chest" })
+	for s = -1, 1, 2 do kit:rod("Chain", L.black, V(1.9 * s, 14, -27), V(1.9 * s, CEILING, -27), 0.24, STILL) end
 	-- A bench with two bottles of gas, and crates: the middle stays free.
 	kit:box("Bench", L.steel, -24, -12, 3, 3.5, -DEEP + 0.4, -DEEP + 4)
 	for _, x in { -23.4, -12.9 } do

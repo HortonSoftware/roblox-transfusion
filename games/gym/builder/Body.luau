@@ -74,19 +74,30 @@ function Body.build(model: Model, root: BasePart, name: string): { [string]: Bas
 	return first
 end
 
--- One limb alone, as a thing that lies around: its hinge comes to `at`. With `straight` its piece of that number looks where `at` looks.
+-- Limbs that belong to no thing: they stand there and move no more.
+local function still(parent: Instance, floor: CFrame, limb: any): Model
+	local kit = Parts.kit(Parts.make("Model", limb.name, parent), floor)
+	for n, p in limb.pieces do
+		piece(kit, p, n)
+	end
+	return kit.parent
+end
+-- Some limbs of a body, as they are at rest over `floor`.
+function Body.stand(parent: Instance, floor: CFrame, body: string, names: { string })
+	for _, limb in limbsOf(body) do
+		if table.find(names, limb.name) then still(parent, floor, limb) end
+	end
+end
+-- One limb alone: its hinge comes to `at`. With `straight` its piece of that number looks where `at` looks.
 function Body.lay(parent: Instance, at: CFrame, body: string, name: string, straight: number?): Model
-	local model = Parts.make("Model", name, parent)
 	for _, limb in limbsOf(body) do
 		if limb.name ~= name then continue end
 		local back = if straight then turned(limb.pieces[straight].turn):Inverse() else CFrame.identity
-		local kit = Parts.kit(model, at * back * CFrame.new(-vector(limb.hinge)))
-		for n, p in limb.pieces do
-			piece(kit, p, n)
-		end
+		local model = still(parent, at * back * CFrame.new(-vector(limb.hinge)), limb)
+		model.WorldPivot = at
+		return model
 	end
-	model.WorldPivot = at
-	return model
+	error(`{body} has no limb {name}`)
 end
 
 -- The part that the rules and the physics know of a thing with a body: unseen, and the only one of it that weighs something.
