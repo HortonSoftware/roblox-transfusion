@@ -1,0 +1,179 @@
+//! What lives for a moment: smoke, sparks, ribbons, and the light of a blow. Like a beam they come after everything that is put: they lie
+//! behind what is nearer and over what is farther.
+namespace press
+
+/// A small cloud of dust or smoke, `wide` studs from its middle to where nothing is left of it. `thick` says how much it hides of what is
+/// behind it, from 0 to 1, and `light` how light it is where the strong light falls on it. A large cloud is a handful of them, the far ones
+/// first.
+@overflow(wrap)
+pub fn Print.puff(mut p: Print, at: V3, wide: f32, thick: f32 = 0.6, light: f32 = 0.7) {
+    let q = seen_from(p.cells, at.sub(p.eye))
+    if q.z < NEAR + wide * 0.5 || q.z * p.cells.dark > 1.0 || thick <= 0.0 { return }
+    let (cx, cy, r) = (q.x / q.z + p.cells.mx, q.y / q.z + p.cells.my, wide * p.cells.sharp / q.z)
+    let (y0, y1, x0, x1) = (first(cy - r, p.h.to_f32()), first(cy + r, p.h.to_f32()), first(cx - r, p.w.to_f32()), first(cx + r, p.w.to_f32()))
+    if y0 >= y1 || x0 >= x1 || r < 0.5 { return }
+    p.haze_over()
+    let by = 1.0 / r
+    // The way to the strong light, as the picture has it, and what is lost in the dark.
+    let toward = 0.6 / p.cells.sharp
+    let (sx, sy) = (f4(p.sun.dot(p.cells.right_way) * toward), p.sun.dot(p.cells.down_way) * toward)
+    let sz = f4(-0.6 * p.sun.dot(p.cells.ahead))
+    let fade = std.f32.min(1.0, (1.0 / q.z - p.cells.dark) * p.clear)
+    // It has lumps, which are its own and turn over while it drifts.
+    let (lump_x, lump_y) = (1024.0 + (at.x + at.z) * 0.15, 1024.0 + (at.y - at.x) * 0.15)
+    let from = x0 / 4 * 4
+    let (zero, one, quarters) = (f4(0.0), f4(1.0), std.simd.f32x4.from_array([0.0, 0.25, 0.5, 0.75]))
+    for y in y0..y1 {
+        let v = (y.to_f32() + 0.5 - cy) * by
+        let row = p.cells.row(y)
+        let u = f4((from.to_f32() + 0.5 - cx) * by) + quarters * f4(4.0 * by)
+        let lump = lumps(p.grain, lane(u, 0) * LUMPS + lump_x, v * LUMPS + lump_y)
+        let x = from
+        while x < x1 {
+            let i = row + x
+            let next = lumps(p.grain, (lane(u, 0) + 4.0 * by) * LUMPS + lump_x, v * LUMPS + lump_y)
+            let rest = one - f4(v * v) - u * u - (f4(lump) + quarters * f4(next - lump)) * f4(0.55)
+            lump = next
+            if any(rest > zero) {
+                let deep = std.simd.f32x4.sqrt(larger(f4(0.000_1), rest))
+                // How much of it lies before what stands there.
+                let far = one / larger(load(p.cells.near, i), f4(0.000_01))
+                let half = deep * f4(wide)
+                let before = share((far - f4(q.z) + half) / (half + half))
+                let hides = share(rest * f4(1.6)) * before * f4(thick)
+                let left = one - hides
+                let bright = larger(f4(0.16), f4(0.4 + v * sy) + u * sx + deep * sz) * f4(light * fade) * hides
+                store(load(p.haze, i) * left + bright, mut p.haze, i)
+                store(load(p.haze_red, i) * left, mut p.haze_red, i)
+                store(load(p.left, i) * left, mut p.left, i)
+            }
+            u = u + f4(4.0 * by)
+            x += 4
+        }
+    }
+}
+/// So many lumps lie side by side in half a cloud.
+priv const LUMPS: f32 = 2.4
+/// How deep the dent is at a place of a cloud, from 0 to 1: noise, smooth between the values of the grain.
+@inline @overflow(wrap)
+priv fn lumps(grain: [f32], x: f32, y: f32) -> f32 {
+    let (c, r) = (x.to_u64(), y.to_u64())
+    let (t, down) = (smooth(x - c.to_f32()), smooth(y - r.to_f32()))
+    let (left, right, above, below) = (c & 63, (c + 1) & 63, (r & 63) * 64, ((r + 1) & 63) * 64)
+    let a = grain[above + left] + (grain[above + right] - grain[above + left]) * t
+    let b = grain[below + left] + (grain[below + right] - grain[below + left]) * t
+    a + (b - a) * down
+}
+@inline
+priv fn smooth(t: f32) -> f32 { t * t * (3.0 - 2.0 * t) }
+
+/// From here on something hides what lies behind it.
+priv fn Print.haze_over(mut p: Print) {
+    p.hazy = true
+    if p.smoky { return }
+    p.smoky = true
+    let left = p.left.view_of_mut()
+    left.fill(1.0)
+}
+
+/// A spark: a short streak that is bright at its `head` and gone at its `tail`. It lights the air around it.
+@overflow(wrap)
+pub fn Print.spark(mut p: Print, tail: V3, head: V3, light: f32 = 1.0, ink: Ink = .Paper) {
+    let (a, b) = (seen_from(p.cells, tail.sub(p.eye)), seen_from(p.cells, head.sub(p.eye)))
+    if a.z < NEAR || b.z < NEAR { return }
+    p.hazy = true
+    let (x0, y0, x1, y1) = (a.x / a.z + p.cells.mx, a.y / a.z + p.cells.my, b.x / b.z + p.cells.mx, b.y / b.z + p.cells.my)
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let steps = std.f32.min(std.f32.ceil(std.f32.max(std.f32.abs(dx), std.f32.abs(dy))) + 1.0, 600.0)
+    let thick = 0.09 * p.cells.sharp / b.z > 1.0
+    for i in 1u32..steps.to_u32() + 1 {
+        let t = i.to_f32() / steps
+        let (x, y, near) = (x0 + dx * t, y0 + dy * t, 1.0 / a.z + (1.0 / b.z - 1.0 / a.z) * t)
+        if x < 0.0 || y < 0.0 || x >= p.w.to_f32() || y >= p.h.to_f32() { continue }
+        let (cx, cy) = (x.to_u64(), y.to_u64())
+        let at = p.cells.row(cy) + cx
+        if near < p.cells.near[at] { continue }
+        let strong = light * t * std.f32.clamp((near - p.cells.dark) * p.clear, 0.0, 1.0)
+        let beside = if std.f32.abs(dx) > std.f32.abs(dy) { p.cells.wide } else { 1 }
+        for cell in [at, if thick { at + beside } else { at }] {
+            // Where two cross it is no brighter than one of them.
+            let over = strong * 1.4
+            if ink == .Red { p.haze_red[cell] = std.f32.max(p.haze_red[cell], over) } else { p.haze[cell] = std.f32.max(p.haze[cell], over) }
+        }
+        p.sparks.shine(cx, cy, near, strong * 0.12, ink == .Red)
+    }
+}
+
+/// A ribbon along `path`, from where it is oldest and gone to where it is newest: the way of a fist, or what a boost leaves. It is `wide`
+/// studs wide there and shows its broad side to the eye.
+pub fn Print.ribbon(mut p: Print, path: [V3], wide: f32, light: f32 = 0.8, ink: Ink = .Paper) {
+    let n = path.len()
+    if n < 2 { return }
+    p.hazy = true
+    let last = (n - 1).to_f32()
+    let old = p.ribbon_edge(path, 0, wide)
+    for i in 1..n {
+        let new = p.ribbon_edge(path, i, wide)
+        p.ribbon_piece(old, new, (i - 1).to_f32() / last, i.to_f32() / last, light, ink == .Red)
+        old = new
+    }
+}
+/// Both sides of a ribbon at one place of its path, as the eye sees them.
+priv fn Print.ribbon_edge(p: Print, path: [V3], i: u64, wide: f32) -> (V3, V3) {
+    let along = path[std.num.min(i + 1, path.len() - 1)].sub(path[if i == 0 { 0 } else { i - 1 }])
+    let at = path[i].sub(p.eye)
+    let share = i.to_f32() / (path.len() - 1).to_f32()
+    let side = along.cross(at).unit().mul(wide * 0.5 * (0.25 + 0.75 * share))
+    (seen_from(p.cells, at.sub(side)), seen_from(p.cells, at.add(side)))
+}
+/// One piece of it, between two edges with ages `t0` and `t1`.
+@overflow(wrap)
+priv fn Print.ribbon_piece(mut p: Print, old: (V3, V3), new: (V3, V3), t0: f32, t1: f32, light: f32, red: bool) {
+    if old.0.z < NEAR || old.1.z < NEAR || new.0.z < NEAR || new.1.z < NEAR { return }
+    let s = corners()
+    corner(mut s, old.0)
+    corner(mut s, old.1)
+    corner(mut s, new.1)
+    corner(mut s, new.0)
+    let (r0, r1) = placed(mut p.cells, mut s)
+    if r0 >= r1 { return }
+    // Over the picture 1 / distance is a plane, and so are age and place across, each times 1 / distance.
+    let (n0, n1, n3) = (1.0 / old.0.z, 1.0 / old.1.z, 1.0 / new.0.z)
+    let (nears, ages, sides) = (plane(s, n0, n1, n3), plane(s, t0 * n0, t0 * n1, t1 * n3), plane(s, -n0, n1, -n3))
+    for r in r0..r1 {
+        let (x0, x1, y, row) = (first(p.cells.left[r], p.w.to_f32()), first(p.cells.right[r], p.w.to_f32()), r.to_f32() + 0.5, p.cells.row(r))
+        for x in x0..x1 {
+            let u = x.to_f32() + 0.5
+            let near = nears.x * u + nears.y * y + nears.z
+            if near <= p.cells.near[row + x] || near <= 0.0 { continue }
+            let (age, side) = ((ages.x * u + ages.y * y + ages.z) / near, (sides.x * u + sides.y * y + sides.z) / near)
+            let (new, fade) = (std.f32.clamp(age, 0.0, 1.0), std.f32.clamp((near - p.cells.dark) * p.clear, 0.0, 1.0))
+            let strong = light * new * new * std.f32.max(0.0, 1.0 - side * side) * fade
+            if red { p.haze_red[row + x] += strong } else { p.haze[row + x] += strong }
+            if (x ^ r) & 3 == 0 { p.sparks.shine(x, r, near, strong * 0.1, red) }
+        }
+    }
+}
+
+/// The plane over the picture that has these heights over the first, the second and the last corner: x * across + y * down + z.
+priv fn plane(s: Corners, first: f32, second: f32, last: f32) -> V3 {
+    let (ax, ay, bx, by) = (s.x[1] - s.x[0], s.y[1] - s.y[0], s.x[3] - s.x[0], s.y[3] - s.y[0])
+    let area = ax * by - bx * ay
+    if std.f32.abs(area) < 0.01 { return V3 { x: 0.0, y: 0.0, z: 0.0 } }
+    let (a, b) = ((second - first) / area, (last - first) / area)
+    let (x, y) = (a * by - b * ay, b * ax - a * bx)
+    V3 { x, y, z: first - x * s.x[0] - y * s.y[0] }
+}
+
+/// The light of a blow: for this picture `light` more at `at`, on every face that looks there, and nothing `reach` studs away. The last one
+/// counts.
+pub fn Print.flash(mut p: Print, at: V3, reach: f32, light: f32) {
+    p.flash_at = at.sub(p.eye)
+    p.flash_reach = reach
+    p.flash_light = light
+    let .Some(c) = p.cell(at) else { return }
+    // Outside of the picture there is no air to light.
+    if c.free && c.x >= 0.0 && c.y >= 0.0 && c.x < p.w.to_f32() && c.y < p.h.to_f32() {
+        p.sparks.shine(c.x.to_u64(), c.y.to_u64(), 1.0 / c.far, light * 4.0, false)
+    }
+}

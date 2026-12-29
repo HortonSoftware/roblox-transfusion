@@ -58,11 +58,11 @@ test "a block that reaches behind the eye is cut off there and not turned over" 
 
 test "a cell says how much ink, whether it is red and whether it is an edge" {
     let p = small()
-    let half: [Block; 1] = [Block { size: v3(6.0, 6.0, 6.0), at: v3(0.0, 5.0, 2.0), glow: true, ink: .Paint }]
+    let half: [Block; 1] = [Block { size: v3(6.0, 6.0, 6.0), at: v3(0.0, 5.0, 2.0), ink: .Paint }]
     p.put(half, Pose {})
     let bytes = p.finish()
     let (middle, side): (u64, u64) = (19440, 19344)
-    assert bytes[middle] > 180 && bytes[middle] < 255 && bytes[middle + 1] == 0 && bytes[middle + 2] == 0 && bytes[middle + 3] == 255
+    assert bytes[middle] > 30 && bytes[middle] < 120 && bytes[middle + 1] == 0 && bytes[middle + 2] == 0 && bytes[middle + 3] == 255
     // Six studs at a distance of five: from 36 to 84 across.
     assert bytes[side + 2] == 255 && bytes[side] > bytes[middle] && bytes[side - 4] == 0
     p.paint(true)
@@ -76,7 +76,8 @@ test "a shadow lies on the floor and on what stands there, and a thing lies in n
     let light: [Pool; 1] = [Pool { x: 0.0, z: 0.0, wide: 1000.0, light: 0.8 }]
     let none: [f32; 0] = []
     p.floor(light, none, none)
-    let (hanging, low): ([Block; 1], [Block; 1]) = ([Block { size: v3(3.0, 0.4, 3.0), at: v3(0.0, 6.0, 0.0) }], [Block { size: v3(9.0, 1.0, 9.0), at: v3(0.0, 0.5, 0.0), shade: 1.0 }])
+    let hanging: [Block; 1] = [Block { size: v3(3.0, 0.4, 3.0), at: v3(0.0, 6.0, 0.0) }]
+    let low: [Block; 1] = [Block { size: v3(24.0, 1.0, 24.0), at: v3(0.0, 0.5, -2.0), shade: 1.0 }]
     // Light comes over the left shoulder: the shadow lies to the right and farther away.
     let floor = p.cell(v3(0.0, 6.0, 0.0).sub(p.sun.mul(6.0 / p.sun.y))) ?? Cell {}
     let top = p.cell(v3(0.0, 6.0, 0.0).sub(p.sun.mul(5.0 / p.sun.y))) ?? Cell {}
@@ -115,6 +116,11 @@ priv fn whole_picture(mut p: Print, gym: Gym, mech: Mech, kaiju: Kaiju) {
     mech.put_part(mut p, .Lamp, MECH_HOME)
     p.tint(.Paper)
     mech.beam(mut p, MECH_HOME, 2.5)
+    p.flash(v3(0.0, 6.0, -26.0), 20.0, 1.0)
+    p.puff(v3(0.0, 2.0, -26.0), 3.0)
+    p.spark(v3(0.0, 6.0, -26.0), v3(3.0, 9.0, -28.0), 1.0, .Red)
+    let path: [V3; 3] = [v3(-4.0, 5.0, -26.0), v3(0.0, 6.0, -27.0), v3(4.0, 5.0, -28.0)]
+    p.ribbon(path, 1.5)
     assert p.floor_under(100.0, 90.0).is_some() && p.cell(mech.point(p, .Motor, MECH_HOME)).is_some()
     assert p.finish().len() == p.w * p.h * 4
 }
@@ -140,12 +146,13 @@ test "blood fills only what is put meanwhile, up to its level" {
     let p = small()
     p.put(lamp(v3(-12.0, 5.0, -4.0), 8.0, .Paper), Pose {})
     p.fill_to(5.0)
-    p.put(lamp(v3(0.0, 5.0, 2.0), 6.0, .Paper), Pose {})
+    let tank: [Block; 1] = [Block { size: v3(6.0, 6.0, 6.0), at: v3(0.0, 5.0, 2.0), shade: 1.0 }]
+    p.put(tank, Pose {})
     p.fill_off()
     // The level is as high as the eye: the middle of the picture.
     assert ink_at(mut p, 60, 30) == 0 || p.finish()[(30 * 120 + 60) * 4 + 1] == 0
     assert ink_at(mut p, 60, 50) == 2 && ink_at(mut p, 60, 41) == 2 && ink_at(mut p, 28, 50) == 1
-    assert p.finish()[(30 * 120 + 60) * 4] < 130 && p.finish()[(50 * 120 + 60) * 4] > 200
+    assert p.finish()[(30 * 120 + 60) * 4] < 100 && p.finish()[(50 * 120 + 60) * 4] > 150
 }
 
 test "a cell on the floor and a place on the floor belong together" {
@@ -177,7 +184,8 @@ test "a beam lies only in front of what it reaches, and lights it" {
     // Behind it nothing changes, before it nothing is left of it.
     p.begin(Eye { at: v3(0.0, 5.0, 10.0), look: v3(0.0, 5.0, 0.0), fov: 90.0 })
     p.beam(v3(-4.0, 5.0, 5.0), v3(4.0, 5.0, 5.0), 1.0)
-    p.put(lamp(v3(0.0, 5.0, -6.0), 4.0, .Paper), Pose {})
+    let far: [Block; 1] = [Block { size: v3(4.0, 4.0, 4.0), at: v3(0.0, 5.0, -6.0) }]
+    p.put(far, Pose {})
     assert p.finish()[(40 * 120 + 50) * 4] == open
     p.begin(Eye { at: v3(0.0, 5.0, 10.0), look: v3(0.0, 5.0, 0.0), fov: 90.0 })
     let wall: [Block; 1] = [Block { size: v3(20.0, 20.0, 0.5), at: v3(0.0, 5.0, 8.0), shade: 0.0 }]
@@ -197,18 +205,27 @@ test "a plate has a stud on every stud, ends in the dark, and takes a shadow" {
     // Light comes over the left shoulder: from two studs up the shadow falls on the stud beside the middle.
     let above: [Block; 1] = [Block { size: v3(1.2, 0.1, 1.2), at: v3(0.5, 0.0, 0.5).add(p.sun.mul(2.0 / p.sun.y)) }]
     p.put(above, Pose {})
-    assert p.finish()[(66 * 120 + 66) * 4] < stud / 4 && p.finish()[(54 * 120 + 54) * 4] == stud
+    assert p.finish()[(66 * 120 + 66) * 4] < stud / 4 && p.finish()[(54 * 120 + 54) * 4] > stud / 2
 }
 
 test "where two things meet it is darker than where the face is alone" {
     let p = small()
-    p.begin(Eye { at: v3(0.0, 5.0, 10.0), look: v3(0.0, 5.0, 0.0), fov: 90.0 })
     let wall: [Block; 1] = [Block { size: v3(40.0, 40.0, 1.0), at: v3(0.0, 5.0, -5.5), shade: 1.0 }]
+    let (corner, away) = (Cell { x: 66.0, y: 40.0 }, Cell { x: 20.0, y: 40.0 })
     p.put(wall, Pose {}, false)
-    let alone = tone_at(mut p, Cell { x: 60.0, y: 40.0 })
+    let alone = (tone_at(mut p, corner), tone_at(mut p, away))
     let post: [Block; 1] = [Block { size: v3(2.0, 40.0, 2.0), at: v3(4.0, 5.0, -4.0), shade: 0.0 }]
     p.put(post, Pose {}, false)
-    assert tone_at(mut p, Cell { x: 60.0, y: 40.0 }) < alone && tone_at(mut p, Cell { x: 20.0, y: 40.0 }) == tone_at(mut p, Cell { x: 16.0, y: 40.0 })
+    assert tone_at(mut p, corner) < alone.0 && tone_at(mut p, away) == alone.1
+}
+
+test "a thing has a bright rim where it ends before the dark, on the side of the light behind it" {
+    let p = small()
+    let wall: [Block; 1] = [Block { size: v3(8.0, 8.0, 1.0), at: v3(0.0, 5.0, 0.0), shade: 0.0 }]
+    p.put(wall, Pose {})
+    // Its front goes from 43.2 to 76.8 across.
+    let (left, middle, right) = (Cell { x: 44.0, y: 40.0 }, Cell { x: 60.0, y: 40.0 }, Cell { x: 76.0, y: 40.0 })
+    assert tone_at(mut p, right) > 2 * tone_at(mut p, left) && tone_at(mut p, right) > 3 * tone_at(mut p, middle)
 }
 
 test "a ghost may hold a ball" {
@@ -218,4 +235,86 @@ test "a ghost may hold a ball" {
     p.put(ball, Pose {})
     p.solid(.Red)
     assert ink_at(mut p, 60, 40) == 0
+}
+
+test "what glows lights the air beside it, in its own ink" {
+    let p = small()
+    p.put(lamp(v3(0.0, 5.0, 0.0), 3.0, .Red), Pose {})
+    let bytes = p.finish()
+    let beside: u64 = (40 * 120 + 68) * 4
+    assert bytes[beside] > 20 && bytes[beside + 1] == 255 && bytes[(40 * 120 + 118) * 4] == 0
+}
+
+test "a thing that stands before what glows cuts off its light, and stays dark" {
+    let p = small()
+    let wall: [Block; 1] = [Block { size: v3(2.0, 6.0, 1.0), at: v3(2.4, 5.0, 5.0), shade: 0.0 }]
+    p.put(wall, Pose {})
+    let (on_it, in_the_air) = (Cell { x: 76.0, y: 40.0 }, Cell { x: 43.0, y: 40.0 })
+    let before = tone_at(mut p, on_it)
+    p.put(lamp(v3(0.0, 5.0, -2.0), 4.0, .Red), Pose {})
+    // Both are as far from the middle of the lamp.
+    assert tone_at(mut p, on_it) <= before + 2 && tone_at(mut p, in_the_air) > 40
+}
+
+test "smoke hides what is behind it and not what is before it" {
+    let p = small()
+    let wall: [Block; 1] = [Block { size: v3(6.0, 6.0, 6.0), at: v3(0.0, 5.0, -4.0), shade: 1.0 }]
+    let (middle, beside) = (Cell { x: 60.0, y: 40.0 }, Cell { x: 68.0, y: 40.0 })
+    p.put(wall, Pose {}, false)
+    let bare = (tone_at(mut p, middle), tone_at(mut p, beside))
+    // The first puff stands before the middle of the wall, and the second behind all of it.
+    p.puff(v3(0.0, 5.0, 4.0), 1.0, 1.0, 0.2)
+    p.puff(v3(0.0, 5.0, -20.0), 8.0, 1.0, 1.0)
+    assert tone_at(mut p, middle) < bare.0 / 2 && tone_at(mut p, beside) == bare.1
+}
+
+test "a spark is seen before a wall, and not behind it" {
+    let p = small()
+    let wall: [Block; 1] = [Block { size: v3(6.0, 6.0, 6.0), at: v3(0.0, 5.0, -6.0), shade: 0.0 }]
+    p.put(wall, Pose {}, false)
+    p.spark(v3(-1.0, 6.1, 0.0), v3(1.0, 6.1, 0.0))
+    p.spark(v3(-1.0, 4.0, -12.0), v3(1.0, 4.0, -12.0))
+    let (seen, hidden) = (p.cell(v3(0.9, 6.1, 0.0)) ?? Cell {}, p.cell(v3(0.9, 4.0, -12.0)) ?? Cell {})
+    assert tone_at(mut p, seen) > 180 && tone_at(mut p, hidden) < 60
+}
+
+test "a ribbon is brightest where it is newest" {
+    let p = small()
+    let path: [V3; 3] = [v3(-4.0, 5.0, 0.0), v3(0.0, 5.0, 0.0), v3(4.0, 5.0, 0.0)]
+    p.ribbon(path, 2.0, 0.6, .Red)
+    let (old, new) = (tone_at(mut p, Cell { x: 47.0, y: 40.0 }), tone_at(mut p, Cell { x: 74.0, y: 40.0 }))
+    assert new > 60 && new > 3 * old && ink_at(mut p, 60, 60) == 0
+}
+
+test "the light of a blow falls on what looks there" {
+    let p = small()
+    let wall: [Block; 1] = [Block { size: v3(12.0, 6.0, 1.0), at: v3(0.0, 5.0, -6.0), shade: 0.5 }]
+    p.put(wall, Pose {}, false)
+    let before = tone_at(mut p, Cell { x: 70.0, y: 40.0 })
+    p.flash(v3(3.0, 5.0, -2.0), 12.0, 1.5)
+    let lit = tone_at(mut p, Cell { x: 70.0, y: 40.0 })
+    p.flash(v3(3.0, 5.0, -9.0), 12.0, 1.5)
+    assert lit > before + 40 && tone_at(mut p, Cell { x: 52.0, y: 40.0 }) < lit
+}
+
+test "what lives for a moment may also be outside of the picture" {
+    let p = small()
+    for at in [v3(90.0, 5.0, 0.0), v3(-90.0, 5.0, 0.0), v3(0.0, 95.0, 0.0), v3(0.0, -85.0, 0.0), v3(0.0, 5.0, 30.0)] {
+        p.flash(at, 12.0, 1.5)
+        p.puff(at, 2.0)
+        p.spark(at, at.add(v3(1.0, 1.0, 0.0)))
+        let path: [V3; 2] = [at, at.add(v3(2.0, 0.0, 0.0))]
+        p.ribbon(path, 1.0)
+    }
+    assert tone_at(mut p, Cell { x: 60.0, y: 40.0 }) == 0
+}
+
+test "a floor without light mirrors what stands on it, and nothing below that" {
+    let p = small()
+    let (dark, none): ([Pool; 0], [f32; 0]) = ([], [])
+    p.floor(dark, none, none)
+    let white: [Block; 1] = [Block { size: v3(3.0, 3.0, 3.0), at: v3(0.0, 1.5, -4.5), shade: 1.0 }]
+    p.put(white, Pose {}, false)
+    // It stands from row 46 to 55, and its image goes on to 65.
+    assert tone_at(mut p, Cell { x: 60.0, y: 60.0 }) > 6 && tone_at(mut p, Cell { x: 60.0, y: 76.0 }) == 0
 }

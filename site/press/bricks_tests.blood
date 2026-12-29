@@ -1,0 +1,56 @@
+//! What the name in bricks promises. How it looks is for the eye: `blood run -- name name-wave name-hop` in shots/.
+namespace bricks
+
+test "a letter knows its inside: a stem, a hole, and what lies beside" {
+    let (i, o) = (Field.new('I'), Field.new('O'))
+    assert i.at(0.5, 0.7) > 0.09 && i.at(0.1, 0.7) < -0.2
+    assert o.at(0.5, 0.7) < 0.0 && o.at(0.3, 0.7) > 0.05
+}
+
+/// The name on a desk, drawn with every brick changed by `how`: its cells, and how many of them there are.
+priv fn drawn(how: (Brick) -> Brick) -> Vec<u8> {
+    let wall = Wall.new()
+    while wall.learn() {}
+    wall.lay(801, 301, 11.0137, name(false))
+    wall.draw([how(b) for b in name(false)], gaze(false, 0.0, 0.0))
+    std.slice.to_vec(wall.finish())
+}
+/// The share of the cells whose ink differs by more than a tenth.
+priv fn apart(a: [u8], b: [u8]) -> f32 {
+    let n = 0u32
+    for i in 0..a.len() / 4 { if std.f32.abs(a[i * 4].to_f32() - b[i * 4].to_f32()) > 26.0 || a[i * 4 + 1] != b[i * 4 + 1] { n += 1 } }
+    n.to_f32() / (a.len() / 4).to_f32()
+}
+
+test "a brick that begins to move looks like the one that lay still, though another function draws it" {
+    let (lies, stirs) = (drawn({ b => Brick { level: REST, ..b } }), drawn({ b => Brick { level: REST, up: 0.0001, ..b } }))
+    assert apart(lies, stirs) < 0.03
+}
+
+test "a front that is only copied is as good as one that is worked out" {
+    let wall = Wall.new()
+    while wall.learn() {}
+    wall.lay(801, 301, 11.0137, name(false))
+    wall.draw(name(false), gaze(false, 0.0, 0.0))
+    let first = std.slice.to_vec(wall.finish())
+    for _ in 0u32..3 { wall.draw(name(false), gaze(false, 0.0, 0.0)); assert wall.finish() == first }
+    wall.draw(name(false), gaze(false, 0.3, 0.0))
+    assert wall.finish() != first
+}
+
+/// Where the ink of a place of the wall stands in it, in bricks from the left and from the lowest edge.
+priv fn byte_at(x: f32, y: f32) -> u64 { ((301.0 - (FOOT + y) / 0.01375).to_u64() * 801 + (x / 0.01375).to_u64()) * 4 }
+
+test "blood that runs fills the letters with light, and between them it is darker" {
+    let (rests, runs) = (drawn({ b => Brick { level: REST, ..b } }), drawn({ b => Brick { level: 1.0, hot: 1.0, ..b } }))
+    // In the stem of the I, and at the left of it on the same brick.
+    let (stem, front) = (byte_at(8.5, 0.9), byte_at(8.12, 0.9))
+    assert rests[stem] < 40 && runs[stem] > 200 && runs[front] < rests[front]
+}
+
+test "the bag hangs over a brick that has none above it, and ends in its stud" {
+    for narrow in [false, true] {
+        assert name(narrow).filter({ b => b.col == plug(narrow) && b.row == 1.0 }).is_empty()
+        assert !name(narrow).filter({ b => b.col == plug(narrow) && b.row == 0.0 }).is_empty()
+    }
+}
