@@ -82,10 +82,17 @@ pub fn Toy.at(t: Toy, x: f32, y: f32) -> Option<u64> {
     for i in 0..t.all.len() { let b = t.all[i].b; if col >= b.col && col < b.col + 1.0 && row >= b.row && row < b.row + 1.0 { return .Some(i) } }
     .None
 }
-pub fn Toy.point(mut t: Toy, x: f32, y: f32) { t.over = t.at(x, y); t.aim = (x / (t.size * bricks.across(t.narrow)), y / t.high) }
+pub fn Toy.point(mut t: Toy, x: f32, y: f32) {
+    // Until the first picture there are no bricks, and no size to divide by.
+    if t.all.is_empty() { return }
+    t.over = t.at(x, y); t.aim = (x / (t.size * bricks.across(t.narrow)), y / t.high)
+}
 pub fn Toy.leave(mut t: Toy) { t.over = .None; t.aim = (0.5, 0.5) }
+/// A press. In the air a brick has nothing to push itself off from, so no hurry sends it out of the picture.
 pub fn Toy.poke(mut t: Toy, x: f32, y: f32) {
-    if t.at(x, y) is .Some(i) { t.all[i].v = TOY_HOPS; t.all[i].roll.v += if x / t.size - t.all[i].b.col < 0.5 { 1.6 } else { -1.6 } }
+    let .Some(i) = t.at(x, y) else { return }
+    if t.all[i].b.up < 0.08 { t.all[i].v = TOY_HOPS }
+    t.all[i].roll.v += if x / t.size - t.all[i].b.col < 0.5 { 1.6 } else { -1.6 }
 }
 
 /// One step; true while anything moves.
