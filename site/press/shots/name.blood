@@ -28,20 +28,23 @@ priv fn NameWall.lay(mut n: NameWall, wide: f32, high: f32) -> (u64, u64) {
 }
 /// `aside`: how far the pointer is from the middle.
 priv fn NameWall.print(mut n: NameWall, name: str, aside: f32 = 0.0) {
-    let now: Vec<bricks.Brick> = []
+    let (now, plugged): (Vec<bricks.Brick>, f32) = ([], 0.0)
     for b in bricks.name(n.phone) {
         // It comes out of the bag and has not yet reached the beginning of the name.
         let far = std.f32.abs(b.col - bricks.plug(n.phone)) + b.row * 1.5
         let wave = if name == "name-wave" { std.f32.clamp((6.0 - far) / 1.6, 0.0, 1.0) } else { 0.0 }
-        let hops = if name == "name-hop" { std.f32.max(0.0, 1.0 - std.f32.abs(b.col + b.row * 1.5 - 4.5) * 0.4) } else { 0.0 }
+        // As app/hero_toy.blood lets them hop: this is a third of a second after the first one.
+        let t = if name == "name-hop" { std.f32.max(0.0, 0.34 - 0.04 * b.col) } else { 0.0 }
+        let up = std.f32.max(0.0, (3.9 + 0.75 * b.row) * t - 15.0 * t * t)
+        if b.row == 0.0 && b.col == bricks.plug(n.phone) { plugged = up }
         let near = name == "name-hop" && b.row == 0.0 && b.col == 9.0
-        let (roll, level) = (if b.col % 2.0 == 0.0 { 0.045f32 } else { -0.045 }, if name == "name-empty" { 0.0 } else { bricks.REST })
+        let (roll, level) = (if b.col % 2.0 == 0.0 { 0.12f32 } else { -0.12 }, if name == "name-empty" { 0.0 } else { bricks.REST })
         now.push(bricks.Brick {
-            up: 0.27 * hops, roll: roll * hops, out: if near { 0.32 } else { 0.0 }, level: level + (1.0 - level) * wave, hot: wave, ..b
+            up, roll: roll * up, out: if near { 0.32 } else { 0.0 }, level: level + (1.0 - level) * wave, hot: wave, ..b
         })
     }
     n.wall.draw(now, bricks.gaze(n.phone, aside, 0.0))
-    n.wall.hang(mut n.bag, bricks.Hang {}, n.phone, 0.0)
+    n.wall.hang(mut n.bag, bricks.Hang {}, n.phone, plugged)
 }
 
 /// One picture of the page's name on a desk while blood runs through it and the pointer moves. A wall that is asked for the same again only copies.
