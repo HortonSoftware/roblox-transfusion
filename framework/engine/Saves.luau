@@ -5,6 +5,10 @@
 
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
+local Settings = require(script.Parent.Settings)
+
+--- The data store with the saves of the players, and the one that a test in Studio may write to.
+local PLAYERS, TESTS = "Players", "PlayersInStudio"
 
 --- After so many seconds without an answer the same errand is sent once more, beside the first. It cannot count twice.
 local PATIENCE = 30
@@ -70,10 +74,10 @@ end
 
 -- ------------------------------------------------------------ the two stores
 
-local function real(): Update
+local function real(name: string): Update
 	local store: DataStore? = nil
 	return function(key, change)
-		local s = store or DataStoreService:GetDataStore("Players")
+		local s = store or DataStoreService:GetDataStore(name)
 		store = s
 		s:UpdateAsync(key, change :: any)
 	end
@@ -99,8 +103,9 @@ Saves.__index = Saves
 --- The world's clock. What `started` says has to come from the same one.
 function Saves.wall(): number return DateTime.now().UnixTimestampMillis / 1000 end
 
---- `code`: the printed border.blood. `dev`: nothing goes to the data store, all of it stays in the memory of this server.
-function Saves.new(code: any, dev: boolean)
+--- `code`: the printed border.blood. `studio`: nothing goes to the data store of the players. All of it stays in the memory of
+--- this server or, with the setting `RealSaves`, goes to a store for tests.
+function Saves.new(code: any, studio: boolean)
 	local self = setmetatable({
 		code = code,
 		vault = code.new_saves(HttpService:GenerateGUID(false)),
@@ -112,8 +117,16 @@ function Saves.new(code: any, dev: boolean)
 		trouble = {} :: { string },
 		update = nil :: any,
 	}, Saves)
-	self.update = if dev then in_memory(self.shelves, self.trouble) else real()
-	if dev then print("Saves stay in the memory of this server: this is Studio. Nothing goes to the data store.") end
+	if not studio then
+		self.update = real(PLAYERS)
+	elseif Settings.get("RealSaves") then
+		self.update = real(TESTS)
+		print(`Saves go to the data store "{TESTS}": this is Studio, with RealSaves on. The saves of your players are in another one.`)
+		print(`It needs "Enable Studio Access to API Services", in Studio under File, Experience Settings, Security.`)
+	else
+		self.update = in_memory(self.shelves, self.trouble)
+		print("Saves stay in the memory of this server: this is Studio. Nothing goes to the data store.")
+	end
 	return self
 end
 export type Saves = typeof(Saves.new(nil, true))
