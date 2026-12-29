@@ -24,3 +24,21 @@ A game is a Roblox place and a few Blood files. How to write one: `GUIDE.md`. Fr
 A second game is a folder beside `games/gym` with a `package.blood` of its own. The names of a Blood workspace are one
 list, so two games with a `Door` each cannot be checked in one. The command therefore gives every game a workspace of its
 own in `.cache/games/`, with the framework and this one game in it; there is no `workspace.blood` at the top.
+
+## In Roblox
+
+`build` writes `games/GAME/.out`: the printed game, `engine/`, and what stands in ReplicatedStorage and StarterGui. The
+project file beside it says where everything goes, and gate delivers it, from the game's folder: `gate push --copy ID` into a
+copy of your own, `gate land` into the place. The build stops with a sentence, and the old `.out` stays, when something would
+not load in Roblox or does not fit the place.
+
+- **A place to try it in.** `.out/plain.luau`, run whole in Studio's Edit mode, builds grey boxes from the text in
+  `places_tests.blood`.
+- **Named checks.** `bun blood.ts build gym checks` puts `games/gym/checks.luau` in as well. It begins by itself when a copy
+  plays, presses what a player would press, and says one line for each check, in the output and in
+  `ReplicatedStorage.Blood.Checks.Lines` on the device. Never land such a build: build again without the word.
+- **Switches.** An attribute on `ReplicatedStorage.Blood` goes before the number in `engine/Settings.luau`, while it runs.
+- **New code in a running game.** A folder like `Blood.game`, put beside it, with an attribute `Files` that says how many
+  files are in it. Both sides take it between two steps.
+- **A look inside, only in Studio.** `Blood.Try:Invoke("cost")` on the server, `Blood.TryHere` on a device; also `"stopped"`.
+- **A newer Roblox.** `bun framework/tools/api.ts full.json` writes `tools/api.txt` anew from Roblox's own list.
