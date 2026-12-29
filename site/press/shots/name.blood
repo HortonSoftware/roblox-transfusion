@@ -7,27 +7,31 @@ priv fn name_still(name: str) -> dots.Screen {
     let (wide, high): (u64, u64) = if phone { (358, 330) } else { (1200, 430) }
     let (cols, rows) = (std.f64.ceil(wide.to_f64() / dots.PITCH).to_u64(), std.f64.ceil(high.to_f64() / dots.PITCH).to_u64())
     let wall = bricks.Wall.new()
-    name_picture(mut wall, name, cols, rows)
+    name_picture(mut wall, name, cols, rows, true)
     dots.Screen { cells: std.slice.to_vec(wall.finish()), cols, rows, wide, high, side: 0.0, top: 0.0 }
 }
 
-priv fn name_picture(mut wall: bricks.Wall, name: str, cols: u64, rows: u64) {
+priv fn name_picture(mut wall: bricks.Wall, name: str, cols: u64, rows: u64, again: bool) {
     let phone = name == "name-phone"
     let across: f32 = if phone { 6.0 } else { 11.0 }
     let gaze = if phone { bricks.Gaze { x: 4.2, y: 7.6 } } else { bricks.Gaze {} }
-    wall.begin(cols, rows, cols.to_f32() / across, 0.0, rows.to_f32() - bricks.FOOT * cols.to_f32() / across, gaze)
-    for b in bricks.name(phone) {
+    let all = bricks.name(phone)
+    if again { wall.lay(cols, rows, across, all) }
+    wall.begin(gaze)
+    for b in all {
         let far = std.f32.abs(b.col - 6.0) + b.row * 2.0
         let wave = if name == "name-wave" { std.f32.exp(-(far - 3.0) * (far - 3.0) / 3.0) } else { 0.0 }
-        wall.put(bricks.Brick { level: if name == "name-empty" { 0.0 } else { 0.1 + 0.9 * wave }, hot: wave, ..b })
+        wall.put(bricks.Brick { level: if name == "name-empty" { 0.0 } else { 0.1 + 0.9 * wave }, hot: wave, ..b }, b.row == 0.0 && b.col < 6.0)
     }
     wall.mirror()
 }
 pub fn bench_name(mut b: std.perf.Bencher) -> u64 {
     let wall = bricks.Wall.new()
     let ink: u64 = 0
+    let first = true
     while b.step() {
-        name_picture(mut wall, "name-wave", 800, 287)
+        name_picture(mut wall, "name-wave", 800, 300, first)
+        first = false
         ink ^= wall.finish()[4001].to_u64()
     }
     ink

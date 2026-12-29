@@ -191,7 +191,7 @@ pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut c
     if ev is .Measure(id, r) && id == HERO_READ { s.read = (r.top / std.f64.max(1.0, r.dpr - r.height)).to_f32(); s.top = r.top; s.level.x = hero_level(s); return false }
     let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return s.sheet.turns() }
     let (calm, level, moves) = (s.sheet.calm(), hero_level(s), false)
-    s.toy.lay(s.sheet.port.size.width.to_f32(), s.sheet.port.size.height.to_f32())
+    s.toy.lay(s.sheet.port.size.width.to_f32(), s.sheet.port.size.height.to_f32(), s.sheet.ink.w, s.sheet.ink.h)
     if calm { s.level.x = level; s.bag.rest(); s.toy.rest() } else {
         s.toy.begin()
         if s.level.step(level, 0.4, dt) { moves = true }
@@ -199,8 +199,7 @@ pub fn hero_notify(mut s: HeroState, kind: u32, req_id: u32, payload: str, mut c
         if s.toy.step(dt) { moves = true }
     }
     s.bag.full = s.level.x
-    let (w, h) = (s.sheet.ink.w, s.sheet.ink.h)
-    s.toy.print(w, h)
+    s.toy.print()
     s.toy.wall.mirror()
     let turn = hero_hang(mut s)
     s.sheet.show_tones(s.toy.wall.finish(), mut cmds)

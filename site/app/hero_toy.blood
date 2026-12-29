@@ -28,6 +28,7 @@ pub struct Toy {
     /// How wide a brick is and how high the picture, in pixels.
     pub size: f32
     pub high: f32
+    priv cells: (u64, u64)
     /// Seconds since the wave began; a large number when there is none.
     wave: f32
     /// Which brick the pointer is on, and where in the picture it is, 0 to 1.
@@ -38,18 +39,20 @@ pub struct Toy {
 }
 
 pub fn Toy.new() -> Toy {
-    Toy { wall: bricks.Wall.new(), all: [], narrow: false, size: 0.0, high: 0.0, wave: 99.0, over: .None, aim: (0.5, 0.5), look: (Spring { x: 0.5 }, Spring { x: 0.5 }), begun: false }
+    Toy { wall: bricks.Wall.new(), all: [], narrow: false, size: 0.0, high: 0.0, cells: (0, 0), wave: 99.0, over: .None, aim: (0.5, 0.5), look: (Spring { x: 0.5 }, Spring { x: 0.5 }), begun: false }
 }
 
-/// Puts the bricks where a picture of so many pixels has room for them.
-pub fn Toy.lay(mut t: Toy, w: f32, h: f32) {
+/// Puts the bricks where a picture of so many pixels, `cols` times `rows` cells, has room for them.
+pub fn Toy.lay(mut t: Toy, w: f32, h: f32, cols: u64, rows: u64) {
+    if t.cells == (cols, rows) { return }
+    t.cells = (cols, rows)
     let narrow = w < 1.8 * h
     t.high = h
     t.size = w / (if narrow { 6.0f32 } else { 11.0f32 })
-    if t.all.len() > 0 && narrow == t.narrow { return }
     t.narrow = narrow
     t.all.clear()
     let plug = t.plug()
+    t.wall.lay(cols, rows, cols.to_f32() * PITCH / t.size, bricks.name(narrow))
     for b in bricks.name(narrow) { t.all.push(ToyBrick { b: bricks.Brick { level: TOY_REST, ..b }, far: std.f32.abs(b.col - plug) + b.row * 1.5 }) }
 }
 /// The column of the brick into which the bag runs.
@@ -131,10 +134,15 @@ pub fn Toy.rest(mut t: Toy) {
 /// Where the stud of the brick is into which the bag runs, in pixels: the middle of its upper side.
 pub fn Toy.stud(t: Toy) -> (f32, f32) { ((t.plug() + 0.5) * t.size, t.high - t.size * bricks.FOOT - 1.8 * t.size) }
 
-/// Draws the bricks into a picture of `w` times `h` cells: those farther from the eye first, lifted ones last.
-pub fn Toy.print(mut t: Toy, w: u64, h: u64) {
+/// Draws the bricks: those farther from the eye first, lifted ones last.
+pub fn Toy.print(mut t: Toy) {
     let (x, y) = (t.look.0.x - 0.5, t.look.1.x - 0.5)
     let gaze = if t.narrow { bricks.Gaze { x: 4.2 + x * 2.0, y: 7.6 - y * 1.6, shine: x * 0.3 } } else { bricks.Gaze { x: 7.4 + x * 3.4, y: 6.6 - y * 1.8, shine: x * 0.35 } }
-    t.wall.begin(w, h, t.size / PITCH, 0.0, (t.high - t.size * bricks.FOOT) / PITCH, gaze)
-    for lifted in [false, true] { for q in t.all { if (q.b.out > 0.01) == lifted { t.wall.put(q.b) } } }
+    t.wall.begin(gaze)
+    for lifted in [false, true] { for i in 0..t.all.len() { let b = t.all[i].b; if (b.out > 0.01) == lifted { t.wall.put(b, t.covered(b)) } } }
+}
+/// Whether another brick lies on it, so that nobody sees its upper side.
+priv fn Toy.covered(t: Toy, b: bricks.Brick) -> bool {
+    for q in t.all { if q.b.row == b.row + 1.0 && q.b.col == b.col { return q.b.up == 0.0 && q.b.out == 0.0 && q.b.roll == 0.0 } }
+    false
 }

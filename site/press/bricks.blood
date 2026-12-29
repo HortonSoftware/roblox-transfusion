@@ -46,21 +46,65 @@ pub struct Wall {
     priv left: f32
     priv foot: f32
     priv gaze: Gaze
+    /// What never changes in the front of a brick that lies still, for every cell: how far inside of the letter it is, how light, and how white.
+    priv far: Vec<f32>
+    priv light: Vec<f32>
+    priv white: Vec<f32>
 }
 
 pub fn Wall.new() -> Wall {
     let which: Vec<u8> = b"ROBLXTANSFUI"
-    Wall { fields: [Field.new(c) for c in which], which, out: [], w: 0, h: 0, dot: 0.01, left: 0.0, foot: 0.0, gaze: Gaze {} }
+    Wall { fields: [Field.new(c) for c in which], which, out: [], w: 0, h: 0, dot: 0.01, left: 0.0, foot: 0.0, gaze: Gaze {}, far: [], light: [], white: [] }
 }
 
-/// A new picture of `w` times `h` cells. `size`: so many cells is a brick wide; its lowest left corner is at the cell `left`, `foot`.
-pub fn Wall.begin(mut s: Wall, w: u64, h: u64, size: f32, left: f32, foot: f32, gaze: Gaze) {
-    if s.w != w || s.h != h { s.w = w; s.h = h; s.out = Vec.filled<u8>(w * h * 4, 0) }
+/// Makes room for a picture of `w` times `h` cells, `across` bricks wide, with these bricks in it. Once for every size.
+pub fn Wall.lay(mut s: Wall, w: u64, h: u64, across: f32, all: [Brick]) {
+    s.w = w; s.h = h
+    s.out = Vec.filled<u8>(w * h * 4, 0)
+    s.far = Vec.filled<f32>(w * h, 0.0); s.light = Vec.filled<f32>(w * h, 0.0); s.white = Vec.filled<f32>(w * h, 0.0)
+    s.dot = across / w.to_f32()
+    s.left = 0.0
+    s.foot = h.to_f32() - FOOT / s.dot
+    for b in all {
+        let i = s.field(b)
+        let (r0, r1) = s.rows(b)
+        for r in r0..r1 {
+            let (c0, c1) = s.span(b, r)
+            for c in c0..c1 {
+                let (u, v) = (s.along(c, r) - b.col, s.up(r) - b.row * HIGH)
+                let far = s.fields[i].at(u, v)
+                let (light, white) = plastic(s.fields[i], far, u, v)
+                let at = r * s.w + c
+                s.far[at] = far; s.light[at] = light * lamp_on(b); s.white[at] = white
+            }
+        }
+    }
+}
+/// Where a cell is, in bricks from the left and from below.
+@inline(always)
+priv fn Wall.along(s: Wall, c: u64, r: u64) -> f32 { (c.to_f32() + (r % 2).to_f32() * 0.5 - s.left) * s.dot }
+@inline(always)
+priv fn Wall.up(s: Wall, r: u64) -> f32 { (s.foot - r.to_f32()) * s.dot }
+/// The cells of a front at rest: its rows, and in one of them its columns.
+priv fn Wall.rows(s: Wall, b: Brick) -> (u64, u64) {
+    let low = b.row * HIGH
+    (s.cell(s.foot - (low + HIGH - GAP) / s.dot, s.h), s.cell(s.foot - (low + GAP) / s.dot, s.h))
+}
+priv fn Wall.span(s: Wall, b: Brick, r: u64) -> (u64, u64) {
+    let from = s.left - (r % 2).to_f32() * 0.5
+    (s.cell(from + (b.col + GAP) / s.dot, s.w), s.cell(from + (b.col + 1.0 - GAP) / s.dot, s.w))
+}
+priv fn Wall.cell(s: Wall, x: f32, most: u64) -> u64 { let _ = s.w; std.num.min(most, std.f32.max(0.0, std.f32.ceil(x)).to_u64()) }
+/// Between two bricks there is this much air at each side.
+priv const GAP: f32 = 0.006
+priv fn Wall.field(s: Wall, b: Brick) -> u64 { for i in 0..s.which.len() { if s.which[i] == b.letter { return i } }; 0 }
+/// The light falls off to the lower right.
+priv fn lamp_on(b: Brick) -> f32 { 1.0 - 0.022 * b.col - 0.05 * (1.0 - b.row * 0.5) }
+
+/// A new picture, seen from there.
+pub fn Wall.begin(mut s: Wall, gaze: Gaze) {
     let out = s.out.view_of_mut()
     out.fill(0)
-    s.dot = 1.0 / size
-    s.left = left
-    s.foot = foot
     s.gaze = gaze
 }
 pub fn Wall.finish(s: Wall) -> [u8] { s.out }
@@ -72,48 +116,82 @@ priv struct Hit { ink: f32, white: f32 = 0.0 }
 /// The light: from the upper left and the front.
 priv const SUN: press.V3 = press.V3 { x: -0.46, y: 0.72, z: 0.52 }
 
-pub fn Wall.put(mut s: Wall, b: Brick) {
-    let field: u64 = 0
-    for i in 0..s.which.len() { if s.which[i] == b.letter { field = i } }
+/// Draws a brick. `covered`: another one stands on it, so nobody sees its upper side.
+pub fn Wall.put(mut s: Wall, b: Brick, covered: bool = false) {
+    if b.up == 0.0 && b.out == 0.0 && b.roll == 0.0 {
+        s.put_still(b)
+        if !covered { s.put_whole(b, true) }
+    } else { s.put_whole(b, false) }
+}
+
+/// The front of a brick that lies still. Most of its light is known; what is mirrored in it, and what one sees in its letter, goes with the eye.
+@overflow(wrap)
+priv fn Wall.put_still(mut s: Wall, b: Brick) {
     let g = s.gaze
-    let near = b.out / EYE_FAR
+    let i = s.field(b)
+    let (tilt, lamp, dim) = (lie(b), lamp_on(b), 1.0 - 0.5 * b.hot)
+    let (r0, r1) = s.rows(b)
+    for r in r0..r1 {
+        let (c0, c1) = s.span(b, r)
+        let (wx, wy) = (s.along(c0, r), s.up(r))
+        let (kx, ky, v) = ((wx - g.x) / EYE_FAR, (wy - g.y) / EYE_FAR, wy - b.row * HIGH)
+        let step = s.dot / EYE_FAR
+        let far = s.far.view_of()[r * s.w + c0..r * s.w + c1]
+        let light = s.light.view_of()[r * s.w + c0..r * s.w + c1]
+        let pale = s.white.view_of()[r * s.w + c0..r * s.w + c1]
+        for n in 0..far.len() {
+            let x = n.to_f32()
+            let k = kx + x * step
+            let hit = if far[n] > 0.0 { into(s.fields[i], b, lamp, wx + x * s.dot - b.col, v, k, ky, s.dot, far[n]) } else { mirrored(b, g, tilt, dim, far[n], light[n], pale[n], v, k, ky) }
+            print(mut s.out, (r * s.w + c0 + n) * 4, r, c0 + n, hit)
+        }
+    }
+}
+
+/// White goes over into red as a print does it: in fewer and fewer dots.
+@inline(always)
+priv fn print(mut out: Vec<u8>, o: u64, r: u64, c: u64, hit: Hit) {
+    let white = hit.white > SCREEN[(c & 1) + (r & 1) * 2]
+    out[o] = if white { 255 } else { (std.f32.clamp(hit.ink, 0.0, 1.0) * 255.0).to_u8() }
+    out[o + 1] = if white { 0 } else { 255 }
+    out[o + 3] = 255
+}
+
+/// A brick wherever it is, and however it is turned; of one that lies still, `behind_only`, only what rises behind its front.
+priv fn Wall.put_whole(mut s: Wall, b: Brick, behind_only: bool) {
+    let field = s.field(b)
+    let g = s.gaze
     let (x, y) = (b.col, b.row * HIGH + b.up)
     // The cells that it can touch: the front, and what rises behind it towards the eye's own height.
     let back = EYE_FAR / (EYE_FAR + DEEP)
-    let grow = 1.0 / (1.0 - near)
-    let spread = 0.02 + std.f32.abs(b.roll) * 0.8
+    let grow = 1.0 / (1.0 - b.out / EYE_FAR)
+    let spread = std.f32.abs(b.roll) * 0.8
     let (x0, x1) = (g.x + (x - g.x) * grow - spread, g.x + (x + 1.0 - g.x) * grow + spread)
     let (y0, y1) = (g.y + (y - g.y) * grow - spread, g.y + (y + HIGH + STUD_HIGH - g.y) * grow + spread)
-    let (bx0, bx1) = (g.x + (x - g.x) * back, g.x + (x + 1.0 - g.x) * back)
-    let by1 = g.y + (y + HIGH + STUD_HIGH - g.y) * back
-    let (west, east, low, high) = (std.f32.min(x0, bx0), std.f32.max(x1, bx1), y0, std.f32.max(y1, by1))
-    let c0 = std.f32.max(0.0, west / s.dot + s.left - 1.0).to_u64()
-    let c1 = std.num.min(s.w, std.f32.max(0.0, east / s.dot + s.left + 2.0).to_u64())
-    let r0 = std.f32.max(0.0, s.foot - high / s.dot - 1.0).to_u64()
-    let r1 = std.num.min(s.h, std.f32.max(0.0, s.foot - low / s.dot + 2.0).to_u64())
+    let (west, east) = (std.f32.min(x0, g.x + (x - g.x) * back), std.f32.max(x1, g.x + (x + 1.0 - g.x) * back))
+    let high = std.f32.max(y1, g.y + (y + HIGH + STUD_HIGH - g.y) * back)
+    let (c0, c1) = (s.cell(west / s.dot + s.left - 1.0, s.w), s.cell(east / s.dot + s.left + 1.0, s.w))
+    let (r0, r1) = (s.cell(s.foot - high / s.dot - 1.0, s.h), s.cell(s.foot - y0 / s.dot + 1.0, s.h))
     let (sin, cos) = std.f32.sin_cos(b.roll)
-    let tilt = lie(b)
-    // The light falls off to the lower right.
-    let lamp = 1.04 - 0.028 * b.col - 0.05 * (1.0 - b.row * 0.5)
+    let (tilt, lamp, dim) = (lie(b), lamp_on(b), 1.0 - 0.5 * b.hot)
     for r in r0..r1 {
-        let wy = (s.foot - r.to_f32()) * s.dot
+        let wy = s.up(r)
         let ky = (wy - g.y) / EYE_FAR
         let fy = wy - b.out * ky - y - HIGH * 0.5
-        let odd = (r % 2).to_f32() * 0.5
         for c in c0..c1 {
-            let wx = (c.to_f32() + odd - s.left) * s.dot
+            let wx = s.along(c, r)
             let kx = (wx - g.x) / EYE_FAR
             let fx = wx - b.out * kx - x - 0.5
             let (u, v) = (fx * cos + fy * sin + 0.5, fy * cos - fx * sin + HIGH * 0.5)
-            let hit = if u > 0.006 && u < 0.994 && v > 0.006 && v < HIGH - 0.006 {
-                front(s.fields[field], b, g, tilt, lamp, u, v, kx, ky, s.dot)
+            let hit = if u > GAP && u < 1.0 - GAP && v > GAP && v < HIGH - GAP {
+                if behind_only { continue }
+                let far = s.fields[field].at(u, v)
+                if far > 0.0 { into(s.fields[field], b, lamp, u, v, kx, ky, s.dot, far) } else {
+                    let (light, white) = plastic(s.fields[field], far, u, v)
+                    mirrored(b, g, tilt, dim, far, light * lamp, white, v, kx, ky)
+                }
             } else if behind(b, lamp, u, v, kx, ky, s.dot) is .Some(h) { h } else { continue }
-            let o = (r * s.w + c) * 4
-            // White goes over into red as a print does it: in fewer and fewer dots.
-            let white = hit.white > SCREEN[(c & 1) + (r & 1) * 2]
-            s.out[o] = (std.f32.clamp(if white { std.f32.max(0.75, hit.white) } else { hit.ink }, 0.0, 1.0) * 255.0).to_u8()
-            s.out[o + 1] = if white { 0 } else { 255 }
-            s.out[o + 3] = 255
+            print(mut s.out, (r * s.w + c) * 4, r, c, hit)
         }
     }
 }
@@ -130,31 +208,34 @@ priv fn bell(x: f32) -> f32 { 1.0 / (1.0 + x * x * (1.0 + x * x)) }
 @inline(always)
 priv fn ramp(x: f32, a: f32, b: f32) -> f32 { std.f32.clamp((x - a) / (b - a), 0.0, 1.0) }
 
-/// The front: smooth plastic with a round rim, and the letter.
-@inline(always)
-priv fn front(f: Field, b: Brick, g: Gaze, tilt: (f32, f32), lamp: f32, u: f32, v: f32, kx: f32, ky: f32, dot: f32) -> Hit {
-    let far = f.at(u, v)
-    if far > 0.0 { return into(f, b, lamp, u, v, kx, ky, dot, far) }
-    let light = (0.58 + 0.3 * v / HIGH - 0.1 * u) * lamp * (1.0 - 0.3 * b.hot)
-    // Two long lamps are mirrored across the whole wall, one wide and one narrow: broken from brick to brick, because none lies quite as the next.
-    let along = (kx + tilt.0) * 0.86 + (ky + tilt.1) * 0.5 + 0.44 + g.shine
-    let wide = 1.0 - ramp(std.f32.abs(along), 0.03, 0.042)
-    let thin = 1.0 - ramp(std.f32.abs(along - 0.066), 0.006, 0.012)
-    light += 0.16 * wide
-    let white = std.f32.max(wide * ramp(v, 0.2, 1.3) * 0.62, thin * 0.6)
+/// The front without what is mirrored in it: how light it is, and how white.
+priv fn plastic(f: Field, far: f32, u: f32, v: f32) -> (f32, f32) {
     // The rim of the brick is round: bright above and at its left, dark below and at its right, and at the upper left it mirrors the light.
-    let (l, r, t) = (u, 1.0 - u, HIGH - v)
-    if t < 0.03 { light = 1.0; if u > 0.05 && u < 0.62 { white = 1.0 } }
-    else if l < 0.026 { light = 0.95; if v > HIGH * 0.62 && v < HIGH - 0.05 { white = 0.9 } }
-    else if v < 0.034 || r < 0.03 { light *= 0.36; white = 0.0 }
+    let (light, white) = (0.62 + 0.22 * v / HIGH - 0.06 * u, 0.0f32)
+    if HIGH - v < 0.03 { light = 1.1; if u > 0.05 && u < 0.62 { white = 1.0 } }
+    else if u < 0.026 { light = 1.0; if v > HIGH * 0.62 && v < HIGH - 0.05 { white = 0.9 } }
+    else if v < 0.034 || u > 0.97 { light *= 0.36 }
     if far > -0.028 {
         // It falls into the letter: what falls towards the light is dark, what falls away from it is bright.
         let to = lit_by(f, u, v)
         light = std.f32.clamp(light - 0.1 + 0.7 * to, 0.04, 1.0)
         white = if to > 0.62 { 0.8 * to } else { 0.0 }
     }
-    if b.hot > 0.0 { light += b.hot * 0.5 * ramp(far, -0.12, 0.0) }
-    Hit { ink: light, white }
+    (light, white)
+}
+/// Two long lamps are mirrored across the whole wall, one wide and one narrow: broken from brick to brick, because none lies quite as the next.
+@inline(always)
+priv fn mirrored(b: Brick, g: Gaze, tilt: (f32, f32), dim: f32, far: f32, light: f32, white: f32, v: f32, kx: f32, ky: f32) -> Hit {
+    let along = (kx + tilt.0) * 0.86 + (ky + tilt.1) * 0.5 + 0.44 + g.shine
+    let hit = Hit { ink: light * dim, white }
+    if along > -0.042 && along < 0.08 && far < -0.028 && light > 0.5 {
+        let wide = 1.0 - ramp(std.f32.abs(along), 0.03, 0.042)
+        hit.ink += 0.4 * wide
+        if std.f32.abs(along - 0.066) < 0.008 { hit.ink += 0.4 }
+        hit.white = std.f32.max(white, wide * (0.2 + 0.4 * v / HIGH))
+    }
+    if b.hot > 0.0 { hit.ink += b.hot * 0.6 * ramp(far, -0.13, 0.0) }
+    hit
 }
 /// How much a slope into the letter looks to the light, at a place near the letter's rim: -1 to 1.
 priv fn lit_by(f: Field, u: f32, v: f32) -> f32 {
@@ -171,7 +252,7 @@ priv fn into(f: Field, b: Brick, lamp: f32, u: f32, v: f32, kx: f32, ky: f32, do
         if deep < dot * 1.2 { return Hit { ink: 1.0, white: if b.hot > 0.3 || (u > 0.3 && u < 0.46) { 1.0 } else { 0.0 } } }
         let round = ramp(far, 0.0, 0.07)
         let still = 0.3 + 0.22 * round
-        return Hit { ink: still + (0.72 + 0.3 * round - still) * b.hot, white: b.hot * round * ramp(0.5 - deep, 0.0, 0.5) * 0.75 }
+        return Hit { ink: still + (0.86 + 0.4 * round - still) * b.hot, white: if b.hot > 0.4 && round > 0.8 { ramp(0.3 - deep, 0.0, 0.3) * 0.8 } else { 0.0 } }
     }
     let slope = std.f32.sqrt(kx * kx + ky * ky)
     let d: f32 = 0.0
