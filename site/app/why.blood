@@ -84,15 +84,15 @@ priv fn why_eye(at: press.V3, look: press.V3, fov: f32, clear: f32, dark: f32) -
 priv fn why_shot(link: u32) -> WhyShot {
     match link {
         // The blow, from behind the mech.
-        0 => WhyShot { eye: why_eye(press.v3(23.0, 8.5, 2.0), press.v3(-1.0, 8.0, -23.0), 37.0, 40.0, 95.0), from: 4.25, to: 4.66 }
+        0 => WhyShot { eye: why_eye(press.v3(23.0, 8.5, 2.0), press.v3(-1.0, 8.4, -23.0), 38.0, 46.0, 105.0), from: 4.25, to: 4.66 }
         // Where it was, step by step, from its side.
-        1 => WhyShot { eye: why_eye(press.v3(52.0, 13.0, -24.0), press.v3(0.0, 6.0, -36.0), 34.0, 60.0, 150.0), from: 4.12, to: 4.6 }
+        1 => WhyShot { eye: why_eye(press.v3(50.0, 19.0, -22.0), press.v3(0.0, 5.6, -36.0), 34.0, 62.0, 150.0), from: 4.12, to: 4.6 }
         // In its way.
-        2 => WhyShot { eye: why_eye(press.v3(7.5, 4.0, -28.5), press.v3(0.6, 9.4, -51.0), 47.0, 40.0, 90.0), from: 3.8, to: 4.22 }
-        3 => WhyShot { eye: why_eye(press.v3(12.0, 4.0, -33.0), press.v3(0.0, 8.8, -60.0), 36.0, 36.0, 90.0), from: 2.95, to: 3.6 }
-        4 => WhyShot { eye: why_eye(press.v3(18.0, 6.5, 5.0), press.v3(-1.0, 8.0, -22.0), 37.0, 36.0, 95.0), from: 1.85, to: 2.85 }
+        2 => WhyShot { eye: why_eye(press.v3(7.5, 4.0, -28.5), press.v3(0.6, 9.4, -51.0), 47.0, 44.0, 100.0), from: 3.8, to: 4.22 }
+        3 => WhyShot { eye: why_eye(press.v3(13.0, 3.4, -31.0), press.v3(0.0, 11.0, -61.0), 41.0, 44.0, 100.0), from: 2.95, to: 3.6 }
+        4 => WhyShot { eye: why_eye(press.v3(18.0, 6.5, 5.0), press.v3(-1.0, 8.4, -22.0), 38.0, 60.0, 130.0), from: 1.85, to: 2.85 }
         // From its side: the way it runs.
-        _ => WhyShot { eye: why_eye(press.v3(50.0, 20.0, -32.0), press.v3(0.0, 4.0, -35.0), 36.0, 60.0, 140.0), from: 3.95, to: 4.42 }
+        _ => WhyShot { eye: why_eye(press.v3(50.0, 20.0, -32.0), press.v3(0.0, 4.4, -35.0), 36.0, 62.0, 150.0), from: 3.95, to: 4.42 }
     }
 }
 /// Over the mech and its shoulder: what Ada sees.
@@ -238,8 +238,9 @@ pub fn why_on(mut s: WhyState, move msg: WhyMsg, ev: web.Event, mut cmds: web.Cm
     true
 }
 
-/// Where the eye is now, and how many studs it sees at least from side to side, also on a narrow sheet.
-priv fn WhyState.eye_now(s: WhyState) -> press.Eye { between(s.was, s.to, smooth(s.gone)) }
+/// Where the eye is now, and how many studs it sees at least from side to side, also on a narrow sheet. The light stands in the hall, where the
+/// kaiju runs to: so one sees its front.
+priv fn WhyState.eye_now(s: WhyState) -> press.Eye { press.Eye { sun: .Some(press.v3(0.35, 0.65, 0.67)), ..between(s.was, s.to, smooth(s.gone)) } }
 priv fn WhyState.wide_now(s: WhyState) -> f32 { mix(s.was_wide, s.to_wide, smooth(s.gone)) }
 priv fn why_wide(link: u32) -> f32 { match link { 1 => 46.0, 5 => 52.0, _ => 22.0 } }
 /// What stands over kaiju and mech at this second; true when it has changed.
@@ -306,6 +307,7 @@ pub fn why_notify(mut s: WhyState, kind: u32, req_id: u32, payload: str, mut cmd
     let eye = s.sheet.fit(eye, s.wide_now())
     s.sheet.ink.begin(eye)
     s.sheet.ink.hall_floor()
+    s.cast.hall(mut s.sheet.ink, l, true)
     let struck = false
     let others: Vec<arena.Shape> = []
     let mechs: Vec<arena.Shape> = []

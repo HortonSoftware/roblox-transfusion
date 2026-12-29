@@ -109,7 +109,9 @@ priv fn thing_eye(s: ThingState, view: ThingView, narrow: bool) -> press.Eye {
     let ((sin, cos), (up, level)) = (std.f32.sin_cos(s.round.x), std.f32.sin_cos(s.high.x))
     let left = press.v3(cos, 0.0, sin)
     let look = view.mid.add(press.v3(0.0, view.sees * 0.5 * (s.zoom.x - 1.0), 0.0)).add(left.mul(if narrow { 0.0 } else { view.right * s.zoom.x }))
-    let sun = left.mul(0.8).add(press.v3(0.24 * sin, 0.7, -0.24 * cos))
+    // Black stone needs more of it from where one stands.
+    let near: f32 = if s.at == 1 { 0.45 } else { 0.24 }
+    let sun = left.mul(0.8).add(press.v3(near * sin, 0.7, -near * cos))
     let eye = press.Eye { at: look.add(press.v3(sin * level, up, -cos * level).mul(far)), look, fov, clear: far * 1.5, dark: far * 4.0, sun: .Some(sun) }
     if narrow { s.sheet.fit(eye, view.wide) } else { eye }
 }

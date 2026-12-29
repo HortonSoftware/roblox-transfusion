@@ -373,7 +373,7 @@ priv fn boost_print(mut s: BoostState, mut cmds: web.Cmds<BoostMsg>) {
     let least = 23.2 * s.sheet.ink.w.to_f32() / s.sheet.ink.h.to_f32()
     let wide = std.f32.max(least, std.f32.max(s.zoom.x * 1.15 + least * 0.5 + 10.0, apart + 21.0))
     let c = std.f32.min(std.f32.max(s.camera.x + 3.8, hers + 10.5 - wide * 0.5), theirs - 8.5 + wide * 0.5)
-    let eye = s.sheet.fit(press.Eye { at: press.v3(c + 5.0, 8.4, 26.0), look: press.v3(c, 6.2, 0.0), fov: 31.0, clear: 40.0, dark: 130.0 }, wide)
+    let eye = s.sheet.fit(press.Eye { at: press.v3(c + 5.0, 8.4, 26.0), look: press.v3(c, 6.2, 0.0), fov: 31.0, clear: 40.0, dark: 130.0, sun: .Some(press.v3(0.7, 0.6, 0.48)) }, wide)
     s.sheet.ink.begin(eye)
     let first = std.f32.floor(c / BAY)
     let (pools, seams): (Vec<press.Pool>, Vec<f32>) = ([], [])

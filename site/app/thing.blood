@@ -96,11 +96,11 @@ priv fn thing_bits() -> Vec<Vec<ThingBit>> {
     let blow = thing_cut(THING_PUNCH, ["pub fn", "if k.health"])
     let mech: Vec<ThingBit> = [
         bit("body", "Mech", true, "the model itself. rules walk it, stop it and ask how far it is.", f, 0.3, "mech.body.run", THING_DRIVE)
-        bit("seat", "Mech.Seat", true, "whoever sits in it drives it.", -0.5, 0.62, "mech.seat.who = by.who", thing_cut(THING_BOARD, ["pub fn", "if others", "= by.who", "}"]))
-        bit("lamp", "Mech.HeadLamp.Lamp", true, "on for a pilot, bright in a boost.", f, 0.3, "mech.lamp.enabled", THING_GLOW)
+        bit("seat", "Mech.Seat", true, "whoever sits in it drives it.", -0.62, 0.42, "mech.seat.who = by.who", thing_cut(THING_BOARD, ["pub fn", "if others", "= by.who", "}"]))
+        bit("lamp", "Mech.HeadLamp.Lamp", true, "on for a pilot, bright in a boost.", -1.15, 0.24, "mech.lamp.enabled", THING_GLOW)
         bit("motor", "Mech.Engine.Motor", true, "howls with speed.", -2.4, 0.36, "mech.motor.playback_speed", THING_GLOW)
         bit("model", "Model", false, "a word on the model. this is the place as the tests write it.", f, 0.3, "Model=\"Scout\"", THING_PLACE)
-        bit("health", "Health", false, "a number on the model. at 0 the mech is a wreck and throws its pilot out.", f, 0.3, "mech.health <= 0.0", THING_DRIVE)
+        bit("health", "Health", false, "a number on the model. at 0 the mech is a wreck and throws its pilot out.", -2.5, 0.4, "mech.health <= 0.0", THING_DRIVE)
         bit("boosted", "Boosted", false, "when it last boosted. for 0.3 seconds it goes ahead and nowhere else.", -1.2, 0.22, "mech.boosted.ago(step)", THING_DRIVE)
         bit("flared", "Flared", false, "when it last fired a flare. its pilot waits 30 seconds for the next.", f, 0.12, "mech.flared.mark(step)", THING_FLARE)
         bit("heat", "Lit", false, "whatever has a heat can burn. 5 seconds after it was lit it is gone.", f, 0.3, "heat.lit.ago(step)", THING_BURN)
@@ -148,7 +148,7 @@ priv fn thing_rows(at: u32) -> (Vec<str>, Vec<Vec<str>>) {
 pub fn thing_new(_init: str) -> ThingState {
     ThingState {
         sheet: Sheet.new(".x-thing .plate"), at: 0, mech: CastMech.new(), kaiju: CastKaiju.new(), rider: press.sitting(.Paper), door: press.Door.new(), crawler: press.crawler(.Paper), flare: press.flare()
-        bits: thing_bits(), picks: [2, 4, 2, 1], round: Spring { x: THING_FRONT }, high: Spring { x: 0.3 }, to: (THING_FRONT, 0.3), now: 0.0, last: 0.0, level: Spring { x: 1.0 }, out: [Spring {}, Spring { x: 1.0 }, Spring {}], dead: 0.0, typed: "", mine: false, half: false, owed: 0.0, zoom: Spring { x: 1.0 }
+        bits: thing_bits(), picks: [2, 4, 2, 1], round: Spring { x: -1.15 }, high: Spring { x: 0.24 }, to: (-1.15, 0.24), now: 0.0, last: 0.0, level: Spring { x: 1.0 }, out: [Spring {}, Spring { x: 1.0 }, Spring {}], dead: 0.0, typed: "", mine: false, half: false, owed: 0.0, zoom: Spring { x: 1.0 }
         grab: (0.0, 0.0), held: false, ends: []
     }
 }
@@ -269,7 +269,7 @@ priv fn thing_leaf(now: f32, stay: f32) -> (u64, f32) {
 }
 /// The second at which a picture that must not move shows most.
 priv fn thing_calm(s: ThingState) -> f32 {
-    match thing_picked(s) { "flared" => 1.4, "heat" => 2.2, "swung" => 0.34, "hurt" => 0.08, "boosted" => 0.12, "health" | "spare" => 5.0, "mood" => 3.4, "leaf" | "stay" | "hinge" => 2.0, "squashed" => 1.2, _ => 0.0 }
+    match thing_picked(s) { "flared" => 1.4, "heat" => 2.2, "swung" => 0.18, "hurt" => 0.08, "boosted" => 0.25, "health" | "spare" => 5.0, "mood" => 3.4, "leaf" | "stay" | "hinge" => 2.0, "squashed" => 1.2, _ => 0.0 }
 }
 /// Whether the picked field is a number that one can write.
 priv fn thing_number(s: ThingState) -> bool { match thing_picked(s) { "health" | "spare" | "stay" => true, _ => false } }
