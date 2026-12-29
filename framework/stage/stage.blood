@@ -288,6 +288,9 @@ fn Stage.tick<G: Place + Game>(mut s: Stage<G>) needs { std.test.Asserts } {
         if d.on { let news = d.receive(at, at + ahead, s.kinds, s.walls, s.prompts, hz, s.started); d.frame(move news, s.kinds, s.cues) }
         if d.dark > PULSE + ahead * 2 { std.test.fail_msg("the device of ${d.name} was wrong for ${d.dark} steps and nothing told it:${d.off}") }
     }
+    s.none_stopped()
+}
+fn Stage.none_stopped<G>(s: Stage<G>) needs { std.test.Asserts } {
     if !s.may_stop { for d in s.devices { for one in d.stopped { std.test.fail_msg("${one.what} stopped on the device of ${d.name}: ${one.why}") } } }
 }
 /// Their device may think that it was done.

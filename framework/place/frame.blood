@@ -1,0 +1,74 @@
+//! Rules that only draw. How a leg swings is no state of the game: every device works it out by itself, for each picture, and nobody else
+//! hears of it.
+
+/// What such a rule takes in place of `step: Step`. `step`: the last step, gone on to this picture. `dt`: the seconds since the last picture, 0.1 at
+/// most. `me`: who looks, and `eye`: where their camera is.
+pub struct Frame { step: Step, dt: f64, me: Who, eye: Vector3 }
+/// How far from a camera something is still drawn, in studs.
+const DRAWN_WITHIN: f64 = 300.0
+
+/// How a joint is bent, in radians and studs, from the way the builder left it. In Roblox's `Transform` it is
+/// `CFrame.new(shift) * CFrame.fromEulerAnglesYXZ(nod, spin, lean)`.
+@derive(Copy, Eq, Show) pub struct Joint { nod: f64 = 0.0, spin: f64 = 0.0, lean: f64 = 0.0, shift: Vector3 = Vector3 {} }
+/// A joint as it was set last. `fresh`: the place does not have it yet.
+pub struct Bent { name: str, nod: f64, spin: f64, lean: f64, shift: Vector3, fresh: bool = true }
+/// The joints of one thing.
+pub struct Joints { priv all: Vec<Bent> = [], priv next: u64 = 0 }
+pub fn Joints.new() -> Joints { Joints {} }
+/// Bends the `AnimationConstraint` or `Motor6D` of this name in the thing. So it stays until it is set again.
+pub fn Joints.set(mut j: Joints, name: str, to: Joint) {
+    // What is no number would never come out of the place again.
+    let all = to.nod + to.spin + to.lean
+    assert all - all == 0.0 && to.shift == to.shift
+    // They mostly come in the same order, so it looks first behind the last one it found.
+    let n = j.all.len()
+    for k in 0..n {
+        let i = (j.next + k) % n
+        if j.all[i].name != name { continue }
+        j.next = i + 1
+        j.all[i].bend(to)
+        return
+    }
+    j.all.push(Bent { name: name.clone(), nod: to.nod, spin: to.spin, lean: to.lean, shift: to.shift })
+}
+/// Piece by piece, and only what differs: a mech has forty of them in every picture.
+priv fn Bent.bend(mut b: Bent, to: Joint) {
+    if b.nod == to.nod && b.spin == to.spin && b.lean == to.lean && b.shift == to.shift { return }
+    b.nod = to.nod
+    b.spin = to.spin
+    b.lean = to.lean
+    b.shift = to.shift
+    b.fresh = true
+}
+
+/// What a device has of each thing for itself: how its joints are bent, or what a rule that draws remembers of it. One for each, in their order.
+pub struct Memory<M> { ids: Vec<u64> = [], its: Vec<M> = [] }
+/// Whoever is new gets one, and that of a thing that is gone goes with it. Where the rule stopped it begins anew, so that no broken one stays.
+pub fn Memory.keep<T, M>(mut m: Memory<M>, t: Things<T>, begin: fn() -> M) {
+    let n = t.slots.len()
+    for i in 0..n {
+        let id = t.slots[i].id
+        while i < m.ids.len() && m.ids[i] < id { let _ = try m.ids.remove(i); let _ = try m.its.remove(i) }
+        if i == m.ids.len() || m.ids[i] != id { let _ = try m.ids.insert(i, id); let _ = try m.its.insert(i, begin()) }
+        else if t.without.len() > 0 && t.without.contains(id) { m.its[i] = begin() }
+    }
+    m.ids.truncate(n)
+    m.its.truncate(n)
+}
+/// The joints of the thing with this number.
+pub fn joints_of(m: Memory<Joints>, id: u64, mut out: Vec<Bent>) {
+    for i in 0..m.ids.len() { if m.ids[i] == id { for b in m.its[i].all { out.push(b.clone()) } } }
+}
+
+/// Whether a rule that draws is for this one now: it is not put away, and near enough. The table remembers which one it is, as in `run_each`.
+pub fn Things.draws<T: Thing>(mut t: Things<T>, i: u64, frame: Frame) -> bool {
+    t.at = t.slots[i].id
+    let seen = t.its[i].here() && t.its[i].stands().distance(frame.eye) <= DRAWN_WITHIN
+    seen && !(t.without.len() > 0 && t.without.contains(t.at))
+}
+/// Hands this one of the table over as it lies there. A rule may take several parts of it, and the compiler cannot print two of `its[i]` in one call.
+pub fn Things.nth<T: Thing>(t: Things<T>, i: u64, f: |T| -> ()) { f(t.its[i]) }
+/// The only one of its kind as a table, for such a rule. Without an instance in the place the table is empty.
+pub fn Things.only<T: Thing>(move it: T, at: Placed) -> Things<T> {
+    if at.id == 0 { Things<T> { its: [], slots: [] } } else { Things<T> { its: [move it], slots: [Placed { id: at.id }] } }
+}

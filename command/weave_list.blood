@@ -26,6 +26,13 @@ fn write_list(g: Game) -> str fails { sys.Stop } {
         }
         out.push("  ${pad(n, wide + broad)}${each}changes ${changes(f, k)}")
     }
+    let draws = g.of(.Draw)
+    if !draws.is_empty() { out.push("rules that only draw: on every device, before each picture") }
+    for f in draws {
+        let each = commas([called(kind) for kind in drawn_by(f, k)])
+        let own = std.text.join([", and remembers a `${short(p.ty)}`" for p in f.params if p.is_memory(k)], "")
+        out.push("  ${pad(f.full(), wide + broad)}for each $each; bends its joints$own")
+    }
     out.push("scenes: an instance with the tag Scene and this name plays it")
     for f in g.of(.Scene) { out.push("  ${pad(pascal(f.name), broad)}${f.full()}") }
     let laws = g.of(.Law)

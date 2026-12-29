@@ -46,6 +46,7 @@ The build looks at every `pub fn` behind the line `namespace ..`. `blood run -- 
 | `fn swing(mut door: Door, pilots: Things<Pilot>, step: Step)` | **a rule**: runs by itself in every step, once for each door. Do not call it |
 | `fn burn(mut body: Body, mut heat: Heat, step: Step)` | **a rule for parts**: runs once for everything that has a field of each of these types, whatever kind it is |
 | `fn listen(mut ears: Ears, body: Body, all: Every<Noise>, step: Step)` | the same rule, and it sees **every** `Noise` there is, whatever has it: `for one in all.rows { .. one.body.at .. one.part.reach .. }`. They are copies, as they were before the rule began, also of what is put away (`one.body.here` is false) |
+| `fn bucket(crane: Crane, mut joints: Joints, mut swing: Swing, frame: Frame)` | **a rule that only draws**: it bends the joints of a thing, on every device for itself, before each picture. See "What moves only for the eye" |
 | `fn harbour(mut s: Story<World>, step: Step) fails { Later }` | **a scene** of the story |
 | `fn show(mut hud: Hud, me: Pilot, ..)` | **a screen** of one player, filled in from nothing in every step |
 | `fn one_seat(p: Pilot, mechs: Things<Mech>) -> Law` | **a law**: what must hold after every step of every test, for each pilot. `must(so, "what is wrong otherwise")`. It only looks. With parts, `(ears: Ears, body: Body)`, for each thing that has them |
@@ -115,6 +116,27 @@ A new file for a new feature is welcome: start it with `namespace` and a name of
 | something else a player keeps | a field in `Kept` (`pilot.blood`) |
 | somebody who cannot walk, runs, or dies | a field `humanoid: Humanoid` in the pilot is the one in their figure: a rule sets `p.humanoid.walk_speed` to 0, 16 or 24 from all that slows them, and their own device feels it at once. `p.humanoid.health` is 0 from a death until they come back |
 | another name or another meaning for something saved | raise `saved:`, and mend old saves in `pilot.upgrade`. `games/gym/saves.lock` holds what players have in their saves; a test run refuses what would lose any of it, also what `upgrade` forgets |
+
+## What moves only for the eye
+
+How a leg swings is no state of the game: every device can work it out by itself, for each picture, and nobody else needs to hear of it. A rule with `frame: Frame` in its head, in place of `step: Step`, does that.
+
+    namespace looks
+
+    /// What hangs under the crane swings after it. No other rule knows of it.
+    pub struct Swing { by: f64 = 0.0, speed: f64 = 0.0, was: Vector3 = Vector3 {} }
+
+    pub fn bucket(crane: Crane, mut joints: Joints, mut swing: Swing, frame: Frame) {
+        swing.after(crane.body.at, frame.dt)                 // a helper of your own
+        joints.set("Bucket", Joint { nod: swing.by })
+    }
+
+- It runs for each crane that is not put away and stands within 300 studs of the camera, never on the server, and in no order that you would have to think of. It takes what a rule takes, but only to look at: as the last step left it, and bodies where this picture shows them. What the game should know of, a hit or a step on the floor, belongs into a rule with `step: Step`.
+- `frame.step` has gone on to this picture, so `mech.swung.ago(frame.step)` runs smoothly; `.just(..)` belongs to steps, and a picture can miss one. `frame.dt` is the time since the last picture, `frame.me` who looks, `frame.eye` where their camera is.
+- **`mut joints: Joints`** are the joints of this thing. `joints.set("Head", Joint { nod: 0.2 })` bends the `AnimationConstraint` or `Motor6D` with this name, and it stays so until it is set again. `nod`, `spin` and `lean` turn it around its X, Y and Z, in radians; `shift` moves it, in studs; `Joint {}` is how the builder left it. Where an `Animator` plays as well, a joint that you bend is yours, and `Joint {}` gives it back.
+- **`mut swing: Swing`** is what the rule remembers: any struct of your own that is no part of a thing. There is one for each crane, on this device alone. It begins with the values that its fields have, or with a `fn Swing.new() -> Swing`, and anew with new code.
+- In the place, what hangs on such joints is not anchored, is `Massless` and collides with nothing. The server knows nothing of a bent arm: a hit counts where the arm was built, and an arm with a weight would pull at the machine on one device alone, which the server then puts right all the time.
+- In a test nothing is drawn until you ask for it: `s.draw(ada, 1.0)` is a second like `s.run(1.0)` in which Ada's device draws, and `s.joint(ada, "Crane", "Bucket").nod` is what was set last.
 
 ## Tools: something finished, for any game
 

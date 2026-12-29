@@ -23,6 +23,7 @@ fn write_code(g: Game) -> str {
     for f in g.of(.Ask) { out.push(write_ask(f, k)) }
     for f in g.of(.Scene) { out.push(write_scene(f)) }
     for f in g.of(.Rule) { out.push(write_rule(f, k)) }
+    for f in g.of(.Draw) { out.push(write_draw(f, g)) }
     for f in g.of(.Law) { out.push(write_law(f, k)) }
     for f in g.of(.Screen) { out.push(write_screen(f, k)) }
     let parts: Vec<str> = []
@@ -45,6 +46,8 @@ fn write_asks_and_world(g: Game) -> str {
         let field = k.field(kind)
         things.push(if k.lone(kind) { "    $field: $kind\n    ${field}_at: Placed" } else { "    $field: Things<$kind>" })
     }
+    let drawn = write_drawn(g)
+    if drawn != "" { things.push("    drawn: Drawn = Drawn {}") }
     """
     // Written by the build from the heads of the functions. Do not edit.
 
@@ -59,7 +62,7 @@ fn write_asks_and_world(g: Game) -> str {
     pub struct World {
     ${lines(things)}
     }
-
+    $drawn
     """
 }
 
@@ -255,7 +258,7 @@ fn write_game(g: Game) -> str {
         }
         fn upgrade(from: u32, mut old: Saved) { ${std.text.join(upgrades, "; ")} }
         fn grow(model: Rec, mut out: Vec<Rec>) { ${std.text.join(grows, "; ")} }
-    }
+    ${write_drawing(g)}}
 
     """
 }
