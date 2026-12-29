@@ -76,7 +76,7 @@ end
 
 -- `at`: the middle of its root; `faces`: where it looks.
 return function(parent: Instance, at: Vector3, faces: Vector3)
-	local model = Parts.make("Model", "Kaiju", parent)
+	local model = Parts.make("Model", "Kaiju", parent, { ModelStreamingMode = Enum.ModelStreamingMode.Persistent })
 	local root = Parts.kit(model):put("Part", "Root", L.unseen, ROOT, CFrame.lookAlong(at, faces), {
 		Anchored = false,
 		CanCollide = true,

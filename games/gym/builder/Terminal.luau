@@ -65,7 +65,7 @@ end
 
 -- `at`: the middle of its root, three studs above the floor.
 return function(parent: Instance, at: Vector3)
-	local model = Parts.make("Model", "Terminal", parent)
+	local model = Parts.make("Model", "Terminal", parent, { ModelStreamingMode = Enum.ModelStreamingMode.Atomic })
 	local kit = Parts.kit(model, CFrame.new(at.X, 0, at.Z))
 	-- One simple block to bump into, and the place the rules measure from.
 	model.PrimaryPart = kit:block("Root", L.unseen, V(8, 6, 3), V(0, at.Y, 0), nil, { CanCollide = true })

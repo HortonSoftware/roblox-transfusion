@@ -15,7 +15,7 @@ local ROOM = 28 -- half the width of the bay behind the door
 local DEEP = 36
 local CEILING = 23
 local TORQUE = 4e5 -- enough to hold the leaf up, and no catapult for who stands under it
-local SPEED = 3.4 -- radians a second: open in half a second, like the rule says
+local SPEED = 4 -- radians a second: open in half a second, like the rule says
 local STILL = { CanCollide = false, CanQuery = false, CastShadow = false }
 
 local function frame(kit)
@@ -71,7 +71,7 @@ end
 
 -- `at`: the middle of its root, three studs above the floor.
 return function(parent: Instance, at: Vector3)
-	local model = Parts.make("Model", "Door", parent)
+	local model = Parts.make("Model", "Door", parent, { ModelStreamingMode = Enum.ModelStreamingMode.Persistent })
 	local kit = Parts.kit(model, CFrame.new(at.X, 0, at.Z))
 	-- Where the rules think the door is. One walks through it.
 	local root = kit:block("Root", L.unseen, V(2 * HALF - 2, 6, 1), V(0, at.Y, 0), nil, { CanCollide = false, CanQuery = false })
@@ -109,7 +109,7 @@ return function(parent: Instance, at: Vector3)
 		AngularResponsiveness = 60,
 		TargetAngle = 0,
 	})
-	Parts.make("ProximityPrompt", "Prompt", model, { ActionText = "Open", MaxActivationDistance = 16, RequiresLineOfSight = false }):SetAttribute("Asks", "Open")
+	Parts.make("ProximityPrompt", "Prompt", model, { ActionText = "Open", MaxActivationDistance = 12, RequiresLineOfSight = false }):SetAttribute("Asks", "Open")
 	model:SetAttribute("Stay", 3)
 	model:AddTag("Door")
 	return model

@@ -10,7 +10,7 @@ local V = Vector3.new
 local Y, Z = Vector3.yAxis, Vector3.zAxis
 
 local MECH, KAIJU = V(0, 3, -20), V(0, 3, -70)
-local KAIJU_FACES = -Z -- turn it to Z, and it looks at the mech and at who comes in
+local KAIJU_FACES = Z -- at the mech and at who comes in; the game turns it as soon as it walks
 local DOOR, SHOP = V(100, 3, -30), V(-100, 3, -30)
 local WIDE, HIGH = 12.4, 6.6 -- a board; its letters are read from 25 studs
 
@@ -42,7 +42,7 @@ end
 
 -- An exhibit: `at` is where the rules measure from, `Reach` how far one may go before it is put back.
 local function stand(name: string, at: Vector3, reach: number): Model
-	local model = Parts.make("Model", name, workspace)
+	local model = Parts.make("Model", name, workspace, { ModelStreamingMode = Enum.ModelStreamingMode.Atomic })
 	model.PrimaryPart = Parts.kit(model):block("Root", L.unseen, V(1, 6, 1), at, nil, { CanCollide = false, CanQuery = false })
 	model:SetAttribute("Reach", reach)
 	model:SetAttribute("Wait", 5)

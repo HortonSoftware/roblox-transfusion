@@ -77,7 +77,7 @@ end
 
 -- `at`: the middle of its root, three studs above the floor.
 return function(parent: Instance, at: Vector3)
-	local model = Parts.make("Model", "Mech", parent)
+	local model = Parts.make("Model", "Mech", parent, { ModelStreamingMode = Enum.ModelStreamingMode.Persistent })
 	local root = Parts.kit(model):block("Root", L.unseen, ROOT, at, nil, {
 		Anchored = false,
 		CanCollide = true,
