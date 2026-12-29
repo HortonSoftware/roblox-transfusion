@@ -1,0 +1,266 @@
+/// What every exhibit is made of: the column of words, the tabs, the line above the picture, the code, and a picture in three inks.
+/// Whoever builds an exhibit reads this file first.
+namespace site
+
+// ---------- words ----------
+
+/// Text in which `such words` are code.
+pub fn prose<M: std.Storable>(mut v: web.View<M>, text: str) {
+    let parts = text.split("`")
+    for i in 0..parts.len() {
+        if i % 2 == 0 { v.text(parts[i]) } else { v.code { v => v.text(parts[i]) } }
+    }
+}
+
+/// The column beside an exhibit: a title of two to four words, and a sentence or two in small letters.
+pub fn words(mut v: web.View<web.NoMsg>, title: str, said: [str]) {
+    v.h2 { v => v.text(title) }
+    for s in said { v.p { v => prose(mut v, s) } }
+}
+
+/// A link into this repo, in red, for the column beside an exhibit: `source(mut v, "games/gym/shop.blood", 18)`.
+pub fn source(mut v: web.View<web.NoMsg>, file: str, line: u32) {
+    let parts = file.split("/")
+    v.p { v =>
+        v.a("https://github.com/StephenSHorton/roblox-transfusion/blob/main/$file#L$line") { v => v.class("red"); v.text(parts[parts.len() - 1]) }
+    }
+}
+
+/// The line above an exhibit: what one sees, and after the red mark what there is to do. `act` may be empty.
+pub fn try_line<M: std.Storable>(mut v: web.View<M>, what: str, act: str) {
+    v.p { v =>
+        v.class("try")
+        prose(mut v, what)
+        if act != "" { v.text(" "); v.span { v => v.class("do"); v.text(act) } }
+    }
+}
+
+// ---------- tabs ----------
+
+/// How wide some letters of a tab are, and the gaps before it. Every letter of the face is equally wide, so nothing has to be measured.
+priv fn tab_at(letters: u64, gaps: u64) -> str { "calc($letters*(1ch + .04em) + $gaps*var(--between))" }
+
+/// A row of tabs over the panel `$of-panel`. One window glides along it and uncovers the red line. `pick` makes the message for a tab,
+/// `key` is the message for a key that goes down on one: answer it with `tab_key`.
+pub fn tabs<M: Copy + std.Storable>(mut v: web.View<M>, of: str, label: str, names: [str], at: u32, pick: (u32) -> M, key: M) {
+    v.div { v =>
+        v.class("tabs"); v.role("tablist"); v.aria_label(label)
+        let before: u64 = 0
+        for i in 0..at.to_u64() { before += names[i].len() }
+        v.style_attr("--l:${tab_at(before, at.to_u64())};--r:${tab_at(before + names[at.to_u64()].len(), at.to_u64())}")
+        let letters: u64 = 0
+        for i in 0..names.len() {
+            let on = i == at.to_u64()
+            v.button { v =>
+                v.type_attr("button"); v.role("tab"); v.id("$of-tab-$i")
+                v.aria("selected", if on { "true" } else { "false" }); v.aria("controls", "$of-panel")
+                v.tabindex(if on { "0" } else { "-1" })
+                v.style_attr("--o:${tab_at(letters, i)}")
+                v.on_click(pick(i.to_u32())); v.on_keydown(key.clone())
+                v.text(names[i])
+            }
+            letters += names[i].len()
+        }
+    }
+}
+
+/// Which tab a key leads to: the arrows go round, Home and End to the ends, any other key stays. It moves the keyboard's focus along.
+pub fn tab_key<M>(of: str, ev: web.Event, at: u32, count: u32, mut cmds: web.Cmds<M>) -> u32 {
+    let to = match web.KeyEvent.parse(ev.value).key {
+        "ArrowRight" => (at + 1) % count
+        "ArrowLeft" => (at + count - 1) % count
+        "Home" => 0u32
+        "End" => count - 1
+        _ => return at
+    }
+    cmds.prevent_default()
+    cmds.focus_sel_no_scroll("#$of-tab-$to")
+    to
+}
+
+/// What the tabs of `of` show.
+pub fn panel<M: std.Storable>(mut v: web.View<M>, of: str, at: u32, body: (mut web.View<M>) -> ()) {
+    v.div { v => v.class("panel"); v.id("$of-panel"); v.role("tabpanel"); v.aria("labelledby", "$of-tab-$at"); body(mut v) }
+}
+
+// ---------- code ----------
+
+/// Code without a box, one element for each line. The first `stamp` in it is printed as a red stamp; one a block, or "". `lit` says
+/// which lines are lit, counted from 0; the others step back as soon as one is.
+pub fn code<M: std.Storable>(mut v: web.View<M>, text: str, lang: Lang, stamp: str, lit: (u32) -> bool) {
+    let lines = text.split("\n")
+    let (some, stamped) = (false, stamp == "")
+    // Which lines are lit, and what is stamped in each.
+    let marks: Vec<(bool, str)> = []
+    for i in 0..lines.len() {
+        let (on, here) = (lit(i.to_u32()), !stamped && lines[i].contains(stamp))
+        if on { some = true }
+        if here { stamped = true }
+        marks.push((on, if here { stamp.clone() } else { "" }))
+    }
+    v.pre { v =>
+        v.class(if some { "code has-lit" } else { "code" })
+        v.code { v => for i in 0..lines.len() { code_line(mut v, lines[i], lang, marks[i].1, marks[i].0) } }
+    }
+}
+/// One line of code, for a block of one's own, in which lines are buttons for example.
+pub fn code_line<M: std.Storable>(mut v: web.View<M>, line: str, lang: Lang, stamp: str, on: bool) {
+    v.span { v => v.class(if on { "ln on" } else { "ln" }); v.raw_html(code_html(line, lang, stamp)) }
+}
+/// The same with nothing lit.
+pub fn plain_code<M: std.Storable>(mut v: web.View<M>, text: str, lang: Lang, stamp: str) { code(mut v, text, lang, stamp) { _ => false } }
+
+/// Which line of `text` holds `part`, for `lit`; past the end when none does.
+pub fn line_of(text: str, part: str) -> u32 {
+    let lines = text.split("\n")
+    for i in 0..lines.len() { if lines[i].contains(part) { return i.to_u32() } }
+    lines.len().to_u32()
+}
+
+// ---------- things that share a place ----------
+
+/// All states of something in one place, so that nothing below moves when another one is chosen: the tallest makes the room, and only
+/// number `at` is there to see. For sentences under an exhibit, and for blocks of code of different heights.
+pub fn one_of<M: std.Storable>(mut v: web.View<M>, at: u32, count: u32, each: (mut web.View<M>, u32) -> ()) {
+    v.div { v =>
+        v.class("one-of")
+        for i in 0u32..count { v.div { v => if i != at { v.class("away"); v.aria_hidden() }; each(mut v, i) } }
+    }
+}
+
+/// A red word that does something: "replay", "break the line". `off`: it cannot be pressed now.
+pub fn act<M: Clone + std.Storable>(mut v: web.View<M>, label: str, msg: M, off: bool = false) {
+    v.button { v => v.type_attr("button"); v.class("act"); if off { v.attr("disabled", "") }; v.on_click(msg.clone()); v.text(label) }
+}
+
+// ---------- a picture in three inks ----------
+
+/// Numbers of the requests that a `Sheet` makes. An island with a sheet uses others, from 10 on.
+pub const SHEET_PORT: u32 = 1
+pub const SHEET_FRAME: u32 = 2
+
+/// How far apart the dots of all pictures are, in CSS pixels. One cell of the press is one dot.
+pub const PITCH: f32 = 1.5
+
+/// The page's one dot screen. In: one texel a dot, r how much ink, g how red. Out: square dots, as large as there is ink, every other row
+/// half a dot to the right, with a little chance in each; at the borders they run out, so that no picture ends in a rectangle.
+const DOTS: str = r"#version 300 es
+precision highp float;
+uniform sampler2D cells;
+uniform vec2 screen;
+uniform float px;
+uniform vec2 fade;
+out vec4 ink;
+float hash(uvec2 p) { uint n = p.x * 374761393u + p.y * 668265263u; n = (n ^ (n >> 13)) * 1274126177u; return float(n ^ (n >> 16)) / 4294967296.0; }
+void main() {
+  vec2 at = vec2(gl_FragCoord.x, screen.y - gl_FragCoord.y) * px;
+  float row = floor(at.y + 0.5), u = at.x - mod(row, 2.0) * 0.5, col = floor(u + 0.5);
+  ivec2 size = textureSize(cells, 0);
+  if (int(col) >= size.x || int(row) >= size.y || col < 0.0) { ink = vec4(0); return; }
+  vec4 c = texelFetch(cells, ivec2(col, row), 0);
+  vec2 whole = screen * px, near = smoothstep(vec2(0), vec2(1), min(vec2(col, row), whole - vec2(col, row)) / max(fade, vec2(0.001)));
+  float t = c.r * near.x * near.y * (1.0 + 0.16 * (hash(uvec2(col, row)) * 2.0 - 1.0));
+  if (t < 0.014) { ink = vec4(0); return; }
+  float side = min(1.08, sqrt(t));
+  vec2 cover = clamp((0.5 * side - abs(vec2(u - col, at.y - row))) / px + 0.5, 0.0, min(1.0, side / px));
+  float a = (t >= 0.97 ? 1.0 : cover.x * cover.y) * min(1.0, 3.0 * t), hot = smoothstep(0.7, 1.1, t);
+  vec3 paper = mix(vec3(238, 236, 230), vec3(255, 254, 252), hot) / 255.0, red = mix(vec3(220, 31, 58), vec3(255, 77, 97), hot) / 255.0;
+  ink = vec4(mix(paper, red, c.g) * a, a);
+}"
+
+/// A canvas that the press prints into, through the page's dot screen. The page holds `<div class="sheet-of NAME"><canvas>`; the box
+/// says how big the picture is.
+///
+///     state     sheet: Sheet                                       Sheet.new(".x-shop .floor")
+///     draw      sheet_of(mut v, "floor", "The shop from above")
+///     init      s.sheet.begin(mut cmds)
+///     notify    if s.sheet.heard(ev, mut cmds) is .Some(dt) { ..step by dt..; ..print into s.sheet.ink..; s.sheet.show(mut cmds) }
+///
+/// `heard` gives the seconds since the last picture whenever one is due: 0 after a change of size, and also when nothing may move. It asks
+/// for the next frame by itself as long as `still` is false, somebody can see the canvas and wants things to move.
+pub struct Sheet {
+    pub ink: press.Print
+    pub port: web.Viewport
+    /// Nothing moves: draw only when something has changed, with `s.sheet.wake(mut cmds)`.
+    pub still: bool
+    /// Over how many CSS pixels the picture runs out at its sides, and at its top and bottom.
+    pub fade: (f32, f32)
+    priv box: str
+    priv asked: bool
+    /// Whether the graphics card has the program, and for how many cells it has a texture.
+    priv made: bool
+    priv cells: (u64, u64)
+}
+
+pub fn Sheet.new(box: str) -> Sheet {
+    Sheet { ink: press.Print.new(8, 8), port: web.Viewport.new(), still: false, fade: (80.0, 48.0), box: box.clone(), asked: false, made: false, cells: (0, 0) }
+}
+pub fn Sheet.begin<M>(s: Sheet, mut cmds: web.Cmds<M>) { cmds.observe_viewport(SHEET_PORT, s.box, s.box) }
+/// Whether the visitor wants nothing to move by itself.
+pub fn Sheet.calm(s: Sheet) -> bool { s.port.reduced }
+
+pub fn Sheet.heard<M>(mut s: Sheet, ev: web.HostEvent, mut cmds: web.Cmds<M>) -> Option<f32> {
+    let due: Option<f32> = .None
+    if ev is .Frame(id, frame) && id == SHEET_FRAME {
+        s.asked = false
+        // The first frame after a rest says 0 ms, one after a stall says a lot.
+        due = .Some(std.f32.clamp(frame.dt_ms.to_f32() / 1000.0, 0.0, 0.05))
+    } else if ev is .GpuContextLost(_, lost) {
+        // The browser took the card away, and gives it back later without anything on it.
+        s.made = false; s.cells = (0, 0)
+        if !lost { due = .Some(0.0) }
+    } else if s.port.apply(SHEET_PORT, ev) {
+        let (w, h) = ((s.port.size.width.to_f32() / PITCH).to_u64() + 1, (s.port.size.height.to_f32() / PITCH).to_u64() + 1)
+        if w > 8 && h > 8 && (w != s.ink.w || h != s.ink.h) { s.ink = press.Print.new(w.to_u32(), h.to_u32()) }
+        due = .Some(0.0)
+    }
+    if s.ink.w <= 8 { return .None }
+    if due.is_some() && !s.still && !s.port.reduced { s.wake(mut cmds) }
+    due
+}
+
+/// Asks for one picture, unless one is on its way or nobody would see it.
+pub fn Sheet.wake<M>(mut s: Sheet, mut cmds: web.Cmds<M>) {
+    if s.asked || !s.port.is_active() { return }
+    s.asked = true
+    cmds.raf(SHEET_FRAME)
+}
+
+/// Prints what has been put into `ink` since its `begin`.
+pub fn Sheet.show<M>(mut s: Sheet, mut cmds: web.Cmds<M>) {
+    let (w, h, dpr) = (s.port.size.width.to_f32(), s.port.size.height.to_f32(), std.f32.clamp(s.port.size.dpr.to_f32(), 1.0, 3.0))
+    let b = web.GpuBuf.new()
+    b.resize(w, h, dpr)
+    if !s.made { b.create_frag_program(1, DOTS); s.made = true }
+    let cells = (s.ink.w, s.ink.h)
+    if s.cells != cells { b.create_texture_rgba(1, cells.0.to_u32(), cells.1.to_u32(), s.ink.finish(), false, false); s.cells = cells }
+    else { b.update_texture_rgba(1, cells.0.to_u32(), cells.1.to_u32(), s.ink.finish()) }
+    b.use_program(1)
+    b.bind_texture(0, 1, "cells")
+    b.uniform_2f("screen", std.f32.round(w * dpr), std.f32.round(h * dpr))
+    b.uniform_1f("px", 1.0 / (PITCH * dpr))
+    b.uniform_2f("fade", s.fade.0 / PITCH, s.fade.1 / PITCH)
+    b.clear_color(0.0, 0.0, 0.0, 0.0)
+    b.draw_fullscreen()
+    cmds.gpu_owned("${s.box} canvas", b.to_vec())
+}
+
+/// Where a point of the world is in the box, in CSS pixels, for a label that lies over the picture. Ask before `show`.
+pub fn Sheet.place(s: Sheet, at: press.V3) -> Option<(f32, f32)> { if s.ink.cell(at) is .Some(c) { .Some((c.x * PITCH, c.y * PITCH)) } else { .None } }
+/// Lays an element of the box over a point of the world, with the middle of its lower edge on it, and hides it while the point is not in the
+/// picture. The element is a child of the box with the class `pin`. Costs no drawing of the island.
+pub fn Sheet.pin<M>(s: Sheet, sel: str, at: press.V3, mut cmds: web.Cmds<M>) {
+    let where_ = "-999px -999px"
+    if s.place(at) is .Some(c) {
+        let (w, h) = (s.port.size.width.to_f32(), s.port.size.height.to_f32())
+        if c.0 > 0.0 && c.1 > 0.0 && c.0 < w && c.1 < h { where_ = "${std.text.fmt_f32_fixed(c.0, 1)}px ${std.text.fmt_f32_fixed(c.1, 1)}px" }
+    }
+    cmds.set_style_sel("${s.box} $sel", "translate", where_)
+}
+
+/// The box and its canvas. `label` tells somebody who cannot see it what it shows.
+pub fn sheet_of<M: std.Storable>(mut v: web.View<M>, name: str, label: str) { sheet_with(mut v, name, label) { _ => } }
+/// The same with labels over it: elements with the class `pin`, moved by `Sheet.pin`, or placed by the style sheet.
+pub fn sheet_with<M: std.Storable>(mut v: web.View<M>, name: str, label: str, over: (mut web.View<M>) -> ()) {
+    v.div { v => v.class("sheet-of $name"); v.canvas { v => v.role("img"); v.aria_label(label) }; over(mut v) }
+}

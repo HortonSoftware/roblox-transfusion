@@ -115,20 +115,22 @@ const visual_c = async () => {
   return all.length ? win(`${vs}/VC/Tools/MSVC/${all.at(-1)}`) + "\\" : undefined
 }
 
-/** A C compiler and a linker under the names Blood looks for. Both are zig's: shim/forward.c hands the call on. */
-export const need_linker = async () => {
+/** A C compiler and a linker under the names Blood looks for. Both are zig's: shim/forward.c hands the call on. `more` names further
+ * tools of zig's; the website wants `wasm-ld`. */
+export const need_linker = async (more: string[] = []) => {
+  mkdirSync(cache, { recursive: true })
   const zig = Bun.which("zig"), vc = await visual_c(), to = `${cache}/shim`, lacks: string[] = []
   if (!zig) lacks.push("zig 0.17, on the PATH:\n    winget install zig.zig --version 0.17.0\n    or https://ziglang.org/download")
   if (!vc) lacks.push(`Microsoft's C++ build tools with the Windows SDK:\n    winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"\n    or https://visualstudio.microsoft.com/visual-cpp-build-tools, workload "Desktop development with C++"`)
   if (!zig || !vc) throw new Stop(`the compiler from Blood to Luau is built on your computer, once, and this is missing for it:\n${lacks.map(l => `  ${l}`).join("\n")}\nThen open a new terminal and run the same command again.`)
   const zig_env = { ZIG_GLOBAL_CACHE_DIR: win(`${cache}/zig`), ZIG_LOCAL_CACHE_DIR: win(`${cache}/zig`) }
   mkdirSync(to, { recursive: true })
-  for (const tool of ["clang", "lld-link"]) {
+  for (const tool of ["clang", "lld-link", ...more]) {
     if (existsSync(`${to}/${tool}.exe`)) continue
     const r = await run([zig, "cc", "-O2", "-s", `-DTOOL=L"${tool}"`, `-DZIG_EXE=L"${win(zig).replace(/\\/g, "\\\\")}"`, `${here}/shim/forward.c`, "-o", `${to}/${tool}.exe`], cache, zig_env)
     if (r.code !== 0) throw new Stop(`cannot build the shim for ${tool} with ${zig} (zig 0.17 is what it is made for): ${r.text.slice(0, 1500)}`)
   }
-  return { ...zig_env, BLOOD_CC: win(`${to}/clang.exe`), VCToolsInstallDir: vc, PATH: `${win(to)};${process.env.PATH}` }
+  return { ...zig_env, BLOOD_CC: win(`${to}/clang.exe`), ...(more.includes("wasm-ld") ? { BLOOD_WASM_LD: win(`${to}/wasm-ld.exe`) } : {}), VCToolsInstallDir: vc, PATH: `${win(to)};${process.env.PATH}` }
 }
 
 /** The place in Blood that a line of printed Luau came from, `game/door.blood:12`, by the .map beside the Luau file. */

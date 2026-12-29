@@ -1,0 +1,5 @@
+/// A native program that puts the finished site together: heads, order, addresses. The bands themselves are drawn by the programs that build.ts writes.
+Package {
+    name: "pages", src: ".", entry: "pages.main", caps: [.Fs, .Stdio, .Env], test_caps: []
+    deps: [Dep { name: "web", caps: [] }, Dep { name: "web_build", caps: [.Fs, .Stdio] }]
+}

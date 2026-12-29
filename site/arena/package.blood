@@ -1,0 +1,7 @@
+/// The gym and the stand-in for Roblox, for a page: one value that holds a whole pretend Roblox, and functions to play and read
+/// it. An island in Blood uses these. For a page that is not written in Blood there is `arena_wasm`.
+Package {
+    name: "arena"
+    caps: []
+    deps: [Dep { name: "place" }, Dep { name: "stage" }, Dep { name: "gym" }]
+}

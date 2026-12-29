@@ -1,0 +1,29 @@
+/// Movement that ends where it should and does not swing. At rest none of it asks for a frame.
+namespace site
+
+/// A number on its way to another one. `s.step(target, 0.18, dt)`: the third of a second or so in which it gets there; true while it moves.
+@derive(Copy)
+pub struct Spring { pub x: f32 = 0.0, pub v: f32 = 0.0 }
+
+/// Exact for any length of a frame: a spring that is damped so that it just does not swing back.
+pub fn Spring.step(mut s: Spring, target: f32, seconds: f32, dt: f32) -> bool {
+    let rate = std.f32.TAU / seconds
+    let off = s.x - target
+    let k = s.v + rate * off
+    let e = std.f32.exp(-rate * dt)
+    s.x = target + (off + k * dt) * e
+    s.v = (s.v - rate * k * dt) * e
+    if std.f32.abs(s.x - target) < 0.0005 && std.f32.abs(s.v) < 0.005 { s.x = target; s.v = 0.0; return false }
+    true
+}
+
+/// From 0 to 1, slow at both ends.
+pub fn smooth(t: f32) -> f32 { let c = std.f32.clamp(t, 0.0, 1.0); c * c * (3.0 - 2.0 * c) }
+pub fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+
+/// A point that follows another one: `rate` 4 is lazy, 12 is close behind.
+pub fn follow(from: press.V3, to: press.V3, rate: f32, dt: f32) -> press.V3 { from.add(to.sub(from).mul(1.0 - std.f32.exp(-rate * dt))) }
+/// Between two eyes, for a camera that moves.
+pub fn between(a: press.Eye, b: press.Eye, t: f32) -> press.Eye {
+    press.Eye { at: a.at.add(b.at.sub(a.at).mul(t)), look: a.look.add(b.look.sub(a.look).mul(t)), fov: mix(a.fov, b.fov, t), clear: mix(a.clear, b.clear, t), dark: mix(a.dark, b.dark, t) }
+}

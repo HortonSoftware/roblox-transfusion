@@ -1,0 +1,50 @@
+/// A thing is a struct: four things of the gym, their fields, and where on the model each of them is.
+namespace site
+
+pub fn thing_rail(mut v: web.View<web.NoMsg>) {
+    words(mut v, "a thing is a struct", ["give a model in Studio a tag, and a struct with the same name.", "each field is the child with its name, or a value you can change in Properties while the game runs."])
+    source(mut v, "games/gym/mech.blood", 3)
+}
+
+@derive(Copy, Eq, Show)
+pub enum ThingMsg { Tab(u32), Key }
+
+pub struct ThingState {
+    pub sheet: Sheet
+    pub at: u32
+    mech: press.Mech
+    turn: f32
+}
+
+pub fn thing_new(_init: str) -> ThingState {
+    ThingState { sheet: Sheet.new(".x-thing .model"), at: 0, mech: press.Mech.new(), turn: 0.0 }
+}
+
+pub fn thing_draw(s: ThingState, mut v: web.View<ThingMsg>) {
+    tabs(mut v, "thing", "Things of the gym", ["mech", "kaiju"], s.at, { i => ThingMsg.Tab(i) }, .Key)
+    panel(mut v, "thing", s.at) { v =>
+        try_line(mut v, "a machine to get into.", "pick a field.")
+        plain_code(mut v, THING_MECH, .Blood, "Thing")
+        sheet_of(mut v, "model", "The mech of the gym")
+    }
+}
+
+pub fn thing_init(mut s: ThingState, mut cmds: web.Cmds<ThingMsg>) { s.sheet.begin(mut cmds) }
+
+pub fn thing_on(mut s: ThingState, move msg: ThingMsg, ev: web.Event, mut cmds: web.Cmds<ThingMsg>) -> bool {
+    let to = match msg { .Tab(i) => i, .Key => tab_key("thing", ev, s.at, 2, mut cmds) }
+    if to == s.at { return false }
+    s.at = to
+    true
+}
+
+pub fn thing_notify(mut s: ThingState, kind: u32, req_id: u32, payload: str, mut cmds: web.Cmds<ThingMsg>) -> bool {
+    if s.sheet.heard(web.HostEvent.decode(kind, req_id, payload), mut cmds) is .Some(dt) {
+        s.turn += dt * 0.3
+        s.sheet.ink.begin(press.Eye { at: press.v3(26.0 * std.f32.sin(s.turn), 12.0, -26.0 * std.f32.cos(s.turn)), look: press.v3(0.0, 7.0, 0.0), fov: 34.0 })
+        s.sheet.ink.spot_floor(press.v3(0.0, 0.0, 0.0), 24.0)
+        s.mech.put(mut s.sheet.ink, press.Pose {}, press.MechMove {})
+        s.sheet.show(mut cmds)
+    }
+    false
+}

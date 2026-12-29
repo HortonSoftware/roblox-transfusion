@@ -1,0 +1,115 @@
+/// Who is on stage. An exhibit that plays the game keeps an `arena.Arena` and a `Cast`, and prints what `a.look(0)` says:
+///
+///     s.cast.walk(l, dt)                          // once a picture: whose foot is in the air
+///     s.sheet.ink.begin(eye)
+///     s.sheet.ink.hall_floor()                    // floors first
+///     s.cast.hall(mut s.sheet.ink, l, false)      // the gym around them, seen from above: without its roof
+///     s.cast.put(mut s.sheet.ink, l)              // everybody, as the player's own device has them
+///     s.cast.truth(mut s.sheet.ink, l, id)        // the outline of one of them where the server has it
+///
+/// The visitor is the red peg, everybody else is paper.
+namespace site
+
+/// How a thing walks: which part of a step it is in, how far it steps, where it faces.
+priv struct Gait { id: u64, at: press.V3, face: press.V3, step: f32, stride: f32 }
+
+pub struct Cast {
+    pub gym: press.Gym
+    pub mech: press.Mech
+    pub kaiju: press.Kaiju
+    priv me: Vec<press.Block>
+    priv other: Vec<press.Block>
+    priv crawler: Vec<press.Block>
+    priv plate: Vec<press.Block>
+    priv flare: Vec<press.Block>
+    priv gaits: Vec<Gait>
+}
+
+pub fn Cast.new() -> Cast {
+    Cast {
+        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), me: press.peg(.Red), other: press.peg(.Paper)
+        crawler: press.crawler(.Paper), plate: press.plate(.Paper), flare: press.flare(), gaits: []
+    }
+}
+
+/// The game says where the middle of a body is, three studs above the floor. A model stands on the floor.
+pub fn on_floor(at: Vector3) -> press.V3 { press.v3(at.x, at.y - 3.0, at.z) }
+
+/// Lets everybody walk as far as they have gone since the last picture.
+pub fn Cast.walk(mut c: Cast, l: arena.Look, dt: f32) {
+    for x in l.shapes {
+        match x.sort { .Mech | .Kaiju | .Crawler | .Pilot => {}, _ => continue }
+        let at = on_floor(x.at)
+        let k = 0u64
+        while k < c.gaits.len() && c.gaits[k].id != x.id { k += 1 }
+        if k == c.gaits.len() { c.gaits.push(Gait { id: x.id, at, face: press.v3(x.facing.x, 0.0, x.facing.z), step: 0.0, stride: 0.0 }) }
+        let gone = at.sub(c.gaits[k].at)
+        gone.y = 0.0
+        let far = gone.length()
+        c.gaits[k].at = at
+        // What was put back on its stand has not walked there.
+        if far > 12.0 || dt <= 0.0 { c.gaits[k].face = press.v3(x.facing.x, 0.0, x.facing.z); continue }
+        c.gaits[k].step += far / 8.0
+        let speed = far / dt
+        c.gaits[k].stride += (std.f32.min(1.0, speed / 14.0) - c.gaits[k].stride) * (1.0 - std.f32.exp(-9.0 * dt))
+        c.gaits[k].face = follow(c.gaits[k].face, press.v3(x.facing.x, 0.0, x.facing.z), 10.0, dt)
+    }
+}
+priv fn Cast.gait(c: Cast, x: arena.Shape) -> Gait {
+    for g in c.gaits { if g.id == x.id { return Gait { id: g.id, at: g.at, face: g.face, step: g.step, stride: g.stride } } }
+    Gait { id: x.id, at: on_floor(x.at), face: press.v3(x.facing.x, 0.0, x.facing.z), step: 0.0, stride: 0.0 }
+}
+priv fn towards(at: press.V3, face: press.V3) -> press.Pose { press.Pose.facing(at, at.add(face)) }
+
+/// The gym around them, its door as far open as the player sees it. `over`: with roof, crane and dock.
+pub fn Cast.hall(c: Cast, mut p: press.Print, l: arena.Look, over: bool) {
+    let open: f32 = 0.0
+    for x in l.shapes { if x.sort is .Door { open = smooth(x.full.to_f32()) } }
+    c.gym.put(mut p, open, over)
+}
+
+/// How far a fist is out, so many seconds after the punch.
+priv fn punch(age: f64) -> f32 { let t = age.to_f32(); if t < 0.07 { t / 0.07 } else { 1.0 - smooth((t - 0.07) / 0.3) } }
+
+/// Everybody who moves, as the player's own device has them.
+pub fn Cast.put(c: Cast, mut p: press.Print, l: arena.Look) {
+    for x in l.shapes {
+        if !x.here { continue }
+        let g = c.gait(x)
+        let pose = towards(g.at, g.face)
+        match x.sort {
+            .Mech => {
+                c.mech.put(mut p, pose, press.MechMove { step: g.step, stride: g.stride, right: punch(x.b) })
+                // A flare burns high above it and sinks.
+                if x.c < 4.0 { p.put(c.flare, press.Pose { at: g.at.add(press.v3(0.0, 26.0 - 3.0 * x.c.to_f32(), 0.0)) }, false) }
+            }
+            .Kaiju => {
+                let age = x.age.to_f32()
+                let rear: f32 = match x.state { 1 => smooth(age / 0.35), 2 => 0.25, _ => 0.0 }
+                let stagger: f32 = match x.state { 3 => std.f32.sin(age * 9.0) * std.f32.exp(-age) * 0.9, 4 => 1.0, _ => std.f32.sin(g.step * std.f32.TAU) * 0.12 * g.stride }
+                c.kaiju.put(mut p, pose, press.KaijuMove { rear, stagger })
+            }
+            .Crawler => p.put(c.crawler, pose)
+            .Plate => p.put(c.plate, pose)
+            .Pilot => if x.state == 0 { p.put(if x.id == l.me { c.me } else { c.other }, pose) }
+            _ => {}
+        }
+    }
+}
+
+/// The outline of one of them where the server has it, over everything.
+pub fn Cast.truth(c: Cast, mut p: press.Print, l: arena.Look, id: u64) {
+    for x in l.shapes {
+        if x.id != id || !x.truth_here { continue }
+        let g = c.gait(x)
+        let pose = towards(on_floor(x.truth), press.v3(x.truth_facing.x, 0.0, x.truth_facing.z))
+        p.ghost()
+        match x.sort {
+            .Mech => c.mech.put(mut p, pose, press.MechMove { step: g.step, stride: g.stride })
+            .Kaiju => c.kaiju.put(mut p, pose, press.KaijuMove {})
+            .Crawler => p.put(c.crawler, pose)
+            _ => p.put(c.other, pose)
+        }
+        p.solid(.Red)
+    }
+}

@@ -1,0 +1,199 @@
+//! How one looks at it. Everything a picture from above needs comes in one list that can be drawn from front to back: what lies
+//! on the ground first, people last. Nothing here changes anything.
+namespace arena
+
+/// What sort of thing it is, in the order in which they are drawn.
+@derive(Copy, Word) pub enum Sort { Stand, Spot, Site, Nest, Terminal, Desk, Door, Crawler, Mech, Kaiju, Plate, Pilot }
+
+/// One thing, as the player's own device has it now, and as the server has it. What the player drives is a little ahead on
+/// their device, and everything else a little behind: the way of the news.
+@derive(Copy) pub struct Shape {
+    sort: Sort, id: u64
+    at: Vector3 = Vector3 {}, facing: Vector3 = Vector3 {}, here: bool = false
+    /// Whether the device has heard of it at all.
+    known: bool = false
+    truth: Vector3 = Vector3 {}, truth_facing: Vector3 = Vector3 {}, truth_here: bool = false
+    /// Of its health so much is left, 0 to 1. Of a door: so far it is open.
+    full: f64 = 1.0
+    /// The number of its state: a door's leaf (Closed, Opening, Open, Closing), a kaiju's mood (Walking, Roaring, Charging,
+    /// Stunned, Dead), a desk that is on air, a pilot who sits in something.
+    state: u32 = 0
+    /// Seconds since that began, at most 99, by the clock of the device.
+    age: f64 = 99.0
+    /// Who sits in it, as a player's number; of a pilot: what they sit in, as a thing's number.
+    with: u64 = 0
+    /// A mech: seconds since it boosted, swung, flared and was hurt. A stand: how far it reaches. A nest: how wide it is.
+    a: f64 = 99.0, b: f64 = 99.0, c: f64 = 99.0, d: f64 = 99.0
+}
+
+/// What a player sees.
+pub struct Look {
+    shapes: Vec<Shape>
+    /// Whether they are in the place; where their character stands, and what they sit in, 0 for nothing.
+    inside: bool = false, me: u64 = 0, at: Vector3 = Vector3 {}, rides: u64 = 0
+    /// Seconds on the server's clock, and on the device's, which runs ahead.
+    now: f64 = 0.0, device_now: f64 = 0.0
+    /// The shot of a film that their camera follows, and where it is; empty when they look through their own eyes.
+    shot: str = "", eye: Vector3 = Vector3 {}
+    /// How often this device had to correct itself, and how many of its steps the server has not confirmed yet.
+    corrected: u32 = 0, ahead: u32 = 0
+}
+
+priv fn since(m: Moment, now: f64) -> f64 { (now - m.at).max(0.0).min(99.0) }
+priv fn aged(from: f64, now: f64) -> f64 { (now - from).max(0.0).min(99.0) }
+
+/// What this player sees now. Before they are in the place, the server's view stands in for theirs.
+pub fn Arena.look(a: Arena, who: u64) -> Look {
+    let out = Look { shapes: [], now: a.stage.now(), device_now: a.stage.device_now() }
+    let .Some(p) = a.device(who) else { shapes(a.stage.server, a.stage.server, out.now, mut out.shapes); return out }
+    let d = a.stage.devices[p]
+    let w = d.place
+    shapes(a.stage.server, w, out.device_now, mut out.shapes)
+    out.me = d.who.user_id()
+    if w.pilots.of(d.who) is .Some(my) { out.inside = true; out.at = my.body.at }
+    if w.mechs.first({ m => m.seat.who == d.who }) is .Some(m) { out.rides = m.body.id }
+    out.shot = w.scenes.shot_for(d.who)
+    if out.shot != "" { for n in a.stage.nodes { if ends_on(n.path, "Shots.${out.shot}") { out.eye = n.at } } }
+    out.corrected = d.corrected
+    out.ahead = d.done.len().to_u32()
+    out
+}
+
+priv fn shapes(server: World, device: World, now: f64, mut out: Vec<Shape>) {
+    each_of(server.exhibits, device.exhibits, .Stand, mut out) { e, mut s => s.a = e.reach }
+    each_of(server.spots, device.spots, .Spot, mut out) { p, mut s => s.state = p.stand.index() }
+    each_of(server.sites, device.sites, .Site, mut out) { _, mut _s => }
+    each_of(server.nests, device.nests, .Nest, mut out) { n, mut s => s.a = n.spread }
+    each_of(server.terminals, device.terminals, .Terminal, mut out) { _, mut _s => }
+    each_of(server.desks, device.desks, .Desk, mut out) { t, mut s => s.state = if t.on { 1 } else { 0 } }
+    each_of(server.doors, device.doors, .Door, mut out) { t, mut s =>
+        s.state = t.leaf.now.index(); s.age = aged(t.leaf.since, now)
+        s.full = match t.leaf.now { .Closed => 0.0, .Open => 1.0, .Opening => (s.age / 0.5).min(1.0), .Closing => 1.0 - (s.age / 0.5).min(1.0) }
+    }
+    each_of(server.crawlers, device.crawlers, .Crawler, mut out) { c, mut s => s.a = since(c.squashed, now) }
+    each_of(server.mechs, device.mechs, .Mech, mut out) { m, mut s =>
+        s.full = m.health / 100.0; s.with = m.seat.who.user_id(); s.state = if m.lamp.enabled { 1 } else { 0 }
+        s.a = since(m.boosted, now); s.b = since(m.swung, now); s.c = since(m.flared, now); s.d = since(m.hurt, now)
+    }
+    each_of(server.kaiju, device.kaiju, .Kaiju, mut out) { k, mut s =>
+        s.full = k.health / k.full; s.state = k.mood.now.index(); s.age = aged(k.mood.since, now); s.a = k.spare / k.full
+    }
+    each_of(server.plates, device.plates, .Plate, mut out) { l, mut s => s.full = l.health / 60.0; s.a = since(l.broken, now) }
+    let from = out.len()
+    each_of(server.pilots, device.pilots, .Pilot, mut out) { _, mut _s => }
+    for i in from..out.len() {
+        let id = out[i].id
+        if device.mechs.first({ m => m.seat.who.user_id() == id }) is .Some(m) { out[i].state = 1; out[i].with = m.body.id }
+    }
+}
+/// A row for each thing of a kind that the server knows. Both sides keep them in the order of their numbers.
+priv fn each_of<T: Thing>(server: Things<T>, device: Things<T>, sort: Sort, mut out: Vec<Shape>, say: |T, mut Shape| -> ()) {
+    let (all, seen, k) = (server.all(), device.all(), 0u64)
+    for t in all {
+        let b = t.body()
+        let s = Shape { sort, id: b.id, truth: b.at, truth_facing: b.facing, truth_here: t.here() }
+        while k < seen.len() && seen[k].body().id < b.id { k += 1 }
+        if k < seen.len() && seen[k].body().id == b.id {
+            let mine = seen[k].body()
+            s.known = true; s.at = mine.at; s.facing = mine.facing; s.here = mine.here
+            say(seen[k], mut s)
+        } else { s.at = b.at; s.facing = b.facing; s.here = b.here; say(t, mut s) }
+        out.push(s)
+    }
+}
+
+/// A label or a button on one of the player's open screens. `card`: on which card of a list, 0 for the screen itself. `ask`:
+/// what the button asks for. `why`: what it says while it is grey.
+pub struct Shown { screen: str, card: u32, name: str, text: str, ask: str = "", why: str = "" }
+/// Everything that stands on the player's screen, from top to bottom.
+pub fn Arena.screen(a: Arena, who: u64) -> Vec<Shown> {
+    let .Some(p) = a.device(who) else { return [] }
+    let seen = provide { Quiet } { a.stage.screens(p) }
+    [Shown {
+        screen: x.screen.clone(), card: x.card, name: x.name.clone(), text: x.text.clone(), ask: x.ask.clone()
+        why: if x.ask == "" { "" } else { a.stage.refuses(p, 0, x.ask) }
+    } for x in seen]
+}
+/// A prompt that the player's device shows, because they stand near it: its words, and why it cannot be used.
+pub struct Offer { id: u64, thing: str, words: str, ask: str, far: f64, why: str }
+/// The prompts near the player, the nearest one first.
+pub fn Arena.prompts(a: Arena, who: u64) -> Vec<Offer> {
+    let .Some(p) = a.device(who) else { return [] }
+    let out: Vec<Offer> = []
+    let at = a.stage.devices[p].at()
+    for (id, ask) in a.stage.prompts {
+        let far = a.stage.devices[p].place_of(id).distance(at)
+        if far > PROMPT_SHOWS { continue }
+        let path = a.path_of(id)
+        let words = ""
+        for n in a.stage.nodes { if n.class == "ProximityPrompt" && n.path.starts_with("$path.") && n.get("Asks") == .Text(ask.clone()) { if n.get(":ActionText") is .Text(t) { words = t } } }
+        let one = Offer { id, thing: last_of(path), words, ask: ask.clone(), far, why: a.stage.refuses(p, id, ask) }
+        let i = out.len()
+        while i > 0 && out[i - 1].far > far { i -= 1 }
+        let _ = try out.insert(i, move one)
+    }
+    out
+}
+pub fn last_of(path: str) -> str { let parts = path.split("."); parts[parts.len() - 1].clone() }
+/// Where a thing stands in the place: `Workspace.Hangar.MechA`. Empty for a number that nothing has.
+pub fn Arena.path_of(a: Arena, id: u64) -> str { for r in a.stage.last { if r.id == id { return r.path.clone() } }; "" }
+
+/// What a player who is not in the place yet reads there.
+pub fn Arena.outside(a: Arena, who: u64) -> str {
+    if who >= a.players.len() || !a.players[who].playing { return "" }
+    let p = a.players[who].device
+    if p < a.stage.devices.len() { a.stage.devices[p].outside.clone() } else { "" }
+}
+/// What the player's device has seen and heard since the last time somebody asked: `Mech.Swung` at `Workspace.Hangar.MechA`.
+pub fn Arena.heard(mut a: Arena, who: u64) -> Vec<Cue> {
+    let .Some(p) = a.device(who) else { return [] }
+    std.mem.replace(mut a.stage.devices[p].cues, [])
+}
+
+/// One player's save: what stands on them in the place, what the data store holds, and the calls that are on their way to it.
+pub struct Safe { name: str, here: Vec<(str, Val)>, holds: Vec<(str, Val)>, calls: Vec<(str, f64)>, words: str }
+pub fn Arena.safe(a: Arena, who: u64) -> Safe {
+    let out = Safe { name: "", here: [], holds: [], calls: [], words: "" }
+    if who >= a.players.len() { return out }
+    out.name = a.players[who].name.clone()
+    out.words = a.outside(who)
+    let user = 0u64
+    for (id, name) in a.stage.people { if name == out.name { user = id } }
+    let rows: Vec<Rec> = []
+    Place.rows(a.stage.server, .Player(user), mut rows)
+    let keys = keys_of(a.stage.kinds, "Player")
+    for r in rows { if r.tag == "Player" { for i in 0..keys.len() { if keys[i].saved > 0 { out.here.push((keys[i].name.clone(), stored(keys[i], r.vals[i], a.stage.started))) } } } }
+    for (id, table) in a.stage.shelf { if id == user { for (k, v) in table { out.holds.push((k.clone(), v.clone())) } } }
+    let wall = a.stage.started + a.stage.now()
+    for c in a.stage.calls {
+        if c.errand.user != user { continue }
+        let what = match c.errand.want { .Take => "open", .Keep => "write", .Give => "write and close" }
+        out.calls.push((what, (c.lands - wall).max(0.0)))
+    }
+    out
+}
+
+/// What changed on the server in the last so many steps, except places, speeds and clocks: when, on what, and what it became.
+pub fn Arena.changes(a: Arena, steps: u64) -> Vec<(f64, str, str, Val)> {
+    let out: Vec<(f64, str, str, Val)> = []
+    let (n, k) = (a.stage.past.steps.len(), a.stage.past.changes.len())
+    // The value that a later change found there is the one that this change made.
+    let later: Vec<(u64, u64, Val)> = []
+    while k > 0 && a.stage.past.changes[k - 1].step + steps >= n {
+        k -= 1
+        let c = a.stage.past.changes[k]
+        let became: Option<Val> = .None
+        let i = later.len()
+        while i > 0 && became is .None { i -= 1; if later[i].0 == c.id && later[i].1 == c.key { became = .Some(later[i].2.clone()) } }
+        later.push((c.id, c.key, c.was.clone()))
+        for r in a.stage.last {
+            if r.id != c.id { continue }
+            let key = keys_of(a.stage.kinds, r.tag)[c.key].name.clone()
+            if key.starts_with(":") || key == "Behind" || key == "Visited" || key == "Motor:PlaybackSpeed" || key.ends_with("Since") { break }
+            out.push((a.stage.past.steps[c.step].now, r.path.clone(), key, became ?? r.vals[c.key].clone()))
+            break
+        }
+    }
+    out.reverse()
+    out
+}

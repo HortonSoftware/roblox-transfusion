@@ -1,0 +1,100 @@
+//! Somebody who plays by themselves. They know what their own device shows and nothing else, and they do what a person can:
+//! hold the stick, press, use a prompt.
+namespace arena
+
+priv enum Deed { Rest, Go(Vector3), Push(Vector3), Use(u64), Click(str), Hit }
+
+fn Arena.thinks(mut a: Arena, who: u64) {
+    let .Some(p) = a.device(who) else { return }
+    if a.stage.devices[p].place.pilots.of(a.stage.devices[p].who) is .None { return }
+    let deeds = a.wants(who, p)
+    for d in deeds {
+        match d {
+            .Rest => a.push(who, 0.0, 0.0)
+            .Go(to) => a.go(who, to.x.to_f64(), to.z.to_f64())
+            .Push(to) => a.push(who, to.x.to_f64(), to.z.to_f64())
+            .Use(id) => { let _ = a.use(who, id) }
+            .Click(ask) => { let _ = a.click(who, ask) }
+            .Hit => { a.push(who, 0.0, 0.0); let _ = a.press(who, "Punch") }
+        }
+    }
+    if deeds.len() == 0 { a.players[who].round += 1 }
+}
+
+priv fn Arena.wants(a: Arena, who: u64, p: u64) -> Vec<Deed> {
+    let w = a.stage.devices[p].place
+    let (me, at) = (a.stage.devices[p].who, a.stage.devices[p].at())
+    let visitor = a.visitor()
+    for s in w.scenes.all() {
+        // A question: with the visitor, once they have made up their mind.
+        if s.question != "" {
+            for v in s.voices {
+                if v.who == visitor && !(s.voices.any { mine => mine.who == me && mine.word == v.word }) { return [.Click("${s.question}${v.word}")] }
+            }
+        }
+        // A film: enough of it when the visitor has had enough, or does not look on at all.
+        if s.lookers.contains(me) && !s.skips.contains(me) && (s.skips.contains(visitor) || !s.lookers.contains(visitor)) { return [.Click("Skip")] }
+    }
+    if w.mechs.first({ m => m.seat.who == me }) is .Some(mine) { return fights(w, mine) }
+    // On foot: to a machine that is free, but the visitor chooses first. As long as they have none, the other one waits beside
+    // a machine that is not the nearest to them.
+    let free = w.mechs.count({ m => m.seat.who.is_none() && m.health > 0.0 })
+    let has_one = visitor.is_none() || w.mechs.any({ m => m.seat.who == visitor })
+    if free > 0 && (free > 1 || has_one) {
+        let theirs = if w.pilots.of(visitor) is .Some(v) { v.body.at } else { Vector3 { y: 10000.0 } }
+        let near_them: u64 = if has_one { 0 } else { match w.mechs.nearest(theirs, { m => m.seat.who.is_none() && m.health > 0.0 }) { .Some(m) => m.body.id, .None => 0 } }
+        if w.mechs.nearest(at, { m => m.seat.who.is_none() && m.health > 0.0 && m.body.id != near_them }) is .Some(m) {
+            if m.body.at.distance(at) > 9.0 { return [.Go(m.body.at.add(Vector3.new(0.0, 0.0, 5.0)))] }
+            return if has_one { [.Rest, .Use(m.body.id)] } else { [.Rest] }
+        }
+    }
+    strolls(w, me, at, a.players[who].round)
+}
+/// Who the visitor is on the server.
+pub fn Arena.visitor(a: Arena) -> Who {
+    if a.device(0) is .Some(p) { a.stage.devices[p].who } else { Who.none() }
+}
+
+/// In a machine: at the small ones, at the armour, at the big one, and out of its way when it charges.
+priv fn fights(w: World, mine: Mech) -> Vec<Deed> {
+    let at = mine.body.at
+    if w.kaiju.nearest(at, { k => k.health > 0.0 }) is .Some(k) {
+        let way = k.body.at.sub(at)
+        if k.mood.is(.Charging) && way.magnitude() < 45.0 && way.magnitude() > 9.0 {
+            // Across its path.
+            return [.Push(Vector3 { x: 0.0 - k.body.facing.z, z: k.body.facing.x })]
+        }
+    }
+    if w.crawlers.nearest(at, { _ => true }) is .Some(c) { if c.body.near(at, 30.0) { return [.Push(c.body.at.sub(at).unit())] } }
+    let foe: Option<Vector3> = match w.plates.nearest(at, { l => l.health > 0.0 }) { .Some(l) => .Some(l.body.at), .None => match w.kaiju.nearest(at, { k => k.health > 0.0 }) { .Some(k) => .Some(k.body.at), .None => .None } }
+    let .Some(there) = foe else { return [.Rest] }
+    let far = there.distance(at)
+    if far <= 12.5 { return [.Hit] }
+    let to: Deed = .Push(there.sub(at).unit())
+    if far > 40.0 { [to, .Click("Boost")] } else { [to] }
+}
+
+/// Nothing to fight with: a walk through the hall, to the door, through it and back, and to the shop.
+priv fn strolls(w: World, me: Who, at: Vector3, round: u32) -> Vec<Deed> {
+    if round % 3 == 0 {
+        if w.doors.nearest(at, { _ => true }) is .Some(d) {
+            if d.body.at.distance(at) > 9.0 { return [.Go(d.body.at.add(Vector3.new(0.0, 0.0, 8.0)))] }
+            if d.leaf.is(.Closed) { return [.Rest, .Use(d.body.id)] }
+            return if d.leaf.is(.Open) { [] } else { [.Rest] }
+        }
+        return []
+    }
+    if round % 3 == 1 {
+        // Out through it, as long as it is open.
+        if w.doors.nearest(at, { _ => true }) is .Some(d) {
+            let out = d.body.at.add(Vector3.new(0.0, 0.0, -10.0))
+            return if out.distance(at) > 2.0 { [.Go(out)] } else { [] }
+        }
+        return []
+    }
+    if w.terminals.nearest(at, { _ => true }) is .Some(t) {
+        if t.body.at.distance(at) > 9.0 { return [.Go(t.body.at.add(Vector3.new(6.0, 0.0, 0.0)))] }
+        if w.pilots.of(me) is .Some(my) { if !my.kept.owns.has(.Coolant) && my.kept.credits >= 80 { return [.Rest, .Click("BuyCoolant")] } }
+    }
+    []
+}

@@ -1,0 +1,165 @@
+/// Puts the site together: `pages PLAN`. The plan is a list of lines that build.ts writes: where it goes, what it is called, the sheets, the
+/// files of the islands, and the bands in their order.
+namespace pages
+
+struct Plan {
+    out: str = "", base: str = "", origin: str = "", repo: str = "", public: str = "", js: str = ""
+    css: Vec<str> = []
+    wasm: Vec<(str, str)> = []
+    /// sheet, piece or also, and the file.
+    pieces: Vec<(str, str)> = []
+}
+
+priv fn plan_of(text: str) -> Plan {
+    let p = Plan {}
+    for line in text.replace("\r", "").split("\n") {
+        let at = line.find(" ") catch { NotFound { .. } => continue }
+        let (what, said) = (line[0..at].clone(), line[(at + 1)..line.len()].clone())
+        match what {
+            "out" => p.out = said
+            "base" => p.base = said
+            "origin" => p.origin = said
+            "repo" => p.repo = said
+            "public" => p.public = said
+            "js" => p.js = said
+            "css" => p.css.push(said)
+            "wasm" => { let cut = said.find(" ") catch { NotFound { .. } => continue }; p.wasm.push((said[0..cut].clone(), said[(cut + 1)..said.len()].clone())) }
+            _ => p.pieces.push((what, said))
+        }
+    }
+    p
+}
+
+const NAME: str = "Roblox Transfusion"
+const SAYS: str = "Write a Roblox game in Blood. A thing is a struct, what it does is a function, and it goes into Roblox as Luau. Free, and not made by Roblox or Anomaly."
+
+/// Addresses the pages need. Each holds the base path, and for assets the hash.
+struct Links { home: str, css: str, gpu: str, icon: str, picture: str, repo: str }
+
+priv fn head_of(title: str, says: str, l: Links) -> web.Head {
+    let h = web.Head.new(title)
+    h.description = says.clone()
+    h.theme_color = "#0a0a0a"
+    h.color_scheme = "dark"
+    h.favicon_svg(l.icon)
+    h.stylesheet(l.css)
+    h
+}
+
+/// The red of the page is printed: these bend the edges of what is red. `rough` is how fine, `far` how much.
+priv fn ink_filter(id: str, room: str, rough: str, seed: str, far: str) -> str {
+    "<filter id=\"$id\" $room color-interpolation-filters=\"sRGB\"><feTurbulence type=\"fractalNoise\" baseFrequency=\"$rough\" numOctaves=\"2\" seed=\"$seed\" result=\"n\"/><feDisplacementMap in=\"SourceGraphic\" in2=\"n\" scale=\"$far\" xChannelSelector=\"R\" yChannelSelector=\"G\"/></filter>"
+}
+priv fn inks(mut v: web.View<web.NoMsg>) {
+    let room = "x=\"-12%\" y=\"-25%\" width=\"124%\" height=\"150%\""
+    let all = "<svg class=\"inks\" aria-hidden=\"true\">${ink_filter("ink", "x=\"-6%\" y=\"-6%\" width=\"112%\" height=\"112%\"", "0.025 0.0325", "3", "1.9")}"
+    for (id, seed) in [("stamp-1", "7"), ("stamp-2", "19"), ("stamp-3", "31"), ("stamp-4", "43")] { all = "$all${ink_filter(id, room, "0.055 0.085", seed, "3.4")}" }
+    v.raw_html(web.SafeHtml.raw_trusted("$all</svg>"))
+}
+
+/// What surrounds every page.
+priv fn sheet(mut v: web.View<web.NoMsg>, l: Links, over: str, body: (mut web.View<web.NoMsg>) -> ()) {
+    v.div { v =>
+        v.class("sheet")
+        inks(mut v)
+        v.div { v => v.class("grain"); v.aria_hidden() }
+        v.div { v => v.class("grain tooth"); v.aria_hidden() }
+        v.nav { v =>
+            v.class("corner"); v.aria_label("This project")
+            v.a("${l.repo}/blob/main/framework/GUIDE.md") { v => v.text("guide") }
+            v.span { v => v.class("bar"); v.aria_hidden() }
+            v.a(l.repo) { v => v.text("source") }
+        }
+        if over != "" { v.raw_html(web.SafeHtml.raw_trusted(over.clone())) }
+        v.main_el { v => body(mut v) }
+        v.footer { v =>
+            v.p { v => v.text("unofficial. not made or endorsed by Roblox or by the makers of Blood.") }
+            v.p { v =>
+                v.text("this page is written in ")
+                v.a("https://blood-lang.org") { v => v.text("Blood") }
+                v.text(" too, set in OpenMono and Anton. ")
+                v.a("${l.repo}/tree/main/site") { v => v.text("how it is made") }
+            }
+        }
+    }
+}
+
+priv fn home(p: Plan, l: Links, over: str, bands: Vec<str>, canonical: str) -> web.Document {
+    let v = web.View.new<web.NoMsg>()
+    if p.wasm.len() > 0 { v.bump_tier(.Wasm) }
+    sheet(mut v, l, over) { v => for b in bands { v.raw_html(web.SafeHtml.raw_trusted(b.clone())) } }
+    let h = head_of("$NAME: Roblox games, written in Blood", SAYS, l)
+    h.canonical = canonical.clone()
+    h.og.title = NAME
+    h.og.description = SAYS
+    h.og.url = canonical.clone()
+    h.og.image = l.picture.clone()
+    h.twitter.card = "summary_large_image"
+    // Without this file the pictures of the islands are dropped without a word.
+    h.module_script(l.gpu)
+    web.Document.from_view(move h, v)
+}
+
+/// GitHub Pages gives this page for every address that does not exist, at any depth, so its links are whole.
+priv fn nothing_here(l: Links) -> web.Document {
+    let v = web.View.new<web.NoMsg>()
+    sheet(mut v, l, "") { v =>
+        v.header { v =>
+            v.class("hero lost")
+            v.h1 { v => v.class("lead"); v.text("nothing runs through here.") }
+            v.p { v => v.class("lead"); v.a(l.home) { v => v.class("stamp"); v.text("back to the start") } }
+        }
+    }
+    let h = head_of("Nothing here · $NAME", "There is no page at this address.", l)
+    h.robots = "noindex"
+    let d = web.Document.from_view(move h, v)
+    d.in_sitemap = false
+    d
+}
+
+priv fn write_all(plan: str) -> () needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let p = plan_of(std.sys.Fs.read_text(plan)?)
+    let site = web_build.Site.for_subpath(p.out, p.base)
+    site.origin = p.origin.clone()
+    site.public_dir = p.public.clone()
+    site.runtime_file = "${p.js}/blood-dom.min.js"
+
+    let l = Links {
+        home: site.url("/"), icon: site.url("/mark.svg"), picture: "${p.origin}${p.base}/card.png", repo: p.repo.clone()
+        css: site.add_css_bundle("site.css", p.css)?
+        gpu: site.add_asset("blood-gpu.js", "${p.js}/blood-gpu.min.js")?
+    }
+    // The bands were drawn before anybody knew what the files of the islands would be called.
+    let names: Vec<(str, str)> = []
+    for (name, file) in p.wasm { names.push(("/@$name.wasm", site.add_asset("$name.wasm", file)?)) }
+    let over = ""
+    let bands: Vec<str> = []
+    for (what, file) in p.pieces {
+        let html = std.sys.Fs.read_text(file)?
+        for (from, to) in names { html = html.replace(from, to) }
+        match what {
+            "sheet" => over.push(html)
+            // An island of another file goes into the body of the band before it.
+            "also" => { let last = bands.pop() ?? ""; let end = last.len() - "</div></section>".len(); bands.push("${last[0..end]}$html${last[end..last.len()]}") }
+            _ => bands.push(html)
+        }
+    }
+    site.add_page("/", home(p, l, over, bands, site.canonical("/")))
+    site.add_page("/404.html", nothing_here(l))
+    // GitHub Pages runs Jekyll unless this file is there. Jekyll leaves out what begins with an underscore.
+    site.add_raw(".nojekyll", "")
+    let _ = site.build()?
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        try {
+            write_all(args[0])?
+            0u8
+        } catch {
+            std.Malformed { .. } => { std.sys.Stdio.eprintln("pages: a file that should be text is not"); 1u8 }
+            e => { std.sys.Stdio.eprintln("pages: $e"); 1u8 }
+        }
+    }
+}

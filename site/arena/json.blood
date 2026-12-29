@@ -1,0 +1,75 @@
+//! The words of the read-out as JSON, for a page that is not written in Blood. A page in Blood takes the values themselves.
+namespace arena
+
+priv fn quoted(t: str) -> str {
+    let plain = t.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")
+    "\"$plain\""
+}
+priv fn number(x: f64) -> str {
+    if x != x || x.abs() > 9.0e15 { return "null" }
+    let r = (x * 1000.0).round() / 1000.0
+    if r == r.round() { "${r.to_i64()}" } else { "$r" }
+}
+priv fn value(v: Val) -> str {
+    match v {
+        .Unset => "null", .Flag(on) => "$on", .Num(x) => number(x), .Text(t) => quoted(t)
+        .Spot(p) => "[${number(p.x.to_f64())},${number(p.y.to_f64())},${number(p.z.to_f64())}]", .Rows(_) => "[]"
+    }
+}
+priv fn list(parts: Vec<str>) -> str { "[${std.text.join(parts, ",")}]" }
+priv fn table(all: Vec<(str, Val)>) -> str { "{${std.text.join(["${quoted(k)}:${value(v)}" for (k, v) in all], ",")}}" }
+
+/// `{ outside, shot, screens: [{ screen, card, name, text, ask, why }], prompts: [{ id, thing, words, ask, far, why }] }`
+fn Arena.screen_json(a: Arena, who: u64) -> str {
+    let screens = [
+        "{\"screen\":${quoted(s.screen)},\"card\":${s.card},\"name\":${quoted(s.name)},\"text\":${quoted(s.text)},\"ask\":${quoted(s.ask)},\"why\":${quoted(s.why)}}"
+        for s in a.screen(who)
+    ]
+    let prompts = [
+        "{\"id\":${o.id},\"thing\":${quoted(o.thing)},\"words\":${quoted(o.words)},\"ask\":${quoted(o.ask)},\"far\":${number(o.far)},\"why\":${quoted(o.why)}}"
+        for o in a.prompts(who)
+    ]
+    let shot = if a.device(who) is .Some(p) { a.stage.devices[p].place.scenes.shot_for(a.stage.devices[p].who) } else { "" }
+    "{\"outside\":${quoted(a.outside(who))},\"shot\":${quoted(shot)},\"screens\":${list(screens)},\"prompts\":${list(prompts)}}"
+}
+/// `[{ cue, of, text }]`
+fn heard_json(all: Vec<Cue>) -> str { list(["{\"cue\":${quoted(c.name)},\"of\":${quoted(c.of)},\"text\":${quoted(c.text)}}" for c in all]) }
+/// `{ name, words, here: {..}, holds: {..}, calls: [{ what, lands }] }`
+fn Arena.safe_json(a: Arena, who: u64) -> str {
+    let s = a.safe(who)
+    let calls = ["{\"what\":${quoted(what)},\"lands\":${number(lands)}}" for (what, lands) in s.calls]
+    "{\"name\":${quoted(s.name)},\"words\":${quoted(s.words)},\"here\":${table(s.here)},\"holds\":${table(s.holds)},\"calls\":${list(calls)}}"
+}
+/// `[{ at, thing, key, to }]`
+fn Arena.changes_json(a: Arena, steps: u64) -> str {
+    list(["{\"at\":${number(at)},\"thing\":${quoted(thing)},\"key\":${quoted(key)},\"to\":${value(to)}}" for (at, thing, key, to) in a.changes(steps)])
+}
+/// What does not change while the place is open: `{ text, walls: [[x, z, wide, deep]], spawn, shots: {..}, keys: {..}, things:
+/// [{ id, tag, path }], rules: [..], asks: [..] }`
+fn Arena.place_json(a: Arena) -> str {
+    let walls = [list([number(w.at.x.to_f64()), number(w.at.z.to_f64()), number(w.half.x.to_f64() * 2.0), number(w.half.z.to_f64() * 2.0)]) for w in a.stage.walls]
+    let (shots, spawn): (Vec<(str, Val)>, Val) = ([], .Unset)
+    for n in a.stage.nodes {
+        if n.path.contains(".Shots.") { shots.push((n.name.clone(), .Spot(n.at))) }
+        if n.class == "SpawnLocation" { spawn = .Spot(n.at) }
+    }
+    let keys: Vec<(str, Val)> = [(name.clone(), Val.Text(key.clone())) for (name, key) in a.stage.keys]
+    let things = ["{\"id\":${r.id},\"tag\":${quoted(r.tag)},\"path\":${quoted(r.path)}}" for r in a.stage.last]
+    let rules = [quoted(r) for r in Game.rules<World>()]
+    let asks = [quoted(r) for r in Game.asks<World>()]
+    let sorts = [quoted(n) for n in names_of<Sort>()]
+    "{\"text\":${quoted(a.hall.text())},\"walls\":${list(walls)},\"spawn\":${value(spawn)},\"shots\":${table(shots)},\"keys\":${table(keys)},\"things\":${list(things)},\"rules\":${list(rules)},\"asks\":${list(asks)},\"sorts\":${list(sorts)}}"
+}
+/// `{ now, steps, players: [..], scenes: [..], got: [..], never: [..], record: { steps, changes } }`
+fn Arena.server_json(a: Arena) -> str {
+    let players = ["{\"name\":${quoted(p.name)},\"playing\":${p.playing},\"byItself\":${p.by_itself}}" for p in a.players]
+    let (scenes, got, never) = ([quoted(s) for s in a.stage.scenes()], [quoted(s) for s in a.stage.got], [quoted(s) for s in a.stage.never()])
+    let record = "{\"steps\":${a.stage.past.steps.len()},\"changes\":${a.stage.past.changes.len()},\"pages\":${a.stage.pages.len()}}"
+    "{\"now\":${number(a.stage.now())},\"steps\":${a.stage.step},\"server\":${a.stage.servers},\"players\":${list(players)},\"scenes\":${list(scenes)},\"got\":${list(got)},\"never\":${list(never)},\"record\":$record}"
+}
+/// A value as somebody types it: yes, no, a number, or a text.
+fn typed(t: str) -> Val {
+    if t == "true" || t == "yes" { return .Flag(true) }
+    if t == "false" || t == "no" { return .Flag(false) }
+    match try std.num.parse_f64(t) { .Ok(x) => .Num(x), .Err(_) => .Text(t.clone()) }
+}

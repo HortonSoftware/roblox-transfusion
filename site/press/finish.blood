@@ -1,0 +1,78 @@
+//! From cells to tones, four cells at a time. The page's dot screen turns a tone into a dot of its size.
+namespace press
+
+/// The picture: four bytes a cell, row by row from the top left. How much ink (0 to 255), whether it is red (0 or 255),
+/// whether it is an edge (0 or 255), and always 255: one texel of the dot screen.
+@overflow(wrap)
+pub fn Print.finish(mut p: Print) -> [u8] {
+    let (w, h, wide) = (p.w, p.h, p.wide)
+    // Around its edges the picture goes on as it is, so that nothing ends there.
+    for y in 0..h {
+        let i = row(p, y)
+        p.near[i - 1] = p.near[i]
+        p.what[i - 1] = p.what[i]
+        p.near[i + w] = p.near[i + w - 1]
+        p.what[i + w] = p.what[i + w - 1]
+    }
+    let (first_row, last_row) = (row(p, 0), row(p, h - 1))
+    for x in 0..w {
+        p.near[first_row + x - wide] = p.near[first_row + x]
+        p.what[first_row + x - wide] = p.what[first_row + x]
+        p.near[last_row + x + wide] = p.near[last_row + x]
+        p.what[last_row + x + wide] = p.what[last_row + x]
+    }
+    for y in 0..h {
+        let x: u64 = 0
+        while x < w {
+            let tones = four(p, row(p, y) + x)
+            std.simd.u32x4.store(tones, mut p.rgba, (y * w + x) * 4)
+            x += 4
+            if x < w && x + 4 > w { x = w - 4 }
+        }
+    }
+    p.rgba
+}
+
+/// The tones of four cells beside each other.
+@inline(always) @overflow(wrap)
+priv fn four(p: Print, i: u64) -> simd<u32, 4> {
+    let near = std.simd.f32x4.load_slice(p.near, i)
+    let what = std.simd.u32x4.load_slice(p.what, i)
+    let (up_is, down_is, west_is, east_is) = (std.simd.u32x4.load_slice(p.what, i - p.wide), std.simd.u32x4.load_slice(p.what, i + p.wide), std.simd.u32x4.load_slice(p.what, i - 1), std.simd.u32x4.load_slice(p.what, i + 1))
+    let (one, none, other) = (std.simd.f32x4.splat(1.0), std.simd.u32x4.splat(0), std.simd.u32x4.splat(0xFFFF))
+    let fade = std.simd.f32x4.max(std.simd.f32x4.splat(0.0), std.simd.f32x4.min(one, (near - std.simd.f32x4.splat(p.dark)) * std.simd.f32x4.splat(p.clear)))
+    let light = std.simd.u32x4.to_f32(what & std.simd.u32x4.splat(255)) * std.simd.f32x4.splat(1.0 / 255.0) * fade
+    let sharp = std.simd.boolx4.splat(false)
+    // Most cells lie in the middle of a face and have no other beside them.
+    let (up_not, down_not, west_not, east_not) = (up_is ^ what, down_is ^ what, west_is ^ what, east_is ^ what)
+    if std.simd.boolx4.any((up_not | down_not | west_not | east_not) > other) {
+        let (up, down, west, east) = (std.simd.f32x4.load_slice(p.near, i - p.wide), std.simd.f32x4.load_slice(p.near, i + p.wide), std.simd.f32x4.load_slice(p.near, i - 1), std.simd.f32x4.load_slice(p.near, i + 1))
+        let flat = std.simd.u32x4.splat(FLAT)
+        // Just outside of an edge it is dark: the farther of two faces gives way.
+        let most = near * std.simd.f32x4.splat(1.03)
+        let beside = ((up > most) & (up_not > other) & ((up_is & flat) == none)) | ((down > most) & (down_not > other) & ((down_is & flat) == none)) | ((west > most) & (west_not > other) & ((west_is & flat) == none)) | ((east > most) & (east_not > other) & ((east_is & flat) == none))
+        light = std.simd.f32x4.select(beside, light * std.simd.f32x4.splat(0.12), light)
+        // An edge is where the next cell is another face, and farther. Far away there are none: they would be noise.
+        let least = near * std.simd.f32x4.splat(0.97)
+        let edge = ((up < least) & (up_not > other)) | ((down < least) & (down_not > other)) | ((west < least) & (west_not > other)) | ((east < least) & (east_not > other))
+        sharp = edge & ((what & flat) == none) & (fade > std.simd.f32x4.splat(0.34))
+    }
+    // Ink grows a little slower than light: light ^ 1.12 * 1.06, near enough without a power.
+    let tone = light * (std.simd.f32x4.splat(0.7738) + light * (std.simd.f32x4.splat(0.477) - light * std.simd.f32x4.splat(0.1908)))
+    // An edge is only a little lighter than its face.
+    tone = std.simd.f32x4.select(sharp, tone * std.simd.f32x4.splat(1.5) + fade * std.simd.f32x4.splat(0.16), tone)
+    let paper = (what & std.simd.u32x4.splat(RED)) == none
+    tone = std.simd.f32x4.select(paper, tone, tone * std.simd.f32x4.splat(1.25) + fade * std.simd.f32x4.splat(0.1))
+    let done = std.simd.f32x4.to_u32(std.simd.f32x4.min(one, tone) * std.simd.f32x4.splat(255.0)) | std.simd.u32x4.select(paper, none, std.simd.u32x4.splat(IS_RED)) | std.simd.u32x4.select(sharp, std.simd.u32x4.splat(IS_EDGE), none) | std.simd.u32x4.splat(OPAQUE)
+    if !p.haunted { return done }
+    let over = std.simd.u32x4.load_slice(p.over, i)
+    std.simd.u32x4.select(over == none, done, over)
+}
+
+/// The bytes of a cell, as they lie in memory.
+priv const IS_RED: u32 = 0xFF00
+priv const IS_EDGE: u32 = 0xFF_0000
+priv const OPAQUE: u32 = 0xFF00_0000
+/// What a ghost leaves: all the ink there is, on an edge.
+priv const PAPER_INK: u32 = 0xFFFF_00FF
+priv const RED_INK: u32 = 0xFFFF_FFFF

@@ -1,0 +1,218 @@
+//! The gym together with the framework's stand-in for Roblox, as one value that a page can hold: a server, the devices of its
+//! players, the line between them, and the data store. Every rule of the game is the game's own, from `games/gym`. Here is only
+//! who plays, how bad things are, and (in `look.blood`) how one looks at it.
+namespace arena
+
+/// The places that the gym's own tests play in.
+@derive(Copy, Word) pub enum Hall { Gym, Harbour, Town }
+pub fn Hall.text(h: Hall) -> str { match h { .Gym => play.gym(), .Harbour => play.harbour_place(), .Town => play.town() } }
+
+/// The stand-in was made for tests and wants to know who counts its checks. Nobody does here. A check that fails still stops
+/// everything: Blood makes a trap of it, whatever stands here.
+layer Quiet: std.test.Asserts { fn check(_site: u64, _ok: bool) {} }
+
+/// Somebody who plays. The first one is the visitor; the others play by themselves.
+pub struct Player { name: str, device: u64, by_itself: bool, playing: bool = true, round: u32 = 0 }
+
+/// A whole pretend Roblox.
+pub struct Arena {
+    stage: Stage<World>, hall: Hall, players: Vec<Player>
+    /// The data store does well again as soon as one call has met it as it is now.
+    once: bool = false
+    /// So many seconds of the past are kept at least, and twice as many at most.
+    keeps: f64 = 30.0
+}
+
+const NAMES: str = "You Ben Cleo Dora"
+
+/// Opens a place, with so many players on their way into it. `hz`: steps a second; Roblox does 60, the framework's tests 20.
+pub fn open(hall: Hall, players: u32, seed: u64, hz: u32 = 60) -> Arena {
+    let stage = Stage.open<World>(hall.text(), Net {}, seed)
+    stage.hz = if hz == 0 { 60 } else { hz }
+    let a = Arena { stage, hall, players: [] }
+    let names = NAMES.split(" ")
+    for i in 0..players.to_u64() {
+        if i >= names.len() { break }
+        a.players.push(Player { name: names[i].clone(), device: a.stage.join(names[i]), by_itself: i > 0 })
+    }
+    a
+}
+
+/// Lets one step pass. Whoever plays by themselves thinks a few times a second.
+pub fn Arena.step(mut a: Arena) {
+    let (now, every) = (a.stage.step, if a.stage.hz < 10 { 1 } else { a.stage.hz / 5 })
+    for i in 0..a.players.len() {
+        if a.players[i].by_itself && a.players[i].playing && (now + i.to_u32()) % every == 0 { a.thinks(i) }
+    }
+    let lands = a.once && a.lands_now()
+    provide { Quiet } { a.stage.tick() }
+    if lands { a.stage.store = .Well; a.once = false }
+    a.forget()
+}
+/// Whether the data store answers a call in the step that comes now.
+priv fn Arena.lands_now(a: Arena) -> bool {
+    let wall = a.stage.started + (a.stage.step + 1).to_f64() / a.stage.hz.to_f64()
+    a.stage.calls.any { c => c.lands <= wall }
+}
+/// The stand-in writes down every step, so that it can say why something is as it is. A test is over soon, a visit is not:
+/// here only the last two pages of that book are kept.
+priv fn Arena.forget(mut a: Arena) {
+    if a.stage.past.steps.len().to_f64() < a.keeps * a.stage.hz.to_f64() { return }
+    a.stage.turn("as it was after ${rounded(a.stage.now())} seconds, where this record begins")
+    while a.stage.pages.len() > 1 { let _ = try a.stage.pages.remove(0) }
+}
+priv fn rounded(x: f64) -> f64 { (x * 10.0).round() / 10.0 }
+
+// What a player does.
+
+/// The number of the player's device, while they play and are in the place.
+pub fn Arena.device(a: Arena, who: u64) -> Option<u64> {
+    if who >= a.players.len() || !a.players[who].playing { return .None }
+    let p = a.players[who].device
+    if p < a.stage.devices.len() && a.stage.devices[p].on && a.stage.devices[p].inside { .Some(p) } else { .None }
+}
+/// Holds the stick in a direction, until told otherwise.
+pub fn Arena.push(mut a: Arena, who: u64, x: f64, z: f64) {
+    let .Some(p) = a.device(who) else { return }
+    a.stage.devices[p].goal = .None
+    a.stage.push(p, Vector3.new(x, 0.0, z))
+}
+/// Goes there, on foot or in what the player sits in, and stops there. Always along the ground: the stand-in would also walk
+/// up and down, which nobody can in Roblox.
+pub fn Arena.go(mut a: Arena, who: u64, x: f64, z: f64) {
+    let .Some(p) = a.device(who) else { return }
+    let .Some(my) = a.stage.devices[p].place.pilots.of(a.stage.devices[p].who) else { return }
+    a.stage.devices[p].goal = .Some(Vector3 { x: x.to_f32(), y: my.body.at.y, z: z.to_f32() })
+}
+/// Presses a key by the name of what it does: Boost, Punch, Flare, Jump. A key can always be pressed; the answer is why
+/// nothing comes of it now, empty when something does.
+pub fn Arena.press(mut a: Arena, who: u64, control: str) -> str {
+    let .Some(p) = a.device(who) else { return "You are not in the place yet" }
+    if control == "Jump" { a.stage.devices[p].wish.new.push("Jump"); return "" }
+    if !(a.stage.nodes.any { n => n.class == "InputAction" && n.name == control }) { return "There is no key for $control" }
+    let why = a.stage.refuses(p, 0, control)
+    a.stage.devices[p].wish.new.push(control.clone())
+    why
+}
+/// Clicks the button that asks for this on one of the player's open screens. The answer is what a grey button says.
+pub fn Arena.click(mut a: Arena, who: u64, ask: str) -> str {
+    let .Some(p) = a.device(who) else { return "You are not in the place yet" }
+    let offered = provide { Quiet } { a.stage.screens(p).any { b => b.ask == ask } }
+    if !offered { return "No screen offers $ask" }
+    let why = a.stage.refuses(p, 0, ask)
+    if why == "" { a.stage.devices[p].wish.new.push(ask.clone()) }
+    why
+}
+/// Uses the prompt on a thing, by the thing's number. The answer is what the player reads instead when it cannot be used.
+pub fn Arena.use(mut a: Arena, who: u64, thing: u64) -> str {
+    let .Some(p) = a.device(who) else { return "You are not in the place yet" }
+    for (id, ask) in a.stage.prompts {
+        if id != thing { continue }
+        if a.stage.devices[p].place_of(id).distance(a.stage.devices[p].at()) > PROMPT_SHOWS { return "Too far away" }
+        let why = a.stage.refuses(p, id, ask)
+        if why == "" { a.stage.devices[p].wish.used = id }
+        return why
+    }
+    "There is no prompt on it"
+}
+/// How far away a device still shows a prompt, as the stand-in has it.
+const PROMPT_SHOWS: f64 = 12.0
+
+/// What a changed device could send: any ask, from anywhere, whether a button offers it or not. The server looks for itself.
+pub fn Arena.forge(mut a: Arena, who: u64, ask: str) {
+    let .Some(p) = a.device(who) else { return }
+    a.stage.forge(p, ask, "")
+}
+/// The player's connection ends. What they keep reaches the data store a moment later.
+pub fn Arena.leave(mut a: Arena, who: u64) {
+    if who >= a.players.len() || !a.players[who].playing { return }
+    a.stage.leave(a.players[who].device)
+    a.players[who].playing = false
+}
+/// They come back. They are in the place as soon as their save is open.
+pub fn Arena.come(mut a: Arena, who: u64) {
+    if who >= a.players.len() || a.players[who].playing { return }
+    let name = a.players[who].name.clone()
+    a.players[who].device = a.stage.join(name)
+    a.players[who].playing = true
+}
+
+// How bad things are.
+
+/// The line between every player and the server: milliseconds one way, by how much that varies, how many of a hundred
+/// packets come late once more, and how many of a hundred changed instances come a step or more later than the rest. More
+/// than `WORST_LINE` milliseconds is taken as that.
+pub fn Arena.line(mut a: Arena, delay: f64, jitter: f64, loss: u32, apart: u32) {
+    let least = steps_in(delay, a.stage.hz)
+    a.stage.net = Net { delay: if least == 0 { 1 } else { least }, jitter: steps_in(jitter, a.stage.hz), loss, apart }
+    // A device runs ahead of the server by as much as the line takes. On a better line it runs ahead by less: what it had
+    // worked out beyond that never was.
+    let last = a.stage.step + a.stage.net.delay + a.stage.net.jitter
+    for d in mut a.stage.devices {
+        d.done.retain { one => one.step <= last }
+        d.guesses.retain { g => g.step <= last }
+    }
+}
+const WORST_LINE: f64 = 2000.0
+priv fn steps_in(ms: f64, hz: u32) -> u32 { (ms.max(0.0).min(WORST_LINE) * hz.to_f64() / 1000.0).round().to_u32() }
+/// How the data store does from now on, or only for the next call that reaches it.
+pub fn Arena.store(mut a: Arena, does: Store, once: bool) { a.stage.store = does; a.once = once && does != .Well }
+/// Writes a player's save with the next step instead of within half a minute.
+pub fn Arena.save(mut a: Arena, who: u64) {
+    let .Some(p) = a.device(who) else { return }
+    let user = a.stage.devices[p].who.user_id()
+    a.stage.vault.soon(user)
+}
+/// The server closes as it should, or dies without a word, and so many seconds later another one starts, with the place as
+/// the builder left it and the same data store. Everybody comes again.
+pub fn Arena.next_server(mut a: Arena, crash: bool, seconds: f64) {
+    if crash { a.stage.crash(seconds) } else { provide { Quiet } { a.stage.next_server(seconds) } }
+    for p in mut a.players { if p.playing { p.device = a.stage.join(p.name) } }
+    a.stage.pages = []
+}
+/// New code in the running game: whatever the old code had in memory is gone, and the new code goes on from what the place holds.
+pub fn Arena.new_code(mut a: Arena) { a.stage.swap(); a.stage.pages = [] }
+/// Types a value into the server's Properties window: `Kaiju`, `Health`, 149. The answer is why it cannot stand there.
+pub fn Arena.type_in(mut a: Arena, thing: str, key: str, move to: Val) -> str {
+    let rows: Vec<Rec> = []
+    Place.rows(a.stage.server, .At(thing.clone()), mut rows)
+    if rows.len() == 0 { return "There is no $thing" }
+    for k in keys_of(a.stage.kinds, rows[0].tag) {
+        if k.name.lower() != key.lower() { continue }
+        let why = k.misfit(to)
+        if why == "" { provide { Quiet } { a.stage.set(thing, k.name, move to) } }
+        return why
+    }
+    "$thing has no $key"
+}
+/// So many steps in which everybody does whatever the place and their screens offer, as the dice fall. `cheats`: the one who
+/// came last has a changed device.
+pub fn Arena.wild(mut a: Arena, steps: u32, cheats: bool) {
+    for _ in 0u32..steps {
+        // The stand-in counts on somebody being there.
+        if a.stage.devices.len() == 0 { a.step(); continue }
+        provide { Quiet } { a.stage.wild(1.0 / a.stage.hz.to_f64(), cheats) }
+        // Now and then one of them leaves and comes back, which gives them another device.
+        for p in mut a.players { for i in 0..a.stage.devices.len() { if a.stage.devices[i].on && a.stage.devices[i].name == p.name { p.device = i } } }
+        a.forget()
+    }
+}
+
+/// Why a value on the server is what it is: since when, who did it, and what that took.
+pub fn Arena.why(a: Arena, thing: str, key: str) -> str {
+    let says = a.stage.why(thing, key)
+    if a.stage.pages.len() == 0 || !says.ends_with("${a.stage.past.from}\n") || says.trim().contains("\n") { return says }
+    // Nothing on this page of the book; perhaps on the one before it.
+    a.stage.why_then(thing, key, a.stage.pages[0].past.steps.len())
+}
+
+/// Goes on from a moment of a place, with the same players in it: `arena.stage.moment()` writes one.
+pub fn resume(hall: Hall, moment: str, seed: u64, hz: u32 = 60) -> Arena {
+    let stage = Stage.resume<World>(hall.text(), moment, Net {}, seed)
+    let now = stage.now()
+    stage.hz = if hz == 0 { 60 } else { hz }
+    stage.step = (now * stage.hz.to_f64() + 0.5).to_u32()
+    let players: Vec<Player> = []
+    for i in 0..stage.devices.len() { let name = stage.devices[i].name.clone(); players.push(Player { name, device: i, by_itself: !NAMES.starts_with(name) }) }
+    Arena { stage, hall, players }
+}

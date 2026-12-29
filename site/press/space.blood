@@ -1,0 +1,64 @@
+/// Places, turns, and where a model stands. All of it in studs, x to the right, y up and z towards you, as in Roblox.
+namespace press
+
+/// A place, or a way.
+@derive(Copy)
+pub struct V3 { pub x: f32 = 0.0, pub y: f32 = 0.0, pub z: f32 = 0.0 }
+
+pub fn v3(x: f32, y: f32, z: f32) -> V3 { V3 { x, y, z } }
+pub fn V3.add(a: V3, b: V3) -> V3 { V3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+pub fn V3.sub(a: V3, b: V3) -> V3 { V3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+pub fn V3.mul(a: V3, by: f32) -> V3 { V3 { x: a.x * by, y: a.y * by, z: a.z * by } }
+pub fn V3.dot(a: V3, b: V3) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+pub fn V3.cross(a: V3, b: V3) -> V3 { V3 { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x } }
+pub fn V3.length(a: V3) -> f32 { std.f32.sqrt(a.dot(a)) }
+/// The same way, one stud long. No way at all stays none.
+pub fn V3.unit(a: V3) -> V3 { let l = a.length(); if l > 0.000_001 { a.mul(1.0 / l) } else { a } }
+
+/// A turn, as the ways in which a turned thing's own right, up and back point.
+@derive(Copy)
+pub struct Turn { pub x: V3 = V3 { x: 1.0 }, pub y: V3 = V3 { y: 1.0 }, pub z: V3 = V3 { z: 1.0 } }
+
+/// What was at `v` before the turn.
+pub fn Turn.of(t: Turn, v: V3) -> V3 {
+    V3 { x: t.x.x * v.x + t.y.x * v.y + t.z.x * v.z, y: t.x.y * v.x + t.y.y * v.y + t.z.y * v.z, z: t.x.z * v.x + t.y.z * v.y + t.z.z * v.z }
+}
+/// First `b`, then `a`.
+pub fn Turn.with(a: Turn, b: Turn) -> Turn { Turn { x: a.of(b.x), y: a.of(b.y), z: a.of(b.z) } }
+/// About its own right side: a positive angle lifts the front (-Z).
+pub fn Turn.nod(angle: f32) -> Turn { let (s, c) = std.f32.sin_cos(angle); Turn { x: v3(1.0, 0.0, 0.0), y: v3(0.0, c, s), z: v3(0.0, -s, c) } }
+/// On the spot: a positive angle turns to the left, seen from above.
+pub fn Turn.spin(angle: f32) -> Turn { let (s, c) = std.f32.sin_cos(angle); Turn { x: v3(c, 0.0, -s), y: v3(0.0, 1.0, 0.0), z: v3(s, 0.0, c) } }
+/// Over to one side: a positive angle lifts the right.
+pub fn Turn.lean(angle: f32) -> Turn { let (s, c) = std.f32.sin_cos(angle); Turn { x: v3(c, s, 0.0), y: v3(-s, c, 0.0), z: v3(0.0, 0.0, 1.0) } }
+
+/// Where a model stands, and how it is turned.
+@derive(Copy)
+pub struct Pose { pub at: V3 = V3 {}, pub turn: Turn = Turn {} }
+
+/// Standing upright at `at` with its front (-Z) towards `to`, whatever the height of `to`.
+pub fn Pose.facing(at: V3, to: V3) -> Pose {
+    let back = v3(at.x - to.x, 0.0, at.z - to.z).unit()
+    if back.dot(back) < 0.5 { return Pose { at } }
+    Pose { at, turn: Turn { x: v3(back.z, 0.0, -back.x), y: v3(0.0, 1.0, 0.0), z: back } }
+}
+/// Where a point of the model is in the world.
+pub fn Pose.of(p: Pose, v: V3) -> V3 { p.at.add(p.turn.of(v)) }
+/// A part of the model that has moved by `part` inside it.
+pub fn Pose.with(p: Pose, part: Pose) -> Pose { Pose { at: p.of(part.at), turn: p.turn.with(part.turn) } }
+/// A part that turns about a point of its own: a leg about the hip.
+pub fn hinged(about: V3, turn: Turn, shift: V3 = V3 {}) -> Pose { Pose { at: about.add(shift).sub(turn.of(about)), turn } }
+
+priv fn near_to(a: V3, b: V3) -> bool { a.sub(b).length() < 0.001 }
+test "a turn: front up, left, and right side up" {
+    let front = v3(0.0, 0.0, -1.0)
+    assert Turn.nod(std.f32.HALF_PI).of(front).y > 0.999
+    assert Turn.spin(std.f32.HALF_PI).of(front).x < -0.999
+    assert Turn.lean(std.f32.HALF_PI).of(v3(1.0, 0.0, 0.0)).y > 0.999
+}
+test "a model faces what it should, and a part turns about its own hinge" {
+    let p = Pose.facing(v3(4.0, 0.0, 4.0), v3(4.0, 9.0, 20.0))
+    assert near_to(p.of(v3(0.0, 1.0, -2.0)), v3(4.0, 1.0, 6.0)) && near_to(p.of(v3(1.0, 0.0, 0.0)), v3(3.0, 0.0, 4.0))
+    let hip = v3(2.0, 6.0, 0.0)
+    assert near_to(hinged(hip, Turn.nod(1.0)).of(hip), hip)
+}

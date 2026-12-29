@@ -1,0 +1,146 @@
+/* The page's own sheet. One face and one size; order comes from the ink alone. No rules, no cards, no boxes around code.
+   The manner is that of blood-lang.org, which this framework is written in; the sheet is written anew. */
+
+/* ---------- type: OpenMono and Anton, both under the SIL Open Font License, texts in public/fonts ---------- */
+@font-face { font-family:"Kinky"; font-weight:400; font-display:swap; src:url(../fonts/openmono-kinky-400.woff2) format("woff2") }
+@font-face { font-family:"Kinky"; font-weight:400; font-style:italic; font-display:swap; src:url(../fonts/openmono-kinky-400i.woff2) format("woff2") }
+@font-face { font-family:"Kinky"; font-weight:500; font-display:swap; src:url(../fonts/openmono-brand-500.woff2) format("woff2") }
+@font-face { font-family:"Kinky"; font-weight:700; font-display:swap; src:url(../fonts/openmono-brand-700.woff2) format("woff2") }
+@font-face { font-family:"Cond"; font-weight:500; font-display:swap; src:url(../fonts/openmono-cond-500.woff2) format("woff2") }
+/* the condensed cut has no multiplication sign: borrow it, scaled to the narrower cell */
+@font-face { font-family:"Cond Signs"; font-display:swap; unicode-range:U+D7; size-adjust:87.5%; src:url(../fonts/openmono-kinky-400.woff2) format("woff2") }
+@font-face { font-family:"Anton"; font-display:swap; src:url(../fonts/anton.woff2) format("woff2") }
+/* stand-ins with the same metrics, so nothing moves when the fonts arrive */
+@font-face { font-family:"Kinky Stand-in"; src:local("Menlo"),local("Consolas"),local("DejaVu Sans Mono"),local("Courier New"); size-adjust:99.66%; ascent-override:92%; descent-override:24%; line-gap-override:0% }
+@font-face { font-family:"Cond Stand-in"; src:local("Menlo"),local("Consolas"),local("Courier New"); size-adjust:87.2%; ascent-override:92%; descent-override:24%; line-gap-override:0% }
+@font-face { font-family:"Anton Stand-in"; src:local("Impact"),local("Haettenschweiler"),local("Arial Narrow Bold"); size-adjust:98.9%; ascent-override:98%; descent-override:18%; line-gap-override:0% }
+
+:root {
+  --ground:#0a0a0a; --box:#131211;
+  --red:#dc1f3a; --red-lit:#f23652; --red-deep:#c0182f;   /* printed crimson: at rest, pointer on it, pressed */
+  --hot:#ff4258;                                          /* red that must be read: warnings, numbers, notes */
+  --white:#fff; --title:#f2f2f2; --ink:#e3e1dd; --ink-2:#a2a2a2; --try:#9a9791; --ink-3:#898989; --quiet:#757575;
+  --text:"Kinky","Kinky Stand-in",ui-monospace,Menlo,Consolas,monospace;
+  --head:"Cond","Cond Signs","Cond Stand-in",var(--text);
+  --word:"Anton","Anton Stand-in",Impact,sans-serif;
+  --fs:clamp(15px,14px + .1vw,16px); --lh:1.65;
+  --gutter:clamp(16px,4vw,48px); --rail:260px; --gap:clamp(32px,4vw,60px);
+  --pad:calc(clamp(72px,7vw,136px)*.5);
+  color-scheme:dark;
+}
+* { box-sizing:border-box }
+html, body { margin:0; background:var(--ground) }
+body { color:var(--white); font:400 var(--fs)/var(--lh) var(--text); font-variant-ligatures:none; font-feature-settings:"calt" 0; -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; -webkit-text-size-adjust:100% }
+::selection { background:var(--red); color:#fff }
+h1, h2, h3, p, pre, figure, ul, ol, dl, dd { margin:0; padding:0; font-size:inherit; font-weight:inherit; list-style:none }
+a { color:inherit; text-decoration:none }
+button { appearance:none; margin:0; padding:0; border:0; background:none; color:inherit; font:inherit; letter-spacing:inherit; text-align:left; cursor:pointer; -webkit-tap-highlight-color:transparent }
+code, pre { font:inherit }
+canvas { display:block }
+.unseen { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+
+/* ---------- the sheet and its grain ---------- */
+.sheet { position:relative; isolation:isolate; min-height:100svh; overflow-x:clip; background:var(--ground) }
+.inks { position:absolute; width:0; height:0 }
+.grain { position:absolute; inset:0; z-index:40; pointer-events:none; mix-blend-mode:multiply; opacity:.24; background:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='4'/><feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncR type='linear' slope='4' intercept='-1.1'/><feFuncG type='linear' slope='4' intercept='-1.1'/><feFuncB type='linear' slope='4' intercept='-1.1'/></feComponentTransfer></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>") 0 0/260px 260px }
+.grain.tooth { mix-blend-mode:screen; opacity:.025; background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='260' height='260'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' seed='9'/><feColorMatrix type='saturate' values='0'/><feComponentTransfer><feFuncR type='linear' slope='-4' intercept='2.6'/><feFuncG type='linear' slope='-4' intercept='2.6'/><feFuncB type='linear' slope='-4' intercept='2.6'/></feComponentTransfer></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>") }
+main, footer { position:relative; width:100%; max-width:calc(1200px + 2*var(--gutter)); margin-inline:auto; padding-inline:var(--gutter) }
+main { padding-top:22px }
+
+/* ---------- corner ---------- */
+.corner { position:fixed; z-index:50; top:20px; right:24px; display:inline-flex; align-items:center; gap:14px; color:#8a8a8a }
+.corner a { transition:color .16s }
+.corner a:hover { color:#f0f0f0 }
+.corner .bar { width:1px; height:12px; background:#333 }
+
+/* ---------- a band: a column of words, and beside it the exhibit ---------- */
+.band { display:grid; grid-template-columns:var(--rail) minmax(0,1fr); gap:2em var(--gap); padding:var(--pad) 0; scroll-margin-top:28px }
+.rail { display:grid; align-content:start; gap:1em; min-width:0 }
+.rail h2 { font:500 calc(1.3*var(--fs))/calc(1.62*var(--fs)) var(--head); letter-spacing:.04em; text-transform:uppercase; color:var(--title); text-wrap:balance; margin-block:calc((var(--lh) - 1.62)*var(--fs)/2) }
+.rail p { color:var(--ink-2); text-wrap:balance }
+.rail code { color:#e6e6e6; white-space:nowrap }
+.red { color:#ee3550; transition:color .15s }
+.red:hover { color:#fff }
+.body { min-width:0; max-width:880px }
+
+/* ---------- tabs: one window glides along the row and uncovers the red line. `tabs` in app/kit.blood gives --l and --r, the edges of
+   the window, and --o, where each tab begins; all of them in letters, because every letter is equally wide ---------- */
+@property --l { syntax:"<length>"; inherits:true; initial-value:0px }
+@property --r { syntax:"<length>"; inherits:true; initial-value:0px }
+.top { display:flex; justify-content:space-between; align-items:flex-start; gap:2ch; margin-bottom:1.3em }
+.tabs { --between:2.2ch; position:relative; display:flex; gap:var(--between); align-items:flex-start; min-width:0; padding:.7em 0 6px; margin:-.7em 0 1.3em; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; white-space:nowrap; transition:--l .34s cubic-bezier(.3,1.35,.5,1), --r .34s cubic-bezier(.3,1.35,.5,1) }
+.top .tabs { margin-bottom:0 }
+.tabs [role=tab] { --a:calc(var(--l) - var(--o,0px)); --b:calc(var(--r) - var(--o,0px)); --dim:#a0a0a0; --line:#505050; position:relative; flex:none; padding:0 0 .42em; text-transform:uppercase; letter-spacing:.04em;
+  color:transparent; background:linear-gradient(90deg,var(--dim) var(--a),#fff var(--a),#fff var(--b),var(--dim) var(--b)); -webkit-background-clip:text; background-clip:text }
+.tabs [role=tab]:not([aria-selected=true]):hover { --dim:#e4e4e4; --line:#999 }
+.tabs [role=tab]::before { content:""; position:absolute; inset:auto 0 0; height:1px; background:linear-gradient(90deg,var(--line) var(--a),transparent var(--a),transparent var(--b),var(--line) var(--b)) }
+.tabs [role=tab]::after { content:""; position:absolute; inset:auto 0 -2px; height:3px; pointer-events:none; background:var(--red); filter:url(#stamp-1); clip-path:inset(-4px calc(100% - var(--b) - 3px) -4px calc(var(--a) - 3px)) }
+
+/* ---------- the line above an exhibit, what came of it, and what can be done ---------- */
+.try { margin-bottom:1.6em; color:var(--try); text-wrap:pretty }
+.do { display:inline-block; color:#eee }
+.do::before { content:""; display:inline-block; margin:0 .7ch 0 .4ch; border:.27em solid transparent; border-left:.42em solid var(--red); border-right:0 }
+.result { color:var(--title) }
+.act { color:var(--hot); transition:color .15s }
+.act:hover { color:#fff } .act:active { translate:0 1px }
+.act[disabled] { color:#6d6d6d; cursor:default }
+
+/* ---------- stamps: a brick seen from the side, the red plate and a stud over every letter. One character is one stud. The red is a
+   layer of its own, and only that layer is worn ---------- */
+.stamp { position:relative; z-index:0; padding:0 calc(.5ch - .04em) 0 .5ch; color:#0a0a0a; font-weight:700; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; transition:translate .12s cubic-bezier(.3,.7,.2,1) }
+.stamp::before, .code mark::before { --i:var(--red); content:""; position:absolute; z-index:-1; border-radius:2px; background:linear-gradient(var(--i),var(--i)) 0 3px/100% calc(100% - 3px) no-repeat border-box, linear-gradient(90deg,transparent 20%,var(--i) 20% 80%,transparent 80%) 0 0/calc(1ch + .04em) 5px repeat-x content-box content-box }
+.stamp::before { inset:-4px 0 -1px; padding:0 .5ch; filter:url(#stamp-1) }
+.stamp:nth-of-type(4n+2)::before { filter:url(#stamp-2) } .stamp:nth-of-type(4n+3)::before { filter:url(#stamp-3) } .stamp:nth-of-type(4n+4)::before { filter:url(#stamp-4) }
+:is(a,button).stamp:hover::before { --i:var(--red-lit) } :is(a,button).stamp:active { translate:0 2px } :is(a,button).stamp:active::before { --i:var(--red-deep) }
+
+/* ---------- code: no box, the page's own size, one stamp a block. Lines that are not lit step back while one is ---------- */
+.code { color:var(--ink); font-variant-ligatures:contextual common-ligatures; font-feature-settings:"calt" 1; tab-size:4 }
+.code .ln { display:block; min-height:1lh; padding-left:2ch; text-indent:-2ch; white-space:pre-wrap; overflow-wrap:anywhere; transition:opacity .18s }
+.code.has-lit .ln:not(.on) { opacity:.46 }
+.code mark { position:relative; isolation:isolate; display:inline-block; text-indent:0; background:none; color:#090909; font-weight:700 }
+.code mark::before { inset:-.02em -.26ch .12em; padding:0 .26ch; background-size:100% calc(100% - 3px),1ch 5px; filter:url(#stamp-4) }
+.k { color:#ee3550 } .f, .a { color:#fff } .t { color:#a8a195 } .s, .n { color:#d1bc8c } .p { color:#7d7a75 } .c { color:#7d7a75; font-style:italic }
+.note { color:#aaa; font-style:italic } .note.bad { color:var(--hot) }
+
+/* ---------- a picture in three inks: the box says how big it is ---------- */
+.sheet-of { position:relative; overflow:hidden }
+.sheet-of canvas { position:absolute; inset:0; width:100%; height:100% }
+.pin { position:absolute; left:0; top:0; translate:-999px -999px; transform:translate(-50%,-100%); white-space:nowrap; pointer-events:none }
+
+/* ---------- all states in one place: the tallest makes the room ---------- */
+.one-of { display:grid }
+.one-of > * { grid-area:1/1; min-width:0 }
+.one-of > .away { visibility:hidden }
+
+/* ---------- foot ---------- */
+footer { padding-block:128px 24px; text-align:center; font-size:12px; line-height:18px; color:#8a8a8a; text-wrap:balance }
+footer a { color:#a5a5a5; transition:color .15s } footer a:hover { color:#e6e6e6 }
+
+/* ---------- by keyboard: brighter ink, and a line where ink alone cannot say it ---------- */
+:focus { outline:none }
+:is(a,button,canvas,[tabindex]):focus-visible { outline:2px solid #fff; outline-offset:3px }
+.stamp:focus-visible::before { --i:var(--red-lit) }
+.tabs [role=tab]:focus-visible { outline:0; --dim:#e4e4e4 }
+.tabs [role=tab]:focus-visible::before { height:2px; background:#fff }
+
+/* ---------- narrow: at 1180 the rail gives way, at 1024 one column, at 640 a phone ---------- */
+@media (max-width:1180px) { :root { --rail:clamp(216px,28vw - 70.4px,260px); --gap:clamp(28px,12vw - 94.4px,47.2px) } }
+@media (max-width:1024px) {
+  :root { --pad:calc(clamp(64px,12vw,104px)*.5) }
+  .band { grid-template-columns:minmax(0,1fr); gap:1.6em }
+  .corner { position:absolute; right:var(--gutter); top:22px }
+}
+@media (min-width:700px) and (max-width:1024px) {
+  .rail { grid-template-columns:minmax(0,15em) minmax(0,1fr); gap:1em var(--gap) }
+  .rail > :not(:first-child) { grid-column:2; max-width:60ch }
+}
+@media (max-width:760px) { .code { font-size:clamp(12px,3.35vw,14px) } }
+@media (max-width:640px) {
+  .corner { top:12px }
+  .top { flex-wrap:wrap }
+  .top .act { margin-left:auto }
+  .tabs { margin-inline:calc(-1*var(--gutter)); padding-inline:var(--gutter); scroll-padding-inline:var(--gutter) }
+  footer { padding-block:80px 16px }
+}
+@media (pointer:coarse) { .corner { gap:22px } .corner a { padding:12px; margin:-12px } .tabs [role=tab] { padding-top:.5em; margin-top:-.5em } }
+@media (prefers-reduced-motion:reduce) { *, ::before, ::after { transition:none !important; animation:none !important; scroll-behavior:auto !important } }

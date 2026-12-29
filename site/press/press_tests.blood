@@ -1,0 +1,106 @@
+//! What the press promises. How a picture looks is for the eye: `stills.ts`.
+namespace press
+
+/// Eighty cells high and as many degrees that a stud at a distance of ten is four cells wide.
+priv fn small() -> Print {
+    let p = Print.new(120, 80)
+    p.begin(Eye { at: v3(0.0, 5.0, 10.0), look: v3(0.0, 5.0, 0.0), fov: 90.0 })
+    p
+}
+priv fn lamp(at: V3, wide: f32, ink: Ink) -> [Block; 1] { [Block { size: v3(wide, wide, wide), at, ink, glow: true }] }
+/// 0 no ink, 1 paper, 2 red.
+priv fn ink_at(mut p: Print, x: u64, y: u64) -> u32 {
+    let wide = p.w
+    let cell = p.finish()[(y * wide + x) * 4..(y * wide + x) * 4 + 4]
+    if cell[0] < 100 { 0 } else if cell[1] == 0 { 1 } else { 2 }
+}
+
+test "a point of the world has its cell, and none behind the eye" {
+    let p = small()
+    let c = p.cell(v3(1.0, 7.0, 0.0)) ?? Cell {}
+    assert std.f32.abs(c.x - 64.0) < 0.01 && std.f32.abs(c.y - 32.0) < 0.01 && std.f32.abs(c.far - 10.0) < 0.01 && c.free
+    assert p.cell(v3(0.0, 5.0, 11.0)).is_none()
+}
+
+test "what is nearer hides what is farther, whichever is printed first" {
+    for red_first in [true, false] {
+        let p = small()
+        let (near, far) = (lamp(v3(0.0, 5.0, 2.0), 3.0, .Red), lamp(v3(0.0, 5.0, -6.0), 9.0, .Paper))
+        if red_first { p.put(near, Pose {}) }
+        p.put(far, Pose {})
+        if !red_first { p.put(near, Pose {}) }
+        assert ink_at(mut p, 60, 40) == 2 && ink_at(mut p, 72, 40) == 1 && ink_at(mut p, 5, 5) == 0
+        assert !(p.cell(v3(0.0, 5.0, -1.5)) ?? Cell { free: true }).free
+    }
+}
+
+test "a ghost is only an outline, over whatever stands there, and gone in the next picture" {
+    let p = small()
+    p.put(lamp(v3(0.0, 5.0, 2.0), 6.0, .Paper), Pose {})
+    p.ghost()
+    p.put(lamp(v3(0.0, 5.0, -6.0), 6.0, .Paper), Pose {})
+    p.solid(.Red)
+    // Six studs at a distance of thirteen: from 50.8 to 69.2 across.
+    assert ink_at(mut p, 60, 40) == 1 && ink_at(mut p, 51, 40) == 2 && ink_at(mut p, 68, 40) == 2 && ink_at(mut p, 49, 40) == 1
+    p.ghost()
+    p.solid(.Red)
+    p.begin(Eye { at: v3(0.0, 5.0, 10.0), look: v3(0.0, 5.0, 0.0), fov: 90.0 })
+    assert ink_at(mut p, 51, 40) == 0
+}
+
+test "a block that reaches behind the eye is cut off there and not turned over" {
+    let p = small()
+    let way: [Block; 1] = [Block { size: v3(4.0, 1.0, 100.0), at: v3(0.0, 1.5, 0.0), glow: true }]
+    p.put(way, Pose {})
+    assert ink_at(mut p, 60, 78) == 1 && ink_at(mut p, 60, 60) == 1
+    assert ink_at(mut p, 60, 30) == 0 && ink_at(mut p, 60, 2) == 0 && ink_at(mut p, 2, 60) == 0
+}
+
+test "a cell says how much ink, whether it is red and whether it is an edge" {
+    let p = small()
+    let half: [Block; 1] = [Block { size: v3(6.0, 6.0, 6.0), at: v3(0.0, 5.0, 2.0), glow: true, ink: .Paint }]
+    p.put(half, Pose {})
+    let bytes = p.finish()
+    let (middle, side): (u64, u64) = (19440, 19344)
+    assert bytes[middle] > 180 && bytes[middle] < 255 && bytes[middle + 1] == 0 && bytes[middle + 2] == 0 && bytes[middle + 3] == 255
+    // Six studs at a distance of five: from 36 to 84 across.
+    assert bytes[side + 2] == 255 && bytes[side] > bytes[middle] && bytes[side - 4] == 0
+    p.paint(true)
+    p.begin(Eye { at: v3(0.0, 5.0, 10.0), look: v3(0.0, 5.0, 0.0), fov: 90.0 })
+    p.put(half, Pose {})
+    assert p.finish()[middle + 1] == 255
+}
+
+test "a shadow lies on the floor and takes light only once" {
+    let p = small()
+    let light: [Pool; 1] = [Pool { x: 0.0, z: 0.0, wide: 1000.0, light: 1.0 }]
+    let none: [f32; 0] = []
+    p.floor(light, none, none)
+    let block = lamp(v3(0.0, 3.0, 0.0), 2.0, .Paper)
+    // Light comes over the left shoulder: the shadow lies to the right and farther away.
+    let c = p.cell(down(p, v3(0.0, 3.0, 0.0))) ?? Cell {}
+    let i = row(p, c.y.to_u64()) + c.x.to_u64()
+    let bright = p.what[i] & 255
+    p.put(block, Pose {})
+    let dark = p.what[i] & 255
+    p.put(block, Pose {})
+    assert bright > 200 && dark < 40 && dark > 0 && p.what[i] & 255 == dark && c.x > 60.0
+}
+
+@budget(max_heap_allocs: 0)
+priv fn whole_picture(mut p: Print, gym: Gym, mech: Mech, kaiju: Kaiju) {
+    p.begin(Eye { at: v3(-38.0, 27.0, 44.0), look: v3(4.0, 4.0, -48.0) })
+    p.hall_floor()
+    gym.put(mut p)
+    mech.put(mut p, MECH_HOME, MechMove { step: 0.3, stride: 1.0 })
+    kaiju.put(mut p, KAIJU_HOME, KaijuMove { rear: 0.5 })
+    p.mark(v3(0.0, 0.0, 0.0), 6.0, .Red)
+    p.ghost()
+    mech.put(mut p, KAIJU_HOME, MechMove {})
+    p.solid(.Red)
+    assert p.finish().len() == p.w * p.h * 4
+}
+test "a whole picture allocates nothing" {
+    let p = Print.new(203, 101)
+    whole_picture(mut p, Gym.new(), Mech.new(), Kaiju.new())
+}

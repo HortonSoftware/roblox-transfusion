@@ -1,0 +1,129 @@
+//! The floor and what lies on it.
+namespace press
+
+/// Light on the floor, as under a lamp: as strong as `light` in the middle, and nothing `wide` studs away.
+@derive(Copy)
+pub struct Pool { pub x: f32, pub z: f32, pub wide: f32, pub light: f32 }
+
+/// Half the width of the dark line between two slabs.
+priv const SEAM: f32 = 0.16
+
+/// Prints the floor at height 0 wherever nothing stands before it: black where no light falls. Its slabs meet at `across`
+/// (places on x) and `along` (on z).
+pub fn Print.floor(mut p: Print, pools: [Pool], across: [f32], along: [f32]) {
+    if p.eye.y <= 0.0 { return }
+    p.face += 1
+    let mark = FLAT | BARE | ((p.face & 0xFFFF) << 16)
+    let small = 1.0 / (p.sharp * p.sharp)
+    let (dx, dz) = (p.right_way.x * small, p.right_way.z * small)
+    let (up_x, up_y, up_z) = (p.down_way.x * small, p.down_way.y * small, p.down_way.z * small)
+    let half = p.mx
+    for r in 0..p.h {
+        // One row of the picture lies at one distance, as long as the eye does not lean to a side.
+        let y = r.to_f32() + 0.5 - p.my
+        let fall = -(p.ahead.y + y * up_y)
+        if fall <= 0.0 { continue }
+        let near = fall / p.eye.y
+        if near < p.dark { continue }
+        let far = 1.0 / near
+        let (x0, z0) = (p.eye.x + far * (p.ahead.x + y * up_x - half * dx), p.eye.z + far * (p.ahead.z + y * up_z - half * dz))
+        let (sx, sz) = (far * dx, far * dz)
+        let at = row(p, r)
+        let lit = p.lit.view_of_mut()
+        lit.fill(0.0)
+        for pool in pools { shine(mut lit, pool, x0, z0, sx, sz) }
+        // How far the next row is, so that a line between slabs is never thinner than a row.
+        let deep = far * far * std.f32.abs(up_y) / p.eye.y * 0.5
+        for x in across { seam(mut lit, x, x0, sx, deep * std.f32.abs(p.ahead.x)) }
+        for z in along { seam(mut lit, z, z0, sz, deep * std.f32.abs(p.ahead.z)) }
+        let depth = p.near.slice_mut(at, at + p.w)
+        let what = p.what.slice_mut(at, at + p.w)
+        floor_row(mut depth, mut what, lit, near, mark)
+    }
+}
+
+@overflow(wrap)
+priv fn floor_row(mut near: [f32], mut what: [u32], lit: [f32], z: f32, mark: u32) {
+    let n = near.len()
+    let i: u64 = 0
+    let (here, marks, most) = (std.simd.f32x4.splat(z), std.simd.u32x4.splat(mark), std.simd.f32x4.splat(255.0))
+    while i + 4 <= n {
+        let old = std.simd.f32x4.load_slice(near, i)
+        let nearer = here > old
+        let word = marks | std.simd.f32x4.to_u32(std.simd.f32x4.min(most, std.simd.f32x4.load_slice(lit, i) * most))
+        std.simd.f32x4.store_slice(std.simd.f32x4.select(nearer, here, old), mut near, i)
+        std.simd.u32x4.store_slice(std.simd.u32x4.select(nearer, word, std.simd.u32x4.load_slice(what, i)), mut what, i)
+        i += 4
+    }
+    while i < n {
+        if z > near[i] { near[i] = z; what[i] = mark | std.f32.min(255.0, lit[i] * 255.0).to_u32() }
+        i += 1
+    }
+}
+
+/// Adds the light of one pool to a row. The row runs over the floor from `x0`, `z0` in steps of `sx`, `sz`.
+@overflow(wrap)
+priv fn shine(mut lit: [f32], pool: Pool, x0: f32, z0: f32, sx: f32, sz: f32) {
+    let (ax, az) = (x0 + 0.5 * sx - pool.x, z0 + 0.5 * sz - pool.z)
+    let by = 1.0 / (pool.wide * pool.wide)
+    let (g2, g1, g0) = ((sx * sx + sz * sz) * by, (ax * sx + az * sz) * by, (ax * ax + az * az) * by - 1.0)
+    let root = g1 * g1 - g2 * g0
+    if root <= 0.0 { return }
+    let wide = std.f32.sqrt(root)
+    let most = lit.len().to_f32()
+    let (from, to) = (first((-g1 - wide) / g2 + 0.5, most), first((-g1 + wide) / g2 + 0.5, most))
+    let i = from
+    let x = std.simd.f32x4.splat(from.to_f32()) + std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    let (h0, h1, h2, light, on) = (std.simd.f32x4.splat(g0), std.simd.f32x4.splat(2.0 * g1), std.simd.f32x4.splat(g2), std.simd.f32x4.splat(pool.light), std.simd.f32x4.splat(4.0))
+    while i + 4 <= to {
+        let g = h0 + x * (h1 + x * h2)
+        std.simd.f32x4.store_slice(std.simd.f32x4.load_slice(lit, i) + light * g * g, mut lit, i)
+        x = x + on
+        i += 4
+    }
+    while i < to {
+        let x = i.to_f32()
+        let g = g0 + x * (2.0 * g1 + x * g2)
+        lit[i] += pool.light * g * g
+        i += 1
+    }
+}
+
+/// Darkens the row where it crosses the line `at`. Where the line is thinner than a cell it is only as dark as it is wide.
+priv fn seam(mut lit: [f32], at: f32, from: f32, step: f32, deep: f32) {
+    let wide = std.f32.max(SEAM, std.f32.max(deep, std.f32.abs(step) * 0.5))
+    let keep = 1.0 - SEAM / wide
+    let most = lit.len().to_f32()
+    let (a, b) = if std.f32.abs(step) < 0.000_01 {
+        if std.f32.abs(from - at) < wide { (0.0f32, most) } else { return }
+    } else {
+        let m = (at - from) / step
+        let w = std.f32.abs(wide / step)
+        (m - w, m + w)
+    }
+    for i in first(a, most)..first(b, most) { lit[i] *= keep }
+}
+
+/// A flat line over the floor (aim, a way, a painted mark), or higher if its ends are higher.
+pub fn Print.line(mut p: Print, from: V3, to: V3, wide: f32, ink: Ink) {
+    let way = to.sub(from)
+    let side = v3(-way.z, 0.0, way.x).unit().mul(wide * 0.5)
+    let u = seen_from(p, way.mul(0.5))
+    let v = seen_from(p, side)
+    // A little nearer than it is, so that the floor under it does not come through.
+    quad(mut p, seen_from(p, from.add(to).mul(0.5).add(v3(0.0, 0.06, 0.0)).sub(p.eye)), u, v, word(p, 1.0, ink) | FLAT)
+}
+
+/// A flat ring: how far something reaches.
+pub fn Print.ring(mut p: Print, at: V3, radius: f32, wide: f32, ink: Ink) {
+    for i in 0u64..16 {
+        for half in 0u64..2 {
+            let turn = half.to_f32() * 0.5
+            let a = (AROUND[i * 2] + (AROUND[i * 2 + 2] - AROUND[i * 2]) * turn, AROUND[i * 2 + 1] + (AROUND[i * 2 + 3] - AROUND[i * 2 + 1]) * turn)
+            let b = (AROUND[i * 2] + (AROUND[i * 2 + 2] - AROUND[i * 2]) * (turn + 0.5), AROUND[i * 2 + 1] + (AROUND[i * 2 + 3] - AROUND[i * 2 + 1]) * (turn + 0.5))
+            let from = v3(a.0, 0.0, a.1).unit().mul(radius)
+            let to = v3(b.0, 0.0, b.1).unit().mul(radius)
+            p.line(at.add(from), at.add(to), wide, ink)
+        }
+    }
+}

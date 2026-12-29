@@ -1,0 +1,210 @@
+//! What a model is made of, and how a block becomes faces.
+namespace press
+
+/// A wedge is high at its back (+Z) and falls to nothing at its front. A rod lies along x. A ball may be longer one way.
+@derive(Copy, Eq)
+pub enum Shape { Box, Wedge, Rod, Ball }
+
+/// One block: how large, where its middle is, how it is turned, how light its paint is from 0 to 1, and its ink. What
+/// glows is as light on every side.
+@derive(Copy)
+pub struct Block { pub shape: Shape = .Box, pub size: V3, pub at: V3, pub turn: Turn = Turn {}, pub shade: f32 = 0.4, pub ink: Ink = .Paper, pub glow: bool = false }
+
+/// The blocks of a table in `models`.
+priv fn unpacked(table: [i16]) -> Vec<Block> {
+    let n = table.len() / 9
+    let out = Vec.with_capacity<Block>(n)
+    for i in 0..n {
+        let b = table[i * 9..i * 9 + 9]
+        let kind = b[0].to_u32()
+        let t = table_turn(b[2].to_u64())
+        out.push(Block {
+            shape: match kind & 3 { 0 => .Box, 1 => .Wedge, 2 => .Rod, _ => .Ball }, ink: if kind & 4 != 0 { .Paint } else { .Paper }, glow: kind & 8 != 0, shade: b[1].to_f32() / 255.0, turn: t,
+            size: whole(b[3], b[4], b[5], 0.01), at: whole(b[6], b[7], b[8], 0.01),
+        })
+    }
+    out
+}
+priv fn table_turn(i: u64) -> Turn {
+    let n = TURNS[i * 9..i * 9 + 9]
+    Turn { x: whole(n[0], n[3], n[6], 0.000_1), y: whole(n[1], n[4], n[7], 0.000_1), z: whole(n[2], n[5], n[8], 0.000_1) }
+}
+priv fn whole(x: i16, y: i16, z: i16, by: f32) -> V3 { v3(x.to_f32() * by, y.to_f32() * by, z.to_f32() * by) }
+
+/// Prints a model where `pose` says. Models may come in any order: what is nearer hides what is farther. Its shadow falls
+/// on the floor, if that is printed already.
+pub fn Print.put(mut p: Print, blocks: [Block], pose: Pose, shadow: bool = true) {
+    for b in blocks { put_block(mut p, b, pose) }
+    if shadow && !p.ghostly { for b in blocks { cast(mut p, b, pose) } }
+}
+
+priv fn put_block(mut p: Print, b: Block, pose: Pose) {
+    // Its middle as seen from the eye, and a ball around it: is it in the picture at all, and large enough to see?
+    let c = pose.of(b.at).sub(p.eye)
+    let q = seen_from(p, c)
+    let half = b.size.mul(0.5)
+    let round = half.length()
+    if q.z + round < NEAR || (q.z - round) * p.dark > 1.0 { return }
+    let reach = round * p.sharp
+    // A side of the picture is a plane through the eye; this is the distance to it, but for a factor that is never below 1.
+    if std.f32.abs(q.x) > q.z * p.mx + reach + round * p.mx || std.f32.abs(q.y) > q.z * p.my + reach + round * p.my { return }
+    if reach < 0.4 * q.z { return }
+    let turn = pose.turn.with(b.turn)
+    match b.shape {
+        .Box => box_faces(mut p, b, c, q, turn, half)
+        .Wedge => wedge_faces(mut p, b, c, q, turn, half)
+        .Rod => rod_faces(mut p, b, c, q, turn, half)
+        .Ball => ball(mut p, b, c, turn, half)
+    }
+}
+
+/// How light a face is that looks to `n`, as a word.
+@inline
+priv fn toned(p: Print, b: Block, n: V3) -> u32 {
+    if b.glow { return word(p, faint(p, b.ink), b.ink) }
+    word(p, lightness(n.dot(p.sun), n.dot(p.fill)) * painted(p, b), b.ink)
+}
+/// The light on a face, from how straight it looks into the sun and into the other light. More than straight makes the
+/// difference between two faces large enough to see in dots.
+@inline
+priv fn lightness(sun: f32, fill: f32) -> f32 {
+    let s = std.f32.max(0.0, sun)
+    0.05 + 1.15 * s * (0.2 + s) + 0.14 * std.f32.max(0.0, fill)
+}
+@inline
+priv fn painted(p: Print, b: Block) -> f32 { (0.25 + 1.7 * b.shade) * faint(p, b.ink) }
+/// Red paint that may not be red is a little darker than paper.
+@inline
+priv fn faint(p: Print, ink: Ink) -> f32 { if ink == .Paint && !p.painted { 0.8 } else { 1.0 } }
+@inline
+priv fn red(p: Print, ink: Ink) -> bool { ink == .Red || (ink == .Paint && p.painted) }
+@inline
+priv fn word(p: Print, light: f32, ink: Ink) -> u32 { (std.f32.min(1.0, light) * 255.0).to_u32() | (if red(p, ink) { RED } else { 0 }) }
+
+priv fn box_faces(mut p: Print, b: Block, c: V3, q: V3, turn: Turn, half: V3) {
+    let u = seen_from(p, turn.x.mul(half.x))
+    let v = seen_from(p, turn.y.mul(half.y))
+    let w = seen_from(p, turn.z.mul(half.z))
+    // Of two faces across from each other at most one looks at the eye, and from inside a block none does.
+    let sx = turn.x.dot(c)
+    if sx < -half.x { quad(mut p, q.add(u), v, w, toned(p, b, turn.x)) } else if sx > half.x { quad(mut p, q.sub(u), v, w, toned(p, b, turn.x.mul(-1.0))) }
+    let sy = turn.y.dot(c)
+    if sy < -half.y { quad(mut p, q.add(v), u, w, toned(p, b, turn.y)) } else if sy > half.y { quad(mut p, q.sub(v), u, w, toned(p, b, turn.y.mul(-1.0))) }
+    let sz = turn.z.dot(c)
+    if sz < -half.z { quad(mut p, q.add(w), u, v, toned(p, b, turn.z)) } else if sz > half.z { quad(mut p, q.sub(w), u, v, toned(p, b, turn.z.mul(-1.0))) }
+}
+
+priv fn wedge_faces(mut p: Print, b: Block, c: V3, q: V3, turn: Turn, half: V3) {
+    let u = seen_from(p, turn.x.mul(half.x))
+    let v = seen_from(p, turn.y.mul(half.y))
+    let w = seen_from(p, turn.z.mul(half.z))
+    if turn.y.dot(c) > half.y { quad(mut p, q.sub(v), u, w, toned(p, b, turn.y.mul(-1.0))) }
+    if turn.z.dot(c) < -half.z { quad(mut p, q.add(w), u, v, toned(p, b, turn.z)) }
+    let slope = turn.y.mul(half.z).sub(turn.z.mul(half.y)).unit()
+    if slope.dot(c) < 0.0 { quad(mut p, q, u, v.add(w), toned(p, b, slope)) }
+    let sx = turn.x.dot(c)
+    if sx < -half.x || sx > half.x {
+        let side = if sx < 0.0 { 1.0f32 } else { -1.0f32 }
+        let m = q.add(u.mul(side))
+        let s = corners()
+        corner(mut s, m.sub(v).sub(w))
+        corner(mut s, m.sub(v).add(w))
+        corner(mut s, m.add(v).add(w))
+        face(mut p, mut s, m, v, w, toned(p, b, turn.x.mul(side)))
+    }
+}
+
+/// Sixteen ways around, the same way back at the end.
+priv const AROUND: [f32; 34] = [
+    1.0, 0.0, 0.923_879_5, 0.382_683_4, 0.707_106_8, 0.707_106_8, 0.382_683_4, 0.923_879_5, 0.0, 1.0, -0.382_683_4, 0.923_879_5, -0.707_106_8, 0.707_106_8, -0.923_879_5, 0.382_683_4,
+    -1.0, 0.0, -0.923_879_5, -0.382_683_4, -0.707_106_8, -0.707_106_8, -0.382_683_4, -0.923_879_5, 0.0, -1.0, 0.382_683_4, -0.923_879_5, 0.707_106_8, -0.707_106_8, 0.923_879_5, -0.382_683_4, 1.0, 0.0,
+]
+
+priv fn rod_faces(mut p: Print, b: Block, c: V3, q: V3, turn: Turn, half: V3) {
+    let u = seen_from(p, turn.x.mul(half.x))
+    let v = seen_from(p, turn.y.mul(half.y))
+    let w = seen_from(p, turn.z.mul(half.z))
+    // A thin rod gets eight sides, a thick one sixteen.
+    let step: u64 = if half.y * p.sharp < 5.0 * q.z { 2 } else { 1 }
+    let (cy, cz) = (turn.y.dot(c), turn.z.dot(c))
+    let flat = half.y * (if step == 2 { 0.923_879_5f32 } else { 0.980_785_3f32 })
+    let i: u64 = 0
+    while i < 16 {
+        let (c0, s0, c1, s1) = (AROUND[i * 2], AROUND[i * 2 + 1], AROUND[(i + step) * 2], AROUND[(i + step) * 2 + 1])
+        let (cm, sm) = ((c0 + c1) * 0.5, (s0 + s1) * 0.5)
+        let long = std.f32.sqrt(cm * cm + sm * sm)
+        if cm * cy + sm * cz < -flat * long {
+            let n = turn.y.mul(cm / long).add(turn.z.mul(sm / long))
+            quad(mut p, q.add(v.mul(cm)).add(w.mul(sm)), u, v.mul((c1 - c0) * 0.5).add(w.mul((s1 - s0) * 0.5)), toned(p, b, n))
+        }
+        i += step
+    }
+    let sx = turn.x.dot(c)
+    if sx < -half.x || sx > half.x {
+        let side = if sx < 0.0 { 1.0f32 } else { -1.0f32 }
+        let m = q.add(u.mul(side))
+        let s = corners()
+        i = 0
+        while i < 16 {
+            corner(mut s, m.add(v.mul(AROUND[i * 2])).add(w.mul(AROUND[i * 2 + 1])))
+            i += step
+        }
+        face(mut p, mut s, m, v, w, toned(p, b, turn.x.mul(side)))
+    }
+}
+
+/// The shadow of a block on the floor. Every corner goes along the light until it is down; what faces the light covers
+/// all that the block covers.
+priv fn cast(mut p: Print, b: Block, pose: Pose) {
+    let c = pose.of(b.at)
+    let turn = pose.turn.with(b.turn)
+    let half = b.size.mul(0.5)
+    let (u, v, w) = (turn.x.mul(half.x), turn.y.mul(half.y), turn.z.mul(half.z))
+    let m = seen_from(p, down(p, c).sub(p.eye))
+    // Too far away to be seen.
+    if m.z * p.dark > 1.0 { return }
+    let (du, dv, dw) = (seen_from(p, down(p, u)), seen_from(p, down(p, v)), seen_from(p, down(p, w)))
+    match b.shape {
+        .Box => {
+            shade(mut p, if u.dot(p.sun) > 0.0 { m.add(du) } else { m.sub(du) }, dv, dw)
+            shade(mut p, if v.dot(p.sun) > 0.0 { m.add(dv) } else { m.sub(dv) }, du, dw)
+            shade(mut p, if w.dot(p.sun) > 0.0 { m.add(dw) } else { m.sub(dw) }, du, dv)
+        }
+        .Wedge => {
+            shade(mut p, m.sub(dv), du, dw)
+            shade(mut p, m.add(dw), du, dv)
+            shade(mut p, m, du, dv.add(dw))
+        }
+        .Rod => {
+            let side = turn.x.cross(p.sun).unit().mul(half.y)
+            shade(mut p, m, du, seen_from(p, down(p, side)))
+            shade_round(mut p, m.add(du), dv, dw)
+            shade_round(mut p, m.sub(du), dv, dw)
+        }
+        .Ball => {
+            // The rim of a ball, as the light sees it.
+            let s = own(turn, half, p.sun).unit()
+            let e = (if std.f32.abs(s.x) < 0.7 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 1.0, 0.0) }).cross(s).unit()
+            let f = s.cross(e)
+            shade_round(mut p, m, du.mul(e.x).add(dv.mul(e.y)).add(dw.mul(e.z)), du.mul(f.x).add(dv.mul(f.y)).add(dw.mul(f.z)))
+        }
+    }
+}
+/// Along the light down to the floor.
+@inline
+priv fn down(p: Print, v: V3) -> V3 { v.sub(p.sun.mul(v.y / p.sun.y)) }
+priv fn shade(mut p: Print, m: V3, u: V3, v: V3) {
+    let s = corners()
+    corner(mut s, m.sub(u).sub(v))
+    corner(mut s, m.add(u).sub(v))
+    corner(mut s, m.add(u).add(v))
+    corner(mut s, m.sub(u).add(v))
+    let (r0, r1) = placed(mut p, mut s)
+    fill_shadow(mut p, r0, r1)
+}
+priv fn shade_round(mut p: Print, m: V3, u: V3, v: V3) {
+    let s = corners()
+    for i in 0u64..16 { corner(mut s, m.add(u.mul(AROUND[i * 2])).add(v.mul(AROUND[i * 2 + 1]))) }
+    let (r0, r1) = placed(mut p, mut s)
+    fill_shadow(mut p, r0, r1)
+}
