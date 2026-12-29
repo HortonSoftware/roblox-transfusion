@@ -264,7 +264,7 @@ priv fn plastic(f: Field, far: f32, u: f32, v: f32, lamp: f32) -> Hit {
     if far > -0.028 {
         // It falls into the letter: what falls towards the light is dark, what falls away from it is bright.
         let to = f.lit(u, v)
-        return Hit { ink: std.f32.clamp((0.62 + 0.7 * to) * lamp, 0.04, 1.0), white: if to > 0.62 { 0.8 * to } else { 0.0 } }
+        return Hit { ink: std.f32.clamp((0.62 + 0.7 * to) * lamp, 0.04, 1.0), white: if to > 0.76 { 1.0 } else { 0.0 } }
     }
     if HIGH - v < 0.03 { return Hit { ink: 1.0, white: if u > 0.05 && u < 0.62 { 1.0 } else { 0.0 } } }
     if u < 0.026 { return Hit { ink: 1.0, white: if v > HIGH * 0.62 && v < HIGH - 0.05 { 0.9 } else { 0.0 } } }
@@ -279,7 +279,7 @@ priv const BAND: (f32, f32) = (-0.034, 0.05)
 @inline(always)
 priv fn mirrored(ink: f32, at: f32, v: f32) -> Hit {
     let wide = 1.0 - ramp(std.f32.abs(at), 0.024, 0.032)
-    Hit { ink: ink + (0.12 + 0.2 * v / HIGH) * wide, white: if at > 0.043 && at < 0.047 && v > HIGH * 0.45 { 1.0 } else { 0.0 } }
+    Hit { ink: ink + (0.12 + 0.2 * v / HIGH) * (if at > 0.042 { 0.8 } else { wide }) }
 }
 
 /// Into the letter: along the look to its back, to a wall, or into the blood that stands in it.
@@ -337,8 +337,9 @@ priv fn behind(lamp: f32, free: Free, u: f32, v: f32, kx: f32, ky: f32, dot: f32
             if top > HIGH + STUD_HIGH {
                 let to = (HIGH + STUD_HIGH - v) / ky
                 let (x, z) = ((u + kx * to - 0.5) / STUD, (to - half) / STUD)
-                if to > 0.0 && x * x + z * z < 1.0 && free.shade && u + kx * to < SHADE * to - 0.1 { return .Some(Hit { ink: 0.3 * lamp }) }
-                if to > 0.0 && x * x + z * z < 1.0 { return .Some(Hit { ink: (0.86 - 0.16 * x - 0.1 * z) * lamp, white: (1.0 - ramp(std.f32.abs(x * 0.7 + z * 0.5 + 0.5), 0.06, 0.16)) * 0.6 }) }
+                let round = x * x + z * z
+                // The lid is flat, and mirrors the light in an arc along its rim.
+                if to > 0.0 && round < 1.0 { return .Some(Hit { ink: (0.88 - 0.16 * x - 0.1 * z) * lamp, white: if round > 0.55 && round < 0.76 && x * 0.8 + z * 0.6 < -0.6 { 1.0 } else { 0.0 } }) }
             }
         }
         let d = (HIGH - v) / ky
