@@ -74,12 +74,14 @@ pub fn Page.fit(mut o: Page, p: tree.Program, mut s: Shop, pat: u32, path: Text,
         }
         .Variant { def, variant, fields } => o.fit_variant(p, mut s, def, variant, fields, path, ty, root, mut f)
         .Struct { def, fields } => {
-            let kind = s.kind(p, ty)
             if is_closed(p.defs[def.to_u64()].name) || p.defs[def.to_u64()].item is .Opaque { .. } { s.gap("a `${p.defs[def.to_u64()].name}` taken apart") }
             if o.catching && s.mixed.contains(def) { f.tests.push(Test { left: "${path.at_least(ATOM)}.tag", same: true, right: quoted(s.word(p, def, .None)) }) }
             for part in fields {
                 let inner = o.pat_ty(p, mut s, part.pat)
-                let at = if kind is .Record { .. } || o.catching { Text.atom("${path.at_least(ATOM)}.${field_name(part.name)}") } else { path.clone() }
+                // An engine's value has its own names for its parts. A struct that is nothing but its one field has none.
+                let at = if s.natives.contains(def) { Text.atom("${path.at_least(ATOM)}.${pascal(part.name)}") }
+                    else if stands_for(p, def) is .Some && !o.catching { path.clone() }
+                    else { Text.atom("${path.at_least(ATOM)}.${field_name(part.name)}") }
                 o.fit(p, mut s, part.pat, at, inner, root, mut f)
             }
         }
