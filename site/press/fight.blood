@@ -97,9 +97,9 @@ pub struct Fight {
 
 pub fn Fight.new() -> Fight {
     let (around, over) = (hall(), hall_over())
+    // Without the two boards of the gym: in a fight they are black walls before it.
     let things: Vec<(Vec<Block>, V3, V3)> = [
         (terminal(), v3(-100.0, 0.0, -30.0), v3(-100.0, 0.0, -40.0)), (desk(), v3(38.0, 0.0, -22.0), v3(32.0, 0.0, -14.0))
-        (board(), v3(-20.5, 0.0, -9.5), v3(-14.5, 0.0, -1.5)), (board(), v3(35.4, 0.0, -30.2), v3(29.4, 0.0, -22.2))
     ]
     for (blocks, at, to) in things {
         let pose = Pose.facing(at, to)
@@ -136,6 +136,8 @@ pub fn Fight.see(mut f: Fight, said: FightSeen, dt: f32) {
     if f.now.foot is .Some(a) { if last.foot is .Some(b) { f.walked += v3_of(a.at).sub(v3_of(b.at)).length() } }
     f.sat = if f.now.seat != last.seat { 0.0 } else { f.sat + step }
     f.moves(step)
+    // Whoever wants no motion sees a mech whose bricks have all come to rest.
+    if said.calm && said.seat == .Waits { for _ in 0u32..60 { f.moves(1.0 / 30.0) } }
     if step > 0.0 { f.notices(last, step) }
     f.fly(step)
     f.follows(step, new)
@@ -294,7 +296,7 @@ priv fn Fight.put_walker(f: Fight, mut p: Print, at: Stands) {
         p.put(arm, pose.with(hinged(v3(0.0, 3.7, 0.0), Turn.nod(-step * side))))
     }
 }
-/// What is in the way of somebody who looks from `from` at the two or between them, or stands right before them: a column, a board, a tank.
+/// What is in the way of somebody who looks from `from` at the two or between them, or stands right before them: a column, a container, a tank.
 /// Of what is long only that counts which is thick: not the rails and beams, nor the walls.
 priv fn in_the_way(b: Block, from: V3, m: V3, k: V3) -> bool {
     let long = b.size.x > 14.0 || b.size.z > 14.0
