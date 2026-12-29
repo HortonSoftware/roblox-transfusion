@@ -116,7 +116,8 @@ priv fn data_of(root: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { sys.S
     let all: Vec<(str, str)> = []
     for f in sys.names("$root/site/data") {
         let name = std.text.strip_suffix(f, ".json") ?? continue
-        let value = std.json.decode<std.json.Value>(sys.read("$root/site/data/$f")?) ?? sys.stop<std.json.Value>("site/data/$f is not JSON")?
+        let text = sys.read("$root/site/data/$f")?
+        let value = try { std.json.decode<std.json.Value>(text)? } catch { b => sys.stop<std.json.Value>("site/data/$f: ${b.format_in(text)}")? }
         all.push((name, std.json.encode(value)))
     }
     all
@@ -138,17 +139,30 @@ priv fn git(at: str, words: [str]) -> str needs { sys.Here } fails { sys.Stop } 
     if r.ok { r.out.trim() } else { sys.stop<str>("git ${std.text.join(std.slice.to_vec(words), " ")}\n${r.out}")? }
 }
 
-/// The linkers: the one for Windows, and the one for WebAssembly.
+/// What Blood needs besides itself to build for Windows, and the linker for WebAssembly.
 priv fn need_linkers(root: str) -> Vec<sys.Var> needs { sys.Here } fails { sys.Stop } {
-    let code = "const t = await import('$root/compiler/tools.ts'); try { for (const [k, v] of Object.entries(await t.need_linker(['wasm-ld']))) console.log(k + '=' + v) } catch (e) { console.log(e.message); process.exit(1) }"
-    let r = sys.run(sys.Call { words: ["bun", "-e", code], at: root.clone(), env: [] })?
-    if !r.ok { return sys.stop<Vec<sys.Var>>(r.out.trim())? }
-    let all: Vec<sys.Var> = []
-    for l in r.out.split("\n") {
-        let two = l.split_once("=") ?? continue
-        all.push(sys.var(two.before, two.after))
+    let .Some(env) = tools.env_to_build(root, [])? else {
+        return sys.stop<Vec<sys.Var>>("the website needs what the compiler from Blood to Luau needs: README.md, \"What you need\"")?
     }
-    all
+    if std.sys.Env.var("BLOOD_WASM_LD").is_none() { env.push(sys.var("BLOOD_WASM_LD", wasm_linker(root)?)) }
+    env
+}
+/// The linker is zig's. compiler/shim/forward.c, built under the name that Blood looks for, hands every call on to it.
+priv fn wasm_linker(root: str) -> str needs { sys.Here } fails { sys.Stop } {
+    let to = sys.win("$root/.cache/shim/wasm-ld.exe")
+    if sys.is_there(to) { return to }
+    let .Some(zig) = std.sys.which("zig", .BinaryOnly) else {
+        return sys.stop<str>("the website needs zig 0.17 on the PATH: README.md, \"What you need\"")?
+    }
+    std.sys.Stdio.eprintln("zig gets ready for this checkout, once: that takes a minute or more")
+    let cache = sys.win("$root/.cache/zig")
+    for d in ["shim", "zig"] { sys.folder("$root/.cache/$d")? }
+    let named = "-DZIG_EXE=L\"${sys.win(zig).replace("\\", "\\\\")}\""
+    let r = sys.run(sys.Call {
+        words: [zig.clone(), "cc", "-O2", "-s", "-DTOOL=L\"wasm-ld\"", named, "$root/compiler/shim/forward.c", "-o", to.clone()], at: root.clone()
+        env: [sys.var("ZIG_GLOBAL_CACHE_DIR", cache), sys.var("ZIG_LOCAL_CACHE_DIR", cache)]
+    })?
+    if r.ok { to } else { sys.stop<str>("cannot build the shim for wasm-ld with $zig (zig 0.17 is what it is made for): ${r.out}")? }
 }
 
 /// Blood, in the workspace of one part of the page. Each has a cache of its own: two that share one get in each other's way.
@@ -162,8 +176,9 @@ priv fn blood(p: Page, part: str, words: [str]) needs { sys.Here } fails { sys.S
     for w in words { call.push(w.clone()) }
     let r = sys.run(sys.Call { words: call, at: "$own/ws", env })?
     if r.ok { return }
-    let copies = "The files named above are copies: ${sys.slash(std.path.relative(p.repo, own))}/ws/site is site/app, and the rest stands where it is called so."
-    sys.stop<()>("${r.out.trim()}\n\nblood ${std.text.join(std.slice.to_vec(words), " ")}: ${r.code}\n$copies")?
+    let copies = "${sys.slash(std.path.relative(p.repo, own))}/ws/site is site/app, and the rest stands where it is called so."
+    let what = "blood ${std.text.join(std.slice.to_vec(words), " ")}: ${r.code}"
+    sys.stop<()>("${r.out.trim()}\n\n$what\nThe files named above are copies: $copies")?
 }
 
 /// The workspace of one WebAssembly file: the framework, the game that plays in it, and those of the exhibits that are asked for.
@@ -214,7 +229,8 @@ priv fn game_of(repo: str, m: bands.Module) -> Map<str, str> needs { std.sys.Fs 
     let files = files_of(at)?
     for e in m.edits {
         let text = files.get(e.file) ?? ""
-        let from = text.find(e.from) ?? sys.stop<u64>("games/${m.game}/${e.file} has no `${e.from}` any more, which the module ${m.name} wants to change")?
+        let gone = "games/${m.game}/${e.file} has no `${e.from}` any more, which the module ${m.name} wants to change"
+        let from = text.find(e.from) ?? sys.stop<u64>(gone)?
         files.insert(e.file.clone(), "${text[0..from]}${e.to}${text[from + e.from.len()..]}")
     }
     if sys.is_there("$at/places_tests.blood") { files.insert("places.blood", sys.read("$at/places_tests.blood")?) }
@@ -244,7 +260,8 @@ priv fn copy(from: str, to: str) needs { std.sys.Fs } fails { sys.Stop } {
     sys.folder(to)?
     for e in entries(from)? {
         if e.kind is .Dir { copy("$from/${e.name}", "$to/${e.name}")? } else if !e.name.ends_with("_tests.blood") {
-            let _ = std.sys.Fs.copy_file_with("$from/${e.name}", "$to/${e.name}", std.sys.CopyOptions {}) ?? sys.stop<u64>("cannot copy $from/${e.name}")?
+            let file = "$from/${e.name}"
+            let _ = std.sys.Fs.copy_file_with(file, "$to/${e.name}", std.sys.CopyOptions {}) ?? sys.stop<u64>("cannot copy $file")?
         }
     }
 }
@@ -314,9 +331,12 @@ priv fn say_sizes(p: Page) needs { sys.Here } fails { sys.Stop } {
         raw += bytes.len()
         small += zipped
         let code = f.ends_with(".html") || f.ends_with(".css") || f.ends_with(".wasm") || f.ends_with(".js")
-        if code || bytes.len() > 20_000 { sys.say("${right("${bytes.len()}", 9)} ${right("$zipped", 8)} gzip  ${sys.slash(std.path.relative(p.dist, f))}") }
+        if code || bytes.len() > 20_000 { say_size(bytes.len(), zipped, std.path.relative(p.dist, f)) }
     }
-    sys.say("${right("$raw", 9)} ${right("$small", 8)} gzip  in all, in ${sys.slash(std.path.relative(p.repo, p.dist))}")
+    say_size(raw, small, "in all, in ${std.path.relative(p.repo, p.dist)}")
+}
+priv fn say_size(raw: u64, small: u64, what: str) needs { std.sys.Stdio } {
+    sys.say("${right("$raw", 9)} ${right("$small", 8)} gzip  ${sys.slash(what)}")
 }
 priv fn files_under(dir: str) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } {
     let all: Vec<str> = []

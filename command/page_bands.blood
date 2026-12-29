@@ -6,9 +6,9 @@ pub const BASE: str = "roblox-transfusion"
 pub const ORIGIN: str = "https://stephenshorton.github.io"
 pub const REPO: str = "https://github.com/StephenSHorton/roblox-transfusion"
 
-/// One WebAssembly file. All public names of a Blood workspace are one list, so two games cannot stand in one of them: `game` is the folder of the one
-/// that plays there, `arena` says whether the functions of site/arena are wanted, and `edits` changes lines of the copy, for new code that comes into
-/// a running game.
+/// One WebAssembly file. All public names of a Blood workspace are one list, so two games cannot stand in one of them: `game` is the folder of the
+/// one that plays there, `arena` says whether the functions of site/arena are wanted, and `edits` changes lines of the copy, for new code that comes
+/// into a running game.
 pub struct Module { name: str, game: str, arena: bool = false, edits: Vec<Edit> = [] }
 pub struct Edit { file: str, from: str, to: str }
 
@@ -61,21 +61,21 @@ pub fn Band.names(b: Band) -> Vec<str> {
 
 pub fn all() -> Vec<Band> {
     [
-        Band { name: "drip", shape: .Sheet, on: "Load" }                              // the bag, and the line that runs down past every exhibit to the mech at the end
+        Band { name: "drip", shape: .Sheet, on: "Load" } // the bag, and the line that runs down past every exhibit to the mech at the end
         Band { name: "hero", shape: .Bare, on: "Load" }
-        Band { name: "inside", shape: .Still }                                        // what is in the bag: everything, a line each
-        Band { name: "thing" }                                                        // a thing is a struct
-        Band { name: "lamp", module: "lamp" }                                         // a whole game
-        Band { name: "shop" }                                                         // asks that say no
-        Band { name: "boost" }                                                        // felt at once
-        Band { name: "saves" }                                                        // saves that hold
-        Band { name: "scenes" }                                                       // scenes, top to bottom
-        Band { name: "fresh", also: [Island { name: "newer", module: "fresh" }] }     // new code, same game: a second file takes the game over
-        Band { name: "wild" }                                                         // tests that play
-        Band { name: "why" }                                                          // why it is wrong
-        Band { name: "refused" }                                                      // no, write this instead
-        Band { name: "luau" }                                                         // Luau you can read
-        Band { name: "yet", shape: .Still }                                           // not yet
-        Band { name: "gym", shape: .Bare }                                            // into Roblox: the mech is full, get in
+        Band { name: "inside", shape: .Still } // what is in the bag: everything, a line each
+        Band { name: "thing" } // a thing is a struct
+        Band { name: "lamp", module: "lamp" } // a whole game
+        Band { name: "shop" } // asks that say no
+        Band { name: "boost" } // felt at once
+        Band { name: "saves" } // saves that hold
+        Band { name: "scenes" } // scenes, top to bottom
+        Band { name: "fresh", also: [Island { name: "newer", module: "fresh" }] } // new code, same game: a second file takes the game over
+        Band { name: "wild" } // tests that play
+        Band { name: "why" } // why it is wrong
+        Band { name: "refused" } // no, write this instead
+        Band { name: "luau" } // Luau you can read
+        Band { name: "yet", shape: .Still } // not yet
+        Band { name: "gym", shape: .Bare } // into Roblox: the mech is full, get in
     ]
 }

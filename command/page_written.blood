@@ -27,7 +27,9 @@ pub fn register(names: [str]) -> str {
 
     priv fn host_notify<S: std.Storable, M: std.Storable>(
         mut h: web.IslandHost<S, M>, kind: u32, req_id: u32, payload: str,
-        notify: fn(mut S, u32, u32, str, mut web.Cmds<M>) -> bool, on: fn(mut S, move M, web.Event, mut web.Cmds<M>) -> bool, draw: fn(S, mut web.View<M>) -> (),
+        notify: fn(mut S, u32, u32, str, mut web.Cmds<M>) -> bool,
+        on: fn(mut S, move M, web.Event, mut web.Cmds<M>) -> bool,
+        draw: fn(S, mut web.View<M>) -> (),
         mut out: [u8],
     ) -> u32 {
         h.cmds.clear()

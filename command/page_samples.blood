@@ -15,7 +15,9 @@ pub fn of_bands(repo: str, of: Vec<str>) -> Vec<Sample> needs { std.sys.Fs } fai
     for f in sys.names("$repo/site/samples") {
         let band = std.text.strip_suffix(f, ".json") ?? continue
         if !of.contains(band) { continue }
-        for (name, cuts) in cuts_of(sys.read("$repo/site/samples/$f")?) ?? sys.stop<Vec<(str, Vec<Cut>)>>("site/samples/$f does not say what to cut")? {
+        let text = sys.read("$repo/site/samples/$f")?
+        let wanted = try { cuts_of(text)? } catch { b => sys.stop<Vec<(str, Vec<Cut>)>>("site/samples/$f: ${b.format_in(text)}")? }
+        for (name, cuts) in wanted {
             let texts: Vec<str> = []
             let first: u64 = 0
             for c in cuts {
