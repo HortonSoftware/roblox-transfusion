@@ -1,0 +1,34 @@
+namespace pattern
+
+/// Everything a pattern finds in a text, as one line: `whole(first,second)` for each place.
+fn found(text: str, t: str) -> str fails { sys.Stop } {
+    std.text.join(["${f.all[0]}(${std.text.join([f.all[n].clone() for n in 1..f.all.len()], ",")})" for f in of(text)?.all(t)], " ")
+}
+
+test "words, brackets and as much as there is" {
+    assert found(r"(\w+): (\w+)", "a: Body, lamp: SpotLight")? == "a: Body(a,Body) lamp: SpotLight(lamp,SpotLight)"
+    assert found(r"a*", "baa")? == "() aa() ()"
+    assert found(r"[a-c_-]+", "ab-c_d")? == "ab-c_()"
+    assert found(r"[^,\s]+", "one, zwölf")? == "one() zwölf()"
+}
+test "as little as there can be" {
+    assert found(r"<.+?>", "<a><b>")? == "<a>() <b>()"
+    assert found(r"x(\w*?)y", "xaayy")? == "xaay(aa)"
+}
+test "one or the other, the first that fits" {
+    assert found(r"(?:let|for) (mut )?(\w+)", "let mut a for b")? == "let mut a(mut ,a) for b(,b)"
+    assert found(r"a|ab", "ab")? == "a()"
+}
+test "edges, what follows and what must not" {
+    assert found(r"\bstep\b", "steps step")? == "step()"
+    assert found(r"(\w+) =(?!=)", "a == 1 b = 2")? == "b =(b)"
+    assert found(r"\w+(?=\()", "f(x) g")? == "f()"
+    assert found(r"^\s*(\w+)", "  one two")? == "  one(one)" && found(r"\w+$", "one two")? == "two()"
+}
+test "a way that leads nowhere is gone back, with what its brackets said" {
+    assert found(r"(?:(a)b|ac)", "ac")? == "ac()"
+    assert found(r"\bby\.(\w+)(?:\.\w+)*?(?:\s*[-+*/]?=(?!=)|\.(?:go|mark)\()", "by.kept.credits -= 1; by.mood.go(x); by.a == 2")? == "by.kept.credits -=(kept) by.mood.go((mood)"
+}
+test "a pattern that is wrong says so" {
+    for text in ["(a", "a)", "*a", "(a*)*", "[a", "\\q", "a{2}"] { assert (try of(text)).is_err() }
+}
