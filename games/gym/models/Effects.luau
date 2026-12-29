@@ -59,8 +59,8 @@ local KINDS: { [string]: { [string]: any } } = {
 	},
 	Breath = {
 		Texture = SMOKE, Color = ColorSequence.new(COLD), LightEmission = 0.4, LightInfluence = 0.5, Lifetime = range(0.5, 1), Speed = range(18, 34),
-		Drag = 2, EmissionDirection = Enum.NormalId.Front, SpreadAngle = Vector2.new(16, 24), Size = from_to(0, 1, 1, 7), Transparency = from_to(0, 0.5, 1, 1),
-		Rotation = range(0, 360), Rate = 60,
+		Drag = 2, EmissionDirection = Enum.NormalId.Front, SpreadAngle = Vector2.new(16, 24), Rotation = range(0, 360), Rate = 60,
+		Size = from_to(0, 1, 1, 7), Transparency = from_to(0, 0.5, 1, 1),
 	},
 }
 
