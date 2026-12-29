@@ -13,20 +13,20 @@ fn all() -> Vec<str> {
 }
 
 struct Models {
-    gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju, scout: press.Body, beast: press.Body, sitting: Vec<press.Block>
+    gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju, scout: press.Body, beast: press.Body
     crawler: Vec<press.Block>, peg: Vec<press.Block>, plate: Vec<press.Block>, flare: Vec<press.Block>
 }
 fn Models.new() -> Models {
     Models {
-        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), scout: press.Body.new(shapes.scout()), beast: press.Body.new(shapes.beast()), sitting: sitting()
+        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), scout: press.Body.new(shapes.scout()), beast: press.Body.new(shapes.beast())
         crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare()
     }
 }
 
 /// Prints the picture `name` as it is after `t` seconds, while the eye goes around a little.
-fn Models.print(mut m: Models, mut p: press.Print, name: str, t: f32) {
+fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {
     let sway = std.f32.sin(t) * 3.0
-    if name.starts_with("scout") { m.scout_picture(mut p, name, sway); return }
+    if name.starts_with("scout") { scout_picture(mut p, m.scout, name, sway); return }
     if name.starts_with("beast") { portrait(mut p, m.beast, 6.0, name, sway); return }
     match name {
         // The mech from the front.
