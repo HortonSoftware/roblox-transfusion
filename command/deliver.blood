@@ -163,12 +163,16 @@ priv fn plant_of(line: str) -> Option<Plant> fails { std.json.Bad } {
     let named = line.strip_prefix("-- plant ") ?? return .None
     let .Ok(two) = try named.split_once(": \"") else { return .None }
     let .Ok(texts) = try two.after.rsplit_once("\" => \"") else { return .None }
-    if !starter.is_word(two.before) || !texts.after.ends_with("\"") { return .None }
+    if !is_word(two.before) || !texts.after.ends_with("\"") { return .None }
     .Some(Plant {
         name: two.before.clone()
         old: std.json.decode<str>("\"${texts.before}\"")?
         now: std.json.decode<str>("\"${texts.after}")?
     })
+}
+priv fn is_word(t: str) -> bool {
+    for b in std.bytes.of_str(t) { if !std.text.is_ascii_alnum(b) && b != '_' { return false } }
+    !t.is_empty()
 }
 
 /// Studio would refuse a script that is too long or is no Luau, and gate the whole delivery with it.

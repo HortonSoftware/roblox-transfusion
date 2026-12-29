@@ -22,7 +22,7 @@ pub fn make(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop
     let from = "${w.root}/games/hello"
     for e in try { std.sys.Fs.list(from)? } catch { _ => sys.stop<Vec<std.sys.DirEntry>>("there is no $from to copy")? } {
         if e.kind is .Dir || NOT_COPIED.contains(" ${e.name} ") { continue }
-        let text = with_word(with_word(sys.read("$from/${e.name}")?, "hello", name), "HELLO", std.text.ascii_upper_str(name))
+        let text = sys.read("$from/${e.name}")?.replace("hello", name).replace("HELLO", std.text.ascii_upper_str(name))
         let _ = sys.write("$to/${e.name}", text)?
     }
     if !checked(w, name)? {
@@ -44,27 +44,6 @@ priv fn fits(name: str) -> bool {
     for b in std.bytes.of_str(name) { if !std.text.is_ascii_lower(b) && !std.text.is_ascii_digit(b) && b != '_' { return false } }
     true
 }
-/// The text with another word in place of this one, but not where it is only a part of a longer word.
-priv fn with_word(text: str, word: str, other: str) -> str {
-    let out = ""
-    let parts = text.split(word)
-    for i in 0..parts.len() {
-        if i > 0 {
-            let alone = !ends_in_word(parts[i - 1]) && !begins_with_word(parts[i])
-            out.push(if alone { other } else { word })
-        }
-        out.push(parts[i])
-    }
-    out
-}
-/// Letters, digits and `_`, one at least.
-pub fn is_word(t: str) -> bool {
-    for b in std.bytes.of_str(t) { if !is_letter(b) { return false } }
-    !t.is_empty()
-}
-priv fn is_letter(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
-priv fn ends_in_word(t: str) -> bool { !t.is_empty() && is_letter(t.byte(t.len() - 1)) }
-priv fn begins_with_word(t: str) -> bool { !t.is_empty() && is_letter(t.byte(0)) }
 
 /// What `check` does with every game.
 priv fn checked(w: parts.Where, name: str) -> bool needs { sys.Here } fails { sys.Stop } {
