@@ -93,7 +93,7 @@ fn Stage.starts_again<G: Place + Game>(mut s: Stage<G>, seconds: f64) {
     s.servers += 1
     s.vault = new_vault("server ${s.servers}")
     let end = [r.same() for r in s.last]
-    s.step = 0; s.devices = []; s.last = []
+    s.step = 0; s.devices = []; s.last = []; s.stopped = []
     s.server = built<G>(s.nodes, s.kinds)
     Place.rows(s.server, .All, mut s.last)
     let old = std.mem.replace(mut s.past, Past { home: [r.same() for r in s.last] })

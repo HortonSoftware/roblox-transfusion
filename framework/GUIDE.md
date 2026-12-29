@@ -64,7 +64,7 @@ Nothing waits: keep a `Moment` or a `Phase` and look at its age. What is not in 
 
 **Rules hear of each other through moments.** One marks `k.died.mark(step)`, any other asks `k.died.just(step)`, or of all of them, `crawlers.just(step) { c => c.squashed }` (how many, also those put away since). Every rule sees it in one step and no more, whichever runs first. There is nothing to connect and nothing to let go of.
 
-**The order of the rules** stands in `games/gym/order.txt`; the build adds a new one at the end and says which others touch the same things. A rule that stops with a mistake is undone, reported and left out, and the game goes on without it.
+**The order of the rules** stands in `games/gym/order.txt`; the build adds a new one at the end and says which others touch the same things. A rule, a scene or a screen that stops with a mistake is undone and left out, a rule only for the thing at which it stopped, and the game goes on without it. It is tried again after 5, 10, 20 and 40 seconds, then every minute. Each stop counts in Roblox's Error Report (Creator Dashboard, Monitoring).
 
 ## Where a value lives decides who has it
 

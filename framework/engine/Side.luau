@@ -22,7 +22,7 @@ Side.__index = Side
 --- is, nil on the server.
 function Side.new(made: any, me: Player?): any
 	local side: any = setmetatable({
-		me = me, server = me == nil, turn = 0, rows = {}, order = {}, id_of = {}, late = {}, queue = {}, stopped = {}, told = {}, prompts = {},
+		me = me, server = me == nil, turn = 0, rows = {}, order = {}, id_of = {}, late = {}, queue = {}, stopped = {}, told = {}, counted = {}, prompts = {},
 		now = 0, dt = 1 / 60, steps = 0, writes = 0, step = nil, on_body = nil, cost = { n = 0, sum = 0, worst = 0 }, ahead = {}, near = {}, guesses = false,
 	}, Side)
 	side:learn(made)
@@ -50,6 +50,15 @@ function Side.say(side: any, text: string)
 	if side.told[text] then return end
 	side.told[text] = true
 	table.insert(side.queue, function() warn(`Blood: {text}`) end)
+end
+--- A mistake in the game's own code stands in Roblox's error report as an error, and the report counts how often. The same one
+--- counts after 5, 10, 20, 40 and then every 60 seconds at most: an ask can stop in every step.
+local function count_it(side: any, text: string)
+	local last = side.counted[text]
+	if last and side.now < last.at + last.rest then return end
+	side.counted[text] = { at = side.now, rest = if last then math.min(last.rest * 2, 60) else 5 }
+	-- in a thread of its own, or it would end the work after the step
+	table.insert(side.queue, function() task.spawn(function() error(`Blood: {text}`, 0) end) end)
 end
 
 -- ------------------------------------------------------------ rows
@@ -447,10 +456,13 @@ function Side.run(side: any, step: any)
 	for n = #side.stopped, 1, -1 do
 		local one = side.stopped[n]
 		local at = side.rows[one.thing]
-		local rule = string.find(one.what, ".", 1, true) or one.what == "the exhibits"
-		side:say(`{one.what} stopped{if at then ` at {at.path}` else ""}: {one.why}{if rule then `\nIt is left out{if at then " for this one" else ""} until there is new code.` else ""}`)
-		-- An ask may be tried again.
-		if not rule and not string.find(one.what, "^the screen ") then table.remove(side.stopped, n) end
+		-- `lamp.shine`, `the exhibits` and `the screen Hud` run in every step; an ask only when somebody asks.
+		local always = string.find(one.what, "^the ") or string.find(one.what, ".", 1, true)
+		if not one.told then
+			one.told = true
+			count_it(side, `{one.what} stopped{if at then ` at {at.path}` else ""}: {one.why}{if always then `\nIt is left out{if at then " for this one" else ""} and tried again after 5, 10, 20 and 40 seconds, then every minute.` else ""}`)
+		end
+		if not always then table.remove(side.stopped, n) end
 	end
 end
 function Side.anew(side: any)
@@ -503,6 +515,7 @@ function Side.swap(side: any, made: any)
 	side:learn(made)
 	table.clear(side.stopped)
 	table.clear(side.told)
+	table.clear(side.counted)
 	for _, row in table.clone(side.order) do
 		if not side.kinds[row.tag] then side:leave(row.inst); continue end
 		row.kind, row.raw, row.child, row.missed, row.waits, row.later, row.seen = side.kinds[row.tag], {}, {}, {}, {}, nil, nil
