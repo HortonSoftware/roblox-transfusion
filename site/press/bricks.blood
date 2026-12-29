@@ -350,20 +350,18 @@ priv fn into(f: Field, b: Brick, lamp: f32, u: f32, v: f32, kx: f32, ky: f32, do
         let white = if b.hot > 0.4 && round > 0.8 { ramp(0.3 - deep, 0.0, 0.3) * 0.8 } else { 0.0 }
         return Hit { ink: still + (0.86 + 0.4 * round - still) * b.hot, white }
     }
+    // Most looks get to the end, which is the back or the upper side of the blood; only of the others one must know which wall they meet.
+    let end = std.f32.min(CUT, (stands - v) / ky)
     let short = 1.0 / std.f32.sqrt(kx * kx + ky * ky)
     let d = far * short
-    // Most looks get to the back; only of the others one must know where they end.
-    if d < CUT && (f.about(u + kx * CUT, v + ky * CUT) <= 0.0 || f.about(u + kx * CUT * 0.5, v + ky * CUT * 0.5) <= 0.0) {
-        for _ in 0u32..4 {
+    if d < end && (f.about(u + kx * end, v + ky * end) <= 0.0 || f.about(u + kx * end * 0.5, v + ky * end * 0.5) <= 0.0) {
+        for _ in 0u32..6 {
             let here = f.about(u + kx * d, v + ky * d)
-            if here < 0.006 || d >= CUT { break }
+            if here < 0.006 || d >= end { break }
             d += here * short
         }
-    } else { d = CUT }
-    // The blood's upper side, seen from above.
-    let to = (stands - v) / ky
-    if to < d && to < CUT { return Hit { ink: 0.74 - to * 0.9 + 0.3 * b.hot } }
-    if d >= CUT { return Hit { ink: 0.03 + 0.12 * b.hot } }
+    } else { d = end }
+    if d >= end { return Hit { ink: if end < CUT { 0.74 - end * 0.9 + 0.3 * b.hot } else { 0.03 + 0.12 * b.hot } } }
     let lit = std.f32.max(0.0, f.lit(u + kx * d, v + ky * d))
     let dark = 1.0 - d / CUT
     Hit { ink: ((0.05 + 0.85 * lit) * lamp + 0.4 * b.hot) * (0.12 + 0.88 * dark * dark) }
