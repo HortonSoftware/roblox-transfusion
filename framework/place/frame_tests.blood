@@ -1,0 +1,31 @@
+/// Lanterns with these numbers.
+fn lanterns(ids: Vec<u64>) -> Things<Lantern> {
+    Things<Lantern> { its: [Lantern { turns: 0, share: 0 } for _ in ids], slots: [Placed { id } for id in ids] }
+}
+
+test "a memory stays with its thing, whatever comes and goes around it" {
+    let m = Memory<str> {}
+    m.keep(lanterns([2, 5, 9]), { => "new" })
+    m.its[1] = "old"
+    m.keep(lanterns([1, 5, 7, 9]), { => "new" })
+    assert m.ids == [1, 5, 7, 9] && m.its == ["new", "old", "new", "new"]
+    let left = lanterns([5, 7])
+    m.keep(left, { => "new" })
+    assert m.ids == [5, 7] && m.its == ["old", "new"]
+    // where the rule was left out it begins anew
+    left.without = [5]
+    m.keep(left, { => "new" })
+    assert m.its == ["new", "new"]
+}
+
+test "of the joints only those are written that are bent another way" {
+    let j = Joints.new()
+    j.set("Head", Joint { nod: 0.2 })
+    j.set("Jaw", Joint {})
+    for b in mut j.all { b.fresh = false }
+    j.set("Jaw", Joint { shift: Vector3 { y: 1.0 } })
+    j.set("Head", Joint { nod: 0.2 })
+    assert [b.fresh for b in j.all] == [false, true]
+    j.set("Head", Joint {})
+    assert j.all.len() == 2 && j.all[0].fresh && j.all[0].nod == 0.0
+}

@@ -3,8 +3,8 @@
 /// are read like files of the game.
 ///
 /// Beside this file stand `weave_heads` (what the files say), `weave_game` (what follows from it), `weave_scenes`, `weave_refuse` (what the build
-/// refuses), `weave_kept`, `weave_order`, `weave_classes`, `weave_code` (what it writes), `weave_list`, `weave_open` and `weave_words` (words and
-/// brackets).
+/// refuses), `weave_draw`, `weave_kept`, `weave_order`, `weave_classes`, `weave_code` (what it writes), `weave_list`, `weave_open` and `weave_words`
+/// (words and brackets).
 namespace weave
 
 /// What it says at the end, or what the build refuses.
@@ -18,11 +18,12 @@ pub struct Woven { ok: bool, said: str }
 /// Everything of a game that a test should have seen once.
 @derive(std.Json) pub struct Open { asks: Vec<Ask>, rules: Vec<Rule>, scenes: Vec<Scene>, asked: Vec<Ask> }
 
-/// Writes `build.blood` and `order.txt` into the folder of a game. `tools`: the folders of the tools that it takes, each called like its tool.
+/// Writes `build.blood` and `order.txt` into the folder of a game, and `placed_tests.blood` when it has a place.txt. `tools`: the folders of the tools that it takes, each called like its tool.
 pub fn write(root: str, game: str, tools: Vec<str>) -> Woven needs { sys.Here } fails { sys.Stop } {
     let g = try { weave(root, game, tools)? } catch { sys.Stop { why } => return Woven { ok: false, said: why } }
     let roles: [(Role, str)] = [(.Ask, "ask"), (.Rule, "rule"), (.Scene, "scene"), (.Screen, "screen"), (.Law, "law")]
     let each = [many(g.of(r.0).len(), r.1) for r in roles]
+    if !g.of(.Draw).is_empty() { each.push(many(g.of(.Draw).len(), "drawing rule")) }
     Woven { ok: true, said: with_hints(g, "${many(g.fns.len(), "function")}: ${std.text.join(each, ", ")}") }
 }
 /// What every function of a game is, and what it changes. The code is written as well, so that it fits what the list says.
@@ -41,7 +42,17 @@ fn weave(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs } f
     // only a sound game may change the order
     if g.order.now != g.order.before { let _ = sys.write("$folder/order.txt", write_order(g.order))? }
     let _ = sys.write("$folder/build.blood", write_code(g))?
+    placed(folder)?
     g
+}
+/// `place.txt` says what stands in the place, as gate writes it from the world units in git (`gate world tree --out place.txt`). For the tests and the
+/// build it is the text `PLACED`.
+fn placed(folder: str) needs { std.sys.Fs } fails { sys.Stop } {
+    let (from, to) = ("$folder/place.txt", "$folder/placed_tests.blood")
+    if !sys.is_there(from) { return sys.remove(to)? }
+    let text = sys.read(from)?.trim_end().replace("\\", "\\\\").replace("$$", "$$$$")
+    let head = "//! place.txt, for Blood to read. The build writes it: after a change to the place, let gate write place.txt again.\nnamespace play\n"
+    let _ = sys.write(to, "$head\npub const PLACED: str = \"\"\"\n$text\n\"\"\"\n")?
 }
 fn with_hints(g: Game, said: str) -> str {
     let all = hints(g.order, g.fns, g.kinds)

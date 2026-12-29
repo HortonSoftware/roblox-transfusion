@@ -65,7 +65,7 @@ test "a heavy blow into the roar stuns for two seconds, and one after it does no
 }
 
 test "it stomps after six blows, or when somebody is close at the end of its walk, and else it roars" {
-    for (studs, blows, soon, later) in [(50.0f64, 6.0f64, 1u32, 1u32), (10.0f64, 5.0f64, 0u32, 1u32), (50.0f64, 5.0f64, 0u32, 0u32)] {
+    for (studs, blows, soon, later) in [(50.0f64, 6.0f64, 1u32, 1u32), (30.0f64, 5.0f64, 0u32, 1u32), (50.0f64, 5.0f64, 0u32, 0u32)] {
         let s = Stage.open<World>(gym(), Net.good(), 1)
         let p = facing(mut s, studs)
         begins(mut s, "Kaiju", "Walking"); s.set("Kaiju", "Blows", .Num(blows)); s.run(0.3)

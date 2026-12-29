@@ -2,7 +2,7 @@
 namespace weave
 
 /// What a function is for the build. Nobody says it: what it takes does.
-@derive(Copy, Eq) enum Role { Ask, Law, Rule, Scene, Screen, Grow, Upgrade }
+@derive(Copy, Eq) enum Role { Ask, Law, Rule, Draw, Scene, Screen, Grow, Upgrade }
 
 const STORY: str = "Story<World>"
 
@@ -90,6 +90,7 @@ fn kinds_of(move types: Vec<Type>) -> Kinds fails { sys.Stop } {
 /// What a function is. Whatever is `pub` below `namespace` is there for the build; nothing when it cannot tell.
 fn role_of(f: Func, k: Kinds, placed: Vec<Placed>) -> Option<Role> {
     if f.generic { return if f.is_scene_for_any() && placed.any({ p => p.name == pascal(f.name) }) { .Some(.Scene) } else { .None } }
+    if f.draws() { return .Some(.Draw) }
     if !f.params.is_empty() {
         let first = f.params[0]
         // whoever asks, all of them or a part: a tool does not know what a player is in the game that takes it
@@ -108,9 +109,9 @@ fn role_of(f: Func, k: Kinds, placed: Vec<Placed>) -> Option<Role> {
 fn Func.is_scene_for_any(f: Func) -> bool {
     f.tells() && f.fails.contains("Later") && f.params.view_of()[1..f.params.len()].all({ p => p.ty == "Step" })
 }
-/// A kind given alone, `mech: Mech`: a rule, an ask or a law is about the first one of these.
+/// A kind given alone, `mech: Mech`: a rule, also one that draws, an ask or a law is about the first one of these.
 fn about_of(f: Func, k: Kinds) -> Option<u64> {
-    if !(f.role is .Some(.Rule) | .Some(.Ask) | .Some(.Law)) { return .None }
+    if !(f.role is .Some(.Rule) | .Some(.Draw) | .Some(.Ask) | .Some(.Law)) { return .None }
     for i in 0..f.params.len() { if is_alone(f, i, k) { return .Some(i) } }
     .None
 }
@@ -125,7 +126,10 @@ fn is_alone(f: Func, i: u64, k: Kinds) -> bool {
 /// The kinds that have every part a rule or a law takes: it looks at each thing of them.
 fn having_of(f: Func, k: Kinds) -> Vec<str> {
     let parts: Vec<str> = [p.ty.clone() for p in parts_of(f, k)]
-    if parts.is_empty() || !(f.role is .Some(.Rule) | .Some(.Law)) { [] } else { k.having(parts) }
+    if parts.is_empty() || !(f.role is .Some(.Rule) | .Some(.Draw) | .Some(.Law)) { return [] }
+    // only what stands somewhere is drawn
+    if f.role is .Some(.Draw) { parts.push("Body") }
+    k.having(parts)
 }
 fn list_of(f: Func, k: Kinds) -> Option<str> { if f.params.find({ p => k.is(p.ty, "Word") }) is .Some(p) { .Some(p.ty.clone()) } else { .None } }
 /// The parts that a function takes: in an ask those of who asks, in a screen those of who looks, in a rule or a law those of each thing with all.
@@ -164,7 +168,8 @@ fn understand(move fns: Vec<Func>, k: Kinds, placed: Vec<Placed>) -> Vec<Func> {
 /// A kind of thing that a function takes, and whether it changes it.
 struct Need { kind: str, changes: bool }
 fn needs_of(f: Func, k: Kinds) -> Vec<Need> {
-    let out: Vec<Need> = [Need { kind: h.clone(), changes: f.role is .Some(.Rule) } for h in f.having]
+    // a table counts at which one a rule that draws is; the only one of a kind it only sees
+    let out: Vec<Need> = [Need { kind: h.clone(), changes: f.role is .Some(.Rule) || (f.role is .Some(.Draw) && !k.lone(h)) } for h in f.having]
     if f.role is .Some(.Ask) && f.params[0].ty != k.player { out.push(Need { kind: k.player.clone(), changes: f.changes_part(k) }) }
     for p in f.params {
         let kind = p.kind()
@@ -179,7 +184,7 @@ fn Func.changes_part(f: Func, k: Kinds) -> bool { parts_of(f, k).any { p => p.ch
 /// The kinds that a function sees twice, one thing of it and all of them: then all are seen as they were before it began.
 fn stills_of(f: Func) -> Vec<str> {
     let out: Vec<str> = []
-    if f.role is .Some(.Law) { return out }
+    if f.role is .Some(.Law) | .Some(.Draw) { return out }
     for p in f.params {
         let .Some(kind) = table(p.ty) else { continue }
         if (f.one() is .Some(one) && one == kind) || (f.about.is_none() && f.having.contains(kind)) { if !out.contains(kind) { out.push(kind) } }
@@ -207,7 +212,9 @@ fn Game.of(g: Game, role: Role) -> Vec<Func> { those(g.fns, role) }
 /// `tools`: the folders of the tools that the game takes, each with the name of its tool, `../lib/doors`.
 fn read_game(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs } fails { sys.Stop } {
     let pages = pages_of(folder, "")?
-    // the places stand in the tests, as text; a tool's tests are its own
+    // the places stand in the tests, as text, and in place.txt, as gate wrote it; a tool's tests are its own
+    pages.retain { p => p.name != "placed_tests.blood" }
+    if sys.is_there("$folder/place.txt") { pages.push(page("place.txt", sys.read("$folder/place.txt")?)) }
     let placed = scenes_placed(pages)
     let prompts = prompts_in(pages)
     for t in tools { pages.append_move(pages_of(t, "lib/${std.path.file_name(t) ?? t}/")?) }
@@ -222,7 +229,7 @@ fn read_game(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs
     let kinds = kinds_of(move types)?
     let all = understand(move heads, kinds, placed)
     let order = if sys.is_there("$folder/order.txt") { sys.read("$folder/order.txt")? } else { "" }
-    let classes = classes_in(sys.read("$root/framework/tools/api.txt")?)
+    let classes = api.read(root)?
     Game {
         story: read_scenes(pages, all, kinds)?
         placed

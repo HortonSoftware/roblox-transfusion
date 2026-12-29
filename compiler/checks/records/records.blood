@@ -1,0 +1,51 @@
+/// The parts of a record that somebody writes down: some are left out, stand in another order than the declaration has them, act, or come from
+/// another record. An engine's value (`--native`) takes its parts by their place, so one that is lost there moves the others. native.luau stands for
+/// the engine.
+namespace records
+
+@derive(Copy, Eq, Show)
+struct Vector3 { x: f32 = 0.0, y: f32 = 0.0, z: f32 = 0.0 }
+@derive(Copy, Eq, Show)
+struct Pose { at: Vector3 = Vector3 {}, turn: f64 = 0.0 }
+@derive(Copy, Eq, Show)
+struct Size { wide: f64 = 1.0, high: f64 = 2.0, deep: f64 }
+@derive(Copy, Show)
+struct Row { a: u64 = 7, b: u64 = 8, c: u64 = 9 }
+@derive(Copy, Show)
+@repr(transparent)
+struct Only { n: u64 = 5 }
+@derive(Copy, Show)
+@repr(transparent)
+struct Shell { row: Row = Row {} }
+
+fn v3(x: f32, y: f32, z: f32) -> Vector3 { Vector3 { x, y, z } }
+fn twice(x: f64) -> f64 { x * 2.0 }
+
+/// How often it was asked. Whoever asks changes it.
+struct Count { n: u64 = 0, at: Vector3 = Vector3 {} }
+fn Count.more(mut c: Count) -> u64 { c.n += 1; c.n }
+fn Count.next(mut c: Count) -> f32 { c.n += 1; c.at.x += 1.0; c.at.z += 1.0; c.n.to_f32() }
+fn Count.point(mut c: Count) -> Vector3 { let n = c.next() * 10.0; v3(n, n + 1.0, n + 2.0) }
+fn Count.row(mut c: Count) -> Row { let n = c.more() * 10; Row { a: n, b: n + 1, c: n + 2 } }
+
+pub fn a1_one_left_out() -> str { let a = v3(1.0, 2.0, 3.0); "${Vector3 { x: 0.0 - a.z, z: a.x }}" }
+pub fn a2_in_another_order() -> str { let a = v3(1.0, 2.0, 3.0); "${Vector3 { z: a.x * 2.0, y: a.y * 2.0, x: a.z * 2.0 }}" }
+pub fn a3_the_rest_kept() -> str { let a = v3(1.0, 2.0, 3.0); "${Vector3 { y: a.z * 2.0, ..a }}" }
+pub fn a4_a_default_that_is_something() -> str { "${Size { deep: twice(1.5) }}" }
+pub fn a5_one_inside_another() -> str { let a = v3(1.0, 2.0, 3.0); "${Pose { turn: twice(1.5), at: Vector3 { z: a.x * 2.0 } }}" }
+pub fn a6_taken_apart() -> str { let Vector3 { z, x, .. } = v3(1.0, 2.0, 3.0); "$x $z" }
+pub fn a7_looked_into() -> str { match (v3(1.0, 2.0, 3.0), 2u32) { (Vector3 { x, .. }, 1) => "one $x", (Vector3 { z, .. }, _) => "two $z" } }
+pub fn b1_each_in_its_turn() -> str { let c = Count {}; let v = Vector3 { z: c.next(), x: c.next() }; "$v" }
+pub fn b2_the_rest_comes_last() -> str { let c = Count {}; let v = Vector3 { y: c.next(), ..c.point() }; "$v" }
+pub fn b3_a_part_changes_the_rest() -> str { let c = Count {}; let v = Vector3 { y: c.next(), ..c.at }; "$v" }
+pub fn b4_a_row_and_the_rest_from_a_call() -> str { let c = Count {}; let r = Row { b: c.more(), ..c.row() }; "$r" }
+pub fn b5_the_rest_from_a_choice() -> str {
+    let c = Count {}
+    let r = Row { b: c.more(), ..if c.n > 0 { Row { a: 100 } } else { Row { a: 200 } } }
+    "$r"
+}
+pub fn b6_the_rest_changes_a_part() -> str { let r = Row {}; let b = Row { a: r.a, ..{ r.a = 50; Row { a: 1, b: r.a, c: 3 } } }; "$b" }
+pub fn c1_a_shell_and_its_default() -> str { let o = Only {}; let q = Only { ..o }; "${o.n} ${q.n} $o" }
+pub fn c2_a_shell_around_a_row() -> str { let Shell { row } = Shell { row: Row { a: 1 } }; "${row.a} ${row.c}" }
+
+test "all" { assert "${a1_one_left_out()}; ${a2_in_another_order()}; ${a3_the_rest_kept()}; ${a4_a_default_that_is_something()}; ${a5_one_inside_another()}; ${a6_taken_apart()}; ${a7_looked_into()}; ${b1_each_in_its_turn()}; ${b2_the_rest_comes_last()}; ${b3_a_part_changes_the_rest()}; ${b4_a_row_and_the_rest_from_a_call()}; ${b5_the_rest_from_a_choice()}; ${b6_the_rest_changes_a_part()}; ${c1_a_shell_and_its_default()}; ${c2_a_shell_around_a_row()}" == "Vector3 { x: -3.0, y: 0.0, z: 1.0 }; Vector3 { x: 6.0, y: 4.0, z: 2.0 }; Vector3 { x: 1.0, y: 6.0, z: 3.0 }; Size { wide: 1.0, high: 2.0, deep: 3.0 }; Pose { at: Vector3 { x: 0.0, y: 0.0, z: 2.0 }, turn: 3.0 }; 1.0 3.0; two 3.0; Vector3 { x: 2.0, y: 0.0, z: 1.0 }; Vector3 { x: 20.0, y: 1.0, z: 22.0 }; Vector3 { x: 1.0, y: 1.0, z: 1.0 }; Row { a: 20, b: 1, c: 22 }; Row { a: 100, b: 1, c: 9 }; Row { a: 7, b: 50, c: 3 }; 5 5 Only { n: 5 }; 1 9" }

@@ -19,7 +19,10 @@ fn check_kept(g: Game, mut wrong: Wrong) {
     }
     for f in g.fns {
         if !f.runs_on_device(k) { continue }
-        for p in f.params { if every(p.ty) is .Some(part) && k.is_kept(part) { wrong.add(f.place(), not_there(f, "`${p.ty}` has it", k)) } }
+        for p in f.params {
+            let of_others = if every(p.ty) is .Some(part) { k.is_kept(part) } else { f.draws() && k.is_kept(p.ty) }
+            if of_others { wrong.add(f.place(), not_there(f, "`${p.ty}` has it", k)) }
+        }
     }
 }
 fn not_there(f: Func, says: str, k: Kinds) -> Vec<str> {
@@ -47,14 +50,18 @@ fn Kinds.is_ahead(k: Kinds, kind: str) -> bool {
 }
 fn Func.runs_on_device(f: Func, k: Kinds) -> bool {
     match f.role {
-        .Some(.Ask) | .Some(.Screen) => true
+        .Some(.Ask) | .Some(.Screen) | .Some(.Draw) => true
         .Some(.Rule) => needs_of(f, k).any({ n => n.changes && k.is_ahead(n.kind) })
         _ => false
     }
 }
 fn Func.has_all_players(f: Func, k: Kinds) -> bool { f.params.any({ p => p.ty == "Things<${k.player}>" }) }
-/// An ask about another player: `fn greet(by: Person, other: Person)`.
-fn Func.is_to_another(f: Func, k: Kinds) -> bool { f.role is .Some(.Ask) && f.params[1..f.params.len()].any({ p => p.ty == k.player }) }
+/// An ask about another player, `fn greet(by: Person, other: Person)`, or a rule that draws every one of them.
+fn Func.is_to_another(f: Func, k: Kinds) -> bool {
+    for i in 0..f.params.len() { if f.is_another(i, k) { return true } }
+    false
+}
+fn Func.is_another(f: Func, i: u64, k: Kinds) -> bool { f.params[i].ty == k.player && (f.draws() || (i > 0 && f.role is .Some(.Ask))) }
 
 /// The functions that run on a device and get other players, and the helpers that get all of them from one of these.
 fn on_devices(g: Game) -> Vec<Func> {
@@ -144,7 +151,7 @@ fn found(t: str, f: Func, what: str) -> Vec<u64> {
     }
     out
 }
-/// Whether it is somebody else's. The player in the head is the one whose device it is, but for the one that an ask is about. So is whoever a
+/// Whether it is somebody else's. The player in the head is the one whose device it is, but for the one that `is_to_another` means. So is whoever a
 /// block may change, `pilots.each { mut p => .. }`: on a device that is nobody else.
 fn is_of_another(t: str, f: Func, l: Look, k: Kinds) -> bool {
     let body: str = t[f.from..l.at].clone()
@@ -153,7 +160,7 @@ fn is_of_another(t: str, f: Func, l: Look, k: Kinds) -> bool {
         let line: str = body[std.text.rskip_bytes(body, by.at, { c => c != '\n' })..body.find_from("\n", by.at) ?? body.len()].clone()
         return !l.by_dot || f.params.any({ p => p.ty == "Things<${k.player}>" && has_word(line, p.name) })
     }
-    for i in 0..f.params.len() { if f.params[i].name == l.whose { return f.params[i].ty == k.player && i > 0 && f.role is .Some(.Ask) } }
+    for i in 0..f.params.len() { if f.params[i].name == l.whose { return f.is_another(i, k) } }
     !l.by_dot
 }
 fn has_word(t: str, word: str) -> bool {

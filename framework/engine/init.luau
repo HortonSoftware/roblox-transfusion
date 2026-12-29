@@ -90,6 +90,9 @@ function Blood.start()
 		Key.inside = true
 		guarded("a step", step, dt)
 	end, (Enum :: any).StepFrequency[`Hz{hz}`])
+	-- Behind the game's own step, which has the priority 2000.
+	local function draw(dt: number) guarded("a picture", device.draw.step, device.draw, dt) end
+	if device then (RunService :: any):BindToSimulation(draw, (Enum :: any).StepFrequency.Hz60, 3000) end
 	if side.server then RunService.PostSimulation:Connect(function() guarded("the work after a step", between) end)
 	else RunService.PreRender:Connect(function() guarded("a frame", between) end) end
 end

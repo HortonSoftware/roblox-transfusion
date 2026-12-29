@@ -518,6 +518,9 @@ fn Page.arms(mut o: Page, p: tree.Program, mut s: Shop, arms: [tree.Arm], path: 
     let begun = opened
     for i in 0..arms.len() {
         let a = arms[i]
+        // Its test stands on its own line, not on the last one of the arm before.
+        let line = d.exprs[(a.guard ?? a.body).to_u64()].line
+        if begun && line > 0 && !o.frame.guest { o.line = line }
         let f = Fit {}
         o.fit(p, mut s, a.pat, path, ty, root, mut f)
         let last = i + 1 == arms.len() && a.guard is .None && !rest

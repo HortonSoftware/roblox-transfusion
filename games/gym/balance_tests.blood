@@ -1,0 +1,73 @@
+//! Two players who are no people, and know what their own device shows: one only presses the button, one fights well.
+namespace play
+
+/// What somebody does in one step: where they push, and what they press.
+struct Plan { push: Vector3 = Vector3 {}, punch: bool = false, boost: bool = false }
+
+/// Goes at it and presses the button.
+fn presses(m: Mech, k: Kaiju, _step: Step) -> Plan {
+    let to = k.body.at.sub(m.body.at)
+    Plan { push: if to.magnitude() > 5.0 { to } else { Vector3 {} }, punch: true }
+}
+/// Keeps the third blow for the roar, boosts through the ring, and out of the way of a charge.
+fn fights(m: Mech, k: Kaiju, step: Step) -> Plan {
+    let to = k.body.at.sub(m.body.at)
+    let (far, age) = (to.magnitude(), k.mood.age(step))
+    let aside = Vector3.new(0.0 - to.z.to_f64(), 0.0, to.x.to_f64())
+    let heavy = m.next_blow(step) % 3 == 2
+    let plan = Plan { push: if far > 9.0 { to } else if far < 6.0 { to.mul(-1.0) } else { Vector3 {} }, punch: far < if heavy { 16.0 } else { 13.0 } }
+    match k.mood.now {
+        .Walking => {
+            let roars_in = (3.0 - age).max(stomp.STANDS - k.stomp.stomped.ago(step))
+            if heavy && k.stomp.blows < 5 && roars_in < 1.0 - m.swung.ago(step) { plan.punch = false }
+            // No boost left for the next ring: not close when it has walked long enough.
+            let stomps_in = stomp.PATIENCE - age
+            if stomps_in > 0.0 && stomps_in < 1.0 && 3.0 - m.boosted.ago(step) > stomps_in + 0.7 { plan.push = to.mul(-1.0) }
+        }
+        .Roaring => {
+            let blows = 2 - m.next_blow(step) % 3
+            if age + blows.to_f64() * 0.4 > 0.9 || far > 30.0 { plan.push = aside }
+        }
+        .Charging => { plan.push = aside; plan.boost = far < 35.0 }
+        .Stunned | .Dead => {}
+    }
+    let ring = (m.body.at.distance(k.stomp.crater) - k.stomp.radius(step)) / stomp.RUNS
+    // Through it, not before it: turns to where it comes from first.
+    if m.ringed.at < k.stomp.stomped.at && ring > -0.1 && ring < 0.35 { plan.push = to; plan.boost = ring < 0.15 }
+    plan
+}
+
+/// A fight to the end, begun where the seed says: what is left of Ada's mech, below 0 what was left of the kaiju.
+fn fight(seed: u64, how: |Mech, Kaiju, Step| -> Plan) -> f64 needs { std.test.Asserts } {
+    let s = Stage.open<World>(gym(), Net.good(), seed)
+    let p = facing(mut s, 45.0)
+    let dice = Dice { state: seed * 7919 + 13 }
+    s.set("MechSpot", "Reach", .Num(1000.0))
+    s.set("Kaiju", ":Position", .Spot(Vector3.new(dice.roll(41).to_f64() - 20.0, 3.0, -65.0)))
+    begins(mut s, "Kaiju", "Walking"); s.set("Kaiju", "MoodSince", .Num(s.now() - dice.roll(20).to_f64() / 10.0))
+    for _ in 0..2400 {
+        let (mech, kaiju) = (s.num("Mech", "Health"), s.num("Kaiju", "Health"))
+        if kaiju <= 0.0 { return mech }
+        if mech <= 0.0 { return 0.0 - kaiju }
+        let plan = plan_of(s, p, how)
+        s.push(p, plan.push)
+        if plan.punch { s.press(p, "Punch") }
+        if plan.boost { s.press(p, "Boost") }
+        s.tick()
+    }
+    0.0 - s.num("Kaiju", "Health")
+}
+fn plan_of(s: Stage<World>, p: u64, how: |Mech, Kaiju, Step| -> Plan) -> Plan {
+    let .Some(m) = s.devices[p].place.mechs.first({ m => m.seat.who == s.devices[p].who }) else { return Plan {} }
+    let .Some(k) = s.devices[p].place.kaiju.first({ _ => true }) else { return Plan {} }
+    how(m, k, Step { now: s.device_now(), hands: Hands {} })
+}
+
+test "who only presses the button mostly loses, and who fights well keeps more than half their health" {
+    let lost = 0u32
+    for seed in 1u64..9 {
+        if fight(seed, presses) < 0.0 { lost += 1 }
+        assert fight(seed, fights) > 50.0
+    }
+    assert lost > 4
+}

@@ -46,6 +46,7 @@ The build looks at every `pub fn` behind the line `namespace ..`. `blood run -- 
 | `fn swing(mut door: Door, pilots: Things<Pilot>, step: Step)` | **a rule**: runs by itself in every step, once for each door. Do not call it |
 | `fn burn(mut body: Body, mut heat: Heat, step: Step)` | **a rule for parts**: runs once for everything that has a field of each of these types, whatever kind it is |
 | `fn listen(mut ears: Ears, body: Body, all: Every<Noise>, step: Step)` | the same rule, and it sees **every** `Noise` there is, whatever has it: `for one in all.rows { .. one.body.at .. one.part.reach .. }`. They are copies, as they were before the rule began, also of what is put away (`one.body.here` is false) |
+| `fn bucket(crane: Crane, mut joints: Joints, mut swing: Swing, frame: Frame)` | **a rule that only draws**: it bends the joints of a thing, on every device for itself, before each picture. See "What moves only for the eye" |
 | `fn harbour(mut s: Story<World>, step: Step) fails { Later }` | **a scene** of the story |
 | `fn show(mut hud: Hud, me: Pilot, ..)` | **a screen** of one player, filled in from nothing in every step |
 | `fn one_seat(p: Pilot, mechs: Things<Mech>) -> Law` | **a law**: what must hold after every step of every test, for each pilot. `must(so, "what is wrong otherwise")`. It only looks. With parts, `(ears: Ears, body: Body)`, for each thing that has them |
@@ -95,7 +96,7 @@ A player feels at once what happens to their own pilot and to the mech they sit 
 
    `E`, and `ButtonX` on a gamepad, belong to the prompts; the test of the place says when two things share a key.
    for fingers a button on the screen, `Horn TextButton Asks="Horn"` under `Hud`, which needs no code;
-   and its sound, under `Cues`, `Mech`: `Honked AudioPlayer`. A `Moment` plays the cue `<Tag>.<Field>` for everybody when it happens, a `Phase` plays `<Tag>.<State>` (`Kaiju.Roaring`); a pilot's tag is `Player`. A cue can be a sound, an `Animation`, particles or a `ModuleScript`.
+   and its sound, under `Cues`, `Mech`: `Honked AudioPlayer`. A `Moment` plays the cue `<Tag>.<Field>` for everybody when it happens, a `Phase` plays `<Tag>.<State>` (`Kaiju.Roaring`); a pilot's tag is `Player`. A cue can be a sound, particles, a `ModuleScript`, or a folder with several of them.
 3. The gym (`GYM` in the same file) is where people try things: a stand is `#Exhibit` with what one needs to try it inside it, and what is inside goes back as it was when nobody is near, or when somebody asks for it (`Put back`, in `stand.blood`). `MechSpot` has a mech and a kaiju, so a horn can be tried there already. A new kind of thing needs a stand of its own. Its `Sign` lists the keys by itself while it is empty, and keeps the words you give it. A stand stands where its prompt is: a prompt further than 14 studs from the middle of its thing does nothing, and the output says so. `StarterPlayer Credits=500` says what a visitor starts with. A test sends curious players through the gym and names what nobody could try.
 4. A test in `games/gym/play_tests.blood`, or in a file of your own that begins with `namespace play`.
 
@@ -115,6 +116,27 @@ A new file for a new feature is welcome: start it with `namespace` and a name of
 | something else a player keeps | a field in `Kept` (`pilot.blood`) |
 | somebody who cannot walk, runs, or dies | a field `humanoid: Humanoid` in the pilot is the one in their figure: a rule sets `p.humanoid.walk_speed` to 0, 16 or 24 from all that slows them, and their own device feels it at once. `p.humanoid.health` is 0 from a death until they come back |
 | another name or another meaning for something saved | raise `saved:`, and mend old saves in `pilot.upgrade`. `games/gym/saves.lock` holds what players have in their saves; a test run refuses what would lose any of it, also what `upgrade` forgets |
+
+## What moves only for the eye
+
+How a leg swings is no state of the game: every device can work it out by itself, for each picture, and nobody else needs to hear of it. A rule with `frame: Frame` in its head, in place of `step: Step`, does that.
+
+    namespace looks
+
+    /// What hangs under the crane swings after it. No other rule knows of it.
+    pub struct Swing { by: f64 = 0.0, speed: f64 = 0.0, was: Vector3 = Vector3 {} }
+
+    pub fn bucket(crane: Crane, mut joints: Joints, mut swing: Swing, frame: Frame) {
+        swing.after(crane.body.at, frame.dt)                 // a helper of your own
+        joints.set("Bucket", Joint { nod: swing.by })
+    }
+
+- It runs for each crane that is not put away and stands within 300 studs of the camera, never on the server, and in no order that you would have to think of. It takes what a rule takes, but only to look at: as the last step left it, and bodies where this picture shows them. What the game should know of, a hit or a step on the floor, belongs into a rule with `step: Step`.
+- `frame.step` has gone on to this picture, so `mech.swung.ago(frame.step)` runs smoothly; `.just(..)` belongs to steps, and a picture can miss one. `frame.dt` is the time since the last picture, `frame.me` who looks, `frame.eye` where their camera is.
+- **`mut joints: Joints`** are the joints of this thing. `joints.set("Head", Joint { nod: 0.2 })` bends the `AnimationConstraint` or `Motor6D` with this name, and it stays so until it is set again. `nod`, `spin` and `lean` turn it around its X, Y and Z, in radians; `shift` moves it, in studs; `Joint {}` is how the builder left it. Where an `Animator` plays as well, a joint that you bend is yours, and `Joint {}` gives it back.
+- **`mut swing: Swing`** is what the rule remembers: any struct of your own that is no part of a thing. There is one for each crane, on this device alone. It begins with the values that its fields have, or with a `fn Swing.new() -> Swing`, and anew with new code.
+- In the place, what hangs on such joints is not anchored, is `Massless` and collides with nothing. The server knows nothing of a bent arm: a hit counts where the arm was built, and an arm with a weight would pull at the machine on one device alone, which the server then puts right all the time.
+- In a test nothing is drawn until you ask for it: `s.draw(ada, 1.0)` is a second like `s.run(1.0)` in which Ada's device draws, and `s.joint(ada, "Crane", "Bucket").nod` is what was set last.
 
 ## Tools: something finished, for any game
 
@@ -198,7 +220,7 @@ A test plays like a person, by the names in the place.
 
 - **Do:** `s.walk(p, point)`, `s.push(p, direction)`, `s.press(p, "punch")`, `s.use(p, "Door")` and `s.click(p, "Skip")` (both answer why not, `""` when it was done; of several prompts on one thing name the ask, `s.use(p, "Door", "Ring")`; on a card also what the card shows, `s.click(p, "Buy", "Coolant")`), `s.leave(p)`, `s.run_until(10.0) { s => .. }`.
 - **Look:** `s.reads(p, "Radio")`, `s.sees(p)` (the shot of a film), `s.num("Ada", "Credits")`, `s.text("Door", "Leaf")`, `s.get("Crawler1", "Here") == .Flag(false)`, `s.spot("Kaiju")`.
-- **Walls:** a part with a size, `Leaf Part @0,3,-30 :Size=5,8,0.4`, stops people. Inside a thing it goes, turns and is put away with it, so `assert !s.walk(p, point)` says that a locked door keeps them out.
+- **Walls:** a part with a size, `Leaf Part @0,3,-30 :Size=5,8,0.4`, stops people, unless it says `:CanCollide=false`. Inside a thing it goes, turns and is put away with it, so `assert !s.walk(p, point)` says that a locked door keeps them out.
 - **Bend:** `s.set("Kaiju", "Health", .Num(10.0))` like a hand in Properties, `s.shelve("Ada", ..)` for an old save, `s.next_server(60.0)` for another server a minute later, `s.crash(60.0)` for one that dies, `s.store = .Fails` or `.Lies` for a bad data store, `s.forge(p, "BuyPower", "")` for a cheat, `s.swap()` for new code in the running game.
 - What somebody asks for reaches the server and the screen some tenths of a second later: `s.run(0.5)` before you look. A name that is not in the place fails the test and says which there are. With `(seed: u64)` behind its name a test plays eight times with other bad luck on the line.
 
@@ -234,8 +256,11 @@ A repo gives a tool by having it in its own `lib`: a folder with a `package.bloo
 2. **gate.** `blood run -- build harbour`, then `gate serve add games/harbour/default.project.json`.
 3. **A copy to try it in.** In `games/harbour`: `gate copy new --id harbour`, then `gate studio up harbour --wait`. It is a hidden Studio with the game in it, for you and your agents.
 4. **The things.** Build them in the copy and give them their tags and attributes. Or run `.out/plain.luau` there: it builds everything `places_tests.blood` names out of grey boxes, so that the game runs before anything looks good. `gate world add Workspace.Lamp` keeps a thing in git.
+5. **The real place in your tests** (gate 1.14 or newer). In the game's folder, `gate world tree --out place.txt` writes down what stands in git, one instance a line, and once more after every `gate world pull`. The tests and the build know that text as `PLACED`. Put it where your own lines stood, in `places_tests.blood`: `pub fn harbour() -> str { "$PLACED\n$SCREENS" }`. What belongs to ReplicatedStorage and StarterGui, here `SCREENS`, you go on writing yourself, because the build makes it from these lines. From now on a build stops when a thing in the real place lacks something that the code needs. Of the parts inside a thing gate names only those that hold something or have a tag or an attribute: give one to the leaf of a door, so that it stops people in your tests too.
 
 After every change: `blood run -- build harbour`, then `gate push --copy harbour` in its folder. Into the place itself: commit, then `gate land`, the first time `gate land --init`. The place has to be open in Studio for that.
+
+No test needs Studio. From gate 1.14 on, `gate test` in the game's folder plays them all, like `blood run -- test`, and with `--json` it says what came of each. And when somebody has edited a script in Studio, gate names the line of Blood that it was made from: write the edit there.
 
 What a screen, a key or a sound looks like stands in `games/harbour/models/`: `Hud.model.json`, `Inputs.model.json`, `Cues.model.json`. While a file is missing, the build makes a plain one from the text of the place.
 

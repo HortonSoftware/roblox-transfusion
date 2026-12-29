@@ -2,34 +2,6 @@
 /// game uses, with the properties that it touches. A tool stands there before any game does, so it writes its own.
 namespace weave
 
-struct Prop { name: str, ty: str }
-/// The classes of Roblox with their properties, as `api.txt` has them: a line for each, `SpotLight < Light: Angle float, Face NormalId`.
-struct Classes { rows: Map<str, ClassRow> }
-struct ClassRow { of: str, props: str }
-
-fn classes_in(text: str) -> Classes {
-    let rows: Map<str, ClassRow> = Map.new()
-    for l in text.split("\n") {
-        let less = l.find(" < ") ?? continue
-        let colon = l.find(": ") ?? continue
-        rows.insert(l[0..less].clone(), ClassRow { of: l[less + 3..colon].clone(), props: l[colon + 2..l.len()].clone() })
-    }
-    Classes { rows }
-}
-/// The properties of a class, and behind them those of the classes that it is a kind of. A `*` in the file says who may write one, which nobody
-/// needs here.
-fn Classes.props(c: Classes, class: str) -> Vec<Prop> {
-    let out: Vec<Prop> = []
-    let at = class.clone()
-    while c.rows.get_view(at) is .Some(row) {
-        for p in row.props.split(", ") {
-            let space = p.rfind(" ") ?? continue
-            out.push(Prop { name: p[0..space].clone(), ty: p[space + 1..p.len()].clone().replace("*", "") })
-        }
-        at = row.of.clone()
-    }
-    out
-}
 /// What a property is in Blood; nothing for one that a game cannot use.
 fn in_blood(ty: str) -> Option<str> {
     match ty {
@@ -55,17 +27,17 @@ fn in_new_humanoid(prop: str) -> Option<str> {
 }
 
 /// These names the framework gives a meaning of its own.
-const OURS: str = " Seat Body Hinge Sign Button "
+const OURS: str = " Seat Body Hinge Sign Button Frame "
 
 /// A field that holds a child of a class, in the struct at `at`.
 struct Child { field: str, class: str, at: str }
 /// Those of the game, or those of its tools, which have to go.
-fn children(k: Kinds, c: Classes, of_tools: bool) -> Vec<Child> {
+fn children(k: Kinds, c: api.Classes, of_tools: bool) -> Vec<Child> {
     let out: Vec<Child> = []
     for t in k.types {
         if tool_of(t.file).is_some() != of_tools || !t.derives.any({ d => d == "Thing" || d == "Cell" || d == "Screen" }) { continue }
         for f in t.fields {
-            if f.more || !c.rows.contains(f.ty) || OURS.contains(" ${f.ty} ") || k.find(f.ty).is_some() { continue }
+            if f.more || !c.has(f.ty) || OURS.contains(" ${f.ty} ") || k.find(f.ty).is_some() { continue }
             out.push(Child { field: f.name.clone(), class: f.ty.clone(), at: t.place() })
         }
     }
@@ -82,14 +54,14 @@ struct Class { name: str, fields: Vec<str>, unknown: Vec<Touch> }
 /// A property, and where the code names it first.
 struct Touch { prop: str, at: str }
 
-fn classes_of(pages: Vec<Page>, k: Kinds, c: Classes) -> Vec<Class> {
+fn classes_of(pages: Vec<Page>, k: Kinds, c: api.Classes) -> Vec<Class> {
     let all = children(k, c, false)
     let names: Vec<str> = []
     for x in all { if !names.contains(x.class) { names.push(x.class.clone()) } }
     names.sort()
     [class_of(n, all, pages, k, c.props(n)) for n in names]
 }
-fn class_of(name: str, all: Vec<Child>, pages: Vec<Page>, k: Kinds, props: Vec<Prop>) -> Class {
+fn class_of(name: str, all: Vec<Child>, pages: Vec<Page>, k: Kinds, props: Vec<api.Prop>) -> Class {
     let mine: Vec<Child> = [x.clone() for x in all if x.class == name && meant(all, x.field) == name]
     let touched: Vec<Touch> = []
     for p in pages {
@@ -101,7 +73,7 @@ fn class_of(name: str, all: Vec<Child>, pages: Vec<Page>, k: Kinds, props: Vec<P
     touched.sort_by { a, b => a.prop.cmp(b.prop) }
     let out = Class { name: name.clone(), fields: [], unknown: [] }
     for t in touched {
-        let ty: Option<str> = if props.find({ p => snake(p.name) == t.prop }) is .Some(p) { in_blood(p.ty) } else { .None }
+        let ty: Option<str> = if props.find({ p => snake(p.name) == t.prop }) is .Some(p) { in_blood(p.holds) } else { .None }
         let first: Option<str> = if name == "Humanoid" { in_new_humanoid(t.prop) } else { .None }
         if ty is .Some(blood) { out.fields.push("${t.prop}: ${first ?? blood}") } else { out.unknown.push(t.clone()) }
     }
@@ -115,7 +87,7 @@ fn meant(all: Vec<Child>, field: str) -> str {
 }
 /// The words behind `.lamp.` for all these fields, as they stand in the text. When the name of the field may mean something else, only those
 /// that are properties of its class.
-fn names_behind(t: str, fields: Vec<Child>, k: Kinds, props: Vec<Prop>) -> Vec<Named> {
+fn names_behind(t: str, fields: Vec<Child>, k: Kinds, props: Vec<api.Prop>) -> Vec<Named> {
     let out: Vec<Named> = []
     for f in fields {
         let ambiguous = is_ambiguous(f, k)

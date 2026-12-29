@@ -204,7 +204,7 @@ pub fn Arena.wild(mut a: Arena, steps: u32, cheats: bool) {
     }
 }
 
-/// Why a value on the server is what it is: since when, who did it, and what that took.
+/// Why a value on the server is what it is: since when, and who did it. What that took says only `test`, where a mistake is not the end.
 pub fn Arena.why(a: Arena, thing: str, key: str) -> str {
     let says = a.stage.why(thing, key)
     if a.stage.pages.len() == 0 || !says.ends_with("${a.stage.past.from}\n") || says.trim().contains("\n") { return says }

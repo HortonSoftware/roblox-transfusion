@@ -48,6 +48,12 @@ project file beside it says where everything goes, and gate delivers it, from th
 copy of your own, `gate land` into the place. The build stops with a sentence, and the old `.out` stays, when something would
 not load in Roblox or does not fit the place.
 
+- **The real place as text.** `gate world tree --out place.txt` writes down what the units in git hold (gate 1.14 or newer).
+  The build makes `placed_tests.blood` of it, with the text `PLACED` for the tests and for itself.
+- **The way back to Blood.** `.out/maps` says for every printed file from which line of Blood its lines came. It does not go to
+  Studio; gate reads it to name that line when somebody has edited a script there.
+- **`gate test`** plays the tests like `blood run -- test`. The command writes what came of each into the file that
+  `GATE_TEST_REPORT` names.
 - **A place to try it in.** `.out/plain.luau`, run whole in Studio's Edit mode, builds grey boxes from the text in
   `places_tests.blood`.
 - **Named checks.** `blood run -- build gym checks` puts `games/gym/checks.luau` in as well. It begins by itself when a copy

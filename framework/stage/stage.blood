@@ -62,7 +62,9 @@ pub fn Stage.open<G: Place + Game>(text: str, net: Net, seed: u64) -> Stage<G> {
     for i in 0..nodes.len() {
         let n = nodes[i]
         if n.get(":StreamingTargetRadius") is .Num(r) { reach = r }
-        if n.get(":Size") is .Spot(size) { walls.push(wall_in(nodes, kinds, i, size.mul(0.5))) }
+        // A procedural model only says how much room it has.
+        let stops = n.class != "ProceduralModel" && n.get(":CanCollide") != .Flag(false)
+        if n.get(":Size") is .Spot(size) && stops { walls.push(wall_in(nodes, kinds, i, size)) }
         if n.path.starts_with("ReplicatedStorage.Cues.") { cues.push(n.path[23..n.path.len()].clone()) }
     }
     // Which prompt asks for what: `Asks` on the ProximityPrompt inside a thing. It is that of the innermost thing, as a bolt on a door.
@@ -106,12 +108,16 @@ priv fn above(nodes: Vec<Node>, i: u64, fits: |Node| -> bool) -> Option<u64> {
     }
     best
 }
-/// The box of a part with this size, half of it each way. It is that of the thing which the part is, or in which it stands.
-priv fn wall_in(nodes: Vec<Node>, kinds: Vec<Kind>, i: u64, half: Vector3) -> Wall {
+/// The box of a part with this size. It is that of the thing which the part is, or in which it stands.
+priv fn wall_in(nodes: Vec<Node>, kinds: Vec<Kind>, i: u64, size: Vector3) -> Wall {
+    let turn = if nodes[i].get(":Orientation") is .Spot(by) { by } else { Vector3 {} }
     let of: Option<u64> = if has_body(kinds, nodes[i]) { .Some(i) } else { above(nodes, i, { n => has_body(kinds, n) }) }
-    let .Some(j) = of else { return Wall { at: nodes[i].at, half } }
+    let .Some(j) = of else {
+        let facing = look_of(Vector3 { y: turn.y })
+        return Wall { at: nodes[i].at, half: half_along(size, turn, facing), facing }
+    }
     let (off, facing) = (nodes[i].at.sub(nodes[j].at), if nodes[j].get(":LookVector") is .Spot(to) { to } else { Vector3 { z: -1.0 } })
-    Wall { at: Vector3.new(off.dot(right_of(facing)), off.y.to_f64(), off.dot(facing)), half, of: FIRST_THING + j }
+    Wall { at: Vector3.new(off.dot(right_of(facing)), off.y.to_f64(), off.dot(facing)), half: half_along(size, turn, facing), of: FIRST_THING + j }
 }
 /// The things that one instance is, one for each of its tags.
 priv fn things_in(nodes: Vec<Node>, n: Node, kinds: Vec<Kind>, id: u64) -> Vec<Rec> {
@@ -288,6 +294,9 @@ fn Stage.tick<G: Place + Game>(mut s: Stage<G>) needs { std.test.Asserts } {
         if d.on { let news = d.receive(at, at + ahead, s.kinds, s.walls, s.prompts, hz, s.started); d.frame(move news, s.kinds, s.cues) }
         if d.dark > PULSE + ahead * 2 { std.test.fail_msg("the device of ${d.name} was wrong for ${d.dark} steps and nothing told it:${d.off}") }
     }
+    s.none_stopped()
+}
+fn Stage.none_stopped<G>(s: Stage<G>) needs { std.test.Asserts } {
     if !s.may_stop { for d in s.devices { for one in d.stopped { std.test.fail_msg("${one.what} stopped on the device of ${d.name}: ${one.why}") } } }
 }
 /// Their device may think that it was done.
