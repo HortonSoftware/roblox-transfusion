@@ -97,6 +97,15 @@ wrong as well: a click on something that is not there, JavaScript that throws. T
 `std.json.Value`: `eyes.words(shot, "data")` is the text in it at `data`, or at `a.b.c`. `eyes.js(words)` writes a text as JavaScript does, with
 its quotes, for the middle of an expression.
 
+### Does it see anything?
+
+Break a copy of the finished page and play the look there, with `--in`. It has to answer `WRONG`, and to say what you broke. Two easy ways:
+
+- **a word**: put one of the same length in its place, in `index.html` and in the program, `assets/app.*.wasm`. The program keeps the text that
+  came with the page, and brings its own where something changes.
+- **a style** at the end of `assets/site.*.css`: `#wild:has(#wild-tab-1[aria-selected=true]) { padding-bottom: 199px }` makes one tab higher than the
+  others.
+
 ## From `site/looks/NAME.ts`
 
 | TypeScript | Blood |

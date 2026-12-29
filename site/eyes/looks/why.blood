@@ -54,6 +54,6 @@ priv fn plays_again(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
 priv fn stays_in_sight(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.click("#why-tab-0")?
     p.run("document.querySelector('.x-why .next').scrollIntoView({ block: 'center', behavior: 'instant' })")?
-    let top: f64 = p.eval("Math.round(document.querySelector('.x-why .scene').getBoundingClientRect().top)")?
-    p.equal(top, 0.0, "where the picture stands above the code")
+    let top: i64 = p.eval("Math.round(document.querySelector('.x-why .scene').getBoundingClientRect().top)")?
+    p.equal(top, 0, "where the picture stands above the code")
 }
