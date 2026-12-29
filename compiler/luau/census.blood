@@ -6,7 +6,7 @@ namespace luau
 @derive(Copy)
 pub struct Mark { when: u32, loops: u32 }
 
-/// An assignment or a call, and when it runs.
+/// An assignment, a call or a loop that changes its items, and when it runs. A loop counts when it is over.
 @derive(Copy)
 pub struct Act { mark: Mark, node: u32 }
 
@@ -180,7 +180,7 @@ pub fn Census.walk(mut c: Census, d: tree.Def, e: u32, loops: u32) {
     let now = c.tick(loops)
     c.times.insert(e, now.when)
     c.depths.insert(e, loops)
-    if d.exprs[e.to_u64()].node is .Assign { .. } | .Call { .. } | .Fork { .. } | .Scope { .. } | .All { .. } | .Race { .. } | .Within { .. } { c.acts.push(Act { mark: now, node: e }) }
+    if d.exprs[e.to_u64()].node is .Assign { .. } | .Call { .. } | .For { source: .Each { mode: .Mut, .. }, .. } | .Fork { .. } | .Scope { .. } | .All { .. } | .Race { .. } | .Within { .. } { c.acts.push(Act { mark: now, node: e }) }
 }
 
 /// Counts what tasks read as read once more after everything else.

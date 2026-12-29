@@ -1,0 +1,56 @@
+/// A number, a text, an option or an enum that is lent to be changed comes back as a new value and goes into its place, so
+/// it changes the table around it. Each struct here is changed in that way only, in the whole file, and that is the point:
+/// before the printer leaves out a copy it asks whether anything changes a struct of this kind in place.
+namespace lent
+
+fn less(mut n: u32) { n -= 3 }
+
+@derive(Show)
+struct Lamp { name: str, price: u32 = 10 }
+pub fn a1_text_pushed() -> str { let old = Lamp { name: "lamp" }; let twin = old.clone(); twin.name.push("s"); "$old $twin" }
+
+@derive(Show)
+struct Mech { hp: u32, name: str = "m" }
+pub fn a2_number_lent() -> str { let old = Mech { hp: 10 }; let twin = old.clone(); less(mut twin.hp); "$old $twin" }
+
+@derive(Show)
+struct Purse { coin: Option<u32> = .Some(5), owner: str = "ana" }
+fn spend(mut coin: Option<u32>) { coin = .None }
+pub fn a3_option_spent() -> str { let old = Purse {}; let twin = old.clone(); spend(mut twin.coin); "$old $twin" }
+
+@derive(Show)
+enum Light { Red, Green }
+fn Light.turn(mut l: Light) { l = match l { .Red => .Green, .Green => .Red } }
+@derive(Show)
+struct Door { light: Light = .Red, at: u32 = 0 }
+pub fn a4_enum_turned() -> str { let old = Door {}; let twin = old.clone(); twin.light.turn(); "$old $twin" }
+
+@derive(Copy, Show)
+struct Spot { x: u32, y: u32 }
+pub fn a5_plain_copy() -> str { let here = Spot { x: 9, y: 2 }; let was = here; less(mut here.x); "$was $here" }
+
+@derive(Copy, Show)
+struct Pair { a: u32, b: u32 }
+pub fn a6_swapped() -> str { let one = Pair { a: 1, b: 2 }; let two = Pair { a: 3, b: 4 }; let was = one; std.mem.swap(mut one.a, mut two.b); "$was $one $two" }
+
+pub fn a7_items_of_a_list() -> str { let a: [u32; 3] = [1, 2, 3]; let was = a; for x in mut a { x += 10 }; "${was[0]} ${was[2]} ${a[0]} ${a[2]}" }
+
+pub fn a8_part_of_a_tuple() -> str { let a = (5u32, 2u32); let was = a; less(mut a.0); "${was.0} ${a.0}" }
+
+@derive(Show)
+struct Arm { reach: u32 = 7 }
+@derive(Show)
+struct Rig { arm: Arm, name: str = "r" }
+pub fn a9_struct_in_a_struct() -> str { let old = Rig { arm: Arm {} }; let twin = old.clone(); less(mut twin.arm.reach); "$old $twin" }
+
+@derive(Show)
+struct Crate { weight: u32 = 8 }
+pub fn b1_taken_from_a_list() -> str { let all: Vec<Crate> = [Crate {}, Crate {}]; let twin = all[0].clone(); less(mut twin.weight); "${all[0]} $twin" }
+
+@derive(Copy, Show)
+struct Cell { heat: u32 = 6 }
+struct Grid { cells: [Cell; 2] = [Cell {}, Cell {}] }
+fn cool(mut g: Grid) { less(mut g.cells[0].heat) }
+pub fn b2_seen_before_a_call() -> str { let g = Grid {}; let was = g.cells[0]; cool(mut g); "$was ${g.cells[0]}" }
+
+test "all" { assert "${a1_text_pushed()}; ${a2_number_lent()}; ${a3_option_spent()}; ${a4_enum_turned()}; ${a5_plain_copy()}; ${a6_swapped()}; ${a7_items_of_a_list()}; ${a8_part_of_a_tuple()}; ${a9_struct_in_a_struct()}; ${b1_taken_from_a_list()}; ${b2_seen_before_a_call()}" == "Lamp { name: lamp, price: 10 } Lamp { name: lamps, price: 10 }; Mech { hp: 10, name: m } Mech { hp: 7, name: m }; Purse { coin: Option.Some { value: 5 }, owner: ana } Purse { coin: Option.None, owner: ana }; Door { light: Light.Red, at: 0 } Door { light: Light.Green, at: 0 }; Spot { x: 9, y: 2 } Spot { x: 6, y: 2 }; Pair { a: 1, b: 2 } Pair { a: 4, b: 2 } Pair { a: 3, b: 1 }; 1 3 11 13; 5 2; Rig { arm: Arm { reach: 7 }, name: r } Rig { arm: Arm { reach: 4 }, name: r }; Crate { weight: 8 } Crate { weight: 5 }; Cell { heat: 6 } Cell { heat: 3 }" }

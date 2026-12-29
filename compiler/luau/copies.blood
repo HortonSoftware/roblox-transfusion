@@ -10,15 +10,25 @@ namespace luau
 const LISTS: u32 = 4294967294
 const TUPLES: u32 = 4294967293
 
-/// What an assignment to `place` changes in place: a struct's table, a list or a tuple.
-fn changed_by(d: tree.Def, place: u32, s: Shop) -> Option<u32> {
+/// The table that `place` is a part of, and that changes when the place gets a new value: a struct's, a list or a tuple.
+fn holder(p: tree.Program, d: tree.Def, place: u32, s: Shop) -> Option<u32> {
     match d.exprs[place.to_u64()].node {
         .Field { base, .. } => match s.types.at(d.exprs[base.to_u64()].ty) {
-            .Named { def, .. } => .Some(def)
+            // A struct that is nothing but its one field has no table: what holds the struct holds the field.
+            .Named { def, .. } => if stands_for(p, def) is .Some { holder(p, d, base, s) } else { .Some(def) }
             .Tuple { .. } => .Some(TUPLES)
             _ => .None
         }
         .Item { .. } => .Some(LISTS)
+        .Move { value } => holder(p, d, value, s)
+        _ => .None
+    }
+}
+
+/// What an assignment to `place` changes in place: a struct's table, a list or a tuple.
+fn changed_by(p: tree.Program, d: tree.Def, place: u32, s: Shop) -> Option<u32> {
+    match d.exprs[place.to_u64()].node {
+        .Field { .. } | .Item { .. } => holder(p, d, place, s)
         // A whole new value for something the caller lent goes into the caller's own table.
         .Local { slot } if lent_to_change(d).contains(slot) => match s.types.at(d.exprs[place.to_u64()].ty) {
             .Named { def, .. } => .Some(def)
@@ -78,7 +88,16 @@ fn Shop.reaches(s: Shop, p: tree.Program, d: tree.Def, callee: tree.Callee, args
         // A closure from the caller. The caller counts what it does; in here it may be anything.
         .Local { .. } => { for r in s.changed.items_view() { let _ = all.insert(r) } }
     }
+    // A number, a text or an option that is lent to be changed comes back as a new value, and the caller puts it in
+    // its place: `grow(mut mech.hp)` and `mech.name.push("s")` change the mech.
+    for a in args { if a.mode is .Mut && holder(p, d, a.value, s) is .Some(t) { let _ = all.insert(t) } }
     all
+}
+
+/// Whether a loop over `mut` items puts each one back in its list, because it is no table that changes where it is.
+fn Shop.puts_back(mut s: Shop, p: tree.Program, d: tree.Def, list: u32) -> bool {
+    let held = s.types.get(d.exprs[list.to_u64()].ty)
+    if held is .List { item } { s.comes_back(p, item) } else { true }
 }
 
 /// Which kind of table a type is, for the record of what is changed in place.
@@ -92,7 +111,8 @@ pub fn Shop.survey(mut s: Shop, p: tree.Program) {
         let d = p.defs[i]
         let mine: Set<u32> = Set.new()
         for x in d.exprs {
-            if x.node is .Assign { place, .. } { if changed_by(d, place, s) is .Some(t) { let _ = mine.insert(t) } }
+            if x.node is .Assign { place, .. } { if changed_by(p, d, place, s) is .Some(t) { let _ = mine.insert(t) } }
+            if x.node is .For { source: .Each { mode: .Mut, list }, .. } { if s.puts_back(p, d, list) { let _ = mine.insert(LISTS) } }
         }
         s.writes.insert(i.to_u32(), mine)
     }
@@ -283,7 +303,8 @@ fn Page.stays(o: Page, p: tree.Program, mut s: Shop, slot: u32, ty: u32, from: u
     for a in c.acts {
         if a.mark.when <= from || a.mark.when > until { continue }
         match d.exprs[a.node.to_u64()].node {
-            .Assign { place, .. } => if changed_by(d, place, s) is .Some(t) && inside.contains(t) { return false }
+            .Assign { place, .. } => if changed_by(p, d, place, s) is .Some(t) && inside.contains(t) { return false }
+            .For { source: .Each { list, .. }, .. } => if inside.contains(LISTS) && s.puts_back(p, d, list) { return false }
             .Call { callee, args, .. } => {
                 let all = if o.waits(p, s, callee) { s.changed.clone() } else { s.reaches(p, d, callee, args) }
                 for t in all.items_view() { if inside.contains(t) { return false } }
