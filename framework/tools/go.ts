@@ -96,8 +96,8 @@ if (what === "check") { const r = await check(); console.log(r.out.trim()); done
 if (what === "quick") {
   const native = await env_to_build(env)
   const play = async (engine: string, only: string) => { const r = await run([blood, "test", "--engine", engine, ...(only ? ["-k", only] : []), at], workspace_of(name, cache), native); return { ok: r.ok, out: r.out.trim().replace(/^query-v2.*\n/, "").replace(/ \(depth \d+, \w+\) \w+$/gm, "") } }
-  const r = await play(native ? "native" : "vm", words); console.log(r.out.replace(/the VM stopped without a verdict \(trap 7\)/g, "too long for Blood's own machine"))
-  if (!native) console.log("Blood's own machine played this, step by step. With zig and Microsoft's C++ build tools (README.md, \"What you need\") Blood builds the tests first, and they take seconds.")
+  const r = await play(native ? "native" : "vm", words), said = r.out.replace(/the VM stopped without a verdict \(trap 7\)/g, "too long for Blood's own machine"); console.log(said)
+  if (!native && (said !== r.out || performance.now() - from > 20_000)) console.log("Blood's own machine played this, step by step. With zig and Microsoft's C++ build tools (README.md, \"What you need\") Blood builds the tests first, and they take seconds.")
   // A test that looks for the bad case by itself runs only in Blood's own machine.
   const left = [...r.out.matchAll(/^refused (.+): [^:]*require VM execution$/gm)].map(m => m[1]), rest = await Promise.all(left.map(t => play("vm", t)))
   for (const [k, one] of rest.entries()) console.log(`in Blood's own machine: ${one.ok ? "ok" : "FAILED"} ${left[k]}${one.ok ? "" : `\n${one.out}`}`)
