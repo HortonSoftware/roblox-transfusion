@@ -168,7 +168,8 @@ priv fn scout_seat() -> Limb {
         [
             block(.Rubber, at(1.9, 0.4, 1.9), at(0.0, 8.0, 0.3))
             block(.Rubber, at(1.9, 2.5, 0.4), at(0.0, 9.5, 1.4), at(-6.0, 0.0, 0.0))
-            block(.Trim, at(1.0, 0.7, 0.4), at(0.0, 11.3, 1.62), at(-6.0, 0.0, 0.0))
+            // Dark behind the head, so that it stands off from the blood.
+            rod(.Rubber, at(0.0, 11.45, 1.5), at(0.0, 11.48, 1.8), 2.0)
         ]
         scout_both([
             block(.Trim, at(0.3, 2.0, 0.8), at(1.1, 9.6, 1.25), at(-6.0, 0.0, 0.0)), rod(.Steel, at(0.3, 10.6, 1.5), at(0.3, 11.2, 1.56), 0.14)
