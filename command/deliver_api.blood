@@ -37,3 +37,60 @@ pub fn Classes.prop(c: Classes, class: str, name: str) -> Option<view Prop> {
     }
     .None
 }
+
+/// The list that Roblox publishes with every version of Studio, as far as it is needed here.
+@derive(std.Json) @std.Json(rename_all: "PascalCase") priv struct Dump { classes: Vec<Listed> }
+@derive(std.Json) @std.Json(rename_all: "PascalCase") priv struct Listed { name: str, superclass: str, members: Vec<Member> }
+@derive(std.Json)
+@std.Json(rename_all: "PascalCase")
+priv struct Member { name: str, member_type: str, value_type: Option<Named>, security: std.json.Value, simulation_access: bool = false }
+@derive(std.Json) @std.Json(rename_all: "PascalCase") priv struct Named { name: str }
+@derive(std.Json) priv struct Newest { @std.Json(rename: "clientVersionUpload") version: str }
+
+/// `blood run api.main -- [LIST.json]` writes api.txt anew, for a newer Roblox. Without a list of your own the newest one is fetched.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let root = parts.where_we_are()?.root
+            let given = std.os.args()
+            let list = if given.is_empty() { newest("$root/.cache")? } else { sys.read(given[0])? }
+            let _ = sys.write("$root/framework/tools/api.txt", as_lines(list)?)?
+            0
+        } catch {
+            sys.Stop { why } => {
+                std.sys.Stdio.eprintln(why)
+                1
+            }
+        }
+    }
+}
+priv fn newest(cache: str) -> str needs { sys.Here } fails { sys.Stop } {
+    let says = fetched("https://clientsettingscdn.roblox.com/v2/client-version/WindowsStudio64", cache)?
+    let studio = try { std.json.decode<Newest>(says)? } catch { _ => sys.stop<Newest>("Roblox does not say which Studio is the newest: $says")? }
+    fetched("https://setup.rbxcdn.com/${studio.version}-Full-API-Dump.json", cache)?
+}
+priv fn fetched(url: str, cache: str) -> str needs { sys.Here } fails { sys.Stop } {
+    let file = "$cache/fetched.json"
+    sys.folder(cache)?
+    let r = sys.run(sys.Call { words: ["curl.exe", "-fsSL", url.clone(), "-o", sys.win(file)], at: cache.clone(), env: [] })?
+    if !r.ok { return sys.stop<str>("cannot fetch $url: ${r.out.trim()}")? }
+    let text = sys.read(file)?
+    sys.remove(file)?
+    text
+}
+priv fn as_lines(list: str) -> str fails { sys.Stop } {
+    let all = try { std.json.decode<Dump>(list)?.classes } catch { bad => return sys.stop<str>("this is not Roblox's list of classes: ${bad.format()}")? }
+    all.sort_by { a, b => a.name.cmp(b.name) }
+    let out = ""
+    for class in all {
+        let props = [prop_line(m) for m in class.members if m.member_type == "Property" && can_be_read(m)]
+        out.push("${class.name} < ${class.superclass}: ${std.text.join(props, ", ")}\n")
+    }
+    out
+}
+/// Whether a game may read it, and not only Studio's own scripts.
+priv fn can_be_read(m: Member) -> bool { if m.security.get_view("Read") is .Some(who) { who.as_str() == Option<str>.Some("None") } else { false } }
+priv fn prop_line(m: Member) -> str {
+    let holds = if m.value_type is .Some(t) { t.name.clone() } else { "" }
+    "${m.name} $holds${if m.simulation_access { "*" } else { "" }}"
+}

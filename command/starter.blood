@@ -1,9 +1,75 @@
 /// `new NAME`: a new game, as a copy of games/hello under a name of its own. So the pattern is a game too, and is checked and played like every other.
 namespace starter
 
+/// What the build writes by itself, or what belongs to one place only.
+const NOT_COPIED: str = " build.blood order.txt saves.lock default.project.json "
+/// Names that the workspace of a game uses already.
+const TAKEN: str = " framework place stage play game border test tests "
+
 /// Makes the game and lets Blood check it. Answers the exit code; what there is to say it has said.
 pub fn make(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop } {
-    let r = sys.run(sys.Call { words: ["bun", "${w.root}/blood.ts", "new", name.clone()], at: w.root.clone(), env: [] })?
+    tools.need_tools(w.root)?
+    let to = w.game(name)
+    let why = if !fits(name) { "blood run -- new NAME: a name in small letters, two to 24 of them, like `harbour` or `lava_run`" }
+        else if TAKEN.contains(" $name ") { "`$name` is a word of the framework; take another name" }
+        else if sys.is_there(to) { "games/$name is there already" }
+        else { "" }
+    if why != "" {
+        std.sys.Stdio.eprintln(why)
+        return 2
+    }
+    let from = "${w.root}/games/hello"
+    for e in try { std.sys.Fs.list(from)? } catch { _ => sys.stop<Vec<std.sys.DirEntry>>("there is no $from to copy")? } {
+        if e.kind is .Dir || NOT_COPIED.contains(" ${e.name} ") { continue }
+        let text = with_word(with_word(sys.read("$from/${e.name}")?, "hello", name), "HELLO", std.text.ascii_upper_str(name))
+        let _ = sys.write("$to/${e.name}", text)?
+    }
+    if !checked(w, name)? {
+        std.sys.Stdio.eprintln("games/$name is made, but Blood refuses it; most likely it does not like the name")
+        return 2
+    }
+    sys.say("""
+
+        games/$name is a game: a lamp that players switch, and a count that is saved.
+          blood run -- quick $name    plays its tests, seconds after an edit
+          blood run -- build $name    makes it into a project for Studio
+        Begin with games/$name/lamp.blood. How everything is written: framework/GUIDE.md
+        """)
+    0
+}
+/// Small letters, digits and `_`, a letter first: it is a namespace, a folder and the name of a function.
+priv fn fits(name: str) -> bool {
+    if name.len() < 2 || name.len() > 24 || !std.text.is_ascii_lower(name.byte(0)) { return false }
+    for b in std.bytes.of_str(name) { if !std.text.is_ascii_lower(b) && !std.text.is_ascii_digit(b) && b != '_' { return false } }
+    true
+}
+/// The text with another word in place of this one, but not where it is only a part of a longer word.
+priv fn with_word(text: str, word: str, other: str) -> str {
+    let out = ""
+    let parts = text.split(word)
+    for i in 0..parts.len() {
+        if i > 0 {
+            let alone = !ends_in_word(parts[i - 1]) && !begins_with_word(parts[i])
+            out.push(if alone { other } else { word })
+        }
+        out.push(parts[i])
+    }
+    out
+}
+priv fn is_letter(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
+priv fn ends_in_word(t: str) -> bool { !t.is_empty() && is_letter(t.byte(t.len() - 1)) }
+priv fn begins_with_word(t: str) -> bool { !t.is_empty() && is_letter(t.byte(0)) }
+
+/// What `check` does with every game.
+priv fn checked(w: parts.Where, name: str) -> bool needs { sys.Here } fails { sys.Stop } {
+    let woven = weave.write(w.root, w.game(name))?
+    if !woven.ok {
+        sys.say("the build stops here; nothing was written\n${woven.said}")
+        return false
+    }
+    sys.say(woven.said)
+    let cache = w.cache(name)
+    let r = sys.run(sys.Call { words: [tools.blood(), "check", "--all-errors"], at: parts.workspace_of(w, name, cache)?, env: parts.env_for(cache)? })?
     sys.say(r.out.trim())
-    r.code.to_u8()
+    r.ok
 }
