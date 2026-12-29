@@ -245,6 +245,17 @@ test "what glows lights the air beside it, in its own ink" {
     assert bytes[beside] > 20 && bytes[beside + 1] == 255 && bytes[(40 * 120 + 118) * 4] == 0
 }
 
+test "a thing that stands before what glows cuts off its light, and stays dark" {
+    let p = small()
+    let wall: [Block; 1] = [Block { size: v3(2.0, 6.0, 1.0), at: v3(2.4, 5.0, 5.0), shade: 0.0 }]
+    p.put(wall, Pose {})
+    let (on_it, in_the_air) = (Cell { x: 76.0, y: 40.0 }, Cell { x: 43.0, y: 40.0 })
+    let before = tone_at(mut p, on_it)
+    p.put(lamp(v3(0.0, 5.0, -2.0), 4.0, .Red), Pose {})
+    // Both are as far from the middle of the lamp.
+    assert tone_at(mut p, on_it) <= before + 2 && tone_at(mut p, in_the_air) > 40
+}
+
 test "smoke hides what is behind it and not what is before it" {
     let p = small()
     let wall: [Block; 1] = [Block { size: v3(6.0, 6.0, 6.0), at: v3(0.0, 5.0, -4.0), shade: 1.0 }]
