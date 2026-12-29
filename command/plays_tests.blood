@@ -38,6 +38,7 @@ test "a text of the code is found again in what was said, whatever stood in the 
     assert like(r"Ready in $n", "Ready in 3")? && like(r"${a} of ${b.c} left", "1 of 10 left")? && like("Taken", "Taken")?
     assert !like("Taken", "Taken by Ada")? && !like(r"$a, $b, $c", "1, 2")? && !like(r"Ready in $n s", "Ready in s")?
 }
+test "the end of a text is counted in letters" { assert tail("schön", 2) == "ön" && tail("schön", 9) == "schön" }
 test "two plays go apart in a state rather than in a place" {
     let was = play_in("1 0 5 ok it rains\n4\tMech\t:Position\t1, 2\n4\tAda\tPresses\t1\n9\tMech\t\twent")
     let now = play_in("1 0 5 ok it rains\n4\tMech\t:Position\t1, 3\n4\tAda\tPresses\t2\n9\tMech\t\twent")
