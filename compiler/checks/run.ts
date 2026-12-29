@@ -6,8 +6,10 @@
 // lent/, taken/: 20 changes that reach a table in a roundabout way: through a value that was lent and came back, through the parts of
 //   something taken apart, or in a function that leaves a type open.
 // engine/: 21 changes of a part of an engine value (`--native`), played with values that nobody can write to, and three to be refused.
-// slots/, places/, mixed/: 71 with lists whose places can be empty. marks/: 16 with queues and with equal maps and sets. bits/: 27 with the bit functions of small numbers.
+// slots/, places/, mixed/: 71 with lists whose places can be empty. marks/: 16 with queues and with equal maps and sets. bits/: 28 with the bit functions of small numbers.
 // shares/, ways/: 29 with types that are shown, equal or in order in their own way.
+// exam/: 100 small programs and two tools with 30 scenes each, by four writers who never saw the compiler. They were its exams; now they are
+//   checks like the others. A new exam needs new programs.
 // refused/: what blood2luau.ts has to refuse, with the line and the exit code.
 // Exit code 0 when nothing is wrong but what KNOWN names.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -61,6 +63,7 @@ for (const [what, units] of [
   ["queues, and maps and sets that are equal", ["marks"]],
   ["bit functions of small numbers, and a division that can fail", ["bits"]],
   ["types that are shown, equal or in order in their own way", ["shares", "ways"]],
+  ["programs and scenes of the exams", ["small", "small3", "tool", "tool3"].map(u => `exam/${u}`)],
 ] as [string, string[]][]) {
   const rows = (await Promise.all(units.map(u => judge(`${checks}/${u}`, tools)))).flat()
   tell(what, rows, all)

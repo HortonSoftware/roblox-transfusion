@@ -1,0 +1,1540 @@
+namespace tool
+
+// Everything behind a player's bag: items and stacks, the bag and the gear that is worn, recipes,
+// a shop, trades, undo, loot, quests, and a save text that reads itself back.
+//
+// Three rules hold everywhere. A call that fails leaves bags, purses and shops as they were. Weight
+// is in grams and money in whole coins. Chance comes only from a `Dice`, so a seed replays a run.
+
+// ---- Items ----------------------------------------------------------------------------------
+/// A share of a whole: how worn a thing is, how much a price drops, how often loot falls.
+pub type Percent = u64 where self <= 100
+
+impl Ord for Percent {
+    fn cmp(a: Self, b: Self) -> Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+    fn unordered(v: Self) -> bool { false }
+}
+
+impl Show for Percent {
+    fn show(x: Self, mut s: str) {
+        let n: u64 = x
+        s.push("$n%")
+    }
+}
+
+/// How good one piece is. The order is the order of worth.
+@derive(Copy, Eq, Ord, Show, std.Name, std.FromName, std.Variants)
+pub enum Rarity { Common, Uncommon, Rare, Epic, Legendary }
+
+/// What a piece costs and does beside a common one, in percent.
+pub fn Rarity.factor(r: Rarity) -> u64 {
+    match r {
+        .Common => 100
+        .Uncommon => 150
+        .Rare => 300
+        .Epic => 700
+        .Legendary => 2000
+    }
+}
+
+/// Where gear is worn. There is room for one piece at each place.
+@derive(Copy, Eq, Hash, Show, std.Name, std.FromName, std.Variants)
+pub enum Place { Head, Body, Hand, Finger }
+
+/// What an item is for.
+@derive(Copy, Eq, Show)
+pub enum Role {
+    Material
+    Food { heals: u64 }
+    Gear { place: Place, power: u64 }
+}
+
+/// One row of the item table.
+@derive(Eq, Show)
+pub struct Item {
+    pub id: str
+    pub label: str
+    pub grams: u64
+    pub price: u64
+    /// How many fit on one pile.
+    pub pile: u64 = 1
+    pub role: Role = .Material
+}
+
+/// An error that can tell the player, in a few words, why nothing happened.
+pub trait Explain {
+    fn why(e: Self) -> str;
+}
+
+/// What came of a call, for the message line: `done`, or the reason why not.
+pub fn outcome<T, E: Explain>(r: Result<T, E>) -> str { if r is .Err(e) { e.why() } else { "done" } }
+
+/// The item table has no row with this id.
+@derive(Eq, Show)
+pub struct NoSuchItem { pub id: str }
+
+impl Explain for NoSuchItem {
+    fn why(e: Self) -> str { "nobody knows '${e.id}'" }
+}
+
+/// The item table. The base game brings `Items.Base`, and an event puts its own layer on top.
+pub service Items default Items.Base {
+    fn find(id: str) -> Item fails { NoSuchItem };
+}
+
+pub layer Items.Base: Items {
+    fn find(id: str) -> Item fails { NoSuchItem } {
+        match id {
+            "wood" => Item { id: "wood", label: "Oak wood", grams: 400, price: 4, pile: 10 }
+            "iron" => Item { id: "iron", label: "Iron bar", grams: 900, price: 12, pile: 5 }
+            "gem" => Item { id: "gem", label: "Moon gem", grams: 20, price: 80, pile: 3 }
+            "herb" => Item { id: "herb", label: "Bitter herb", grams: 10, price: 2, pile: 20, role: .Food(1) }
+            "stew" => Item { id: "stew", label: "Hot stew", grams: 350, price: 9, pile: 4, role: .Food(12) }
+            "hammer" => Item { id: "hammer", label: "Smith's hammer", grams: 1500, price: 30 }
+            "sword" => Item { id: "sword", label: "Short sword", grams: 1200, price: 60, role: .Gear { place: .Hand, power: 14 } }
+            "axe" => Item { id: "axe", label: "Woodcutter's axe", grams: 1800, price: 45, role: .Gear { place: .Hand, power: 11 } }
+            "cap" => Item { id: "cap", label: "Leather cap", grams: 300, price: 20, role: .Gear { place: .Head, power: 3 } }
+            "ring" => Item { id: "ring", label: "Plain ring", grams: 5, price: 100, role: .Gear { place: .Finger, power: 2 } }
+            _ => fail NoSuchItem { id: id.clone() }
+        }
+    }
+}
+
+/// The winter event: one new row, and stew that warms twice as well. All else comes from below.
+pub layer Items.Winter: Items needs { Items } {
+    fn find(id: str) -> Item fails { NoSuchItem } {
+        match id {
+            "snowball" => Item { id: "snowball", label: "Snowball", grams: 150, price: 1, pile: 16 }
+            "stew" => Item { role: .Food(24), ..Items.find(id)? }
+            _ => Items.find(id)?
+        }
+    }
+}
+
+// ---- Stacks ---------------------------------------------------------------------------------
+/// Anything that adds to what a player carries.
+pub trait Weighs {
+    fn grams(x: Self) -> u64;
+
+    /// For the screen, with one digit after the point: `12.3 kg`.
+    fn kilos(x: Self) -> str {
+        let g = x.grams()
+        "${g / 1000}.${g % 1000 / 100} kg"
+    }
+}
+
+impl<T: Weighs> Weighs for Option<T> {
+    fn grams(x: Self) -> u64 { if x is .Some(inner) { inner.grams() } else { 0 } }
+}
+
+impl<T: Weighs> Weighs for Vec<T> {
+    fn grams(x: Self) -> u64 { x.fold(0) { sum, one => sum + one.grams() } }
+}
+
+/// Some pieces of one item that are alike in every way, so they can lie on one pile.
+@derive(Eq)
+pub struct Stack {
+    pub item: Item
+    pub count: u64
+    pub rarity: Rarity = .Common
+    pub wear: Percent = 0
+}
+
+/// `count` whole, common pieces of the item called `id`.
+pub fn Stack.of(id: str, count: u64) -> Stack needs { Items } fails { NoSuchItem } {
+    Stack { item: Items.find(id)?, count }
+}
+
+/// Whether the two could lie on one pile.
+pub fn Stack.is_like(a: Stack, b: Stack) -> bool {
+    a.item.id == b.item.id && a.rarity == b.rarity && a.wear == b.wear
+}
+
+/// What the whole stack is worth: rarity lifts the price and wear takes its share off again.
+pub fn Stack.worth(s: Stack) -> u64 {
+    let whole = s.item.price * s.count * s.rarity.factor() / 100
+    whole - whole * s.wear / 100
+}
+
+impl Weighs for Stack {
+    fn grams(x: Self) -> u64 { x.item.grams * x.count }
+}
+
+/// As a log shows it: `12 wood`, or `1 rare sword 25% worn`.
+impl Show for Stack {
+    fn show(x: Self, mut s: str) {
+        s.push("${x.count} ")
+        if x.rarity != .Common { s.push("${x.rarity.name()} ") }
+        s.push(x.item.id)
+        if x.wear > 0 { s.push(" ${x.wear} worn") }
+    }
+}
+
+// ---- The bag --------------------------------------------------------------------------------
+/// Why a bag said no, or the outfit that is filled from it.
+@derive(Eq, Show)
+pub enum BagError {
+    NoSlot { slot: u64 }
+    Empty { slot: u64 }
+    TooFew { id: str, want: u64, have: u64 }
+    Full { id: str, over: u64 }
+    TooHeavy { over: u64 }
+    Unlike { from: u64, to: u64 }
+    NotGear { id: str }
+    NotWorn { place: Place }
+    NoneAsked
+}
+
+impl Explain for BagError {
+    fn why(e: Self) -> str {
+        match e {
+            .NoSlot(slot) => "no slot $slot"
+            .Empty(slot) => "slot $slot is empty"
+            .TooFew { id, want, have } => "$have of $want $id"
+            .Full { id, over } => "no slot for $over $id"
+            .TooHeavy(over) => "$over g too heavy"
+            .Unlike { from, to } => "slots $from and $to do not mix"
+            .NotGear(id) => "$id cannot be worn"
+            .NotWorn(place) => "nothing on ${place.name()}"
+            .NoneAsked => "none asked for"
+        }
+    }
+}
+
+/// A row of numbered slots with a weight limit. A slot holds one pile or nothing.
+pub struct Bag {
+    priv slots: Vec<Option<Stack>>
+    priv limit: u64
+}
+
+pub fn Bag.new(size: u64, limit: u64) -> Bag { Bag { slots: Vec.filled(size, .None), limit } }
+pub fn Bag.size(b: Bag) -> u64 { b.slots.len() }
+
+/// How many slots hold nothing.
+pub fn Bag.free(b: Bag) -> u64 { b.slots.count { slot => slot.is_none() } }
+
+/// How many more grams the bag bears.
+pub fn Bag.spare(b: Bag) -> u64 { b.limit - b.grams() }
+
+/// The pile in `slot`, to look at.
+pub fn Bag.at(b: Bag, slot: u64) -> view Stack fails { BagError } {
+    let .Some(place) = b.slots.get_view(slot) else { fail .NoSlot(slot) }
+    if place is .Some(pile) { pile } else { fail .Empty(slot) }
+}
+
+/// How many pieces of `id` lie in the bag, over all its piles.
+pub fn Bag.has(b: Bag, id: str) -> u64 {
+    let n: u64 = 0
+    for slot in b.slots {
+        if slot is .Some(pile) && pile.item.id == id { n += pile.count }
+    }
+    n
+}
+
+/// How many pieces like `s` would find a place, on piles like it and in free slots.
+priv fn Bag.space_for(b: Bag, s: Stack) -> u64 {
+    let space: u64 = 0
+    for slot in b.slots {
+        space += match slot {
+            .Some(pile) if pile.is_like(s) => s.item.pile - pile.count
+            .Some(_) => 0
+            .None => s.item.pile
+        }
+    }
+    space
+}
+
+/// How many of `s` could go in now, by place and by weight.
+pub fn Bag.room_for(b: Bag, s: Stack) -> u64 {
+    let bears = if s.item.grams == 0 { s.count } else { b.spare() / s.item.grams }
+    std.num.min(s.count, std.num.min(bears, b.space_for(s)))
+}
+
+/// Tops up the piles like `s` from the left, then fills free slots. The caller has seen to the room.
+priv fn Bag.pour(mut b: Bag, s: Stack) {
+    let left = s.count
+    for slot in mut b.slots {
+        if slot is .Some(pile) && pile.is_like(s) {
+            let n = std.num.min(left, s.item.pile - pile.count)
+            slot = .Some(Stack { count: pile.count + n, ..s.clone() })
+            left -= n
+        }
+    }
+    for slot in mut b.slots {
+        if left == 0 { break }
+        if slot.is_none() {
+            let n = std.num.min(left, s.item.pile)
+            slot = .Some(Stack { count: n, ..s.clone() })
+            left -= n
+        }
+    }
+}
+
+/// Puts all of `s` in.
+pub fn Bag.put(mut b: Bag, move s: Stack) fails { BagError } {
+    if s.count == 0 { fail .NoneAsked }
+    let space = b.space_for(s)
+    if space < s.count { fail .Full { id: s.item.id.clone(), over: s.count - space } }
+    let spare = b.spare()
+    if spare < s.grams() { fail .TooHeavy(s.grams() - spare) }
+    b.pour(s)
+}
+
+/// Puts in what goes in, and hands back the rest.
+pub fn Bag.put_some(mut b: Bag, move s: Stack) -> Option<Stack> {
+    let room = b.room_for(s)
+    if room > 0 { b.pour(Stack { count: room, ..s.clone() }) }
+    if room == s.count { .None } else { .Some(Stack { count: s.count - room, ..s }) }
+}
+
+/// Takes `count` pieces out of `slot`.
+pub fn Bag.take(mut b: Bag, slot: u64, count: u64) -> Stack fails { BagError } {
+    let pile = b.at(slot)?.to_owned()
+    if count == 0 { fail .NoneAsked }
+    if count > pile.count { fail .TooFew { id: pile.item.id, want: count, have: pile.count } }
+    b.slots[slot] = if count == pile.count { .None } else { .Some(Stack { count: pile.count - count, ..pile.clone() }) }
+    Stack { count, ..pile }
+}
+
+/// Moves `count` pieces, but never the whole pile, to the first free slot, and answers which that is.
+pub fn Bag.split(mut b: Bag, slot: u64, count: u64) -> u64 fails { BagError } {
+    let pile = b.at(slot)?.to_owned()
+    if count >= pile.count { fail .TooFew { id: pile.item.id, want: count + 1, have: pile.count } }
+    let .Some(free) = b.slots.find_index({ s => s.is_none() }) else { fail .Full { id: pile.item.id, over: count } }
+    let part = b.take(slot, count)?
+    b.slots[free] = .Some(part)
+    free
+}
+
+/// Pours the pile in `from` onto the pile in `to` as far as it goes, and answers how many moved.
+pub fn Bag.merge(mut b: Bag, from: u64, to: u64) -> u64 fails { BagError } {
+    let top = b.at(to)?.to_owned()
+    let pile = b.at(from)?.to_owned()
+    if from == to || !pile.is_like(top) { fail .Unlike { from, to } }
+    let n = std.num.min(pile.count, top.item.pile - top.count)
+    if n == 0 { fail .Full { id: top.item.id, over: pile.count } }
+    let moved = b.take(from, n)?
+    b.slots[to] = .Some(Stack { count: top.count + n, ..moved })
+    n
+}
+
+/// Common before rare, worn before whole, small piles before big ones.
+priv fn worst_first(a: Stack, b: Stack) -> Ordering {
+    a.rarity.cmp(b.rarity).then(b.wear.cmp(a.wear)).then(a.count.cmp(b.count))
+}
+
+/// Takes `count` pieces of `id` from wherever they lie, the worst of them first.
+pub fn Bag.take_id(mut b: Bag, id: str, count: u64) -> Vec<Stack> fails { BagError } {
+    let have = b.has(id)
+    if have < count { fail .TooFew { id: id.clone(), want: count, have } }
+    let piles: Vec<(u64, Stack)> = []
+    for i in 0..b.size() {
+        if b.slots[i] is .Some(pile) && pile.item.id == id { piles.push((i, pile.clone())) }
+    }
+    piles.sort_by { x, y => worst_first(x.1, y.1) }
+    let out: Vec<Stack> = []
+    let left = count
+    for (slot, pile) in piles {
+        if left == 0 { break }
+        let n = std.num.min(left, pile.count)
+        out.push(b.take(slot, n)?)
+        left -= n
+    }
+    out
+}
+
+/// What a bag can be sorted by.
+@derive(Copy, Eq, Show)
+pub enum SortKey { Label, Rarity, Count, Weight, Worth, Wear }
+
+/// One key and its direction: rising, unless it says falling.
+@derive(Copy)
+pub struct By { pub key: SortKey, pub falling: bool = false }
+
+/// Compares by the first key, then by the next one where the first says equal, and so on.
+priv fn compare(a: Stack, b: Stack, keys: [By]) -> Ordering {
+    for by in keys {
+        let o = match by.key {
+            .Label => a.item.label.cmp(b.item.label)
+            .Rarity => a.rarity.cmp(b.rarity)
+            .Count => a.count.cmp(b.count)
+            .Weight => a.grams().cmp(b.grams())
+            .Worth => a.worth().cmp(b.worth())
+            .Wear => a.wear.cmp(b.wear)
+        }
+        if o != .Equal { return if by.falling { o.reverse() } else { o } }
+    }
+    .Equal
+}
+
+/// Pours like piles together, then lines them up by `keys`. The free slots end up on the right.
+pub fn Bag.sort(mut b: Bag, keys: [By]) {
+    let old = std.mem.replace(mut b.slots, Vec.filled(b.slots.len(), .None))
+    for slot in old {
+        if slot is .Some(pile) { b.pour(pile) }
+    }
+    b.slots.sort_by { x, y =>
+        match (x, y) {
+            (.Some(p), .Some(q)) => compare(p, q, keys)
+            (.Some(_), .None) => .Less
+            (.None, .Some(_)) => .Greater
+            _ => .Equal
+        }
+    }
+}
+
+impl Weighs for Bag {
+    fn grams(x: Self) -> u64 { x.slots.grams() }
+}
+
+/// As a log shows it, slot by slot: `12 wood, -, 1 rare sword`.
+impl Show for Bag {
+    fn show(x: Self, mut s: str) {
+        let parts = [if slot is .Some(pile) { "$pile" } else { "-" } for slot in x.slots]
+        s.push(std.text.join(parts, ", "))
+    }
+}
+
+// ---- Gear -----------------------------------------------------------------------------------
+/// What a piece of gear does now: rarity lifts its power and wear wastes it. All else does nothing.
+pub fn Stack.power(s: Stack) -> u64 {
+    match s.item.role {
+        .Gear { power, .. } => power * s.rarity.factor() * (100 - s.wear) / 10_000
+        .Material | .Food { .. } => 0
+    }
+}
+
+/// The stack after some more use, or nothing when that was the end of it.
+pub fn Stack.used(move s: Stack, by: Percent) -> Option<Stack> {
+    let wear = s.wear + by
+    if wear >= 100 { .None } else { .Some(Stack { wear, ..s }) }
+}
+
+/// The gear a player has on.
+pub struct Outfit { priv worn: Map<Place, Stack> }
+
+pub fn Outfit.new() -> Outfit { Outfit { worn: Map.new() } }
+pub fn Outfit.at(o: Outfit, place: Place) -> Option<view Stack> { o.worn.get_view(place) }
+
+pub fn Outfit.power(o: Outfit) -> u64 {
+    let sum: u64 = 0
+    for piece in o.worn.values_view() { sum += piece.power() }
+    sum
+}
+
+/// Wears the piece at `place` down. Answers whether there still is one.
+pub fn Outfit.wear_down(mut o: Outfit, place: Place, by: Percent) -> bool {
+    let .Some(piece) = o.worn.remove(place) else { return false }
+    let .Some(left) = piece.used(by) else { return false }
+    o.worn.insert(place, left)
+    true
+}
+
+/// From head to finger, whatever was put on first: `head 1 cap, hand 1 axe`.
+impl Show for Outfit {
+    fn show(x: Self, mut s: str) {
+        let parts = ["${p.name()} $piece" for p in Place.values() if x.at(p) is .Some(piece)]
+        s.push(if parts.is_empty() { "bare" } else { std.text.join(parts, ", ") })
+    }
+}
+
+// ---- Undo -----------------------------------------------------------------------------------
+/// One thing that was done, and how all stood before it.
+pub struct Step<T> { pub label: str, pub before: T }
+
+/// The last few steps, the newest at the end. When there are more than `most`, the oldest goes.
+pub struct History<T> { priv steps: Vec<Step<T>>, priv most: u64 }
+
+pub fn History.new<T>(most: u64) -> History<T> { History { steps: [], most } }
+
+pub fn History.keep<T>(mut h: History<T>, move label: str, move before: T) {
+    h.steps.push(Step { label, before })
+    if h.steps.len() > h.most { h.steps.drop_front(1) }
+}
+
+/// Takes the newest step out, for its owner to go back to.
+pub fn History.back<T>(mut h: History<T>) -> Option<Step<T>> { h.steps.try_pop() }
+pub fn History.labels<T>(h: History<T>) -> Vec<str> { h.steps.map { step => step.label.clone() } }
+
+/// Drops every step. What went to someone else cannot be taken back.
+pub fn History.seal<T>(mut h: History<T>) { h.steps.clear() }
+
+// ---- Quests ---------------------------------------------------------------------------------
+/// What happened, for whoever keeps count.
+@derive(Eq, Show)
+pub enum Event {
+    Gained { id: str, count: u64 }
+    Crafted { id: str, count: u64 }
+    Earned { coins: u64 }
+    Dressed { power: u64 }
+}
+
+/// What a quest waits for.
+@derive(Eq, Show)
+pub enum Goal {
+    Gather { id: str, count: u64 }
+    Craft { id: str, count: u64 }
+    Earn { coins: u64 }
+    Power { least: u64 }
+}
+
+/// How many steps it takes in all.
+pub fn Goal.steps(g: Goal) -> u64 {
+    match g {
+        .Gather { count, .. } | .Craft { count, .. } => count
+        .Earn(coins) => coins
+        .Power(_) => 1
+    }
+}
+
+/// How many steps `e` brings it forward.
+pub fn Goal.gain(g: Goal, e: Event) -> u64 {
+    match (g, e) {
+        (.Gather { id, .. }, .Gained { id: got, count }) if id == got => count
+        (.Craft { id, .. }, .Crafted { id: made, count }) if id == made => count
+        (.Earn(_), .Earned(coins)) => coins
+        (.Power(least), .Dressed(power)) if power >= least => 1
+        _ => 0
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Stage { Open { done: u64 }, Ready, Paid }
+
+pub struct Quest {
+    pub title: str
+    pub goal: Goal
+    pub coins: u64 = 0
+    pub gift: Option<Stack> = .None
+    pub stage: Stage = .Open(0)
+}
+
+/// Counts `e` in. The quest is ready once all its steps are done.
+pub fn Quest.hear(mut q: Quest, e: Event) {
+    if q.stage is .Open(done) {
+        let now = done + q.goal.gain(e)
+        q.stage = if now >= q.goal.steps() { .Ready } else { .Open(now) }
+    }
+}
+
+// ---- The player -----------------------------------------------------------------------------
+/// All a player owns: what an undo brings back, and what a trade is tried out on.
+pub struct Goods {
+    pub bag: Bag
+    pub outfit: Outfit
+    pub coins: u64
+    pub quests: Vec<Quest> = []
+}
+
+/// Runs `act` on a copy, and keeps the copy only when `act` went through to its end.
+pub fn Goods.attempt<R>(mut g: Goods, act: (mut Goods) -> R fails E) -> R fails E {
+    let next = g.clone()
+    let answer = act(mut next)?
+    g = next
+    answer
+}
+
+/// Hands out the pay of quest `i`. A gift that finds no room keeps the quest waiting.
+priv fn Goods.pay_out(mut g: Goods, i: u64) -> Vec<Event> fails { BagError } {
+    let coins = g.quests[i].coins
+    let news: Vec<Event> = [.Earned(coins)]
+    if g.quests[i].gift.clone() is .Some(gift) {
+        news.push(.Gained { id: gift.item.id.clone(), count: gift.count })
+        g.bag.put(gift)?
+    }
+    g.coins += coins
+    g.quests[i].stage = .Paid
+    news
+}
+
+/// Tells the quests what happened and pays the ready ones. Pay is news as well, so one quest can
+/// finish the next. Like all that follows, it answers the titles of the quests that paid.
+pub fn Goods.tell(mut g: Goods, move news: Event) -> Vec<str> {
+    let paid: Vec<str> = []
+    let open: Vec<Event> = [news]
+    while open.try_pop() is .Some(e) {
+        for quest in mut g.quests { quest.hear(e) }
+        for i in 0..g.quests.len() {
+            if g.quests[i].stage != .Ready { continue }
+            let more = g.pay_out(i) catch { _ => continue }
+            paid.push(g.quests[i].title.clone())
+            open.append_move(more)
+        }
+    }
+    paid
+}
+
+/// Puts `s` into the bag and tells the quests.
+pub fn Goods.gain(mut g: Goods, move s: Stack) -> Vec<str> fails { BagError } {
+    let news = Event.Gained { id: s.item.id.clone(), count: s.count }
+    g.bag.put(s)?
+    g.tell(news)
+}
+
+/// Puts on the gear in `slot`. What was worn at that place goes into the bag.
+pub fn Goods.equip(mut g: Goods, slot: u64) -> Vec<str> fails { BagError } {
+    let pile = g.bag.at(slot)?
+    let .Gear { place, .. } = pile.item.role else { fail .NotGear(pile.item.id.clone()) }
+    g.attempt { mut next =>
+        let piece = next.bag.take(slot, 1)?
+        if next.outfit.worn.replace(place, piece) is .Some(old) { next.bag.put(old)? }
+        next.tell(.Dressed(next.outfit.power()))
+    }?
+}
+
+/// Takes the gear at `place` off and puts it into the bag.
+pub fn Goods.unequip(mut g: Goods, place: Place) fails { BagError } {
+    let .Some(piece) = g.outfit.at(place) else { fail .NotWorn(place) }
+    g.bag.put(piece.to_owned())?
+    let _ = g.outfit.worn.remove(place)
+}
+
+/// A player: a name, the goods, and the way back to how the goods were.
+pub struct Player {
+    pub name: str
+    pub goods: Goods
+    priv past: History<Goods>
+}
+
+/// There is no step left to go back to.
+@derive(Eq, Show)
+pub struct NoStep {}
+
+impl Explain for NoStep {
+    fn why(e: Self) -> str { "nothing to undo" }
+}
+
+/// How many steps a player can go back.
+pub const UNDO_STEPS: u64 = 3
+
+pub fn Player.new(name: str, move bag: Bag, coins: u64) -> Player {
+    Player { name: name.clone(), goods: Goods { bag, outfit: Outfit.new(), coins }, past: History.new(UNDO_STEPS) }
+}
+
+/// Does something with the goods, wholly or not at all, and remembers the way back.
+pub fn Player.act<R>(mut p: Player, label: str, deed: (mut Goods) -> R fails E) -> R fails E {
+    let before = p.goods.clone()
+    let answer = p.goods.attempt(deed)?
+    p.past.keep(label.clone(), before)
+    answer
+}
+
+/// Puts everything back to before the last thing done, and answers what that was.
+pub fn Player.undo(mut p: Player) -> str fails { NoStep } {
+    let .Some(Step { label, before }) = p.past.back() else { fail NoStep {} }
+    p.goods = before
+    label
+}
+
+// ---- Crafting -------------------------------------------------------------------------------
+/// So many pieces of one item, however they lie.
+@derive(Eq)
+pub struct Part { pub id: str, pub count: u64 }
+
+impl Show for Part {
+    fn show(x: Self, mut s: str) { s.push("${x.count} ${x.id}") }
+}
+
+/// What comes out, what goes in, and the tool it takes. The tool stays, but every use wears it.
+pub struct Recipe { pub makes: Part, pub parts: Vec<Part>, pub tool: Option<str> = .None }
+
+/// What the bag still lacks to follow the recipe `times` times.
+pub fn Recipe.missing(r: Recipe, bag: Bag, times: u64) -> Vec<Part> {
+    [Part { id: p.id.clone(), count: p.count * times - bag.has(p.id) } for p in r.parts if bag.has(p.id) < p.count * times]
+}
+
+/// Why nothing was made. An item nobody knows is a `NoSuchItem` instead: that is the recipe's fault.
+@derive(Eq, Show)
+pub enum CraftError {
+    NoTool { id: str }
+    Missing { parts: Vec<Part> }
+    Bag { why: BagError }
+}
+
+impl Explain for CraftError {
+    fn why(e: Self) -> str {
+        match e {
+            .NoTool(id) => "needs a $id"
+            .Missing(parts) => "still needs $parts"
+            .Bag(why) => "the bag: ${why.why()}"
+        }
+    }
+}
+
+/// How much one use wears a tool.
+pub const TOOL_WEAR: u64 = 15
+
+/// Uses the most worn tool called `id` so many times.
+priv fn Bag.use_tool(mut b: Bag, id: str, times: u64) fails { BagError } {
+    let by = Percent(std.num.min(TOOL_WEAR * times, 100))
+    let tools = b.take_id(id, 1)?
+    for tool in move tools {
+        if tool.used(by) is .Some(left) { b.put(left)? }
+    }
+}
+
+/// Follows a recipe `times` times. What comes out is as rare as the most common piece that went in.
+pub fn Goods.craft(mut g: Goods, r: Recipe, times: u64) -> Vec<str> needs { Items } fails { CraftError, NoSuchItem } {
+    let item = Items.find(r.makes.id)?
+    if r.tool is .Some(tool) && g.bag.has(tool) == 0 { fail .NoTool(tool.clone()) }
+    let missing = r.missing(g.bag, times)
+    if !missing.is_empty() { fail .Missing(missing) }
+    let count = r.makes.count * times
+    g.attempt { mut next =>
+        let rarity: Rarity = if r.parts.is_empty() { .Common } else { .Legendary }
+        for part in r.parts {
+            for spent in next.bag.take_id(part.id, part.count * times)? { rarity = std.num.min(rarity, spent.rarity) }
+        }
+        if r.tool is .Some(tool) { next.bag.use_tool(tool, times)? }
+        next.bag.put(Stack { item: item.clone(), count, rarity })?
+    } catch { e => fail .Bag(e) }
+    g.tell(.Crafted { id: item.id, count })
+}
+
+// ---- Shop -----------------------------------------------------------------------------------
+/// How a merchant reckons. Whoever runs the game decides which layer of prices is in force.
+pub service Prices default Prices.Fair {
+    /// What the player pays for `s`.
+    fn ask(s: Stack) -> u64;
+    /// What the player is paid for `s`.
+    fn bid(s: Stack) -> u64;
+}
+
+/// Full worth when the player buys, though never for nothing, and half of it when the player sells.
+pub layer Prices.Fair: Prices {
+    fn ask(s: Stack) -> u64 { std.num.max(s.worth(), 1) }
+    fn bid(s: Stack) -> u64 { s.worth() / 2 }
+}
+
+/// A friend of the house pays `off` less. What the merchant pays stays as it was.
+pub layer Prices.Haggled(off: Percent): Prices needs { Prices } {
+    fn ask(s: Stack) -> u64 {
+        let full = Prices.ask(s)
+        full - full * off / 100
+    }
+    ..
+}
+
+/// A merchant: the shelf is a bag like any other, and the till holds what the merchant can pay out.
+pub struct Shop { pub name: str, pub shelf: Bag, pub till: u64 }
+
+/// Why there was no deal. `Bag` is what the player's own bag says.
+@derive(Eq, Show)
+pub enum ShopError {
+    SoldOut { slot: u64, left: u64 }
+    TooDear { price: u64, coins: u64 }
+    TillEmpty { price: u64, till: u64 }
+    ShelfFull
+    Bag { why: BagError }
+}
+
+impl Explain for ShopError {
+    fn why(e: Self) -> str {
+        match e {
+            .SoldOut { left, .. } => "only $left left"
+            .TooDear { price, coins } => "costs $price, you have $coins"
+            .TillEmpty { price, till } => "worth $price, the till has $till"
+            .ShelfFull => "the shelf is full"
+            .Bag(why) => "your bag: ${why.why()}"
+        }
+    }
+}
+
+/// A closed deal: what changed hands, and what it did to the player's purse.
+@derive(Eq, Show)
+pub struct Receipt { pub what: str, pub change: i64, pub paid: Vec<str> }
+
+/// Buys `count` pieces out of `slot` of the shelf.
+pub fn Player.buy(mut p: Player, mut shop: Shop, slot: u64, count: u64) -> Receipt needs { Prices } fails { ShopError } {
+    let shelf = shop.shelf.clone()
+    let left = (try shelf.at(slot)).ok().map_or(0, { move pile => pile.count })
+    if left < count { fail .SoldOut { slot, left } }
+    let wares = shelf.take(slot, count) catch { why => fail .Bag(why) }
+    let price = Prices.ask(wares)
+    if price > p.goods.coins { fail .TooDear { price, coins: p.goods.coins } }
+    let what = "$wares"
+    let paid = p.goods.gain(wares) catch { why => fail .Bag(why) }
+    shop.shelf = shelf
+    shop.till += price
+    p.goods.coins -= price
+    p.past.seal()
+    Receipt { what, change: -price.to_i64(), paid }
+}
+
+/// Sells `count` pieces out of `slot` of the player's bag.
+pub fn Player.sell(mut p: Player, mut shop: Shop, slot: u64, count: u64) -> Receipt needs { Prices } fails { ShopError } {
+    let bag = p.goods.bag.clone()
+    let wares = bag.take(slot, count) catch { why => fail .Bag(why) }
+    let price = Prices.bid(wares)
+    if price > shop.till { fail .TillEmpty { price, till: shop.till } }
+    let what = "$wares"
+    shop.shelf.put(wares) catch { _ => fail .ShelfFull }
+    shop.till -= price
+    p.goods.bag = bag
+    p.goods.coins += price
+    p.past.seal()
+    Receipt { what, change: price.to_i64(), paid: p.goods.tell(.Earned(price)) }
+}
+
+// ---- Trade ----------------------------------------------------------------------------------
+/// What one player lays on the table.
+pub struct Offer { pub parts: Vec<Part> = [], pub coins: u64 = 0 }
+
+/// Why a trade fell through, and on whose side.
+@derive(Eq, Show)
+pub enum TradeError {
+    Lacks { who: str, why: BagError }
+    TooPoor { who: str, short: u64 }
+    NoRoom { who: str, why: BagError }
+}
+
+impl Explain for TradeError {
+    fn why(e: Self) -> str {
+        match e {
+            .Lacks { who, why } => "$who has ${why.why()}"
+            .TooPoor { who, short } => "$who is $short short"
+            .NoRoom { who, why } => "$who: ${why.why()}"
+        }
+    }
+}
+
+/// Takes what `offer` names out of a player's goods.
+priv fn Player.lay_down(mut p: Player, offer: Offer) -> Vec<Stack> fails { TradeError } {
+    if p.goods.coins < offer.coins { fail .TooPoor { who: p.name.clone(), short: offer.coins - p.goods.coins } }
+    p.goods.coins -= offer.coins
+    let out: Vec<Stack> = []
+    for part in offer.parts {
+        out.append_move(p.goods.bag.take_id(part.id, part.count) catch { why => fail .Lacks { who: p.name.clone(), why } })
+    }
+    out
+}
+
+/// Gives a player what the other one laid down.
+priv fn Player.pick_up(mut p: Player, move stacks: Vec<Stack>, coins: u64) fails { TradeError } {
+    p.goods.coins += coins
+    for s in move stacks {
+        p.goods.bag.put(s) catch { why => fail .NoRoom { who: p.name.clone(), why } }
+    }
+}
+
+/// Swaps two offers, wholly or not at all. Both lay down before either picks up, so two full bags can
+/// swap. Quests do not count it, or two friends could trade one log for ever.
+pub fn trade(mut a: Player, mut b: Player, from_a: Offer, from_b: Offer) fails { TradeError } {
+    let old_a = a.goods.clone()
+    let old_b = b.goods.clone()
+    errdefer {
+        a.goods = old_a
+        b.goods = old_b
+    }
+    let for_b = a.lay_down(from_a)?
+    let for_a = b.lay_down(from_b)?
+    a.pick_up(for_a, from_b.coins)?
+    b.pick_up(for_b, from_a.coins)?
+    a.past.seal()
+    b.past.seal()
+}
+
+// ---- Loot -----------------------------------------------------------------------------------
+/// A small number generator, SplitMix64. The same seed rolls the same numbers on every machine.
+pub struct Dice { priv state: u64 }
+
+pub fn Dice.new(seed: u64) -> Dice { Dice { state: seed } }
+
+/// The next number out of all there are.
+@overflow(wrap)
+pub fn Dice.next(mut d: Dice) -> u64 {
+    d.state += 0x9E37_79B9_7F4A_7C15
+    let z = d.state
+    z = (z ^ (z >> 30)) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ (z >> 27)) * 0x94D0_49BB_1331_11EB
+    z ^ (z >> 31)
+}
+
+/// A number from `least` to `most`, and it can be either of them.
+pub fn Dice.between(mut d: Dice, least: u64, most: u64) -> u64 requires least <= most {
+    least + d.next() % (most - least + 1)
+}
+
+/// How good a found piece is. More than half of them are common.
+pub fn Rarity.roll(mut d: Dice) -> Rarity {
+    let n = d.between(1, 100)
+    if n <= 55 { .Common } else if n <= 80 { .Uncommon } else if n <= 94 { .Rare } else if n <= 99 { .Epic } else { .Legendary }
+}
+
+/// What can fall out of a chest or a monster. A table can hold further tables.
+pub enum Loot {
+    Nothing
+    Coins { least: u64, most: u64 }
+    Item { id: str, least: u64, most: u64 }
+    /// Every one of them.
+    All { of: Vec<Loot> }
+    /// One of them. A row with twice the weight falls twice as often.
+    OneOf { rows: Vec<(u64, Loot)> }
+}
+
+/// What fell.
+pub struct Haul { pub coins: u64 = 0, pub stacks: Vec<Stack> = [] }
+
+/// Rolls what falls, and adds it to `haul`. Found gear has a rarity and has seen some use. A row with
+/// an unknown item stops the roll, and what fell before it stays in the haul.
+pub fn Loot.roll(l: Loot, mut d: Dice, mut haul: Haul) needs { Items } fails { NoSuchItem } {
+    match l {
+        .Nothing => {}
+        .Coins { least, most } => haul.coins += d.between(least, most)
+        .Item { id, least, most } => {
+            let found = Stack.of(id, d.between(least, most))?
+            if found.item.role is .Gear { .. } {
+                found.rarity = Rarity.roll(mut d)
+                found.wear = Percent(d.between(0, 9) * 5)
+            }
+            haul.stacks.push(found)
+        }
+        .All(list) => { for inner in list { inner.roll(mut d, mut haul)? } }
+        .OneOf(rows) => {
+            let sum = rows.fold(0u64) { sum, row => sum + row.0 }
+            let left = if sum == 0 { 0 } else { d.between(1, sum) }
+            for (weight, inner) in rows {
+                if left <= weight { return inner.roll(mut d, mut haul)? }
+                left -= weight
+            }
+        }
+    }
+}
+
+/// Picks up as much of a haul as goes in. What stays on the ground is the first half of the answer.
+pub fn Goods.collect(mut g: Goods, move haul: Haul) -> (Vec<Stack>, Vec<str>) {
+    let Haul { coins, stacks } = haul
+    g.coins += coins
+    let paid = g.tell(.Earned(coins))
+    let ground: Vec<Stack> = []
+    for s in move stacks {
+        let news = Event.Gained { id: s.item.id.clone(), count: g.bag.room_for(s) }
+        if g.bag.put_some(s) is .Some(rest) { ground.push(rest) }
+        paid.append_move(g.tell(news))
+    }
+    (ground, paid)
+}
+
+// ---- Saving ---------------------------------------------------------------------------------
+/// The version this code writes. It reads version 1 as well.
+pub const SAVE_VERSION: u64 = 2
+
+/// Why a text is refused. A save that is broken anywhere gives no player at all.
+@derive(Eq, Show)
+pub enum SaveError {
+    NotASave
+    TooNew { version: u64 }
+    CutShort
+    Damaged { sum: u64, want: u64 }
+    BadLine { line: u64, what: str }
+}
+
+impl Explain for SaveError {
+    fn why(e: Self) -> str {
+        match e {
+            .NotASave => "not a save"
+            .TooNew(version) => "version $version is newer than this game"
+            .CutShort => "the end is missing"
+            .Damaged { sum, want } => "sum $sum, not $want"
+            .BadLine { line, what } => "line $line: $what"
+        }
+    }
+}
+
+/// A name may hold blanks, which would part the words of a save.
+priv fn escape(name: str) -> str { name.replace("%", "%25").replace(" ", "%20").replace("\n", "%0A") }
+priv fn unescape(word: str) -> str { word.replace("%0A", "\n").replace("%20", " ").replace("%25", "%") }
+
+/// Adler-32: it changes with every letter and with the order of the letters.
+priv fn checksum(text: str) -> u64 {
+    let bytes: [u8] = text
+    let (a, b): (u64, u64) = (1, 0)
+    for byte in bytes {
+        a = (a + byte.to_u64()) % 65_521
+        b = (b + a) % 65_521
+    }
+    b << 16 | a
+}
+
+/// What a save keeps as a few words on one line.
+pub trait Saves {
+    fn words(x: Self) -> str;
+}
+
+impl<T: Saves> Saves for Option<T> {
+    fn words(x: Self) -> str { if x is .Some(inner) { inner.words() } else { "-" } }
+}
+
+impl Saves for Stack {
+    fn words(x: Self) -> str {
+        let wear: u64 = x.wear
+        "${x.count} ${x.item.id} ${x.rarity.name()} $wear"
+    }
+}
+
+impl Saves for Quest {
+    fn words(x: Self) -> str {
+        let goal = match x.goal {
+            .Gather { id, count } => "gather $count $id"
+            .Craft { id, count } => "craft $count $id"
+            .Earn(coins) => "earn $coins"
+            .Power(least) => "power $least"
+        }
+        let stage = match x.stage { .Open(done) => "$done", .Ready => "ready", .Paid => "paid" }
+        "${escape(x.title)} $goal $stage ${x.coins} ${x.gift.words()}"
+    }
+}
+
+/// The player as a text, one thing to a line, and a sum over it at the end. Undo steps are not saved.
+pub fn Player.save(p: Player) -> str {
+    let lines = ["bag $SAVE_VERSION", "player ${escape(p.name)} ${p.goods.coins} ${p.goods.bag.limit}"].to_vec()
+    for slot in p.goods.bag.slots { lines.push("slot ${slot.words()}") }
+    for piece in p.goods.outfit.worn.values_view() { lines.push("worn ${piece.words()}") }
+    for quest in p.goods.quests { lines.push("quest ${quest.words()}") }
+    let body = std.text.join(lines, "\n")
+    "$body\nsum ${checksum(body)}\n"
+}
+
+/// One line of a save on its way back, read word by word.
+pub struct Words { priv list: Vec<str>, priv line: u64, priv at: u64 = 0 }
+
+priv fn Words.bad(w: Words, what: str) -> SaveError { .BadLine { line: w.line, what: what.clone() } }
+
+priv fn Words.next(mut w: Words) -> str fails { SaveError } {
+    let word = w.list.get_cloned(w.at) ?? fail w.bad("too short")
+    w.at += 1
+    word
+}
+
+priv fn Words.number(mut w: Words) -> u64 fails { SaveError } {
+    let word = w.next()?
+    std.num.parse_u64(word) catch { _ => fail w.bad("'$word' is no number") }
+}
+
+/// Nothing where `-` stands, and otherwise what `read` makes of the next words.
+priv fn Words.maybe<T>(mut w: Words, read: (mut Words) -> T fails E) -> Option<T> fails E {
+    if w.list.get_view(w.at) is .Some(word) && word == "-" {
+        w.at += 1
+        return .None
+    }
+    .Some(read(mut w)?)
+}
+
+priv fn Words.stack(mut w: Words) -> Stack needs { Items } fails { SaveError } {
+    let count = w.number()?
+    let id = w.next()?
+    let item = Items.find(id) catch { e => fail w.bad(e.why()) }
+    if count == 0 { fail w.bad("no $id at all") }
+    let word = w.next()?
+    let rarity = Rarity.from_name(word) ?? fail w.bad("no rarity '$word'")
+    let wear = Percent.check(w.number()?) ?? fail w.bad("worn out")
+    Stack { item, count, rarity, wear }
+}
+
+priv fn Words.quest(mut w: Words) -> Quest needs { Items } fails { SaveError } {
+    let title = unescape(w.next()?)
+    let goal: Goal = match w.next()? {
+        "gather" => .Gather { count: w.number()?, id: w.next()? }
+        "craft" => .Craft { count: w.number()?, id: w.next()? }
+        "earn" => .Earn(w.number()?)
+        "power" => .Power(w.number()?)
+        word => fail w.bad("no goal '$word'")
+    }
+    let stage: Stage = match w.next()? {
+        "ready" => .Ready
+        "paid" => .Paid
+        word => .Open(std.num.parse_u64(word) catch { _ => fail w.bad("no stage '$word'") })
+    }
+    Quest { title, goal, stage, coins: w.number()?, gift: w.maybe { mut rest => rest.stack()? }? }
+}
+
+/// Version 1 had one line for the player and one for each slot, `5 wood` or `-`, and knew neither
+/// rarity nor wear. Line for line it becomes version 2, so the numbers of bad lines stay right.
+priv fn upgrade(lines: Vec<str>) -> Vec<str> {
+    [if i < 2 { "player ${lines[i]}" } else if lines[i].contains(" ") { "slot ${lines[i]} common 0" } else { "slot ${lines[i]}" } for i in 0..lines.len()]
+}
+
+/// The lines above the sum, when the sum is right.
+priv fn checked(text: str) -> Vec<str> fails { SaveError } {
+    let halves = text.rsplit_once("\nsum ") catch { NotFound {} => fail .CutShort }
+    let want = std.num.parse_u64(halves.after.trim()) catch { _ => fail .CutShort }
+    let sum = checksum(halves.before)
+    if sum != want { fail .Damaged { sum, want } }
+    halves.before.lines()
+}
+
+/// Reads what `save` wrote, now or in an older game.
+pub fn Player.load(text: str) -> Player needs { Items } fails { SaveError } {
+    let version = try { std.num.parse_u64(text.lines().get(0)?.strip_prefix("bag ")?)? } catch { _ => fail .NotASave }
+    if version > SAVE_VERSION { fail .TooNew(version) }
+    let lines = if version < SAVE_VERSION { upgrade(text.lines()) } else { checked(text)? }
+    let p = Player.new("", Bag.new(0, 0), 0)
+    for i in 1..lines.len() {
+        let w = Words { list: lines[i].split(" "), line: i + 1 }
+        match w.next()? {
+            "player" => {
+                p.name = unescape(w.next()?)
+                p.goods.coins = w.number()?
+                p.goods.bag.limit = w.number()?
+            }
+            "slot" => {
+                let slot = w.maybe { mut rest => rest.stack()? }?
+                if slot is .Some(pile) && pile.count > pile.item.pile { fail w.bad("$pile on one pile") }
+                p.goods.bag.slots.push(slot)
+            }
+            "worn" => {
+                let piece = w.stack()?
+                let .Gear { place, .. } = piece.item.role else { fail w.bad("${piece.item.id} cannot be worn") }
+                p.goods.outfit.worn.insert(place, piece)
+            }
+            "quest" => p.goods.quests.push(w.quest()?)
+            word => fail w.bad("what is '$word'?")
+        }
+        if w.at < w.list.len() { fail w.bad("too long") }
+    }
+    if p.goods.bag.grams() > p.goods.bag.limit { fail .BadLine { line: 2, what: "too much in the bag" } }
+    p
+}
+
+// ---- Scenes ---------------------------------------------------------------------------------
+
+/// A stack for a scene. The scenes only ask for items the table knows.
+priv fn some(id: str, count: u64) -> Stack needs { Items } {
+    Stack.of(id, count) catch { NoSuchItem { id } => Stack { item: Item { id, label: "?", grams: 0, price: 0 }, count } }
+}
+
+/// A player for a scene, with these stacks in the bag.
+priv fn player(name: str, coins: u64, bag: Bag, stacks: [Stack]) -> Player {
+    let p = Player.new(name, bag.clone(), coins)
+    for s in stacks { let _ = p.goods.bag.put_some(s.clone()) }
+    p
+}
+
+priv fn axe_recipe() -> Recipe {
+    Recipe { makes: Part { id: "axe", count: 1 }, parts: [Part { id: "wood", count: 2 }, Part { id: "iron", count: 1 }], tool: .Some("hammer") }
+}
+
+pub fn a1_wood_fills_piles() -> str {
+    provide { Items.Base } {
+        try {
+            let bag = Bag.new(3, 12_000)
+            bag.put(some("wood", 7))?
+            bag.put(some("wood", 8))?
+            let before = "$bag"
+            let full = try bag.put(some("wood", 16))
+            let none = try bag.put(some("wood", 0))
+            let high = try bag.merge(1, 0)
+            "$before | ${outcome(full)} | ${outcome(none)} | ${outcome(high)} | $bag | ${bag.free()} free ${bag.kilos()}"
+        } catch { e => e.why() }
+    }
+}
+
+pub fn a2_too_heavy_to_lift() -> str {
+    provide { Items.Base } {
+        let bag = Bag.new(4, 5_000)
+        let rest = bag.put_some(some("iron", 7))
+        let r = try bag.put(some("hammer", 1))
+        let herbs = bag.put_some(some("herb", 3))
+        "$bag | rest ${rest.map_or(0, { move s => s.count })} ${herbs.is_none()} | ${outcome(r)} | spare ${bag.spare()} of ${bag.size()} slots"
+    }
+}
+
+pub fn a3_split_and_merge() -> str {
+    provide { Items.Base } {
+        try {
+            let bag = Bag.new(3, 20_000)
+            bag.put(some("wood", 9))?
+            let to = bag.split(0, 4)?
+            let parted = "$bag at $to"
+            let all = try bag.split(1, 4)
+            let same = try bag.merge(1, 1)
+            let moved = bag.merge(1, 0)?
+            "$parted | ${outcome(all)} | ${outcome(same)} | moved $moved: $bag"
+        } catch { e => e.why() }
+    }
+}
+
+pub fn a4_sort_by_keys() -> str {
+    provide { Items.Base } {
+        let bag = Bag.new(6, 30_000)
+        let _ = bag.put_some(some("wood", 3))
+        let _ = bag.put_some(Stack { rarity: .Rare, ..some("sword", 1) })
+        let _ = bag.put_some(some("gem", 2))
+        let _ = bag.put_some(Stack { rarity: .Rare, ..some("cap", 1) })
+        let _ = bag.put_some(Stack { wear: 40, ..some("sword", 1) })
+        let before = "$bag"
+        bag.sort([By { key: .Rarity, falling: true }, By { key: .Worth }])
+        "$before | $bag"
+    }
+}
+
+pub fn a5_worst_go_first() -> str {
+    provide { Items.Base } {
+        let bag = Bag.new(5, 30_000)
+        let _ = bag.put_some(some("wood", 10))
+        let _ = bag.put_some(Stack { rarity: .Rare, ..some("wood", 2) })
+        let _ = bag.put_some(Stack { wear: 30, ..some("wood", 3) })
+        let few = try bag.take_id("wood", 16)
+        let got = bag.take_id("wood", 5) ?? []
+        let worst = got.fold(Percent(0)) { worst, s => std.num.max(worst, s.wear) }
+        let (empty, none) = (try bag.take(4, 1), try bag.take(9, 1))
+        "${outcome(few)} | $got $worst | $bag | ${bag.has("wood")} left | ${outcome(empty)} | ${outcome(none)}"
+    }
+}
+
+pub fn a6_dress_and_swap() -> str {
+    provide { Items.Base } {
+        try {
+            let ann = player("Ann", 0, Bag.new(3, 9_000), [some("axe", 1), Stack { rarity: .Rare, ..some("sword", 1) }])
+            let _ = ann.goods.equip(0)?
+            let weak = "${ann.goods.outfit} ${ann.goods.outfit.power()}"
+            ann.goods.bag.put(some("wood", 2))?
+            let stuck = try ann.goods.equip(0)
+            let _ = ann.goods.equip(1)?
+            "$weak | ${outcome(stuck)} | ${ann.goods.outfit} ${ann.goods.outfit.power()} | ${ann.goods.bag}"
+        } catch { e => e.why() }
+    }
+}
+
+pub fn a7_undo_three_steps() -> str {
+    provide { Items.Base } {
+        let ann = Player.new("Ann", Bag.new(2, 9_000), 10)
+        for n in 1..=4u64 {
+            let _ = try ann.act("wood $n") { mut g => g.bag.put(some("wood", n))? }
+        }
+        let bad = try ann.act("too much") { mut g => g.bag.put(some("iron", 11))? }
+        let names = ann.past.labels()
+        let full = "${ann.goods.bag}"
+        let back = [ann.undo() ?? "none" for _ in 0..4u64]
+        "${outcome(bad)} | $names | $full | $back | ${ann.goods.bag}"
+    }
+}
+
+/// Follows a recipe, and says what came of it.
+priv fn crafted(mut p: Player, r: Recipe, times: u64) -> str needs { Items } {
+    try { "paid ${p.goods.craft(r, times)?}" } catch { NoSuchItem { id } => "what is a $id?", e => e.why() }
+}
+
+pub fn a8_craft_two_axes() -> str {
+    provide { Items.Base } {
+        let ann = player("Ann", 0, Bag.new(5, 20_000), [some("wood", 5), Stack { rarity: .Rare, ..some("iron", 3) }, some("hammer", 1)])
+        let before = "${ann.goods.bag}"
+        let first = crafted(mut ann, axe_recipe(), 2)
+        let after = "${ann.goods.bag}"
+        "$before | $first: $after | ${crafted(mut ann, axe_recipe(), 2)}"
+    }
+}
+
+pub fn a9_save_and_load() -> str {
+    provide { Items.Base } {
+        try {
+            let ann = player("Ann of Oak", 55, Bag.new(3, 20_000), [some("wood", 5), Stack { rarity: .Rare, wear: 20, ..some("sword", 1) }])
+            let _ = try ann.goods.equip(1)
+            let text = ann.save()
+            let back = Player.load(text)?
+            let same = back.save() == text
+            let _ = back.goods.bag.put_some(some("gem", 1))
+            "${back.name}, ${back.goods.coins} | ${back.goods.outfit} | ${back.goods.bag} | $same | ${ann.goods.bag} | ${text.lines()[5]}"
+        } catch { e => e.why() }
+    }
+}
+
+
+pub fn b1_craft_fails_at_the_end() -> str {
+    provide { Items.Base } {
+        // An axe is heavier than what goes into it, so the last step is the one that fails.
+        let ann = player("Ann", 0, Bag.new(4, 3_250), [some("wood", 2), some("iron", 1), Stack { wear: 10, ..some("hammer", 1) }])
+        ann.goods.quests.push(Quest { title: "Smith", goal: .Craft { id: "axe", count: 1 }, coins: 5 })
+        let heavy = crafted(mut ann, axe_recipe(), 1)
+        let after = "${ann.goods.bag}"
+        let _ = ann.goods.bag.take_id("hammer", 1) ?? []
+        let bare = crafted(mut ann, axe_recipe(), 1)
+        let _ = ann.goods.bag.put_some(Stack { wear: 90, ..some("hammer", 1) })
+        "$heavy | $after | $bare | ${crafted(mut ann, axe_recipe(), 1)}: ${ann.goods.bag} | ${ann.goods.coins} coins"
+    }
+}
+
+/// What came of a deal: the receipt, or the reason why not.
+priv fn deal(r: Result<Receipt, ShopError>) -> str {
+    match r {
+        .Ok(receipt) => "${receipt.what} for ${receipt.change}"
+        .Err(e) => e.why()
+    }
+}
+
+pub fn b2_buy_until_broke() -> str {
+    provide { Items.Base, Prices.Fair } {
+        let ann = player("Ann", 50, Bag.new(1, 20_000), [])
+        let mill = Shop { name: "Mill", shelf: Bag.new(3, 90_000), till: 10 }
+        let _ = mill.shelf.put_some(some("iron", 4))
+        let _ = mill.shelf.put_some(some("stew", 2))
+        let iron = deal(try ann.buy(mut mill, 0, 3))
+        let more = deal(try ann.buy(mut mill, 0, 2))
+        let dear = deal(try ann.buy(mut mill, 1, 2))
+        let stew = deal(try ann.buy(mut mill, 1, 1))
+        "$iron | $more | $dear | $stew | ${ann.goods.coins} ${ann.goods.bag} | ${mill.till} ${mill.shelf}"
+    }
+}
+
+pub fn b3_sell_back_at_a_loss() -> str {
+    provide { Items.Base, Prices.Fair } {
+        let ann = player("Ann", 100, Bag.new(3, 20_000), [Stack { rarity: .Epic, ..some("ring", 1) }, some("herb", 9)])
+        let mill = Shop { name: "Mill", shelf: Bag.new(1, 90_000), till: 0 }
+        let _ = mill.shelf.put_some(some("sword", 1))
+        let bought = deal(try ann.buy(mut mill, 0, 1))
+        let ring = deal(try ann.sell(mut mill, 0, 1))
+        let sword = deal(try ann.sell(mut mill, 2, 1))
+        let herbs = deal(try ann.sell(mut mill, 1, 9))
+        "$bought | $ring | $sword | $herbs | ${ann.goods.coins} ${ann.goods.bag} | ${mill.till} ${mill.shelf}"
+    }
+}
+
+/// What the merchant asks and bids at the prices in force.
+priv fn both_prices(s: Stack) -> str needs { Prices } { "${Prices.ask(s)}/${Prices.bid(s)}" }
+
+pub fn b4_a_friend_of_the_house() -> str {
+    provide { Items.Base } {
+        let sword = Stack { rarity: .Rare, wear: 35, ..some("sword", 1) }
+        let herb = Stack { wear: 90, ..some("herb", 1) }
+        let ann = player("Ann", 90, Bag.new(2, 9_000), [])
+        let mill = Shop { name: "Mill", shelf: Bag.new(2, 9_000), till: 0 }
+        let _ = mill.shelf.put_some(sword.clone())
+        let fair = provide { Prices.Fair } { "${both_prices(sword)} ${both_prices(herb)} ${deal(try ann.buy(mut mill, 0, 1))}" }
+        let kind = provide { Prices.Fair, Prices.Haggled(25) } { "${both_prices(sword)} ${both_prices(herb)} ${deal(try ann.buy(mut mill, 0, 1))}" }
+        "$fair | $kind | ${ann.goods.coins} ${ann.goods.bag} | ${mill.till} ${mill.shelf}"
+    }
+}
+
+pub fn b5_two_full_bags_trade() -> str {
+    provide { Items.Base } {
+        let ann = player("Ann", 20, Bag.new(2, 9_000), [some("wood", 10), some("gem", 2)])
+        let bob = player("Bob", 5, Bag.new(2, 9_000), [some("axe", 1), some("cap", 1)])
+        ann.act("find a coin") { mut g => g.coins += 1 }
+        let before = ann.past.labels()
+        let r = try trade(mut ann, mut bob, Offer { parts: [Part { id: "gem", count: 2 }], coins: 15 }, Offer { parts: [Part { id: "axe", count: 1 }] })
+        let undone = try ann.undo()
+        "$before | ${outcome(r)} | ${ann.goods.coins} ${ann.goods.bag} | ${bob.goods.coins} ${bob.goods.bag} | ${outcome(undone)}"
+    }
+}
+
+pub fn b6_trade_falls_through() -> str {
+    provide { Items.Base } {
+        let ann = player("Ann", 20, Bag.new(2, 9_000), [some("wood", 10), some("gem", 2)])
+        let bob = player("Bob", 5, Bag.new(1, 2_000), [some("axe", 1)])
+        let gem = Offer { parts: [Part { id: "gem", count: 1 }], coins: 7 }
+        let lacks = try trade(mut ann, mut bob, gem, Offer { parts: [Part { id: "axe", count: 2 }] })
+        let poor = try trade(mut ann, mut bob, gem, Offer { coins: 6 })
+        let full = try trade(mut ann, mut bob, gem, Offer {})
+        "${outcome(lacks)} | ${outcome(poor)} | ${outcome(full)} | ${ann.goods.coins} ${ann.goods.bag} | ${bob.goods.coins} ${bob.goods.bag}"
+    }
+}
+
+pub fn b7_one_quest_pays_the_next() -> str {
+    provide { Items.Base } {
+        let ann = player("Ann", 1, Bag.new(3, 9_000), [])
+        ann.goods.quests = [
+            Quest { title: "Shiny", goal: .Gather { id: "gem", count: 1 }, coins: 3 },
+            Quest { title: "Logs", goal: .Gather { id: "wood", count: 6 }, coins: 10 },
+            Quest { title: "Rich", goal: .Earn(10), gift: .Some(some("gem", 1)) },
+        ]
+        let first = ann.goods.gain(some("wood", 4)) ?? ["?"]
+        let stage = "${ann.goods.quests[1].stage}"
+        let then = ann.goods.gain(some("wood", 4)) ?? ["?"]
+        let last = ann.goods.gain(some("wood", 1)) ?? ["?"]
+        "$first $stage | $then | $last | ${ann.goods.coins} ${ann.goods.bag}"
+    }
+}
+
+pub fn b8_a_gift_waits_for_room() -> str {
+    provide { Items.Base } {
+        let ann = player("Ann", 0, Bag.new(1, 9_000), [some("wood", 2)])
+        ann.goods.quests.push(Quest { title: "Logs", goal: .Gather { id: "wood", count: 1 }, coins: 4, gift: .Some(some("cap", 1)) })
+        let none = ann.goods.gain(some("wood", 1)) ?? ["?"]
+        let waits = "${ann.goods.quests[0].stage} ${ann.goods.coins}"
+        let moved = try ann.goods.bag.take(0, 3)
+        let paid = ann.goods.tell(.Earned(0))
+        "$none $waits | ${outcome(moved)} | $paid ${ann.goods.quests[0].stage} ${ann.goods.coins} | ${ann.goods.bag}"
+    }
+}
+
+pub fn b9_undo_takes_the_pay_back() -> str {
+    provide { Items.Base } {
+        let ann = player("Ann", 0, Bag.new(2, 9_000), [])
+        ann.goods.quests.push(Quest { title: "Logs", goal: .Gather { id: "wood", count: 5 }, coins: 9 })
+        let _ = try ann.act("three") { mut g => g.gain(some("wood", 3))? }
+        let paid = ann.act("two") { mut g => g.gain(some("wood", 2))? } ?? ["?"]
+        let rich = "${ann.goods.coins} ${ann.goods.bag}"
+        let what = ann.undo() ?? "none"
+        let poor = "${ann.goods.coins} ${ann.goods.bag} ${ann.goods.quests[0].stage}"
+        let again = ann.act("two more") { mut g => g.gain(some("wood", 2))? } ?? ["?"]
+        "$paid $rich | $what: $poor | $again ${ann.goods.coins} ${ann.past.labels()}"
+    }
+}
+
+/// A chest: always some coins, mostly wood and at times a blade.
+priv fn chest() -> Loot {
+    .All([
+        .Coins { least: 5, most: 20 },
+        .OneOf([(3, .Item { id: "wood", least: 1, most: 6 }), (2, .Item { id: "sword", least: 1, most: 1 })]),
+        .OneOf([(1, .Nothing), (1, .Item { id: "gem", least: 1, most: 2 })]),
+    ])
+}
+
+/// Opens so many chests in a row.
+priv fn open_chests(mut d: Dice, count: u64) -> Haul needs { Items } {
+    let haul = Haul {}
+    for _ in 0..count { chest().roll(mut d, mut haul) catch { NoSuchItem { .. } => break } }
+    haul
+}
+
+pub fn c1_same_seed_same_loot() -> str {
+    provide { Items.Base } {
+        let one = Dice.new(2026)
+        let two = Dice.new(2026)
+        let other = Dice.new(2027)
+        let first = open_chests(mut one, 2)
+        let second = open_chests(mut two, 2)
+        let third = open_chests(mut other, 2)
+        let same = first.stacks == second.stacks && first.coins == second.coins && one.next() == two.next()
+        "$same | ${first.coins} ${first.stacks} | ${third.coins} ${third.stacks} | ${other.next()}"
+    }
+}
+
+pub fn c2_tables_in_tables() -> str {
+    provide { Items.Base } {
+        let d = Dice.new(5)
+        let haul = Haul {}
+        let rare = Loot.OneOf([(1, .Coins { least: 100, most: 100 }), (3, .Item { id: "gem", least: 1, most: 1 })])
+        let table = Loot.OneOf([(6, .Nothing), (3, .Coins { least: 1, most: 1 }), (1, rare)])
+        for _ in 0..200u64 { table.roll(mut d, mut haul) ?? () }
+        let empty = try Loot.OneOf([]).roll(mut d, mut haul)
+        let wrong = try Loot.All([.Coins { least: 7, most: 7 }, .Item { id: "sock", least: 1, most: 2 }]).roll(mut d, mut haul)
+        "${haul.coins} coins, ${haul.stacks.len()} gems | ${outcome(empty)} | ${outcome(wrong)}"
+    }
+}
+
+pub fn c3_the_ground_keeps_the_rest() -> str {
+    provide { Items.Base } {
+        let ann = player("Ann", 3, Bag.new(3, 6_000), [some("wood", 4)])
+        ann.goods.quests = [Quest { title: "Iron age", goal: .Gather { id: "iron", count: 4 }, coins: 2 }, Quest { title: "Rich", goal: .Earn(30), coins: 5 }]
+        let haul = Haul { coins: 30, stacks: [some("wood", 7), some("iron", 5), some("gem", 1)] }
+        let weight = haul.stacks.kilos()
+        let (ground, paid) = ann.goods.collect(haul)
+        "$weight | $ground | $paid | ${ann.goods.coins} ${ann.goods.bag} ${ann.goods.bag.kilos()} | ${ann.goods.quests[0].stage}"
+    }
+}
+
+pub fn c4_the_winter_event() -> str {
+    provide { Items.Base } {
+        let ann = player("Ann", 0, Bag.new(2, 9_000), [some("wood", 1)])
+        let roll = Recipe { makes: Part { id: "snowball", count: 2 }, parts: [] }
+        let before = "${some("stew", 1).item.role} ${crafted(mut ann, roll, 3)}"
+        let during = provide { Items.Winter } { "${some("stew", 1).item.role} ${crafted(mut ann, roll, 3)}" }
+        let saved = ann.save()
+        let after = try Player.load(saved)
+        let next_year = provide { Items.Winter } { outcome(try Player.load(saved)) }
+        "$before | $during | ${ann.goods.bag} | ${outcome(after)} | $next_year"
+    }
+}
+
+pub fn c5_an_old_save_is_upgraded() -> str {
+    provide { Items.Base } {
+        try {
+            let ann = Player.load("bag 1\nAnn 120 20000\n5 wood\n-\n1 axe\n")?
+            let new = ann.save()
+            let again = Player.load(new)?
+            let same = again.save() == new
+            let _ = again.goods.bag.put_some(some("wood", 1))
+            "${ann.name} ${ann.goods.coins} ${ann.goods.bag} | ${new.lines()[0]}, ${new.lines()[4]} | $same | ${again.goods.bag} | ${ann.goods.bag.spare()} g"
+        } catch { e => e.why() }
+    }
+}
+
+pub fn c6_broken_saves_are_refused() -> str {
+    provide { Items.Base } {
+        let good = player("Ann", 120, Bag.new(1, 9_000), [some("wood", 5)]).save()
+        let texts = ["", "bag two\n", good.replace("bag 2", "bag 3"), good[..20].clone(), good.replace("120", "990"), good]
+        let answers = [outcome(try Player.load(text)) for text in texts]
+        std.text.join(answers, " | ")
+    }
+}
+
+pub fn c7_bad_lines_are_named() -> str {
+    provide { Items.Base } {
+        let lines = ["5 wool", "x wood", "3", "0 gem", "4 gem", "2 gem 7", "3 iron"]
+        let answers = [outcome(try Player.load("bag 1\nAnn 5 2000\n-\n$line")) for line in lines]
+        std.text.join(answers, " | ").replace("line ", "")
+    }
+}
+
+/// A save with these lines after the player's, and with the right sum.
+priv fn forged(lines: str) -> str {
+    let body = "bag 2\nplayer Ann 5 9000\n$lines"
+    "$body\nsum ${checksum(body)}\n"
+}
+
+pub fn c8_forged_saves_are_read_with_care() -> str {
+    provide { Items.Base } {
+        let lines = ["slot 1 cap shiny 0", "slot 1 cap rare 101", "worn 1 wood rare 0", "quest Up fly", "quest Up earn 5 soon 1 -", "gift 1 cap", "slot 1 cap rare 1 2", "quest Up earn 5 ready 1 -"]
+        let answers = [outcome(try Player.load(forged(line))) for line in lines]
+        std.text.join(answers, " | ").replace("line 3: ", "")
+    }
+}
+
+pub fn c9_names_with_blanks() -> str {
+    provide { Items.Base } {
+        try {
+            let ann = player("Ann %20 of\nOak", 1, Bag.new(1, 100), [])
+            ann.goods.quests = [
+                Quest { title: "At 100% power", goal: .Power(30), gift: .Some(some("ring", 1)), stage: .Ready },
+                Quest { title: "", goal: .Craft { id: "axe", count: 3 }, stage: .Open(2) },
+            ]
+            let text = ann.save()
+            let back = Player.load(text)?
+            let titles = back.goods.quests.map { q => q.title.clone() }
+            "${back.name == ann.name} $titles ${back.goods.quests[1].goal == ann.goods.quests[1].goal} | ${text.lines()[1]} | ${text.lines()[3]}"
+        } catch { e => e.why() }
+    }
+}
+
+pub fn d1_gear_wears_out() -> str {
+    provide { Items.Base } {
+        let ann = player("Ann", 0, Bag.new(2, 9_000), [Stack { rarity: .Uncommon, ..some("sword", 1) }, some("cap", 1)])
+        ann.goods.quests.push(Quest { title: "Strong", goal: .Power(24), coins: 7 })
+        let sword = ann.goods.equip(0) ?? ["?"]
+        let cap = ann.goods.equip(1) ?? ["?"]
+        let powers = [if ann.goods.outfit.wear_down(.Hand, 40) { ann.goods.outfit.power() } else { 0 } for _ in 0..3u64]
+        let gone = try ann.goods.unequip(.Hand)
+        let off = try ann.goods.unequip(.Head)
+        "$sword $cap ${ann.goods.coins} | $powers | ${outcome(gone)} | ${outcome(off)} | ${ann.goods.outfit} | ${ann.goods.bag}"
+    }
+}
+
+pub fn d2_a_long_day() -> str {
+    provide { Items.Base, Prices.Fair } {
+        let ann = player("Ann", 0, Bag.new(7, 12_000), [some("hammer", 1), some("iron", 2)])
+        ann.goods.quests.push(Quest { title: "Smith", goal: .Craft { id: "axe", count: 1 }, gift: .Some(some("stew", 2)) })
+        let mill = Shop { name: "Mill", shelf: Bag.new(9, 90_000), till: 500 }
+        let _ = ann.goods.collect(open_chests(mut Dice.new(11), 3))
+        ann.goods.bag.sort([By { key: .Weight, falling: true }, By { key: .Wear }, By { key: .Label }, By { key: .Count }])
+        let found = "${ann.goods.bag}"
+        let made = crafted(mut ann, axe_recipe(), 1)
+        let sold = deal(try ann.sell(mut mill, 0, 1))
+        let same = (try Player.load(ann.save())).map({ move p => p.save() == ann.save() }).ok() ?? false
+        "$found | $made | $sold | ${ann.goods.coins} ${ann.goods.bag} | $same"
+    }
+}
+
+pub fn d3_how_rare_is_rare() -> str {
+    let d = Dice.new(1)
+    let counts: Map<str, u64> = Map.new()
+    for _ in 0..1000u64 {
+        let name = Rarity.roll(mut d).name()
+        let n = counts.get_cloned(name) ?? 0
+        counts.insert(name, n + 1)
+    }
+    let list = ["${r.name()} ${counts.get_cloned(r.name()) ?? 0}" for r in Rarity.values()]
+    std.text.join(list, ", ")
+}
+
+test "all" { assert "${a1_wood_fills_piles()}; ${a2_too_heavy_to_lift()}; ${a3_split_and_merge()}; ${a4_sort_by_keys()}; ${a5_worst_go_first()}; ${a6_dress_and_swap()}; ${a7_undo_three_steps()}; ${a8_craft_two_axes()}; ${a9_save_and_load()}; ${b1_craft_fails_at_the_end()}; ${b2_buy_until_broke()}; ${b3_sell_back_at_a_loss()}; ${b4_a_friend_of_the_house()}; ${b5_two_full_bags_trade()}; ${b6_trade_falls_through()}; ${b7_one_quest_pays_the_next()}; ${b8_a_gift_waits_for_room()}; ${b9_undo_takes_the_pay_back()}; ${c1_same_seed_same_loot()}; ${c2_tables_in_tables()}; ${c3_the_ground_keeps_the_rest()}; ${c4_the_winter_event()}; ${c5_an_old_save_is_upgraded()}; ${c6_broken_saves_are_refused()}; ${c7_bad_lines_are_named()}; ${c8_forged_saves_are_read_with_care()}; ${c9_names_with_blanks()}; ${d1_gear_wears_out()}; ${d2_a_long_day()}; ${d3_how_rare_is_rare()}" == "10 wood, 5 wood, - | no slot for 1 wood | none asked for | no slot for 5 wood | 10 wood, 5 wood, - | 1 free 6.0 kg; 5 iron, 3 herb, -, - | rest 2 true | 1000 g too heavy | spare 470 of 4 slots; 5 wood, 4 wood, - at 1 | 4 of 5 wood | slots 1 and 1 do not mix | moved 4: 9 wood, -, -; 3 wood, 1 rare sword, 2 gem, 1 rare cap, 1 sword 40% worn, - | 1 rare cap, 1 rare sword, 3 wood, 1 sword 40% worn, 2 gem, -; 15 of 16 wood | [3 wood 30% worn, 2 wood] 30% | 8 wood, 2 rare wood, -, -, - | 10 left | slot 4 is empty | no slot 9; hand 1 axe 11 | wood cannot be worn | hand 1 rare sword 42 | 2 wood, 1 axe, -; no slot for 6 iron | [wood 2, wood 3, wood 4] | 10 wood, - | [wood 4, wood 3, wood 2, none] | 1 wood, -; 5 wood, 3 rare iron, 1 hammer, -, - | paid []: 1 wood, 1 rare iron, 1 hammer 30% worn, 1 axe, 1 axe | still needs [3 wood, 1 iron]; Ann of Oak, 55 | hand 1 rare sword 20% worn | 5 wood, 1 gem, - | true | 5 wood, -, - | worn 1 sword rare 20; the bag: 50 g too heavy | 2 wood, 1 iron, 1 hammer 10% worn, - | needs a hammer | paid [Smith]: 1 axe, -, -, - | 5 coins; 3 iron for -36 | only 1 left | costs 18, you have 14 | your bag: no slot for 1 stew | 14 3 iron | 46 1 iron, 2 stew, -; 1 sword for -60 | worth 350, the till has 60 | 1 sword for 30 | the shelf is full | 70 1 epic ring, 9 herb, - | 30 1 sword; 117/58 1/0 costs 117, you have 90 | 88/58 1/0 1 rare sword 35% worn for -88 | 2 1 rare sword 35% worn, - | 88 -, -; [find a coin] | done | 6 10 wood, 1 axe | 20 2 gem, 1 cap | nothing to undo; Bob has 1 of 2 axe | Bob is 1 short | Bob: no slot for 1 gem | 20 10 wood, 2 gem | 5 1 axe; [] Stage.Open { done: 4 } | [Logs, Rich, Shiny] | [] | 14 9 wood, 1 gem, -; [] Stage.Ready 0 | done | [Logs] Stage.Paid 4 | 1 cap; [Logs] 9 5 wood, - | two: 0 3 wood, - Stage.Open { done: 3 } | [Logs] 9 [three, two more]; true | 22 [3 wood, 1 epic sword] | 23 [6 wood, 6 wood] | 16569417445364835452; 474 coins, 12 gems | done | nobody knows 'sock'; 7.3 kg | [4 iron, 1 gem] | [Rich] | 38 10 wood, 1 wood, 1 iron 5.3 kg | Stage.Open { done: 1 }; Role.Food { heals: 12 } what is a snowball? | Role.Food { heals: 24 } paid [] | 1 wood, 6 snowball | line 4: nobody knows 'snowball' | done; Ann 120 5 wood, -, 1 axe | bag 2, slot 1 axe common 0 | true | 6 wood, -, 1 axe | 16200 g; not a save | not a save | version 3 is newer than this game | the end is missing | sum 1105137135, not 1077087712 | done; 4: nobody knows 'wool' | 4: 'x' is no number | 4: too short | 4: no gem at all | 4: 4 gem on one pile | 4: no rarity '7' | 2: too much in the bag; no rarity 'shiny' | worn out | wood cannot be worn | no goal 'fly' | no stage 'soon' | what is 'gift'? | too long | done; true [At 100% power, ] true | player Ann%20%2520%20of%0AOak 1 100 | quest At%20100%25%20power power 30 ready 0 1 ring common 0; [] [Strong] 7 | [15, 7, 0] | nothing on hand | done | bare | 1 cap, -; 10 wood, 2 iron, 1 hammer, 2 gem, -, -, - | paid [Smith] | 1 wood for 2 | 40 7 wood, 1 iron, 1 hammer 15% worn, 2 gem, 1 axe, 2 stew, - | true; common 548, uncommon 266, rare 137, epic 42, legendary 7" }

@@ -1,0 +1,1399 @@
+namespace tool3
+
+// Everything behind a small colony. Time goes in whole hours and nothing is left to chance, so a log of what the
+// player did replays to the same colony. A call that fails leaves all as it was.
+
+// ---- Names and places ------------------------------------------------------------------------
+/// What can stand in a name: digits, `_`, and the letters of all alphabets.
+priv fn in_name(b: u8) -> bool { b == '_' || b >= 128 || std.text.is_ascii_alnum(b) }
+/// What the player calls a worker, a room or a team. Big and small letters count as the same.
+pub struct Name { priv text: str }
+/// A name is one word in a rule and in a save, so whatever would part it becomes a `_`.
+pub fn Name.of(text: str) -> Name {
+    let clean: str = if text.is_empty() || std.text.is_ascii_digit(text.byte(0)) { "_" } else { "" }
+    for c in text.chars() {
+        let code: u32 = c
+        if code < 128 && !in_name(code.to_u8()) { clean.push("_") } else { clean.push_char(c) }
+    }
+    Name { text: clean }
+}
+impl Eq for Name { fn eq(a: Self, b: Self) -> bool { std.text.eq_ignore_ascii_case(a.text, b.text) } }
+/// Names that are equal must hash alike, so this one is blind to big letters too.
+impl Hash for Name { fn hash(v: Self) -> u64 { std.text.ascii_lower_str(v.text).hash() } }
+impl Show for Name { fn show(x: Self, mut s: str) { s.push(x.text) } }
+
+/// A place on the map, counted from the top left corner.
+@derive(Copy, Eq, Hash)
+pub struct Spot { pub x: u64, pub y: u64 }
+impl Show for Spot { fn show(x: Self, mut s: str) { s.push("${x.x}:${x.y}") } }
+/// Row by row, the way a page is read.
+impl Ord for Spot {
+    fn cmp(a: Self, b: Self) -> Ordering { a.y.cmp(b.y).then(a.x.cmp(b.x)) }
+    fn unordered(v: Self) -> bool { false }
+}
+
+// ---- The map ---------------------------------------------------------------------------------
+/// What a place is made of. A gate is a door that asks for keys.
+@derive(Copy, Eq, Show, std.Name, std.FromName)
+pub enum Tile { Wall, Floor, Mud, Door, Gate }
+
+priv const DRAWN: [(u32, Tile); 5] = [('#', .Wall), ('.', .Floor), ('~', .Mud), ('+', .Door), ('=', .Gate)]
+/// What a step onto it costs, if it can be stepped on.
+pub fn Tile.cost(t: Tile, keys: bool) -> Option<u64> {
+    match t { .Floor => .Some(1), .Door => .Some(2), .Mud => .Some(4), .Gate if keys => .Some(2), .Wall | .Gate => .None }
+}
+/// Why a drawing is no map, or a place is not on it.
+@derive(Eq, Show)
+pub enum MapError { Empty, Ragged { row: u64, wide: u64, want: u64 }, NoSuchTile { at: Spot, sign: str }, OffMap { at: Spot } }
+/// Rows of tiles, all of the same width.
+@derive(Eq)
+pub struct Grid { priv rows: Vec<Vec<Tile>> }
+/// Reads a drawing whose rows are parted by new lines or by `/`.
+pub fn Grid.read(text: str) -> Grid fails { MapError } {
+    let rows: Vec<Vec<Tile>> = []
+    for line in text.trim().replace("/", "\n").lines() {
+        let row: Vec<Tile> = []
+        for sign in line.chars() {
+            let at = Spot { x: row.len(), y: rows.len() }
+            let code: u32 = sign
+            let i = DRAWN[..].find_index({ drawn => drawn.0 == code }) ?? fail .NoSuchTile { at, sign: std.text.from_scalar(code) }
+            row.push(DRAWN[i].1)
+        }
+        if !rows.is_empty() && row.len() != rows[0].len() { fail .Ragged { row: rows.len(), wide: row.len(), want: rows[0].len() } }
+        rows.push(row)
+    }
+    if rows.is_empty() || rows[0].is_empty() { fail .Empty }
+    Grid { rows }
+}
+
+impl Show for Grid {
+    fn show(x: Self, mut s: str) {
+        for y in 0..x.rows.len() {
+            if y > 0 { s.push("/") }
+            for tile in x.rows[y] { for (sign, drawn) in DRAWN { if drawn == tile { s.push_scalar(sign) } } }
+        }
+    }
+}
+/// The tile at `p`, or none beyond the edge.
+pub fn Grid.at(g: Grid, p: Spot) -> Option<Tile> { if g.rows.get_view(p.y) is .Some(row) { row.get_cloned(p.x) } else { .None } }
+pub fn Grid.put(mut g: Grid, p: Spot, tile: Tile) fails { MapError } {
+    if g.at(p).is_none() { fail .OffMap(p) }
+    g.rows[p.y][p.x] = tile
+}
+/// The places next to `p` that are on the map. A step up from row 0 leads to a row that no map has.
+pub fn Grid.around(g: Grid, p: Spot) -> Vec<Spot> {
+    let (left, up) = (p.x.wrapping_sub(1), p.y.wrapping_sub(1))
+    let all = [Spot { y: up, ..p }, Spot { x: p.x + 1, ..p }, Spot { y: p.y + 1, ..p }, Spot { x: left, ..p }]
+    [q for q in all if g.at(q).is_some()]
+}
+
+// ---- Ways and rooms --------------------------------------------------------------------------
+/// One thing that waits, and what it cost to come to it.
+pub struct Ticket<T> { priv cost: u64, priv number: u64, priv item: T }
+/// The cheapest comes first, and of two that cost the same the older one.
+impl<T> Ord for Ticket<T> {
+    fn cmp(a: Self, b: Self) -> Ordering { a.cost.cmp(b.cost).then(a.number.cmp(b.number)) }
+    fn unordered(v: Self) -> bool { false }
+}
+/// A waiting list in the order of cost. It is a heap: no ticket costs more than the two below it.
+pub struct Queue<T> { priv heap: Vec<Ticket<T>>, priv given: u64 }
+pub fn Queue.new<T>() -> Queue<T> { Queue { heap: [], given: 0 } }
+pub fn Queue.push<T>(mut q: Queue<T>, cost: u64, move item: T) {
+    q.given += 1
+    q.heap.push(Ticket { cost, number: q.given, item })
+    let at = q.heap.len() - 1
+    while at > 0 && q.heap[at] < q.heap[(at - 1) / 2] {
+        q.heap.swap(at, (at - 1) / 2)
+        at = (at - 1) / 2
+    }
+}
+
+/// Takes the cheapest one out, together with its cost.
+pub fn Queue.pop<T>(mut q: Queue<T>) -> Option<(u64, T)> {
+    let .Some(top) = (try q.heap.swap_remove(0)).ok() else { return .None }
+    let at: u64 = 0
+    loop {
+        let least = at
+        for child in 2 * at + 1..2 * at + 3 { if child < q.heap.len() && q.heap[child] < q.heap[least] { least = child } }
+        if least == at { break }
+        q.heap.swap(at, least)
+        at = least
+    }
+    .Some((top.cost, top.item))
+}
+/// A way over the map: every place after the first, and what it costs to come that far.
+@derive(Eq)
+pub struct Way { priv strides: Vec<(Spot, u64)> }
+pub fn Way.cost(w: Way) -> u64 { if w.strides.is_empty() { 0 } else { w.strides[w.strides.len() - 1].1 } }
+/// The last place one comes to for `budget`, if that is enough for a step at all.
+pub fn Way.reach(w: Way, budget: u64) -> Option<Spot> {
+    let n = w.strides.view_of().partition_point { stride => stride.1 <= budget }
+    if n == 0 { .None } else { .Some(w.strides[n - 1].0) }
+}
+/// All places, then the cost: `3:1 4:1 for 3`.
+impl Show for Way {
+    fn show(x: Self, mut s: str) {
+        for (spot, _) in x.strides { s.push("$spot ") }
+        s.push("for ${x.cost()}")
+    }
+}
+/// Why there is no way.
+@derive(Copy, Eq, Show)
+pub enum NoWay { OffMap { at: Spot }, Blocked { at: Spot }, CutOff { from: Spot, to: Spot } }
+/// The cheapest way from one place to another. `price` says what a step onto a tile costs, if anything.
+pub fn Grid.way(g: Grid, from: Spot, to: Spot, price: Tile -> Option<u64>) -> Way fails { NoWay } {
+    if g.at(from).is_none() { fail .OffMap(from) }
+    if price(g.at(to) ?? fail .OffMap(to)).is_none() { fail .Blocked(to) }
+    // For each place the one before it on the cheapest way so far, and what that way costs.
+    let came: Vec<Vec<Option<(Spot, u64)>>> = g.rows.map { row => Vec.filled(row.len(), Option<(Spot, u64)>.None) }
+    let open: Queue<Spot> = Queue.new()
+    open.push(0, from)
+    while open.pop() is .Some((cost, here)) {
+        if here == to { break }
+        for p in g.around(here) {
+            let .Some(step) = price(g.rows[p.y][p.x]) else { continue }
+            if p == from || came[p.y][p.x] is .Some(old) && old.1 <= cost + step { continue }
+            came[p.y][p.x] = .Some((here, cost + step))
+            open.push(cost + step, p)
+        }
+    }
+    let strides: Vec<(Spot, u64)> = []
+    let at = to
+    while at != from {
+        let (before, cost) = came[at.y][at.x] ?? fail .CutOff { from, to }
+        strides.push((at, cost))
+        at = before
+    }
+    strides.reverse()
+    Way { strides }
+}
+
+/// All the ground one can reach without a door, and the doors around it.
+@derive(Eq)
+pub struct Room { pub ground: Set<Spot>, pub doors: Set<Spot> }
+/// The room that `start` lies in. Walls and doors lie in none.
+pub fn Grid.room(g: Grid, start: Spot) -> Option<Room> {
+    let .Some(.Floor | .Mud) = g.at(start) else { return .None }
+    let room = Room { ground: [], doors: [] }
+    let _ = room.ground.insert(start)
+    let open = [start].to_vec()
+    while open.try_pop() is .Some(here) {
+        for p in g.around(here) {
+            match g.at(p) {
+                .Some(.Floor | .Mud) => { if room.ground.insert(p) { open.push(p) } }
+                .Some(.Door | .Gate) => { let _ = room.doors.insert(p) }
+                _ => {}
+            }
+        }
+    }
+    .Some(room)
+}
+
+// ---- Jobs ------------------------------------------------------------------------------------
+@derive(Copy, Eq, Hash, Show, std.Name, std.FromName, std.Variants)
+pub enum Skill { Cleaning, Cooking, Hauling, Building }
+@derive(Copy, Eq, Hash, Show, std.Name, std.FromName, std.Variants)
+pub enum Ware { Wood, Stone, Grain, Meal }
+/// How much a job presses, the least first.
+@derive(Copy, Eq, Ord, Show, std.Name, std.FromName)
+pub enum Urgency { Someday, Soon, Now }
+/// Something to do. It shows the way a rule asks for it.
+@derive(Eq)
+pub enum Chore { Clean { room: Name }, Cook { meals: u64 }, Haul { count: u64, ware: Ware }, Build { tile: Tile, at: Spot } }
+impl Show for Chore {
+    fn show(x: Self, mut s: str) {
+        s.push(match x {
+            .Clean(room) => "clean $room"
+            .Cook(meals) => "cook $meals"
+            .Haul { count, ware } => "haul $count ${ware.name()}"
+            .Build { tile, at } => "build ${tile.name()} $at"
+        })
+    }
+}
+
+/// The skill it takes, and how many points of work.
+pub fn Chore.takes(c: Chore) -> (Skill, u64) {
+    match c {
+        .Clean(_) => (.Cleaning, 4), .Cook(meals) => (.Cooking, 3 * meals),
+        .Haul { count, .. } => (.Hauling, 2 + count), .Build { .. } => (.Building, 8)
+    }
+}
+/// A chore on the board: how much work is left, which open jobs come first, and who has reserved it.
+@derive(Eq)
+pub struct Job {
+    pub id: u64, pub urgency: Urgency, pub chore: Chore, pub left: u64,
+    pub after: Set<u64> = [], pub taken: Option<Name> = .None
+}
+/// Why the board said no.
+@derive(Eq, Show)
+pub enum JobError { NoSuchJob { id: u64 }, Taken { id: u64, by: Name }, Waits { id: u64, on: Vec<u64> }, NotYours { id: u64 } }
+/// The open jobs, in the order in which they were posted. A number is given only once.
+pub struct Board { priv jobs: Vec<Job> = [], priv given: u64 = 0 }
+pub fn Board.open(b: Board) -> [Job] { b.jobs.view_of() }
+pub fn Board.has(b: Board, chore: Chore) -> bool { b.jobs.any { job => job.chore == chore } }
+pub fn Board.find(b: Board, id: u64) -> u64 fails { JobError } { b.jobs.find_index({ job => job.id == id }) ?? fail .NoSuchJob(id) }
+/// Puts a chore on the board, to be begun when the open jobs in `after` are done, and answers its number.
+pub fn Board.post(mut b: Board, move chore: Chore, urgency: Urgency, after: [u64]) -> u64 fails { JobError } {
+    let job = Job { id: b.given + 1, urgency, left: chore.takes().1, chore }
+    for first in after {
+        let _ = b.find(first)?
+        let _ = job.after.insert(first)
+    }
+    b.given += 1
+    b.jobs.push(job)
+    b.given
+}
+
+/// Keeps a job for one worker, so that nobody else begins it.
+pub fn Board.reserve(mut b: Board, id: u64, who: Name) fails { JobError } {
+    let i = b.find(id)?
+    if b.jobs[i].taken is .Some(by) && by != who { fail .Taken { id, by: by.clone() } }
+    if !b.jobs[i].after.is_empty() { fail .Waits { id, on: b.jobs[i].after.items() } }
+    b.jobs[i].taken = .Some(who.clone())
+}
+/// Frees what a worker has reserved.
+pub fn Board.release(mut b: Board, who: Name) {
+    for job in mut b.jobs { if job.taken is .Some(by) && by == who { job.taken = .None } }
+}
+/// Does `points` of work on a reserved job. A job that is done leaves the board, and its chore is the answer.
+pub fn Board.work(mut b: Board, id: u64, who: Name, points: u64) -> Option<Chore> fails { JobError } {
+    let i = b.find(id)?
+    if !(b.jobs[i].taken is .Some(by) && by == who) { fail .NotYours(id) }
+    b.jobs[i].left = b.jobs[i].left.saturating_sub(points)
+    if b.jobs[i].left > 0 { return .None }
+    let done = b.jobs.remove(i) ?? fail .NoSuchJob(id)
+    for job in mut b.jobs { let _ = job.after.shift_remove(id) }
+    .Some(done.chore)
+}
+/// Where the best one lies, and its score. What `score` gives nothing for is out of the question. Of equals the first wins.
+pub fn best_by<T, S: Ord>(xs: [T], score: T -> Option<S>) -> Option<(u64, S)> {
+    let best: Option<(u64, S)> = .None
+    for i in 0..xs.len() {
+        let .Some(now) = score(xs[i]) else { continue }
+        if best is .Some(old) && old.1 >= now { continue }
+        best = .Some((i, now))
+    }
+    best
+}
+
+// ---- Workers ---------------------------------------------------------------------------------
+pub type Level = u64 where self <= 100 // how full a need is
+pub type Rank = u64 where self <= 10 // how good somebody is at something
+pub type Hour = u64 where self < 24 // an hour of the day
+/// Some hours of the day, one bit for each. The lowest one stands for the hour after midnight.
+@derive(Copy, Eq, Hash)
+pub struct Hours { priv bits: u64 }
+/// From one hour up to another, past midnight if need be: from 22 to 6 are eight hours.
+pub fn Hours.span(from: Hour, to: Hour) -> Hours {
+    let a: u64 = from
+    let b: u64 = to
+    let (before, until) = ((1u64 << a) - 1, (1u64 << b) - 1)
+    Hours { bits: if a <= b { until & ~before } else { 0xFF_FFFF & ~before | until } }
+}
+pub fn Hours.holds(h: Hours, hour: Hour) -> bool {
+    let n: u64 = hour
+    h.bits >> n & 1 == 1
+}
+
+/// What nobody can do without. It sinks from hour to hour.
+@derive(Copy, Eq, Hash, Show, std.Name, std.FromName, std.Variants)
+pub enum Need { Hunger, Rest, Fun }
+/// How much of it an hour takes.
+pub fn Need.sinks(n: Need, asleep: bool) -> u64 {
+    match (n, asleep) { (.Hunger, false) => 6, (.Rest, false) => 5, (.Fun, false) => 4, (.Hunger, true) => 2, (_, true) => 0 }
+}
+/// What somebody does with an hour.
+@derive(Copy, Eq)
+pub enum Deed { Idle, Eat, Sleep, Play, Work { job: u64 } }
+priv const DEEDS: [(str, Deed); 4] = [("idle", .Idle), ("eat", .Eat), ("sleep", .Sleep), ("play", .Play)]
+/// What helps against each need.
+priv const NEEDS: [(Need, Deed); 3] = [(.Hunger, .Eat), (.Rest, .Sleep), (.Fun, .Play)]
+impl Show for Deed {
+    fn show(x: Self, mut s: str) {
+        if x is .Work(job) { s.push("job $job") }
+        for (word, deed) in DEEDS { if deed == x { s.push(word) } }
+    }
+}
+
+/// The day of a worker: hours for sleep and for work. All others are free, for play.
+@derive(Copy, Eq)
+pub struct Timetable { pub sleep: Hours, pub work: Hours }
+/// What the timetable asks for, or nothing in working hours, when a job is chosen.
+pub fn Timetable.deed(t: Timetable, hour: Hour) -> Option<Deed> {
+    if t.sleep.holds(hour) { .Some(.Sleep) } else if t.work.holds(hour) { .None } else { .Some(.Play) }
+}
+/// Why somebody does what they do.
+@derive(Eq)
+pub enum Reason { Rule { line: u64 }, Low { need: Need, level: u64 }, Time { deed: Deed }, Best { urgency: Urgency, rank: u64, way: u64 }, Nothing }
+impl Show for Reason {
+    fn show(x: Self, mut s: str) {
+        s.push(match x {
+            .Rule(line) => "rule $line"
+            .Low { need, level } => "${need.name()} is down to $level"
+            .Time(deed) => "$deed time"
+            .Best { urgency, rank, way } => "${urgency.name()}, skill $rank, way $way"
+            .Nothing => "nothing to do"
+        })
+    }
+}
+
+/// What somebody does next, and why: `eat (rule 2)`.
+@derive(Eq)
+pub struct Choice { pub deed: Deed, pub why: Reason }
+impl Show for Choice { fn show(x: Self, mut s: str) { s.push("${x.deed} (${x.why})") } }
+pub struct Worker {
+    pub name: Name, pub team: Name, pub at: Spot, pub table: Timetable, pub deed: Deed = .Idle,
+    pub levels: Map<Need, Level> = [], pub skills: Map<Skill, Rank> = []
+}
+/// Somebody who lacks nothing and has learnt nothing yet, with a day like everybody's.
+pub fn Worker.new(name: str, team: str, at: Spot) -> Worker {
+    let table = Timetable { sleep: Hours.span(22, 6), work: Hours.span(8, 16) }
+    let w = Worker { name: Name.of(name), team: Name.of(team), at, table }
+    for need in Need.values() { w.levels.insert(need, Level(80)) }
+    w
+}
+pub fn Worker.level(w: Worker, need: Need) -> u64 { w.levels.get_cloned(need) ?? 0 }
+pub fn Worker.rank(w: Worker, skill: Skill) -> u64 { w.skills.get_cloned(skill) ?? 0 }
+/// Lifts a need or lowers it, as far as that goes.
+pub fn Worker.feel(mut w: Worker, need: Need, by: i64) {
+    let level = std.num.clamp(w.level(need).to_i64() + by, 0, 100)
+    w.levels.insert(need, Level(level.to_u64()))
+}
+/// Whoever finishes a job is a little better at the next one.
+pub fn Worker.learn(mut w: Worker, skill: Skill) {
+    let better = Rank.check(w.rank(skill) + 1) ?? 10
+    w.skills.insert(skill, better)
+}
+
+// ---- Rules: words ----------------------------------------------------------------------------
+/// Where something stands in a text. Lines and columns count from 1.
+@derive(Copy, Eq, Show)
+pub struct Mark { pub line: u64, pub column: u64 }
+/// What can be wrong with a rule.
+@derive(Eq)
+pub enum Fault {
+    StrangeSign { sign: str }, Wanted { what: str, got: str }, NoSuchName { name: str },
+    WrongKind { got: Value }, TooBig, ByZero
+}
+impl Show for Fault {
+    fn show(x: Self, mut s: str) {
+        s.push(match x {
+            .StrangeSign(sign) => "what is '$sign'?"
+            .Wanted { what, got } => "wanted $what, got $got"
+            .NoSuchName(name) => "nobody knows '$name'"
+            .WrongKind(.Number(n)) => "$n is neither yes nor no"
+            .WrongKind(.Truth(_)) => "this is no number"
+            .TooBig => "a number is too big"
+            .ByZero => "divides by zero"
+        })
+    }
+}
+
+/// What is wrong, and where: `2:14: wanted a value, got 'then'`.
+@derive(Eq)
+pub struct RuleError { pub at: Mark, pub fault: Fault }
+impl Show for RuleError { fn show(x: Self, mut s: str) { s.push("${x.at.line}:${x.at.column}: ${x.fault}") } }
+/// One word of a rule. Signs such as `<=` and `(` are words as well.
+pub enum Word { Number { n: i64 }, Name { text: str }, Sign { text: str } }
+impl Show for Word { fn show(x: Self, mut s: str) { match x { .Number(n) => s.push_i64(n), .Name(text) | .Sign(text) => s.push(text) } } }
+pub struct Token { pub word: Word, pub at: Mark }
+/// All signs, the long ones before the short ones that they begin with.
+priv const SIGNS: [str; 13] = ["<=", ">=", "!=", "<", ">", "=", "+", "-", "*", "/", "(", ")", ":"]
+/// Takes a line apart into its words. A `#` begins a comment.
+pub fn words_of(text: str, line: u64) -> Vec<Token> fails { RuleError } {
+    let out: Vec<Token> = []
+    let i: u64 = 0
+    loop {
+        i = text.skip_bytes(i) { b => std.text.is_ascii_space(b) }
+        if i == text.len() || text.byte(i) == '#' { return out }
+        let before: view str = text[..i]
+        let at = Mark { line, column: before.char_count() + 1 }
+        let digits = text.skip_bytes(i) { b => std.text.is_ascii_digit(b) }
+        let letters = text.skip_bytes(i) { b => in_name(b) }
+        let word: Word = if digits > i {
+            let n = std.num.parse_i64(text[i..digits]) catch { _ => fail RuleError { at, fault: .TooBig } }
+            i = digits
+            .Number(n)
+        } else if letters > i {
+            let name = text[i..letters].clone()
+            i = letters
+            .Name(name)
+        } else {
+            let sign = for known in SIGNS { if text.matches_at(i, known) { break known.clone() } } else {
+                fail RuleError { at, fault: .StrangeSign(std.text.from_scalar(text.byte(i).to_u32())) }
+            }
+            i += sign.len()
+            .Sign(sign)
+        }
+        out.push(Token { word, at })
+    }
+}
+
+/// Goes over the words of a line from left to right.
+pub struct Reader { priv words: Vec<Token>, priv gone: u64, priv end: Mark }
+/// Takes a line apart, and lets `read` make something of its words. None may be left over.
+priv fn read_line<T>(text: str, line: u64, read: (mut Reader) -> T fails E) -> T fails { RuleError, E } {
+    let r = Reader { words: words_of(text, line)?, gone: 0, end: Mark { line, column: text.char_count() + 1 } }
+    let out = read(mut r)?
+    if !r.is_done() { fail r.wants("the end") }
+    out
+}
+priv fn Reader.is_done(r: Reader) -> bool { r.gone >= r.words.len() }
+priv fn Reader.peek(r: Reader) -> Option<Word> { if r.is_done() { .None } else { .Some(r.words[r.gone].word.clone()) } }
+priv fn Reader.mark(r: Reader) -> Mark { if r.is_done() { r.end } else { r.words[r.gone].at } }
+/// The complaint that `what` should stand here.
+priv fn Reader.wants(r: Reader, what: str) -> RuleError {
+    let got = if r.is_done() { "the end" } else { "'${r.words[r.gone].word}'" }
+    RuleError { at: r.mark(), fault: .Wanted { what: what.clone(), got } }
+}
+priv fn Reader.sees(r: Reader, text: str) -> bool { !r.is_done() && r.words[r.gone].word is .Name(next) | .Sign(next) && next == text }
+priv fn Reader.eat(mut r: Reader, text: str) -> bool {
+    let found = r.sees(text)
+    if found { r.gone += 1 }
+    found
+}
+priv fn Reader.expect(mut r: Reader, text: str) fails { RuleError } { if !r.eat(text) { fail r.wants("'$text'") } }
+
+priv fn Reader.word(mut r: Reader, what: str) -> str fails { RuleError } {
+    let .Some(.Name(text)) = r.peek() else { fail r.wants(what) }
+    r.gone += 1
+    text
+}
+/// Takes a number that is not above `most`.
+priv fn Reader.count(mut r: Reader, most: u64 = 1_000_000) -> u64 fails { RuleError } {
+    if r.peek() is .Some(.Number(n)) && n.to_u64() <= most {
+        r.gone += 1
+        return n.to_u64()
+    }
+    fail r.wants("a number up to $most")
+}
+/// A word that is the name of a `T`.
+priv fn Reader.pick<T: std.FromName>(mut r: Reader, what: str) -> T fails { RuleError } {
+    let wrong = r.wants(what)
+    std.FromName.from_name<T>(r.word(what)?) ?? fail wrong
+}
+/// A place, as `3:1`.
+priv fn Reader.spot(mut r: Reader) -> Spot fails { RuleError } {
+    let x = r.count()?
+    r.expect(":")?
+    Spot { x, y: r.count()? }
+}
+
+// ---- Rules: sums and conditions --------------------------------------------------------------
+@derive(Copy, Eq)
+pub enum Logic { Or, And }
+@derive(Copy, Eq)
+pub enum Test { Same, Other, Less, AtMost, More, AtLeast }
+@derive(Copy, Eq)
+pub enum Sum { Plus, Minus, Times, Over }
+/// Joins two truths, compares two numbers, or makes one number of two.
+@derive(Copy, Eq)
+pub enum Op { Logic { of: Logic }, Test { of: Test }, Sum { of: Sum } }
+/// How each operation is written, and how tightly it binds. `not` comes between `and` and the tests.
+priv const OPS: [(str, Op, u64); 12] = [
+    ("or", .Logic(.Or), 1), ("and", .Logic(.And), 2), ("=", .Test(.Same), 4), ("!=", .Test(.Other), 4),
+    ("<", .Test(.Less), 4), ("<=", .Test(.AtMost), 4), (">", .Test(.More), 4), (">=", .Test(.AtLeast), 4),
+    ("+", .Sum(.Plus), 5), ("-", .Sum(.Minus), 5), ("*", .Sum(.Times), 6), ("/", .Sum(.Over), 6),
+]
+priv const NOT_BINDS: u64 = 3
+priv const KEYWORDS: [str; 6] = ["when", "then", "every", "and", "or", "not"]
+/// A sum or a condition, taken apart. Every part knows where it stood, for what goes wrong later on.
+pub enum Expr {
+    Number { n: i64, at: Mark }, Truth { yes: bool, at: Mark }, Name { name: str, at: Mark },
+    Not { of: Expr, at: Mark }, Two { op: Op, at: Mark, left: Expr, right: Expr }
+}
+
+impl Show for Expr {
+    fn show(x: Self, mut s: str) {
+        match x {
+            .Number { n, .. } => s.push_i64(n)
+            .Truth { yes, .. } => s.push(if yes { "yes" } else { "no" })
+            .Name { name, .. } => s.push(name)
+            .Not { of, .. } => s.push("not ${of.inside(NOT_BINDS)}")
+            .Two { op, left, right, .. } => {
+                let (sign, _, binds) = OPS[op.row()]
+                s.push("${left.inside(binds)} $sign ${right.inside(binds + 1)}")
+            }
+        }
+    }
+}
+priv fn Op.row(op: Op) -> u64 { OPS[..].find_index({ row => row.1 == op }) ?? 0 }
+
+/// How it looks as a part of something that binds with `least`.
+priv fn Expr.inside(e: Expr, least: u64) -> str {
+    let binds = match e { .Two { op, .. } => OPS[op.row()].2, .Not { .. } => NOT_BINDS, _ => least }
+    if binds < least { "($e)" } else { "$e" }
+}
+pub fn Expr.mark(e: Expr) -> Mark {
+    match e { .Number { at, .. } | .Truth { at, .. } | .Name { at, .. } | .Not { at, .. } | .Two { at, .. } => at }
+}
+/// Reads a text that is one sum or one condition and nothing else.
+pub fn Expr.read(text: str, line: u64) -> Expr fails { RuleError } { read_line(text, line) { mut r => r.expr(0)? }? }
+/// Reads on as long as what follows binds with `least` or more.
+priv fn Reader.expr(mut r: Reader, least: u64) -> Expr fails { RuleError } {
+    let left = r.atom()?
+    while OPS[..].find_index({ row => row.2 >= least && r.sees(row.0) }) is .Some(i) {
+        let at = r.mark()
+        r.gone += 1
+        left = .Two { op: OPS[i].1, at, left, right: r.expr(OPS[i].2 + 1)? }
+    }
+    left
+}
+/// The smallest part: a number, a name, `yes`, `no`, or what a bracket, a `not` or a minus begins.
+priv fn Reader.atom(mut r: Reader) -> Expr fails { RuleError } {
+    let (at, wrong) = (r.mark(), r.wants("a value"))
+    if r.eat("(") {
+        let inner = r.expr(0)?
+        r.expect(")")?
+        return inner
+    }
+    if r.eat("not") { return .Not { of: r.expr(NOT_BINDS)?, at } }
+    if r.eat("-") { return .Two { op: .Sum(.Minus), at, left: .Number { n: 0, at }, right: r.expr(6)? } }
+    if r.eat("yes") { return .Truth { yes: true, at } }
+    if r.eat("no") { return .Truth { yes: false, at } }
+    for word in KEYWORDS { if r.sees(word) { fail wrong } }
+    let word = r.peek()
+    r.gone += 1
+    match word { .Some(.Number(n)) => .Number { n, at }, .Some(.Name(name)) => .Name { name: name.clone(), at }, _ => fail wrong }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Value { Number { n: i64 }, Truth { yes: bool } }
+/// Something whose values a rule can ask for by name.
+pub trait Knows { fn look_up(x: Self, name: str) -> Option<Value>; }
+priv fn Test.holds(t: Test, a: i64, b: i64) -> bool {
+    match t { .Same => a == b, .Other => a != b, .Less => a < b, .AtMost => a <= b, .More => a > b, .AtLeast => a >= b }
+}
+priv fn Sum.make(sum: Sum, a: i64, b: i64) -> i64 fails { std.Overflow, std.DivByZero } {
+    match sum { .Plus => a.checked_add(b)?, .Minus => a.checked_sub(b)?, .Times => a.checked_mul(b)?, .Over => a.checked_div(b)? }
+}
+/// Works it out, with what `known` says about names. An `and` or `or` leaves its right part alone when the left one decides.
+pub fn Expr.value(e: Expr, known: str -> Option<Value>) -> Value fails { RuleError } {
+    match e {
+        .Number { n, .. } => .Number(n)
+        .Truth { yes, .. } => .Truth(yes)
+        .Name { name, at } => known(name) ?? fail RuleError { at, fault: .NoSuchName(name.clone()) }
+        .Not { of, .. } => .Truth(!of.truth(known)?)
+        .Two { op: .Logic(.And), left, right, .. } => .Truth(left.truth(known)? && right.truth(known)?)
+        .Two { op: .Logic(.Or), left, right, .. } => .Truth(left.truth(known)? || right.truth(known)?)
+        .Two { op: .Test(t), left, right, .. } => .Truth(t.holds(left.number(known)?, right.number(known)?))
+        .Two { op: .Sum(sum), at, left, right } => {
+            let (a, b) = (left.number(known)?, right.number(known)?)
+            .Number(sum.make(a, b) catch {
+                std.Overflow {} => fail RuleError { at, fault: .TooBig }
+                std.DivByZero {} => fail RuleError { at, fault: .ByZero }
+            })
+        }
+    }
+}
+
+/// Works out what must be yes or no.
+pub fn Expr.truth(e: Expr, known: str -> Option<Value>) -> bool fails { RuleError } {
+    let got = e.value(known)?
+    if got is .Truth(yes) { yes } else { fail RuleError { at: e.mark(), fault: .WrongKind(got) } }
+}
+/// Works out what must be a number.
+pub fn Expr.number(e: Expr, known: str -> Option<Value>) -> i64 fails { RuleError } {
+    let got = e.value(known)?
+    if got is .Number(n) { n } else { fail RuleError { at: e.mark(), fault: .WrongKind(got) } }
+}
+/// So many hours, but at least one.
+pub type Stretch = u64 where self > 0
+/// When a rule acts.
+pub enum When { Holds { cond: Expr }, Every { hours: Stretch } }
+/// What it asks for: that somebody does something now, or that a job is on the board.
+pub enum Order { Do { deed: Deed }, Post { chore: Chore, urgency: Urgency } }
+/// `when hunger < 20 then eat`, or `every 3 hours clean kitchen now`.
+pub struct Rule { pub when: When, pub order: Order }
+/// Whether it acts at this hour. A condition that cannot be worked out does not hold.
+pub fn Rule.is_due(rule: Rule, hour: u64, known: str -> Option<Value>) -> bool {
+    match rule.when { .Holds(cond) => cond.truth(known) ?? false, .Every(hours) => hour % hours == 0 }
+}
+
+priv fn Reader.deed(mut r: Reader) -> Option<Deed> {
+    for (word, deed) in DEEDS { if r.eat(word) { return .Some(deed) } }
+    .None
+}
+priv fn Reader.chore(mut r: Reader) -> Chore fails { RuleError } {
+    if r.eat("clean") { return .Clean(Name.of(r.word("a room")?)) }
+    if r.eat("cook") { return .Cook(r.count()?) }
+    if r.eat("haul") { return .Haul { count: r.count()?, ware: r.pick("a ware")? } }
+    if r.eat("build") { return .Build { tile: r.pick("a tile")?, at: r.spot()? } }
+    fail r.wants("something to do")
+}
+/// An empty line, or one with nothing but a comment, holds no rule.
+priv fn Reader.rule(mut r: Reader) -> Option<Rule> fails { RuleError } {
+    if r.is_done() { return .None }
+    let when: When = if r.eat("every") {
+        let wrong = r.wants("a number above 0")
+        let hours = Stretch.check(r.count()?) ?? fail wrong
+        r.expect("hours")?
+        .Every(hours)
+    } else {
+        r.expect("when")?
+        let cond = r.expr(0)?
+        r.expect("then")?
+        .Holds(cond)
+    }
+    if r.deed() is .Some(deed) { return .Some(Rule { when, order: .Do(deed) }) }
+    let chore = r.chore()?
+    let urgency: Urgency = if r.is_done() { .Soon } else { r.pick("now, soon or someday")? }
+    .Some(Rule { when, order: .Post { chore, urgency } })
+}
+
+/// A line the player wrote, and what it came to. One with a mistake does nothing, and the others still count.
+pub struct Line { pub text: str, pub rule: Result<Option<Rule>, RuleError> }
+pub fn Line.read(move text: str, line: u64) -> Line {
+    let rule = try read_line(text, line) { mut r => r.rule()? }
+    Line { text, rule }
+}
+pub fn read_rules(text: str) -> Vec<Line> {
+    let lines = text.lines()
+    Vec.from_fn(lines.len()) { i => Line.read(lines[i].clone(), i + 1) }
+}
+
+// ---- Stores ----------------------------------------------------------------------------------
+/// What a filter can ask about a ware: its `weight`, and whether it is this or that one.
+impl Knows for Ware {
+    fn look_up(x: Self, name: str) -> Option<Value> {
+        if name == "weight" { return .Some(.Number(match x { .Stone => 9, .Wood => 4, .Grain | .Meal => 1 })) }
+        Ware.from_name(name).map { move other => Value.Truth(other == x) }
+    }
+}
+/// Shelves in a room. The filter is a condition in the language of the rules: `weight < 5 and not meal`.
+pub struct Store { pub room: Name, priv filter: Expr, priv limit: u64, priv held: Map<Ware, u64> = [] }
+/// A filter that cannot be worked out for some ware is refused here, and not when that ware comes.
+pub fn Store.new(room: Name, move filter: Expr, limit: u64) -> Store fails { RuleError } {
+    for ware in Ware.values() { let _ = filter.truth({ name => ware.look_up(name) })? }
+    Store { room: room.clone(), filter, limit }
+}
+pub fn Store.lets_in(s: Store, ware: Ware) -> bool { s.filter.truth({ name => ware.look_up(name) }) ?? false }
+pub fn Store.amount(s: Store, ware: Ware) -> u64 { s.held.get_cloned(ware) ?? 0 }
+/// Puts in what finds room, and answers the rest.
+pub fn Store.put(mut s: Store, ware: Ware, count: u64) -> u64 {
+    if !s.lets_in(ware) { return count }
+    let put = std.num.min(count, s.limit - s.held.values().fold(0u64, { sum, n => sum + n }))
+    let now = s.amount(ware) + put
+    if put > 0 { s.held.insert(ware, now) }
+    count - put
+}
+/// Takes up to `count` out, and answers how many that were.
+pub fn Store.take(mut s: Store, ware: Ware, count: u64) -> u64 {
+    let had = s.amount(ware)
+    if count < had { s.held.insert(ware, had - count) } else { let _ = s.held.shift_remove(ware) }
+    std.num.min(count, had)
+}
+
+// ---- The colony ------------------------------------------------------------------------------
+/// What happened, for whoever listens.
+@derive(Eq)
+pub enum Event {
+    Chose { who: Name, choice: Choice }, Finished { who: Name, chore: Chore },
+    Posted { id: u64, chore: Chore }, NoRoom { count: u64, ware: Ware }
+}
+impl Show for Event {
+    fn show(x: Self, mut s: str) {
+        s.push(match x {
+            .Chose { who, choice } => "$who: $choice"
+            .Finished { who, chore } => "$who did $chore"
+            .Posted { id, chore } => "job $id is $chore"
+            .NoRoom { count, ware } => "no room for $count ${ware.name()}"
+        })
+    }
+}
+
+/// What a team may do: go through gates, post jobs, write the rules, and give rights to others.
+@derive(Copy, Eq, Show, std.Name, std.FromName, std.Variants, std.BitFlags)
+pub enum Right { Gates, Jobs, Rules, Rights }
+/// A room the player has named, by one place in it, and the hour it was cleaned last.
+pub struct Place { pub at: Spot, pub cleaned: u64 = 0 }
+pub struct Colony {
+    pub hour: u64 = 0, pub grid: Grid, pub rooms: Map<Name, Place> = [], pub stores: Vec<Store> = [],
+    pub teams: Map<Name, std.Flags<Right>> = [], pub workers: Vec<Worker> = [], pub board: Board = Board {},
+    pub rules: Vec<Line> = []
+}
+pub fn Colony.may(c: Colony, team: Name, right: Right) -> bool { c.teams.get_view(team) is .Some(rights) && rights.contains(right) }
+/// How much of a ware all stores hold together.
+pub fn Colony.stock(c: Colony, ware: Ware) -> u64 { c.stores.fold(0u64) { sum, store => sum + store.amount(ware) } }
+/// Fills the stores from the first one on, and answers what found no room.
+pub fn Colony.put(mut c: Colony, ware: Ware, count: u64) -> u64 {
+    let rest = count
+    for store in mut c.stores { rest = store.put(ware, rest) }
+    rest
+}
+/// Empties the stores from the first one on, and answers how many came out.
+pub fn Colony.fetch(mut c: Colony, ware: Ware, count: u64) -> u64 {
+    let got: u64 = 0
+    for store in mut c.stores { got += store.take(ware, count - got) }
+    got
+}
+
+/// How many hours the room that has waited longest has not been cleaned.
+pub fn Colony.dirt(c: Colony) -> u64 {
+    best_by(c.rooms.values_view(), { room => Option.Some(c.hour.saturating_sub(room.cleaned)) }).map_or(0, { move worst => worst.1 })
+}
+
+impl Knows for Colony {
+    fn look_up(x: Self, name: str) -> Option<Value> {
+        let n = match name {
+            "hour" => x.hour % 24
+            "day" => x.hour / 24 + 1
+            "jobs" => x.board.open().len()
+            "dirt" => x.dirt()
+            _ => x.stock(Ware.from_name(name)?)
+        }
+        .Some(.Number(n.to_i64()))
+    }
+}
+impl Knows for Worker {
+    fn look_up(x: Self, name: str) -> Option<Value> {
+        if name == "asleep" { return .Some(.Truth(x.deed is .Sleep)) }
+        let n = if Need.from_name(name) is .Some(need) { x.level(need) } else { x.rank(Skill.from_name(name)?) }
+        .Some(.Number(n.to_i64()))
+    }
+}
+
+/// What a name means to a worker: something of their own, or else something of the colony.
+pub fn Colony.tell(c: Colony, w: Worker, name: str) -> Option<Value> { if w.look_up(name) is .Some(own) { .Some(own) } else { c.look_up(name) } }
+/// How somebody feels, from 0 to 100: their needs, how much room they have, who is with them, and dirt.
+pub fn Colony.mood(c: Colony, w: Worker) -> Level {
+    let sum: i64 = 50
+    for (need, _) in NEEDS { sum += (w.level(need).to_i64() - 50) / 5 }
+    if c.grid.room(w.at) is .Some(room) {
+        if room.ground.len() < 4 { sum -= 5 }
+        sum += 3 * c.workers.count({ other => other.name != w.name && room.ground.contains(other.at) }).to_i64()
+    }
+    if c.dirt() > 24 { sum -= 10 }
+    Level(std.num.clamp(sum, 0, 100).to_u64())
+}
+/// The way to where a chore is done, if there is one: a room, the store that takes the ware, or next to the tile.
+priv fn Colony.way_to(c: Colony, w: Worker, chore: Chore) -> Option<Way> {
+    let goal = match chore {
+        .Clean(room) => c.rooms.get_view(room)?.at
+        .Cook(_) => c.rooms.get_view(Name.of("kitchen"))?.at
+        .Haul { ware, .. } => c.rooms.get_view(c.stores.find({ store => store.lets_in(ware) })?.room)?.at
+        .Build { at, .. } => c.grid.around(at).find({ p => c.grid.at(p) is .Some(.Floor | .Mud) })?
+    }
+    let keys = c.may(w.team, .Gates)
+    (try c.grid.way(w.at, goal, { tile => tile.cost(keys) })).ok()
+}
+/// How well a job suits a worker: how much it presses, then skill, less the way. Nothing if they cannot have it now.
+priv fn Colony.score(c: Colony, w: Worker, job: Job) -> Option<i64> {
+    if !job.after.is_empty() || (job.taken is .Some(by) && by != w.name) { return .None }
+    let press: i64 = match job.urgency { .Someday => 0, .Soon => 20, .Now => 40 }
+    .Some(press + 2 * w.rank(job.chore.takes().0).to_i64() - c.way_to(w, job.chore)?.cost().to_i64())
+}
+/// What a worker does next, and why. The player's rules come first, then a need that is nearly gone, then the
+/// timetable, and in working hours the job that suits best. Nobody goes to eat where there is no meal.
+pub fn Colony.choose(c: Colony, w: Worker) -> Choice {
+    let fed = c.stock(.Meal) > 0
+    for i in 0..c.rules.len() {
+        if c.rules[i].rule is .Ok(.Some(rule)) && rule.order is .Do(deed) && (fed || deed != .Eat) {
+            if rule.is_due(c.hour, { name => c.tell(w, name) }) { return Choice { deed, why: .Rule(i + 1) } }
+        }
+    }
+    for (need, deed) in NEEDS {
+        let level = w.level(need)
+        if level < 10 && (fed || deed != .Eat) { return Choice { deed, why: .Low { need, level } } }
+    }
+    if w.table.deed(Hour(c.hour % 24)) is .Some(deed) { return Choice { deed, why: .Time(deed) } }
+    let jobs = c.board.open()
+    let .Some((i, _)) = best_by(jobs, { job => c.score(w, job) }) else { return Choice { deed: .Idle, why: .Nothing } }
+    let way = c.way_to(w, jobs[i].chore).map_or(0, { move way => way.cost() })
+    Choice { deed: .Work(jobs[i].id), why: .Best { urgency: jobs[i].urgency, rank: w.rank(jobs[i].chore.takes().0), way } }
+}
+
+/// Lets an hour go by, and answers what happened in it.
+pub fn Colony.pass(mut c: Colony) -> Vec<Event> {
+    let news = c.post_due()
+    for i in 0..c.workers.len() {
+        let choice = c.choose(c.workers[i])
+        let (who, deed) = (c.workers[i].name.clone(), choice.deed)
+        c.board.release(who)
+        if deed != c.workers[i].deed { news.push(.Chose { who, choice }) }
+        c.workers[i].deed = deed
+        for need in Need.values() { c.workers[i].feel(need, -need.sinks(deed == .Sleep).to_i64()) }
+        match deed {
+            .Idle => {}
+            .Eat => {
+                let meals = c.fetch(.Meal, 1)
+                c.workers[i].feel(.Hunger, 60 * meals.to_i64())
+            }
+            .Sleep => c.workers[i].feel(.Rest, 15)
+            .Play => c.workers[i].feel(.Fun, 20)
+            .Work(id) => news.append_move(c.work(i, id) ?? []) // only a job that can be had is chosen, so none is refused
+        }
+    }
+    c.hour += 1
+    news
+}
+
+/// Posts what the rules ask for, unless the same chore is still open.
+priv fn Colony.post_due(mut c: Colony) -> Vec<Event> {
+    let news: Vec<Event> = []
+    for i in 0..c.rules.len() {
+        let due: Option<(Chore, Urgency)> = .None
+        if c.rules[i].rule is .Ok(.Some(rule)) && rule.order is .Post { chore, urgency } && !c.board.has(chore) {
+            if rule.is_due(c.hour, { name => c.look_up(name) }) { due = .Some((chore.clone(), urgency)) }
+        }
+        let .Some((chore, urgency)) = due else { continue }
+        if (try c.board.post(chore.clone(), urgency, [])) is .Ok(id) { news.push(.Posted { id, chore }) }
+    }
+    news
+}
+/// How far somebody walks in an hour and still works after it.
+pub const STRIDE: u64 = 8
+/// Walks to a job, does what the rest of the hour and the mood allow, and sees to what comes of it.
+priv fn Colony.work(mut c: Colony, i: u64, id: u64) -> Vec<Event> fails { JobError } {
+    let w = c.workers[i].clone()
+    c.board.reserve(id, w.name)?
+    let chore = c.board.jobs[c.board.find(id)?].chore.clone()
+    let .Some(way) = c.way_to(w, chore) else { return [] }
+    let here = way.reach(STRIDE) ?? w.at
+    c.workers[i].at = here
+    if way.cost() > STRIDE { return [] }
+    let (skill, _) = chore.takes()
+    let mood: u64 = c.mood(w)
+    if c.board.work(id, w.name, (2 + w.rank(skill)) * (50 + mood) / 100)?.is_none() { return [] }
+    c.workers[i].learn(skill)
+    let news: Vec<Event> = [.Finished { who: w.name.clone(), chore: chore.clone() }]
+    match chore {
+        .Clean(room) => c.rooms.insert(room.clone(), Place { at: here, cleaned: c.hour })
+        .Cook(meals) => {
+            let grain = c.fetch(.Grain, meals)
+            let _ = c.put(.Meal, grain)
+        }
+        .Haul { count, ware } => {
+            let rest = c.put(ware, count)
+            if rest > 0 { news.push(.NoRoom { count: rest, ware }) }
+        }
+        .Build { tile, at } => { let _ = try c.grid.put(at, tile) }
+    }
+    news
+}
+
+/// Lets hours go by, and tells `ear` what happens in them, with the hour.
+pub fn Colony.run(mut c: Colony, hours: u64, ear: (u64, Event) -> ()) {
+    for _ in 0..hours {
+        let hour = c.hour
+        for e in c.pass() { ear(hour, e) }
+    }
+}
+
+// ---- The log ---------------------------------------------------------------------------------
+/// What a player can do, besides waiting.
+@derive(Eq)
+pub enum Step { Post { chore: Chore, urgency: Urgency, after: Vec<u64> }, Write { rules: str }, Grant { team: Name, right: Right } }
+/// Why a step was refused.
+@derive(Eq, Show)
+pub enum Refusal { NotAllowed { team: Name, right: Right }, NoSuchTeam { team: Name }, Job { why: JobError } }
+/// Takes a step in the name of a team, wholly or not at all.
+pub fn Colony.take(mut c: Colony, team: Name, step: Step) fails { Refusal } {
+    let needed: Right = match step { .Post { .. } => .Jobs, .Write(_) => .Rules, .Grant { .. } => .Rights }
+    if !c.may(team, needed) { fail .NotAllowed { team: team.clone(), right: needed } }
+    match step {
+        .Post { chore, urgency, after } => { let _ = c.board.post(chore.clone(), urgency, after) catch { why => fail .Job(why) } }
+        .Write(rules) => c.rules = read_rules(rules)
+        .Grant { team: other, right } => {
+            if !c.teams.modify(other, { mut rights => { let _ = rights.insert(right) } }) { fail .NoSuchTeam(other.clone()) }
+        }
+    }
+}
+
+/// A colony, how it began, and all steps since: the hour, the team and what it did.
+pub struct Game { pub colony: Colony, priv start: Colony, pub log: Vec<(u64, Name, Step)> = [] }
+pub fn Game.new(move start: Colony) -> Game { Game { colony: start.clone(), start } }
+
+pub fn Game.take(mut g: Game, team: str, move step: Step) fails { Refusal } {
+    let (team, hour) = (Name.of(team), g.colony.hour)
+    g.colony.take(team, step)?
+    g.log.push((hour, team, step))
+}
+/// The same colony once more, from how it began and the steps alone.
+pub fn Game.replay(g: Game) -> Colony fails { Refusal } {
+    let c = g.start.clone()
+    for (hour, team, step) in g.log {
+        while c.hour < hour { let _ = c.pass() }
+        c.take(team, step)?
+    }
+    while c.hour < g.colony.hour { let _ = c.pass() }
+    c
+}
+
+// ---- Saving ----------------------------------------------------------------------------------
+/// `4 now clean kitchen left 3 after 2 by ann`.
+impl Show for Job {
+    fn show(x: Self, mut s: str) {
+        s.push("${x.id} ${x.urgency.name()} ${x.chore} left ${x.left}")
+        for id in x.after.items_view() { s.push(" after $id") }
+        if x.taken is .Some(who) { s.push(" by $who") }
+    }
+}
+priv fn Reader.job(mut r: Reader) -> Job fails { RuleError } {
+    let job = Job { id: r.count()?, urgency: r.pick("now, soon or someday")?, chore: r.chore()?, left: 0 }
+    r.expect("left")?
+    job.left = r.count()?
+    while r.eat("after") { let _ = job.after.insert(r.count()?) }
+    if r.eat("by") { job.taken = .Some(Name.of(r.word("a worker")?)) }
+    job
+}
+
+/// `kitchen 40 if not stone holds 5 wood 2 meal`.
+impl Show for Store {
+    fn show(x: Self, mut s: str) {
+        s.push("${x.room} ${x.limit} if ${x.filter} holds")
+        x.held.for_each { ware, count => s.push(" $count ${ware.name()}") }
+    }
+}
+priv fn Reader.store(mut r: Reader) -> Store fails { RuleError } {
+    let (room, limit) = (Name.of(r.word("a room")?), r.count()?)
+    r.expect("if")?
+    let store = Store.new(room, r.expr(0)?, limit)?
+    r.expect("holds")?
+    while !r.is_done() {
+        let (wrong, count) = (r.wants("what finds room"), r.count()?)
+        if store.put(r.pick("a ware")?, count) > 0 { fail wrong }
+    }
+    store
+}
+
+/// `ann blue 3:1 12582975 65280 80 74 80 job 4 cooking 2`: hours of sleep and of work, needs, deed, skills.
+impl Show for Worker {
+    fn show(x: Self, mut s: str) {
+        s.push("${x.name} ${x.team} ${x.at} ${x.table.sleep.bits} ${x.table.work.bits}")
+        x.levels.for_each { _, level =>
+            let n: u64 = level
+            s.push(" $n")
+        }
+        s.push(" ${x.deed}")
+        x.skills.for_each { skill, rank =>
+            let n: u64 = rank
+            s.push(" ${skill.name()} $n")
+        }
+    }
+}
+priv fn Reader.worker(mut r: Reader) -> Worker fails { RuleError } {
+    let w = Worker.new(r.word("a worker")?, r.word("a team")?, r.spot()?)
+    w.table = Timetable { sleep: Hours { bits: r.count(0xFF_FFFF)? }, work: Hours { bits: r.count(0xFF_FFFF)? } }
+    for need in Need.values() { w.levels.insert(need, Level(r.count(100)?)) }
+    let wrong = r.wants("a deed")
+    w.deed = if r.eat("job") { .Work(r.count()?) } else { r.deed() ?? fail wrong }
+    while !r.is_done() { w.skills.insert(r.pick("a skill")?, Rank(r.count(10)?)) }
+    w
+}
+
+/// The whole colony as text, one thing to a line.
+pub fn Colony.write(c: Colony) -> str {
+    let lines = ["colony v1 ${c.hour} ${c.board.given}", "map ${c.grid}"].to_vec()
+    for (name, room) in c.rooms.entries() { lines.push("room $name ${room.at} ${room.cleaned}") }
+    for store in c.stores { lines.push("store $store") }
+    for (name, rights) in c.teams.entries() {
+        let words = std.text.join([right.name() for right in Right.values() if rights.contains(right)], " ")
+        lines.push("team $name $words")
+    }
+    for w in c.workers { lines.push("worker $w") }
+    for job in c.board.jobs { lines.push("job $job") }
+    for line in c.rules { lines.push("rule ${line.text}") }
+    std.text.join(lines, "\n")
+}
+/// A number that stands for the whole colony, to see at a glance whether two are the same.
+pub fn Colony.mark(c: Colony) -> u64 { std.hash.fnv1a(c.write()) }
+
+/// Why a text is no colony. A save that is broken anywhere gives none at all.
+@derive(Eq, Show)
+pub enum SaveError { NotAColony, BadMap { line: u64, why: MapError }, BadLine { why: RuleError } }
+/// Reads what `write` wrote.
+pub fn Colony.read(text: str) -> Colony fails { SaveError } {
+    if !text.starts_with("colony v1 ") { fail .NotAColony }
+    let c = Colony { grid: Grid { rows: [] } }
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        if lines[i].starts_with("map ") {
+            c.grid = Grid.read(lines[i][4..]) catch { why => fail .BadMap { line: i + 1, why } }
+        } else if lines[i].starts_with("rule ") {
+            c.rules.push(Line.read(lines[i][5..].clone(), c.rules.len() + 1))
+        } else {
+            read_line(lines[i], i + 1) { mut r => c.fill(mut r)? } catch { why => fail .BadLine(why) }
+        }
+    }
+    if c.grid.rows.is_empty() { fail .NotAColony }
+    c
+}
+
+/// Puts into the colony what one line of a save tells.
+priv fn Colony.fill(mut c: Colony, mut r: Reader) fails { RuleError } {
+    let wrong = r.wants("a part of a colony")
+    match r.word("a part of a colony")? {
+        "colony" => {
+            r.expect("v1")?
+            c.hour = r.count()?
+            c.board.given = r.count()?
+        }
+        "room" => c.rooms.insert(Name.of(r.word("a room")?), Place { at: r.spot()?, cleaned: r.count()? })
+        "store" => c.stores.push(r.store()?)
+        "team" => {
+            let (team, rights) = (Name.of(r.word("a team")?), std.Flags.empty<Right>())
+            while !r.is_done() { let _ = rights.insert(r.pick("a right")?) }
+            c.teams.insert(team, rights)
+        }
+        "worker" => c.workers.push(r.worker()?)
+        "job" => c.board.jobs.push(r.job()?)
+        _ => fail wrong
+    }
+}
+
+// ---- Scenes ----------------------------------------------------------------------------------
+/// How a call ended, for a scene: its answer, or what it failed with.
+priv fn outcome<T: Show, E: Show>(r: Result<T, E>) -> str { match r { .Ok(x) => "$x", .Err(e) => "$e" } }
+priv fn refused<T, E: Show>(r: Result<T, E>) -> str { if r is .Err(e) { "$e" } else { "ok" } }
+
+/// What became of a line of rules.
+priv fn verdict(line: Line) -> str { match line.rule { .Ok(.Some(_)) => "fine", .Ok(.None) => "-", .Err(e) => "$e" } }
+
+/// Shelves in the hall, with a filter as text.
+priv fn shelf(filter: str, limit: u64) -> Store fails { RuleError } { Store.new(Name.of("hall"), Expr.read(filter, 1)?, limit)? }
+
+/// Works out a condition that asks for no names.
+priv fn work_out(text: str) -> Value fails { RuleError } { Expr.read(text, 1)?.value({ _ => .None })? }
+
+/// A small camp, as a save. A door parts the kitchen from the hall, and a gate the hall from the yard. Only bob's
+/// team has keys.
+priv fn camp() -> Colony fails { SaveError } {
+    let lines = [
+        "colony v1 8 0", "map ########/#..+...#/#..#.~.#/#####=##/#......#/########",
+        "room kitchen 1:1 8", "room hall 4:1 8", "room yard 1:4 8",
+        "store hall 20 if not meal holds 4 wood", "store kitchen 10 if grain or meal holds 3 grain",
+        "team blue jobs rules rights", "team red gates",
+        "worker ann blue 1:2 12582975 65280 80 80 80 idle", "worker bob red 6:1 12582975 65280 80 80 80 idle",
+    ]
+    Colony.read(std.text.join(lines.to_vec(), "\n"))?
+}
+
+/// What is said about a text that is no save.
+priv fn complaint(save: str) -> str {
+    match try Colony.read(save) {
+        .Ok(_) => "fine"
+        .Err(.NotAColony) => "no colony"
+        .Err(.BadMap { line, .. }) => "map line $line"
+        .Err(.BadLine(why)) => "$why"
+    }
+}
+
+pub fn a1_map_reads_back() -> str {
+    let g = Grid.read("####\n#.~#\n#+=#\n####") ?? return "no map"
+    let mud = g.at(Spot { x: 2, y: 1 }).map_or("none", { move t => t.name() })
+    let corner = g.around(Spot { x: 0, y: 0 }).len()
+    let beyond = g.at(Spot { x: 4, y: 0 }).is_none()
+    let next = g.around(Spot { x: 1, y: 2 })
+    "$g | $mud | corner $corner | $beyond | $next"
+}
+
+pub fn a2_queue_is_fair() -> str {
+    let q: Queue<str> = Queue.new()
+    for (cost, word) in [(5u64, "e"), (2, "b"), (2, "c"), (9, "f"), (1, "a"), (2, "d")] { q.push(cost, word.clone()) }
+    let out: Vec<str> = []
+    while q.pop() is .Some((cost, word)) { out.push("$word$cost") }
+    let empty = q.pop().is_none()
+    "$out | $empty"
+}
+
+pub fn a3_way_round_the_mud() -> str {
+    let g = Grid.read(".~./...") ?? return "no map"
+    let (a, b) = (Spot { x: 0, y: 0 }, Spot { x: 2, y: 0 })
+    let way = g.way(a, b, { t => t.cost(false) }) ?? return "no way"
+    let stay = g.way(a, a, { t => t.cost(false) }) ?? return "no way"
+    "$way | ${way.reach(2)} | ${way.reach(0)} | $stay, ${stay.cost()}"
+}
+
+pub fn a4_gate_asks_for_keys() -> str {
+    let c = camp() catch { e => return "$e" }
+    let (hall, yard) = (Spot { x: 4, y: 2 }, Spot { x: 5, y: 4 })
+    let closed = try c.grid.way(hall, yard, { t => t.cost(false) })
+    let open = try c.grid.way(hall, yard, { t => t.cost(true) })
+    "${outcome(closed)} | ${outcome(open)}"
+}
+
+pub fn a5_no_way_at_all() -> str {
+    let c = camp() catch { e => return "$e" }
+    let from = Spot { x: 1, y: 1 }
+    let off = try c.grid.way(from, Spot { x: 9, y: 1 }, { t => t.cost(true) })
+    let wall = try c.grid.way(from, Spot { x: 0, y: 0 }, { t => t.cost(true) })
+    let shut = try c.grid.way(from, Spot { x: 1, y: 4 }, { t => t.cost(false) })
+    "${outcome(off)} | ${outcome(wall)} | ${outcome(shut)}"
+}
+
+pub fn a6_rooms_and_their_doors() -> str {
+    let c = camp() catch { e => return "$e" }
+    let hall = c.grid.room(Spot { x: 5, y: 2 }) ?? return "no room"
+    let same = c.grid.room(Spot { x: 6, y: 1 }).map_or(false, { move r => r == hall })
+    let doors = hall.doors.items()
+    doors.sort()
+    let none = c.grid.room(Spot { x: 3, y: 1 }).is_none() && c.grid.room(Spot { x: 0, y: 0 }).is_none()
+    "hall ${hall.ground.len()} doors $doors | $same | $none"
+}
+
+pub fn a7_wall_parts_the_yard() -> str {
+    let c = camp() catch { e => return "$e" }
+    let before = c.grid.clone()
+    let put = try c.grid.put(Spot { x: 3, y: 4 }, .Wall)
+    let off = try c.grid.put(Spot { x: 8, y: 4 }, .Wall)
+    let yard = Spot { x: 1, y: 4 }
+    let was = before.room(yard).map_or(0, { move r => r.ground.len() })
+    let is_now = c.grid.room(yard).map_or(0, { move r => r.ground.len() })
+    "${refused(put)} | ${refused(off)} | $was then $is_now | ${before == c.grid}"
+}
+
+pub fn a8_maps_that_are_refused() -> str {
+    let texts = ["", "..\n...", ".#\n.x"]
+    let words = [outcome(try Grid.read(text)) for text in texts]
+    std.text.join(words, " | ")
+}
+
+pub fn a9_names_are_one_word() -> str {
+    let names = [Name.of(text) for text in ["Ann Lee", "7up", "", "Zoë!"]]
+    let seen: Set<Name> = []
+    for text in ["ann", "ANN", "bob", "Ann"] { let _ = seen.insert(Name.of(text)) }
+    let same = Name.of("Hall") == Name.of("hALL")
+    "$names | $seen | $same ${Name.of("a") == Name.of("b")}"
+}
+
+pub fn b1_board_keeps_a_job() -> str {
+    let (board, ann, bob) = (Board {}, Name.of("ann"), Name.of("bob"))
+    let id = board.post(.Cook(2), .Soon, []) ?? return "no job"
+    let _ = try board.reserve(id, ann)
+    let other = try board.reserve(id, bob)
+    let work = try board.work(id, bob, 5)
+    let ghost = try board.reserve(7, ann)
+    "${refused(other)} | ${refused(work)} | ${refused(ghost)} | ${board.open()[0]}"
+}
+
+pub fn b2_jobs_wait_their_turn() -> str {
+    let (board, ann) = (Board {}, Name.of("ann"))
+    let first = board.post(.Haul { count: 3, ware: .Stone }, .Now, []) ?? 0
+    let second = board.post(.Build { tile: .Wall, at: Spot { x: 2, y: 2 } }, .Now, [first]) ?? 0
+    let early = try board.reserve(second, ann)
+    let _ = try board.reserve(first, ann)
+    let (part, done) = (try board.work(first, ann, 3), try board.work(first, ann, 3))
+    let later = try board.reserve(second, ann)
+    "${refused(early)} | ${outcome(part)} | ${outcome(done)} | ${refused(later)} | ${board.open().len()} left"
+}
+
+pub fn b3_waits_only_for_open_jobs() -> str {
+    let (board, bob) = (Board {}, Name.of("bob"))
+    let bad = try board.post(.Cook(1), .Now, [4])
+    let id = board.post(.Cook(1), .Someday, []) ?? 0
+    let _ = try board.reserve(id, bob)
+    let held = "${board.open()[0]}"
+    board.release(bob)
+    let has = board.has(.Cook(1)) && !board.has(.Cook(2))
+    "${outcome(bad)} | $id | $held | ${board.open()[0]} | $has"
+}
+
+pub fn b4_hours_past_midnight() -> str {
+    let night = Hours.span(22, 6)
+    let dark = [h for h in 0u64..24 if night.holds(Hour(h))]
+    let table = Timetable { sleep: night, work: Hours.span(8, 16) }
+    let plan = [table.deed(Hour(h)).map_or("work", { move d => "$d" }) for h in [3u64, 7, 12, 21]]
+    "$dark | $plan | ${Hours.span(9, 9) == Hours.span(0, 0)}"
+}
+
+pub fn b5_needs_sink_and_stop() -> str {
+    let w = Worker.new("Eve", "red", Spot { x: 0, y: 0 })
+    w.feel(.Hunger, -95)
+    w.feel(.Fun, 500)
+    w.learn(.Cooking)
+    for _ in 0..12 { w.learn(.Hauling) }
+    let levels = [w.level(need) for need in Need.values()]
+    let ranks = [w.rank(skill) for skill in Skill.values()]
+    "$levels | $ranks | rest ${Need.Rest.sinks(false)} ${Need.Rest.sinks(true)} | $w"
+}
+
+pub fn b6_mood_of_many_things() -> str {
+    let c = camp() catch { e => return "$e" }
+    let ann = c.workers[0].clone()
+    let alone: u64 = c.mood(ann)
+    c.workers[1].at = Spot { x: 2, y: 1 }
+    let company: u64 = c.mood(ann)
+    ann.feel(.Hunger, -70)
+    let hungry: u64 = c.mood(ann)
+    c.hour += 25
+    let dirty: u64 = c.mood(ann)
+    "alone $alone | with bob $company | hungry $hungry | dirty $dirty"
+}
+
+pub fn b7_rules_then_needs_then_time() -> str {
+    let c = camp() catch { e => return "$e" }
+    let ann = c.workers[0].clone()
+    let idle = c.choose(ann)
+    c.hour = 23
+    let night = c.choose(ann)
+    ann.feel(.Fun, -75)
+    let bored = c.choose(ann)
+    c.rules = read_rules("when fun < 10 and hour > 20 then sleep")
+    "$idle | $night | $bored | ${c.choose(ann)}"
+}
+
+pub fn b8_best_job_for_everybody() -> str {
+    let c = camp() catch { e => return "$e" }
+    let _ = try c.board.post(.Clean(Name.of("hall")), .Soon, [])
+    let _ = try c.board.post(.Cook(1), .Soon, [])
+    let _ = try c.board.post(.Clean(Name.of("yard")), .Now, [])
+    let before = "${c.choose(c.workers[0])} | ${c.choose(c.workers[1])}"
+    for _ in 0..5 { c.workers[0].learn(.Cleaning) }
+    "$before | ${c.choose(c.workers[0])}"
+}
+
+pub fn b9_walks_works_and_learns() -> str {
+    let c = camp() catch { e => return "$e" }
+    let _ = try c.board.post(.Clean(Name.of("yard")), .Now, [])
+    let told: Vec<str> = []
+    c.run(4) { hour, e => told.push("$hour $e") }
+    let bob = c.workers[1].clone()
+    "$told | bob at ${bob.at} rank ${bob.rank(.Cleaning)} | ${c.board.open().len()} open"
+}
+
+pub fn c1_fewest_brackets() -> str {
+    let out: Vec<str> = []
+    let same = true
+    for text in ["((1 + 2)) * 3", "1 + (2 * 3)", "10 - (3 - 2)", "not (a and (b or c))", "(not a) and (b)", "(a = 1) or not (b < 2)"] {
+        let e = Expr.read(text, 1) catch { e => return "$e" }
+        let shown = "$e"
+        let again = Expr.read(shown, 1) catch { e => return "$e" }
+        same = same && "$again" == shown
+        out.push(shown)
+    }
+    "$out | $same"
+}
+
+pub fn c2_sums_and_names() -> str {
+    let c = camp() catch { e => return "$e" }
+    c.hour = 50
+    c.workers[0].learn(.Hauling)
+    let texts = [
+        "2 + 3 * 4 - 1", "(2 + 3) * -4", "-7 / 2", "day * 100 + jobs + dirt", "wood / 3 - grain", "hauling + hunger",
+        "jobs = 0 and dirt != 7", "not asleep or 1 / 0 = 1", "9223372036854775807 + 1",
+    ]
+    let out: Vec<str> = []
+    for text in texts {
+        let e = Expr.read(text, 1) catch { e => return "$e" }
+        let got = try e.value({ name => c.tell(c.workers[0], name) })
+        out.push(match got { .Ok(.Number(n)) => "$n", .Ok(.Truth(yes)) => "$yes", .Err(e) => "$e" })
+    }
+    "$out"
+}
+
+pub fn c3_mistakes_in_reading() -> str {
+    let texts = ["1 +", "(1 + 2", "a b", "é ? 4"]
+    let out = [refused(try Expr.read(text, 3)) for text in texts]
+    std.text.join(out, " | ")
+}
+
+pub fn c4_mistakes_in_working_out() -> str {
+    let texts = ["9 / (3 - 3)", "1 + (2 < 3)", "5 and yes", "no and ghost", "ghost or yes"]
+    let out = [outcome(try work_out(text)) for text in texts]
+    std.text.join(out, " | ")
+}
+
+pub fn c5_good_lines_beside_bad_ones() -> str {
+    let text = "# my rules\nwhen hunger < 20 and not asleep then eat\nevery 0 hours cook 2\n\nwhen rest < 5 sleep\n"
+    let more = "every 3 hours clean kitchen now # shiny\nwhen yes then dance"
+    let lines = read_rules("$text$more")
+    let words = [verdict(line) for line in lines]
+    "${lines.len()} lines: $words"
+}
+
+pub fn c6_a_rule_posts_once() -> str {
+    let c = camp() catch { e => return "$e" }
+    c.rules = read_rules("every 3 hours clean attic\nevery 2 hours haul 1 grain now")
+    let told: Vec<str> = []
+    c.run(5) { hour, e => if e is .Posted { .. } { told.push("$hour: $e") } }
+    "$told | ${c.board.open().len()} open | grain ${c.stock(.Grain)}"
+}
+
+pub fn c7_filters_know_their_wares() -> str {
+    let out: Vec<str> = []
+    for text in ["weight <= 4 and not meal", "stone or weight != 1", "weight >= 1 and no", "weight + 1", "gold"] {
+        match try shelf(text, 9) {
+            .Ok(s) => {
+                let wares = [ware.name() for ware in Ware.values() if s.lets_in(ware)]
+                out.push("$wares")
+            }
+            .Err(e) => out.push("$e")
+        }
+    }
+    std.text.join(out, " | ")
+}
+
+pub fn c8_stores_fill_up() -> str {
+    let c = camp() catch { e => return "$e" }
+    let grain = c.put(.Grain, 30)
+    let meals = c.put(.Meal, 3)
+    let got = c.fetch(.Grain, 18)
+    let later = c.put(.Meal, 3)
+    let shelves = "${c.stores[0]} | ${c.stores[1]}"
+    let _ = c.put(.Grain, 99)
+    let _ = try c.board.post(.Haul { count: 1, ware: .Stone }, .Now, [])
+    let told: Vec<str> = []
+    c.run(2) { _, e => if e is .NoRoom { .. } { told.push("$e") } }
+    "rest $grain $meals | got $got | then $later | $shelves | $told"
+}
+
+pub fn c9_teams_and_their_rights() -> str {
+    let c = camp() catch { e => return "$e" }
+    let g = Game.new(c)
+    let post: Step = .Post { chore: .Cook(1), urgency: .Now, after: [9] }
+    let early = try g.take("red", post.clone())
+    let ghost = try g.take("blue", .Grant { team: Name.of("green"), right: .Jobs })
+    let given = try g.take("blue", .Grant { team: Name.of("red"), right: .Jobs })
+    let late = try g.take("red", post)
+    let why = if late is .Err(.Job(why)) { "$why" } else { "?" }
+    "${refused(early)} | ${refused(ghost)} | ${refused(given)} | $why | log ${g.log.len()}"
+}
+
+pub fn d1_a_diary_for_everybody() -> str {
+    let c = camp() catch { e => return "$e" }
+    let _ = c.put(.Meal, 1)
+    c.rules = read_rules("when hunger < 70 and hour < 12 then eat\nwhen fun < 60 then play")
+    let diary: Map<Name, Vec<str>> = []
+    c.run(9) { hour, e =>
+        if e is .Chose { who, choice } {
+            let days = diary.get_cloned(who) ?? []
+            days.push("$hour ${choice.deed}")
+            diary.insert(who.clone(), days)
+        }
+    }
+    "$diary | hunger ${c.workers[0].level(.Hunger)} ${c.workers[1].level(.Hunger)}"
+}
+
+pub fn d2_log_replays_to_the_same() -> str {
+    let c = camp() catch { e => return "$e" }
+    let g = Game.new(c)
+    let before = g.colony.mark()
+    let _ = try g.take("blue", .Post { chore: .Build { tile: .Door, at: Spot { x: 3, y: 2 } }, urgency: .Now, after: [] })
+    let _ = try g.take("blue", .Post { chore: .Cook(2), urgency: .Soon, after: [1] })
+    let events: u64 = 0
+    g.colony.run(4) { _, _ => events += 1 }
+    let _ = try g.take("blue", .Write("when hunger < 40 then eat"))
+    g.colony.run(9) { _, _ => events += 1 }
+    let again = g.replay() catch { e => return "$e" }
+    let same = again.mark() == g.colony.mark() && again.mark() != before
+    let stock = "grain ${again.stock(.Grain)} meal ${again.stock(.Meal)}"
+    "$same | log ${g.log.len()} | hour ${again.hour} | ${again.grid} | $stock | $events events"
+}
+
+pub fn d3_saves_and_broken_saves() -> str {
+    let c = camp() catch { e => return "$e" }
+    c.workers[0].learn(.Building)
+    c.rules = read_rules("when rest < 40 then sleep\nwhen (")
+    let _ = try c.board.post(.Build { tile: .Door, at: Spot { x: 3, y: 2 } }, .Now, [])
+    let _ = try c.board.post(.Cook(2), .Soon, [1])
+    let _ = c.pass()
+    let text = c.write()
+    let back = Colony.read(text) catch { e => return "$e" }
+    let same = back.write() == text && back.mark() == c.mark()
+    let broken = [text.replace("room yard", "tomb yard"), text.replace("#=#", "#?#"), text.replace("4 wood", "40 wood"), "hello"]
+    let said = std.text.join([complaint(save) for save in broken], " | ")
+    "$same, hour ${back.hour}, ${back.board.open().len()} jobs | $said"
+}
+
+test "all" { assert "${a1_map_reads_back()}; ${a2_queue_is_fair()}; ${a3_way_round_the_mud()}; ${a4_gate_asks_for_keys()}; ${a5_no_way_at_all()}; ${a6_rooms_and_their_doors()}; ${a7_wall_parts_the_yard()}; ${a8_maps_that_are_refused()}; ${a9_names_are_one_word()}; ${b1_board_keeps_a_job()}; ${b2_jobs_wait_their_turn()}; ${b3_waits_only_for_open_jobs()}; ${b4_hours_past_midnight()}; ${b5_needs_sink_and_stop()}; ${b6_mood_of_many_things()}; ${b7_rules_then_needs_then_time()}; ${b8_best_job_for_everybody()}; ${b9_walks_works_and_learns()}; ${c1_fewest_brackets()}; ${c2_sums_and_names()}; ${c3_mistakes_in_reading()}; ${c4_mistakes_in_working_out()}; ${c5_good_lines_beside_bad_ones()}; ${c6_a_rule_posts_once()}; ${c7_filters_know_their_wares()}; ${c8_stores_fill_up()}; ${c9_teams_and_their_rights()}; ${d1_a_diary_for_everybody()}; ${d2_log_replays_to_the_same()}; ${d3_saves_and_broken_saves()}" == "####/#.~#/#+=#/#### | mud | corner 2 | true | [1:1, 2:2, 1:3, 0:2]; [a1, b2, c2, d2, e5, f9] | true; 0:1 1:1 2:1 2:0 for 4 | Option.Some { value: 1:1 } | Option.None | for 0, 0; NoWay.CutOff { from: 4:2, to: 5:4 } | 5:2 5:3 5:4 for 7; NoWay.OffMap { at: 9:1 } | NoWay.Blocked { at: 0:0 } | NoWay.CutOff { from: 1:1, to: 1:4 }; hall 6 doors [3:1, 5:3] | true | true; ok | MapError.OffMap { at: 8:4 } | 6 then 2 | false; MapError.Empty | MapError.Ragged { row: 1, wide: 3, want: 2 } | MapError.NoSuchTile { at: 1:1, sign: x }; [Ann_Lee, _7up, _, Zoë_] | [ann, bob] | true false; JobError.Taken { id: 1, by: ann } | JobError.NotYours { id: 1 } | JobError.NoSuchJob { id: 7 } | 1 soon cook 2 left 6 by ann; JobError.Waits { id: 2, on: [1] } | Option.None | Option.Some { value: haul 3 stone } | ok | 1 left; JobError.NoSuchJob { id: 4 } | 1 | 1 someday cook 1 left 3 by bob | 1 someday cook 1 left 3 | true; [0, 1, 2, 3, 4, 5, 22, 23] | [sleep, play, work, play] | true; [0, 80, 100] | [0, 1, 10, 0] | rest 5 0 | Eve red 0:0 12582975 65280 0 80 100 idle cooking 1 hauling 10; alone 68 | with bob 71 | hungry 57 | dirty 47; idle (nothing to do) | sleep (sleep time) | play (fun is down to 5) | sleep (rule 1); job 2 (soon, skill 0, way 1) | job 3 (now, skill 0, way 12) | job 1 (soon, skill 5, way 5); [8 bob: job 1 (now, skill 0, way 12), 10 bob did clean yard, 11 bob: idle (nothing to do)] | bob at 1:4 rank 1 | 0 open; [(1 + 2) * 3, 1 + 2 * 3, 10 - (3 - 2), not (a and (b or c)), not a and b, a = 1 or not b < 2] | true; [13, -20, -3, 342, -2, 81, true, true, 1:21: a number is too big]; 3:4: wanted a value, got the end | 3:7: wanted ')', got the end | 3:3: wanted the end, got 'b' | 3:3: what is '?'?; 1:3: divides by zero | 1:8: this is no number | 1:1: 5 is neither yes nor no | Value.Truth { yes: false } | 1:1: nobody knows 'ghost'; 7 lines: [-, fine, 3:7: wanted a number above 0, got '0', -, 5:15: wanted 'then', got 'sleep', fine, 7:15: wanted something to do, got 'dance']; [8: job 1 is haul 1 grain, 9: job 2 is clean attic, 10: job 3 is haul 1 grain, 12: job 4 is haul 1 grain] | 1 open | grain 6; [wood, grain] | [wood, stone] | [] | 1:8: 5 is neither yes nor no | 1:1: nobody knows 'gold'; rest 7 3 | got 18 | then 1 | hall 20 if not meal holds 4 wood | kitchen 10 if grain or meal holds 8 grain 2 meal | [no room for 1 stone]; Refusal.NotAllowed { team: red, right: Right.Jobs } | Refusal.NoSuchTeam { team: green } | ok | JobError.NoSuchJob { id: 9 } | log 1; [ann: [10 eat, 11 idle, 14 play, 15 idle, 16 play], bob: [14 play, 15 idle, 16 play]] | hunger 64 26; true | log 3 | hour 21 | ########/#..+...#/#..+.~.#/#####=##/#......#/######## | grain 1 meal 0 | 10 events; true, hour 9, 2 jobs | 5:1: wanted a part of a colony, got 'tomb' | map line 2 | 6:33: wanted what finds room, got '40' | no colony" }

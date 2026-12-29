@@ -1,0 +1,1552 @@
+namespace small
+
+pub const MAX_STACK: u64 = 20
+pub const MAX_HEALTH: i64 = 100
+
+@derive(Copy, Eq, Ord, Show, Hash)
+pub enum Team { Red, Blue, Green }
+
+@derive(Copy, Eq, Ord, Show, Hash)
+pub struct Pos { pub x: i64 = 0, pub y: i64 = 0 }
+
+@derive(Eq, Show)
+pub struct Stack { pub item: str, pub count: u64 = 1 }
+
+@derive(Eq, Show)
+pub struct Player {
+    pub name: str
+    pub health: i64 = MAX_HEALTH
+    pub team: Team = .Red
+    pub pos: Pos = Pos { x: 0, y: 0 }
+    pub bag: Vec<Stack> = []
+}
+
+// The names of some players, with commas.
+pub fn names_of(players: Vec<Player>) -> str {
+    std.text.join([p.name.clone() for p in players], ",")
+}
+
+// A bag as text, such as "rope x1, potion x3".
+pub fn bag_text(bag: Vec<Stack>) -> str {
+    std.text.join(["${s.item} x${s.count}" for s in bag], ", ")
+}
+
+// Whole numbers with a separator between them.
+pub fn list_text(numbers: Vec<i64>, sep: str) -> str {
+    let out = ""
+    for i in 0..numbers.len() {
+        if i > 0 { out.push(sep) }
+        out.push_i64(numbers[i])
+    }
+    out
+}
+
+// Takes items out of a bag, stack by stack, and says how many were missing.
+priv fn take_items(mut bag: Vec<Stack>, item: str, want: u64) -> u64 {
+    let left = want
+    for s in mut bag {
+        if left == 0 { break }
+        if s.item != item { continue }
+        let n = std.num.min(s.count, left)
+        s.count -= n
+        left -= n
+    }
+    bag.retain { s => s.count > 0 }
+    left
+}
+
+// Drinks potions out of several stacks, first four, then more than there are.
+pub fn a1_drink_potions() -> str {
+    let bag: Vec<Stack> = [Stack { item: "potion", count: 2 }, Stack { item: "rope" }, Stack { item: "potion", count: 3 }]
+    let before = bag_text(bag)
+    let first = take_items(mut bag, "potion", 4)
+    let between = bag_text(bag)
+    let second = take_items(mut bag, "potion", 5)
+    "$before | missing $first: $between | missing $second: ${bag_text(bag)}"
+}
+
+@derive(Eq, Show)
+pub enum Door { Open { by: str }, Closed, Locked { key: str } }
+
+// Lets someone use a door with the key they may hold and says what happened.
+priv fn use_door(mut door: Door, who: str, key: Option<str>) -> str {
+    let said = match door {
+        .Open(by) if by == who => "closed again"
+        .Open(_) => "walked through"
+        .Closed => "opened"
+        .Locked(want) => if key is .Some(have) && have == want { "unlocked" } else { "stuck" }
+    }
+    if said == "opened" {
+        door = .Open(who.clone())
+    } else if said != "walked through" && said != "stuck" {
+        door = .Closed
+    }
+    said
+}
+
+// Several people try the same locked door one after the other.
+pub fn a2_locked_door() -> str {
+    let door: Door = .Locked("brass")
+    let log: Vec<str> = []
+    log.push(use_door(mut door, "Ana", .None))
+    log.push(use_door(mut door, "Bob", .Some("iron")))
+    log.push(use_door(mut door, "Bob", .Some("brass")))
+    log.push(use_door(mut door, "Ana", .None))
+    log.push(use_door(mut door, "Bob", .None))
+    let held = "$door"
+    log.push(use_door(mut door, "Ana", .None))
+    "${std.text.join(log, ", ")} | $held then $door"
+}
+
+// Heals a hurt player tick by tick until they are full, and hurts a copy that was made before.
+pub fn a3_regen_until_full() -> str {
+    let ana = Player { name: "Ana", health: 37 }
+    let bob = Player { name: "Bob", ..ana.clone() }
+    let ticks = loop (t: u64 = 0) {
+        if ana.health >= MAX_HEALTH { break t }
+        ana.health = std.num.min(ana.health + 9 + t.to_i64(), MAX_HEALTH)
+        continue(t + 1)
+    }
+    bob.health -= 40
+    "${ana.name} ${ana.health} after $ticks ticks, ${bob.name} ${bob.health}, alive ${bob.health > 0}"
+}
+
+// Moves a named player from one list to the end of another.
+priv fn move_player(mut from: Vec<Player>, mut to: Vec<Player>, name: str) -> bool {
+    let .Some(at) = from.find_index({ p => p.name == name }) else { return false }
+    let .Some(player) = from.try_remove(at) else { return false }
+    to.push(player)
+    true
+}
+
+// Swaps players between the field and the bench, and asks for one who is not there.
+pub fn a4_bench_and_field() -> str {
+    let field: Vec<Player> = [Player { name: "Ana" }, Player { name: "Bob", health: 12 }, Player { name: "Cy" }]
+    let bench: Vec<Player> = [Player { name: "Dee" }]
+    let out = move_player(mut field, mut bench, "Bob")
+    let in = move_player(mut bench, mut field, "Dee")
+    let ghost = move_player(mut bench, mut field, "Dee")
+    "field ${names_of(field)} bench ${names_of(bench)} | $out $in $ghost | Bob ${bench[0].health}"
+}
+
+@derive(Eq, Show)
+pub struct Squad { pub leader: Player, pub others: Vec<Player>, pub gold: u64 = 0 }
+
+// Clones a squad, changes the clone deep inside, and compares the two.
+pub fn a5_clone_then_change() -> str {
+    let squad = Squad { leader: Player { name: "Ana", bag: [Stack { item: "map" }] }, others: [Player { name: "Bob" }] }
+    let copy = squad.clone()
+    let same = copy == squad
+    copy.leader.pos.x += 5
+    copy.leader.bag[0].count = 3
+    copy.leader.bag.push(Stack { item: "key" })
+    copy.others[0].name.push("by")
+    copy.gold = squad.gold + 7
+    let old = "${squad.leader.pos.x} ${bag_text(squad.leader.bag)} ${squad.others[0].name} ${squad.gold}"
+    let new = "${copy.leader.pos.x} ${bag_text(copy.leader.bag)} ${copy.others[0].name} ${copy.gold}"
+    "$same ${copy == squad} | $old | $new"
+}
+
+@derive(Eq, Show)
+pub struct Mob { pub id: u64, pub kind: str, pub health: i64 }
+
+pub struct World { pub mobs: Vec<Mob> = [], pub next_id: u64 = 1, pub killed: u64 = 0 }
+
+// Puts a new mob into the world and answers its number.
+pub fn World.spawn(mut w: World, kind: str, health: i64) -> u64 {
+    let id = w.next_id
+    w.mobs.push(Mob { id, kind: kind.clone(), health })
+    w.next_id += 1
+    id
+}
+
+// Hurts every mob and clears away the dead ones.
+pub fn World.blast(mut w: World, damage: i64) {
+    let before = w.mobs.len()
+    for m in mut w.mobs { m.health -= damage }
+    w.mobs.retain { m => m.health > 0 }
+    w.killed += before - w.mobs.len()
+}
+
+// Spawns a wave, blasts it twice and spawns again, so that numbers are never used twice.
+pub fn a6_spawn_and_blast() -> str {
+    let world = World {}
+    for i in 1..=4 {
+        world.spawn(if i % 2 == 0 { "bat" } else { "orc" }, i.to_i64() * 10)
+    }
+    world.blast(15)
+    let left = [m.id for m in world.mobs]
+    world.blast(15)
+    let fresh = world.spawn("rat", 5)
+    let now = ["${m.id}${m.kind}${m.health}" for m in world.mobs]
+    "first ${left.len()} from ${left[0]} | fresh $fresh | ${std.text.join(now, " ")} | killed ${world.killed}"
+}
+
+// Adds up points per team and ranks the teams by points, then by the order they are declared in.
+pub fn a7_team_scores() -> str {
+    let scores: Map<Team, i64> = Map.new()
+    let goals: Vec<(Team, i64)> = [(.Green, 2), (.Red, 5), (.Blue, 7), (.Green, 3), (.Red, -1)]
+    for (team, points) in goals {
+        let old = scores.get_cloned(team) ?? 0
+        scores.insert(team, old + points)
+    }
+    let walked = ["$t=$n" for (t, n) in scores.entries()]
+    scores.insert(.Red, 5)
+    let ranked = scores.entries()
+    ranked.sort_by { a, b => b.1.cmp(a.1).then(a.0.cmp(b.0)) }
+    let order = ["${r.0}" for r in ranked]
+    "${std.text.join(walked, " ")} | ${std.text.join(order, " ")} | ${goals.len()} goals"
+}
+
+// Shares gold out as evenly as whole coins allow, the first ones get one more.
+priv fn share_out(gold: u64, heads: u64) -> Vec<u64> {
+    let shares = Vec.filled<u64>(heads, gold / heads)
+    for i in 0..gold % heads { shares[i] += 1 }
+    shares
+}
+
+// Splits a treasure between four, then between more heads than coins.
+pub fn a8_split_gold() -> str {
+    let four = share_out(103, 4)
+    let total = four.fold(0u64) { sum, n => sum + n }
+    let seven = share_out(3, 7)
+    let paid = seven.count { n => n > 0 }
+    let poor = seven.find_index({ n => n == 0 }) ?? 99
+    "$four makes $total | $seven, $paid paid, first without is $poor"
+}
+
+@derive(Copy, Eq, Show)
+pub enum Guard { Idle, Chasing { left: u64 }, Returning }
+
+@derive(Copy, Eq, Show)
+pub enum Seen { Nothing, Thief { near: bool } }
+
+// The next state of a guard after what it saw this second.
+priv fn guard_next(now: Guard, seen: Seen) -> Guard {
+    match (now, seen) {
+        (.Idle, .Thief(true)) | (.Returning, .Thief(true)) => .Chasing(3)
+        (.Idle, _) => .Idle
+        (.Chasing(_), .Thief(near)) => .Chasing(if near { 3 } else { 2 })
+        (.Chasing(left), .Nothing) if left > 1 => .Chasing(left - 1)
+        (.Chasing(_), .Nothing) => .Returning
+        (.Returning, _) => .Idle
+    }
+}
+
+// Walks a guard through an evening of sightings and writes its states down.
+pub fn a9_guard_states() -> str {
+    let guard: Guard = .Idle
+    let start = guard
+    let evening: Vec<Seen> = [.Thief(false), .Thief(true), .Nothing, .Thief(false), .Nothing, .Nothing, .Nothing]
+    let log = ""
+    for seen in evening {
+        guard = guard_next(guard, seen)
+        log.push(match guard {
+            .Idle => "i"
+            .Chasing(left) => "c$left"
+            .Returning => "r"
+        })
+    }
+    "$start $log $guard ${guard == start}"
+}
+
+@derive(Copy, Eq, Show)
+pub struct TooPoor { pub need: u64, pub have: u64 }
+
+@derive(Copy, Eq, Show)
+pub struct SoldOut {}
+
+pub struct Shop { pub stock: Map<str, u64>, pub price: u64 }
+
+// Buys one item, or fails before anything has changed hands.
+priv fn buy(mut shop: Shop, mut gold: u64, mut bag: Vec<Stack>, item: str) fails { TooPoor, SoldOut } {
+    let left = shop.stock.get_cloned(item) ?? 0
+    if left == 0 { fail SoldOut {} }
+    if gold < shop.price { fail TooPoor { need: shop.price, have: gold } }
+    shop.stock.insert(item.clone(), left - 1)
+    gold -= shop.price
+    bag.push(Stack { item: item.clone() })
+}
+
+// Buys one thing more often than the shop has it, and then another until the purse is too light.
+pub fn b1_shop_errors() -> str {
+    let shop = Shop { stock: Map.new(), price: 30 }
+    shop.stock.insert("sword", 1)
+    shop.stock.insert("bow", 9)
+    let gold: u64 = 70
+    let bag: Vec<Stack> = []
+    let log: Vec<str> = []
+    for item in ["sword", "sword", "bow", "bow"] {
+        log.push(try {
+            buy(mut shop, mut gold, mut bag, item)?
+            "ok"
+        } catch {
+            TooPoor { need, have } => "poor $have/$need"
+            SoldOut {} => "sold out"
+        })
+    }
+    let bows = shop.stock.get_cloned("bow") ?? 0
+    "${std.text.join(log, ", ")} | gold $gold, bows $bows | ${bag_text(bag)}"
+}
+
+@derive(Eq, Show)
+pub enum Command { Give { who: str, item: str, count: u64 }, Kick { who: str }, Say { text: str } }
+
+@derive(Copy, Eq, Show)
+pub enum BadCommand { Empty, Unknown, MissingWord { at: u64 }, BadCount }
+
+// Reads a line of chat such as "/give Bob potion 3".
+priv fn read_command(line: str) -> Command fails { BadCommand } {
+    let words = line.split_whitespace()
+    if words.is_empty() { fail .Empty }
+    match words[0] {
+        "/give" => {
+            let who = words.get(1) catch { NotFound {} => fail .MissingWord(1) }
+            let item = words.get(2) catch { NotFound {} => fail .MissingWord(2) }
+            let count = match words.get_cloned(3) {
+                .Some(text) => std.num.parse_u64(text) catch { Malformed { .. } | std.Overflow {} => fail .BadCount }
+                .None => 1
+            }
+            .Give { who, item, count }
+        }
+        "/kick" if words.len() == 2 => .Kick(words[1].clone())
+        "/say" => .Say(std.text.join(words.slice(1, words.len()), " "))
+        _ => fail .Unknown
+    }
+}
+
+// Reads good and bad chat commands and tells which is which.
+pub fn b2_chat_commands() -> str {
+    let out: Vec<str> = []
+    for line in ["  /give  Bob potion 3 ", "/give Ana rope", "/give Cy", "/give Cy axe -1", "/kick", "", "/say  hi   all"] {
+        out.push(try {
+            match read_command(line)? {
+                .Give { who, item, count } => "$who+$count$item"
+                .Kick(who) => "kick $who"
+                .Say(text) => "'$text'"
+            }
+        } catch {
+            BadCommand.MissingWord(at) => "word $at?"
+            other => std.text.show(other).replace("BadCommand.", "")
+        })
+    }
+    std.text.join(out, ", ")
+}
+
+@derive(Eq, Show)
+pub struct Run { pub name: str, pub score: i64, pub seconds: f64 }
+
+// Ranks runs by score, then by time, then by name, and leaves the list they came in alone.
+pub fn b3_rank_runs() -> str {
+    let runs: Vec<Run> = [
+        Run { name: "Dee", score: 40, seconds: 12.5 }
+        Run { name: "bo", score: 70, seconds: 30.25 }
+        Run { name: "Ana", score: 40, seconds: 12.5 }
+        Run { name: "Cy", score: 70, seconds: 9.75 }
+        Run { name: "Eve", score: -5, seconds: 1.0 }
+    ]
+    let ranked = runs.clone()
+    ranked.sort_by { a, b =>
+        match b.score.cmp(a.score) {
+            .Equal => a.seconds.cmp(b.seconds).then_with() { a.name.cmp(b.name) }
+            other => other
+        }
+    }
+    let order = ranked.map { r => r.name.clone() }
+    let slowest = ranked.fold(0.0f64) { worst, r => std.num.max(worst, r.seconds) }
+    "${std.text.join(order, " ")} | was ${runs[0].name} ${runs[1].name} | slowest $slowest of ${ranked.len()}"
+}
+
+// The chunk of a tile and its place in that chunk, for chunks of sixteen that go on below zero.
+priv fn chunk_of(tile: i64) -> (i64, i64) {
+    let chunk = if tile >= 0 { tile / 16 } else { (tile + 1) / 16 - 1 }
+    (chunk, tile - chunk * 16)
+}
+
+// Finds the chunks of tiles left and right of zero, and what plain division would have said.
+pub fn b4_chunks_below_zero() -> str {
+    let out = ""
+    let agree = 0u64
+    for tile in [-17i64, -16, -1, 0, 31] {
+        let (chunk, inside) = chunk_of(tile)
+        if chunk == tile.div_floor(16) && inside == tile.rem_floor(16) { agree += 1 }
+        out.push("$tile is $chunk:$inside not ${tile / 16}:${tile % 16}, ")
+    }
+    "$out$agree agree"
+}
+
+// Cuts a name to a number of letters, however many bytes each letter takes.
+priv fn cut_letters(name: str, most: u64) -> str {
+    if name.char_count() <= most { return name.clone() }
+    let out = ""
+    let taken: u64 = 0
+    for c in name.chars() {
+        if taken + 1 == most { break }
+        out.push_char(c)
+        taken += 1
+    }
+    out.push("…")
+    out
+}
+
+// Makes name plates of one width out of names with letters from all over.
+pub fn b5_name_plates() -> str {
+    let out = ""
+    let bytes = 0
+    for name in ["Zoë", "Łukasz", "李小龍", "Ana"] {
+        let plate = cut_letters(name, 5).upper()
+        out.push("[")
+        out.push_pad_end(plate, 5, std.text.Char('.'))
+        out.push("]")
+        bytes += name.len()
+    }
+    let last = "Łukasz".char_count()
+    "$out $bytes bytes, $last letters, starts with Ł ${"Łukasz".starts_with("Ł")}"
+}
+
+// Rounds the same few numbers in every way there is and writes a hit rate with one decimal.
+pub fn b6_rounding_ways() -> str {
+    let out: Vec<str> = []
+    for x in [2.5f64, -2.5, 0.4, -7.75] {
+        out.push("${x.floor()} ${x.ceil()} ${x.round()} ${x.trunc()}")
+    }
+    let hits: u64 = 2
+    let shots: u64 = 3
+    let rate = hits.to_f64() / shots.to_f64() * 100.0
+    let third = std.text.fmt_f64_fixed(rate, 1)
+    "${std.text.join(out, " / ")} | $third% | ${rate.to_i64()} ${(rate + 0.5).to_i64()} | ${0.1f64 + 0.2}"
+}
+
+// Runs small numbers against their limits: stopping there, going round, failing, and being cut.
+pub fn b7_small_number_limits() -> str {
+    let ammo: u8 = 250
+    let full = ammo.saturating_add(10)
+    let round = ammo.wrapping_add(10)
+    let failed = (ammo.checked_add(10) catch { std.Overflow {} => 0 }) == 0
+    let depth: i16 = -300
+    let low = depth.to_u8()
+    let tiny = depth.to_i8()
+    let seen: u32 = 70_000
+    let packed = seen.to_u16()
+    "$ammo $full $round $failed | $depth $low $tiny ${depth / 7} ${depth % 7} | $packed ${seen.to_i64() - 70_001}"
+}
+
+// Reads "sword:3,bow:1" into a bag, and fails at the first part that is not a name and a number.
+priv fn read_bag(text: str) -> Vec<Stack> fails { Malformed } {
+    let bag: Vec<Stack> = []
+    let at = 0
+    for part in text.split(",") {
+        if !part.is_empty() {
+            let pair = part.split_once(":") catch { NotFound {} => fail Malformed { at } }
+            let count = std.num.parse_u64(pair.after.trim()) catch { _ => fail Malformed { at } }
+            bag.push(Stack { item: pair.before.trim(), count })
+        }
+        at += part.len() + 1
+    }
+    bag
+}
+
+// Reads a saved bag, changes it, writes it back and reads that again, then tries a broken one.
+pub fn b8_bag_there_and_back() -> str {
+    let bag = read_bag("sword:3, bow : 1,,arrow:40") ?? []
+    let first = bag.clone()
+    bag[1].count *= 12
+    let gone = bag.swap_remove(0) ?? Stack { item: "nothing" }
+    let saved = std.text.join(["${s.item}:${s.count}" for s in bag], ",")
+    let again = read_bag(saved) ?? []
+    let broken = try {
+        "${read_bag("a:1,b2,c:3")?.len()} read"
+    } catch {
+        Malformed { at } => "broken at $at"
+    }
+    "$saved | ${again == bag} ${first == bag} | ${first.len()} without ${gone.item} | $broken"
+}
+
+// Compares what two players have unlocked, with sets.
+pub fn b9_unlocked_sets() -> str {
+    let ana: Set<str> = ["dash", "climb", "swim"]
+    let bob: Set<str> = Set.new()
+    let new_ones: u64 = 0
+    for skill in ["swim", "fly", "swim", "dash"] {
+        if bob.insert(skill.clone()) { new_ones += 1 }
+    }
+    let both = ana.clone().intersection(bob.clone()).items()
+    let either = ana.clone().union(bob.clone()).items()
+    let lost = ana.remove("dash")
+    let again = ana.remove("dash")
+    both.sort()
+    either.sort()
+    "$new_ones new, both $both, either $either | $lost $again ${ana.len()} ${bob.contains("dash")}"
+}
+
+// Writes cents as money, with a comma every three digits and the sign in front.
+priv fn money(cents: i64) -> str {
+    let whole = (cents.abs() / 100).to_u64()
+    let digits = "$whole"
+    let out = if cents < 0 { "-$$" } else { "$$" }
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out.push(".")
+    out.push_u64_pad_start((cents.abs() % 100).to_u64(), 2, std.text.Char('0'))
+    out
+}
+
+// Runs a till: money comes in and goes out, and every amount is written as money.
+pub fn c1_money_text() -> str {
+    let till: i64 = 99_950
+    let seen: Vec<str> = [money(till)]
+    for change in [105i64, 123_400_000, -123_500_068] {
+        till += change
+        seen.push(money(till))
+    }
+    "${std.text.join(seen, " ")} | ${money(0)} ${money(-7)} ${money(-100)} | $till"
+}
+
+// The value in the middle, or halfway between the two in the middle; nothing for an empty list.
+priv fn median(numbers: Vec<i64>) -> Option<f64> {
+    if numbers.is_empty() { return .None }
+    let sorted = numbers.clone()
+    sorted.sort()
+    let mid = sorted.len() / 2
+    let high = sorted[mid].to_f64()
+    .Some(if sorted.len() % 2 == 1 { high } else { (sorted[mid - 1].to_f64() + high) / 2.0 })
+}
+
+// Works out averages and medians of damage numbers, some of them healing.
+pub fn c2_average_and_median() -> str {
+    let hits: Vec<i64> = [12, -5, 40, 3]
+    let sum = 0i64
+    for h in hits { sum += h }
+    let count = hits.len().to_i64()
+    let exact = sum.to_f64() / count.to_f64()
+    let four = median(hits) ?? -1.0
+    hits.push(-60)
+    let five = median(hits) ?? -1.0
+    let none = median([]) is .None
+    let after = hits.fold(0i64) { a, b => a + b }
+    "$sum/$count is ${sum / count} or $exact | medians $four $five $none | now $after: ${after / 5} ${after % 4} | ${list_text(hits, " ")}"
+}
+
+// Something that can be shot at.
+pub trait Target {
+    fn label(x: Self) -> str
+    fn covers(x: Self, at: Pos) -> bool
+    fn hurt(mut x: Self, damage: i64) -> i64
+    fn is_scenery(_x: Self) -> bool { false }
+}
+
+pub struct Barrel { pub at: Pos, pub health: i64 = 10 }
+
+pub struct Wall { pub from: Pos, pub to: Pos }
+
+pub struct Boss { pub name: str, pub at: Pos, pub reach: i64, pub armor: i64, pub health: i64 = 500 }
+
+impl Target for Barrel {
+    fn label(_x: Self) -> str { "barrel" }
+    fn covers(x: Self, at: Pos) -> bool { x.at == at }
+    fn hurt(mut x: Self, damage: i64) -> i64 {
+        x.health = std.num.max(x.health - damage, 0)
+        x.health
+    }
+}
+
+impl Target for Wall {
+    fn label(_x: Self) -> str { "wall" }
+    fn covers(x: Self, at: Pos) -> bool { at.x >= x.from.x && at.x <= x.to.x && at.y >= x.from.y && at.y <= x.to.y }
+    fn hurt(mut _x: Self, _damage: i64) -> i64 { 1 }
+    fn is_scenery(_x: Self) -> bool { true }
+}
+
+impl Target for Boss {
+    fn label(x: Self) -> str { x.name.upper() }
+    fn covers(x: Self, at: Pos) -> bool { (at.x - x.at.x).abs() + (at.y - x.at.y).abs() <= x.reach }
+    fn hurt(mut x: Self, damage: i64) -> i64 {
+        x.health -= std.num.max(damage - x.armor, 1)
+        x.health
+    }
+}
+
+// Shoots at one place and tells what that did to a target of any kind.
+priv fn shoot<T: Target>(mut target: T, at: Pos, damage: i64) -> str {
+    if !target.covers(at) { return "${target.label()} missed" }
+    let left = target.hurt(damage)
+    if target.is_scenery() { "${target.label()} stands" } else { "${target.label()} $left" }
+}
+
+// Shoots at a barrel, a wall and a boss, which each take a hit in their own way.
+pub fn c3_three_targets() -> str {
+    let barrel = Barrel { at: Pos { x: 2, y: 2 } }
+    let wall = Wall { from: Pos { x: 0, y: 2 }, to: Pos { x: 9, y: 3 } }
+    let boss = Boss { name: "Gröll", at: Pos { x: 4, y: 4 }, reach: 3, armor: 30 }
+    let spot = Pos { x: 2, y: 2 }
+    let first: Vec<str> = [shoot(mut barrel, spot, 12), shoot(mut wall, spot, 12), shoot(mut boss, spot, 12)]
+    let spot = Pos { y: 3, ..spot }
+    let second: Vec<str> = [shoot(mut barrel, spot, 90), shoot(mut wall, spot, 90), shoot(mut boss, spot, 90)]
+    "${std.text.join(first, ", ")} | ${std.text.join(second, ", ")} | ${barrel.health} ${boss.health}"
+}
+
+@derive(Eq, Show)
+pub struct Topic { pub title: str, pub replies: Vec<Topic> = [] }
+
+// How many ends a talk has, and how deep the deepest one lies.
+priv fn talk_ends(topic: Topic) -> (u64, u64) {
+    if topic.replies.is_empty() { return (1, 1) }
+    let ends: u64 = 0
+    let deepest: u64 = 0
+    for reply in topic.replies {
+        let (e, d) = talk_ends(reply)
+        ends += e
+        if d > deepest { deepest = d }
+    }
+    (ends, deepest + 1)
+}
+
+// The titles on the way to a topic, if it is in there.
+priv fn way_to(topic: Topic, title: str) -> Option<str> {
+    if topic.title == title { return .Some(title.clone()) }
+    for reply in topic.replies {
+        if way_to(reply, title) is .Some(rest) {
+            return .Some("${topic.title}>$rest")
+        }
+    }
+    .None
+}
+
+// Walks through a talk that branches, and lets a copy of it grow at the deepest place.
+pub fn c4_branching_talk() -> str {
+    let quest = Topic { title: "quest", replies: [Topic { title: "yes" }, Topic { title: "why", replies: [Topic { title: "gold" }] }] }
+    let talk = Topic { title: "hello", replies: [quest, Topic { title: "bye" }] }
+    let longer = talk.clone()
+    longer.replies[0].replies[1].replies.push(Topic { title: "fame", replies: [Topic { title: "ok" }] })
+    let (ends, deep) = talk_ends(talk)
+    let (more, deeper) = talk_ends(longer)
+    let way = way_to(longer, "fame") ?? "nowhere"
+    "$ends ends $deep deep | $more ends $deeper deep | $way | ${way_to(talk, "fame") ?? "nowhere"}"
+}
+
+// Paints every tile that hangs together with this one and counts them.
+priv fn paint(mut grid: Vec<Vec<u8>>, x: i64, y: i64, old: u8, new: u8) -> u64 {
+    if y < 0 || y >= grid.len().to_i64() { return 0 }
+    let row = y.to_u64()
+    if x < 0 || x >= grid[row].len().to_i64() || grid[row][x.to_u64()] != old { return 0 }
+    grid[row][x.to_u64()] = new
+    let count: u64 = 1
+    for (dx, dy) in [(1i64, 0i64), (-1, 0), (0, 1), (0, -1)] {
+        count += paint(mut grid, x + dx, y + dy, old, new)
+    }
+    count
+}
+
+// Fills one lake of a small map with ice and leaves the other lake and the first map as they are.
+pub fn c5_freeze_a_lake() -> str {
+    let grid: Vec<Vec<u8>> = []
+    for line in "~~.~\n.~.~\n~~~.".lines() {
+        grid.push([line.byte(i) for i in 0..line.len()])
+    }
+    let before = grid.clone()
+    let frozen = paint(mut grid, 1, 1, '~', '#')
+    let twice = paint(mut grid, 1, 1, '~', '#')
+    let rows = [row.to_str() ?? "?" for row in grid]
+    let changed: u64 = 0
+    for y in 0..grid.len() {
+        for x in 0..grid[y].len() {
+            if grid[y][x] != before[y][x] { changed += 1 }
+        }
+    }
+    "$frozen then $twice | ${std.text.join(rows, " ")} | $changed changed, was ${before[2].to_str() ?? "?"}"
+}
+
+pub struct Weapon { pub name: str, pub damage_at: fn(i64) -> i64 }
+
+// Looks up which weapon hurts most at each distance, from a table of rules.
+pub fn c6_best_weapon_table() -> str {
+    let table: Vec<Weapon> = [
+        Weapon { name: "knife", damage_at: { d => if d <= 1 { 50 } else { 0 } } }
+        Weapon { name: "bow", damage_at: { d => std.num.min(d * 6, 42) } }
+        Weapon { name: "bomb", damage_at: { d => 60 - (d - 5) * (d - 5) * 4 } }
+    ]
+    let out: Vec<str> = []
+    for distance in [1i64, 2, 5, 12] {
+        let best = "none"
+        let most = 0i64
+        for w in table {
+            let rule = w.damage_at
+            let damage = rule(distance)
+            if damage > most {
+                most = damage
+                best = w.name.clone()
+            }
+        }
+        out.push("$distance: $best $most")
+    }
+    "${std.text.join(out, ", ")} of ${table.len()}"
+}
+
+pub service Dice { fn roll(turn: u64, sides: u64) -> u64 }
+
+// Always shows the same face, or the highest one there is.
+pub layer Dice.Loaded(face: u64): Dice {
+    fn roll(_turn: u64, sides: u64) -> u64 { std.num.min(face, sides) }
+}
+
+// Walks over the faces in steps, turn after turn.
+pub layer Dice.Stepping(start: u64, step: u64): Dice {
+    fn roll(turn: u64, sides: u64) -> u64 { (start + turn * step) % sides + 1 }
+}
+
+// Adds one to whatever the dice below it show.
+pub layer Dice.Lucky: Dice needs { Dice } {
+    fn roll(turn: u64, sides: u64) -> u64 { std.num.min(Dice.roll(turn, sides) + 1, sides) }
+}
+
+// Rolls until a six comes or five rolls are used up.
+priv fn rolls_until_six() -> Vec<u64> needs { Dice } {
+    let seen: Vec<u64> = []
+    while seen.len() < 5 {
+        let face = Dice.roll(seen.len(), 6)
+        seen.push(face)
+        if face == 6 { break }
+    }
+    seen
+}
+
+// Plays the same rule with loaded dice, with stepping dice, and with luck on top of those.
+pub fn c7_dice_layers() -> str {
+    let loaded = provide { Dice.Loaded(9) } { (rolls_until_six(), Dice.roll(0, 20)) }
+    let (stepping, last) = provide { Dice.Stepping(2, 7) } { (rolls_until_six(), Dice.roll(2, 20)) }
+    let lucky = provide { Dice.Stepping(2, 7), Dice.Lucky } { rolls_until_six() }
+    let stuck = provide { Dice.Loaded(3) } { provide { Dice.Lucky } { rolls_until_six() } }
+    "${loaded.0} ${loaded.1} | $stepping $last | $lucky | $stuck"
+}
+
+@derive(Eq, Show)
+pub enum Edit { Place { at: u64, tile: str }, Clear { at: u64 }, Swap { a: u64, b: u64 } }
+
+pub struct Editor { pub tiles: Vec<str>, pub done: Vec<Edit> = [], pub undone: Vec<Edit> = [] }
+
+// Does an edit and answers the one that would take it back.
+priv fn apply_edit(mut tiles: Vec<str>, edit: Edit) -> Edit {
+    match edit {
+        .Place { at, tile } => {
+            let old = std.mem.replace(mut tiles[at], tile.clone())
+            if old == "" { .Clear(at) } else { .Place { at, tile: old } }
+        }
+        .Clear(at) => .Place { at, tile: std.mem.take(mut tiles[at]) }
+        .Swap { a, b } => {
+            tiles.swap(a, b)
+            .Swap { a, b }
+        }
+    }
+}
+
+// Does a new edit, after which nothing can be done again.
+pub fn Editor.edit(mut e: Editor, edit: Edit) {
+    e.done.push(apply_edit(mut e.tiles, edit))
+    e.undone.clear()
+}
+
+// Takes the last edit back.
+pub fn Editor.undo(mut e: Editor) -> bool {
+    let .Some(back) = e.done.try_pop() else { return false }
+    e.undone.push(apply_edit(mut e.tiles, back))
+    true
+}
+
+// Does the edit again that was taken back last.
+pub fn Editor.redo(mut e: Editor) -> bool {
+    if e.undone.try_pop() is .Some(again) {
+        e.done.push(apply_edit(mut e.tiles, again))
+        true
+    } else {
+        false
+    }
+}
+
+// Edits a row of tiles, goes back and forth, and loses the way forward with a new edit.
+pub fn c8_undo_and_redo() -> str {
+    let editor = Editor { tiles: ["tree", "", "rock"] }
+    editor.edit(.Place { at: 1, tile: "lake" })
+    editor.edit(.Swap { a: 0, b: 2 })
+    editor.edit(.Clear(1))
+    let full = std.text.join(editor.tiles, "-")
+    let back = "${editor.undo()} ${editor.undo()} ${editor.undo()} ${editor.undo()}"
+    let start = std.text.join(editor.tiles, "-")
+    let forth = "${editor.redo()} ${editor.redo()}"
+    let middle = std.text.join(editor.tiles, "-")
+    editor.edit(.Place { at: 0, tile: "hut" })
+    "$full | $back $start | $forth $middle | ${editor.redo()} ${std.text.join(editor.tiles, "-")} ${editor.done.len()}"
+}
+
+pub struct Pool<T> { pub slots: Vec<Option<T>> = [], pub free: Vec<u64> = [] }
+
+// Puts something into the slot that was freed last, or into a new one.
+pub fn Pool.put<T>(mut pool: Pool<T>, move x: T) -> u64 {
+    match pool.free.try_pop() {
+        .Some(i) => {
+            pool.slots[i] = .Some(x)
+            i
+        }
+        .None => {
+            pool.slots.push(.Some(x))
+            pool.slots.len() - 1
+        }
+    }
+}
+
+// Empties a slot, if there is something in it.
+pub fn Pool.take<T: std.Storable>(mut pool: Pool<T>, i: u64) -> Option<T> {
+    if i >= pool.slots.len() { return .None }
+    let out = pool.slots[i].take()
+    if out.is_some() { pool.free.push(i) }
+    out
+}
+
+// Uses one kind of pool for arrows and for mobs, and slots are used again.
+pub fn c9_pool_of_anything() -> str {
+    let arrows = Pool<str> {}
+    for name in ["a", "b", "c"] { let _ = arrows.put(name.clone()) }
+    let b = arrows.take(1) ?? "-"
+    let twice = arrows.take(1) ?? "-"
+    let _ = arrows.take(0)
+    let at = arrows.put("d")
+    let mobs = Pool<Mob> {}
+    let orc = mobs.put(Mob { id: 7, kind: "orc", health: 30 })
+    if mobs.slots[orc] is .Some(m) && m.health > 20 { let _ = mobs.put(Mob { id: m.id + 1, kind: "bat", health: 5 }) }
+    let kinds = [m.kind.clone() for slot in mobs.slots if slot is .Some(m)]
+    "$b $twice $at | ${arrows.slots} ${arrows.free} | $kinds ${mobs.take(9) is .None}"
+}
+
+// Runs a block between two lines in a log, also when the block fails.
+priv fn in_turn(mut log: Vec<str>, who: str, act: () -> i64 fails E) -> i64 fails E {
+    log.push("$who(")
+    defer log.push(")")
+    let points = act()?
+    log.push("$points")
+    points
+}
+
+// Gives three players a turn in which a block changes the purse, and one of them can not pay.
+pub fn d1_turns_with_blocks() -> str {
+    let log: Vec<str> = []
+    let gold: u64 = 50
+    let points = 0i64
+    for (who, price) in [("Ana", 20u64), ("Bob", 45), ("Cy", 30)] {
+        let got = in_turn(mut log, who) {
+            if price > gold { fail TooPoor { need: price, have: gold } }
+            gold -= price
+            price.to_i64() * 3
+        } catch { TooPoor { need, have } => have.to_i64() - need.to_i64() }
+        points += got
+    }
+    "${std.text.join(log, "")} | $gold gold, $points points"
+}
+
+@derive(Eq, Show)
+pub struct MissingPart { pub item: str, pub count: u64 }
+
+// Makes an item out of its parts, and parts out of their own parts where the bag has too few.
+priv fn craft(book: Map<str, Vec<Stack>>, mut bag: Map<str, u64>, item: str) fails { MissingPart } {
+    let .Some(parts) = book.get_view(item) else { fail MissingPart { item: item.clone(), count: 1 } }
+    for part in parts {
+        while (bag.get_cloned(part.item) ?? 0) < part.count { craft(book, mut bag, part.item)? }
+        let left = (bag.get_cloned(part.item) ?? 0) - part.count
+        bag.insert(part.item.clone(), left)
+    }
+    bag.insert(item.clone(), (bag.get_cloned(item) ?? 0) + 1)
+}
+
+// Crafts a torch and then a lamp, and a craft that fails halfway leaves the bag as it was.
+pub fn d2_craft_from_parts() -> str {
+    let book: Map<str, Vec<Stack>> = Map.new()
+    book.insert("stick", [Stack { item: "wood", count: 2 }])
+    book.insert("torch", [Stack { item: "stick" }, Stack { item: "coal" }])
+    book.insert("lamp", [Stack { item: "torch", count: 2 }, Stack { item: "glass" }])
+    let bag: Map<str, u64> = Map.new()
+    bag.insert("wood", 5)
+    bag.insert("coal", 2)
+    let log = ""
+    for item in ["torch", "lamp"] {
+        let trial = bag.clone()
+        try {
+            craft(book, mut trial, item)?
+            bag = move trial
+            log.push("$item made, ")
+        } catch {
+            MissingPart { item: part, count } => log.push("$item needs $count $part, trial had ${trial.len()}, ")
+        }
+    }
+    let rest = ["$k${n}" for (k, n) in bag.entries()]
+    "$log${std.text.join(rest, " ")}"
+}
+
+@derive(Eq, Show)
+pub struct Fighter { pub name: str, pub health: i64, pub stunned: u64 = 0 }
+
+// Lets fighters take turns in a circle until one is left: each one hits the next in line.
+pub fn d3_turn_circle() -> str {
+    let line = std.VecDeque.new<Fighter>()
+    line.push_back(Fighter { name: "Ana", health: 30 })
+    line.push_back(Fighter { name: "Bob", health: 45, stunned: 1 })
+    line.push_front(Fighter { name: "Cy", health: 25 })
+    let log = ""
+    let turns: u64 = 0
+    while line.len() > 1 && line.pop_front() is .Some(now) {
+        turns += 1
+        if now.stunned > 0 {
+            log.push("${now.name}z ")
+            now.stunned -= 1
+            line.push_back(now)
+            continue
+        }
+        let .Some(next) = line.pop_front() else { break }
+        next.health -= 15 + now.name.len().to_i64()
+        log.push("${now.name}>${next.name}${next.health} ")
+        if next.health > 0 { line.push_front(next) }
+        line.push_back(now)
+    }
+    let winner = if line.front() is .Some(f) { "${f.name} ${f.health}" } else { "nobody" }
+    "$log| $winner after $turns"
+}
+
+pub const LEVEL_XP: [u32; 4] = [100, 250, 500, 1_000]
+
+@derive(Copy, Eq, Show)
+pub struct Hero { pub level: u8 = 1, pub xp: u32 = 0, pub points: u16 = 0 }
+
+// Adds experience and climbs as many levels as it pays for; answers how many.
+pub fn Hero.gain(mut h: Hero, xp: u32) -> u8 {
+    let before = h.level
+    h.xp += xp
+    while h.level.to_u64() <= LEVEL_XP.len() {
+        let need = LEVEL_XP[h.level.to_u64() - 1]
+        if h.xp < need { break }
+        h.xp -= need
+        h.level += 1
+        h.points += if h.level % 2 == 1 { 3 } else { 1 }
+    }
+    h.level - before
+}
+
+// Gives a hero experience three times, the last time more than the table has levels for.
+pub fn d4_level_ups() -> str {
+    let hero = Hero {}
+    let twin = hero
+    let small = hero.gain(99)
+    let jump = hero.gain(260)
+    let middle = hero
+    let rest = hero.gain(5_000)
+    let left = if hero.level.to_u64() > LEVEL_XP.len() { "top" } else { "climbing" }
+    "$small $jump $rest | level ${middle.level} xp ${middle.xp} | $hero $left | twin ${twin.level} ${twin.xp}"
+}
+
+// Counts cooldowns down and takes away those that are over, which moves the last one forward.
+pub fn d5_cooldowns_run_out() -> str {
+    let cooldowns: Map<str, u64> = Map.new()
+    for (skill, ticks) in [("dash", 1u64), ("heal", 2), ("bomb", 5), ("roar", 3)] {
+        cooldowns.insert(skill.clone(), ticks)
+    }
+    let steady = cooldowns.clone()
+    let ready: Vec<str> = []
+    for tick in 1..=2u64 {
+        cooldowns.for_each_mut { _, mut left => left -= 1 }
+        for (skill, left) in cooldowns.entries() {
+            if left > 0 { continue }
+            let _ = cooldowns.remove(skill)
+            let _ = steady.shift_remove(skill)
+            ready.push("$skill@$tick")
+        }
+    }
+    cooldowns.insert("heal", 9)
+    let now = ["$k$n" for (k, n) in cooldowns.entries()]
+    "${std.text.join(ready, " ")} | ${std.text.join(now, " ")} | ${steady.keys()} | ${cooldowns.contains("dash")}"
+}
+
+// Breaks a text into lines that are no wider than asked, unless one word alone is wider.
+priv fn wrap(text: str, width: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    let line = ""
+    for word in text.split_whitespace() {
+        let need = word.char_count() + (if line.is_empty() { 0 } else { line.char_count() + 1 })
+        if need > width && !line.is_empty() {
+            lines.push(std.mem.take(mut line))
+        }
+        if !line.is_empty() { line.push(" ") }
+        line.push(word)
+    }
+    if !line.is_empty() { lines.push(line) }
+    lines
+}
+
+// Wraps a sign text for a narrow and for a wide sign and centers its widest line.
+pub fn d6_wrap_a_sign() -> str {
+    let text = "Beware of the  very grumpy Übertroll"
+    let narrow = wrap(text, 9)
+    let wide = wrap(text, 20)
+    let widest = wide.fold(0u64) { w, l => std.num.max(w, l.char_count()) }
+    let room = 24 - widest
+    let left = " ".repeat(room / 2)
+    let framed = "|$left${wide[0]}${" ".repeat(room - room / 2)}|"
+    "${std.text.join(narrow, "/")} | ${wide.len()} lines, widest $widest | $framed | ${wrap("", 5).len()}"
+}
+
+@derive(Eq, Show)
+pub struct Round { pub map: str, pub leader: Option<Team> = .None, pub flag: Pos = Pos {}, pub seconds: u64 = 300 }
+
+// Names what is different between two moments of a round.
+priv fn changes(old: Round, new: Round) -> Vec<str> {
+    let out: Vec<str> = []
+    if old.map != new.map { out.push("map") }
+    match (old.leader, new.leader) {
+        (.None, .Some(team)) => out.push("$team leads")
+        (.Some(a), .Some(b)) if a != b => out.push("$a to $b")
+        (.Some(_), .None) => out.push("no leader")
+        _ => {}
+    }
+    if old.flag != new.flag { out.push("flag by ${new.flag.x - old.flag.x},${new.flag.y - old.flag.y}") }
+    if new.seconds > old.seconds { out.push("more time") }
+    out
+}
+
+// Compares moments of a round step by step, and the last one with the first.
+pub fn d7_what_changed() -> str {
+    let moments: Vec<Round> = [Round { map: "bridge" }]
+    moments.push(Round { leader: .Some(.Blue), seconds: 280, ..moments[0].clone() })
+    moments.push(Round { flag: Pos { x: -3, y: 4 }, leader: .Some(.Red), ..moments[1].clone() })
+    moments.push(Round { map: "bridge", flag: Pos { x: -3, y: 4 } })
+    let out: Vec<str> = []
+    for i in 1..moments.len() {
+        out.push(std.text.join(changes(moments[i - 1], moments[i]), " & "))
+    }
+    let whole = changes(moments[0], moments[3])
+    let none = changes(moments[2], moments[2].clone())
+    "${std.text.join(out, " / ")} | $whole ${none.len()}"
+}
+
+@derive(Eq, Show)
+pub enum Who { Hero { name: str }, Mob { id: u64 }, World }
+
+@derive(Eq, Show)
+pub enum Event { Hit { by: Who, on: Who, damage: i64 }, Dropped { item: Option<str>, near: (i64, i64) }, Bell(u8, bool), Tick }
+
+// One line of the battle log, or nothing for what players need not see.
+priv fn log_line(e: Event) -> Option<str> {
+    match e {
+        .Hit { by: .Hero(name), on: .Mob(id), damage } if damage >= 50 => .Some("$name crushes #$id")
+        .Hit { by: .Hero(a), on: .Hero(b), .. } if a == b => .Some("$a trips")
+        .Hit { by, on: .Hero(name), damage } => .Some("$name -$damage by ${if by is .Mob(id) { "#$id" } else { "luck" }}")
+        .Hit { damage: 0, .. } | .Tick => .None
+        .Hit { by: _, on: _, damage } => .Some("$damage")
+        .Dropped { item: .Some(item), near: (x, _) } if x < 0 => .Some("$item in the west")
+        .Dropped { item, near: (x, y) } => .Some("${item ?? "dust"} at $x/$y")
+        .Bell(1, loud) => if loud { .Some("DONG") } else { .Some("dong") }
+        .Bell(n, _) => .Some("$n bells")
+    }
+}
+
+// Turns a list of nested events into a battle log and counts the quiet ones.
+pub fn d8_battle_log() -> str {
+    let events: Vec<Event> = [
+        .Hit { by: .Hero("Ana"), on: .Mob(4), damage: 50 }
+        .Hit { by: .Hero("Ana"), on: .Mob(4), damage: 49 }
+        .Hit { by: .Hero("Bo"), on: .Hero("Bo"), damage: 1 }
+        .Hit { by: .World, on: .Hero("Cy"), damage: 7 }
+        .Hit { by: .Mob(4), on: .World, damage: 0 }
+        .Dropped { item: .Some("axe"), near: (-2, 3) }
+        .Dropped { item: .None, near: (0, 3) }
+        .Tick
+        .Bell(1, true)
+        .Bell(12, true)
+    ]
+    let lines: Vec<str> = []
+    let quiet: u64 = 0
+    for e in events {
+        if log_line(e) is .Some(line) { lines.push(line) } else { quiet += 1 }
+    }
+    "${std.text.join(lines, ", ")} ($quiet quiet)"
+}
+
+// Joins the best scores of two evenings and lists the three best with their places.
+pub fn d9_merge_best_scores() -> str {
+    let friday: Map<str, u64> = Map.new()
+    let sunday: Map<str, u64> = Map.new()
+    for part in "ana 40,bo 75,cy 40".split(",") {
+        let pair = part.split_once(" ") catch { NotFound {} => std.text.Pair { before: "?", after: "0" } }
+        friday.insert(pair.before, std.num.parse_u64(pair.after) ?? 0)
+    }
+    let late = ["cy", "ana", "dee"]
+    for i in 0..late.len() { sunday.insert(late[i].clone(), 30 + i * 15) }
+    let both = friday.clone().union_with(sunday.clone()) { move a, move b => std.num.max(a, b) }
+    let better = friday.clone().intersection_with(sunday) { move a, move b => b > a }
+    let list = both.into_entries()
+    list.sort_by { a, b => b.1.cmp(a.1).then_with() { a.0.cmp(b.0) } }
+    list.truncate(3)
+    let shown = ["${i + 1}.${list[i].0} ${list[i].1}" for i in 0..list.len()]
+    "${std.text.join(shown, " ")} | ${better.entries()} | ${friday.len()} ${friday.get_cloned("ana") ?? 0}"
+}
+
+pub const BUFF_FAST: u8 = 1
+pub const BUFF_SHIELD: u8 = 1 << 3
+pub const BUFF_GLOW: u8 = 1 << 7
+
+// Sets, asks, flips and clears buffs that share one byte, and packs two bytes into one number.
+pub fn e1_buff_bits() -> str {
+    let buffs: u8 = 0
+    buffs |= BUFF_FAST | BUFF_GLOW
+    let first = buffs
+    let shielded = buffs & BUFF_SHIELD != 0
+    buffs ^= BUFF_SHIELD
+    buffs ^= BUFF_FAST
+    let second = buffs
+    buffs &= ~BUFF_GLOW
+    let names = ""
+    for (bit, name) in [(BUFF_FAST, "fast"), (BUFF_SHIELD, "shield"), (BUFF_GLOW, "glow")] {
+        if second & bit == bit { names.push("$name ") }
+    }
+    let packed = (second.to_u32() << 8) | first.to_u32()
+    let up = (packed >> 12) & 0xf
+    "$first $shielded $second ${names}then $buffs | ${std.text.fmt_hex_u64(packed.to_u64(), 6)} $up | ${second.popcount()} on, ${second.reverse_bits()}"
+}
+
+@derive(Eq, Show)
+pub struct Blade { pub name: str, pub sharp: i64 = 5 }
+
+pub struct Hands { pub left: Option<Blade> = .None, pub right: Option<Blade> = .None, pub belt: Vec<Blade> = [] }
+
+// What a hand holds, for a text.
+priv fn held(hand: Option<Blade>) -> str {
+    match hand {
+        .Some(blade) => "${blade.name}${blade.sharp}"
+        .None => "-"
+    }
+}
+
+// Both hands and how much hangs on the belt.
+priv fn hands_text(h: Hands) -> str { "${held(h.left)} ${held(h.right)} ${h.belt.len()}" }
+
+// Moves blades from hand to hand and to the belt without ever having two of one.
+pub fn e2_swap_hands() -> str {
+    let hands = Hands { right: .Some(Blade { name: "saber" }), belt: [Blade { name: "dirk", sharp: 9 }] }
+    let start = hands_text(hands)
+    std.mem.swap(mut hands.left, mut hands.right)
+    hands.right = hands.belt.try_pop()
+    if hands.right is .Some(blade) { hands.right = .Some(Blade { sharp: blade.sharp - 1, ..blade.clone() }) }
+    let armed = hands_text(hands)
+    let old = std.mem.replace(mut hands.left, .Some(Blade { name: "axe", sharp: 2 }))
+    if hands.right.take() is .Some(blade) { hands.belt.push(blade) }
+    "$start | $armed | ${hands_text(hands)} | put away ${held(old)}, belt ${hands.belt[0].name} ${hands.belt[0].sharp}"
+}
+
+// The first place, row by row, where a house of this size fits on free ground.
+priv fn find_ground(rows: Vec<str>, wide: u64, high: u64) -> Option<Pos> {
+    for y in 0..rows.len() {
+        if y + high > rows.len() { break }
+        for x in 0..rows[y].len() {
+            if x + wide > rows[y].len() { break }
+            let free = true
+            for dy in 0..high {
+                if rows[y + dy][x..x + wide] != ".".repeat(wide) {
+                    free = false
+                    break
+                }
+            }
+            if free { return .Some(Pos { x: x.to_i64(), y: y.to_i64() }) }
+        }
+    }
+    .None
+}
+
+// Builds houses of one size on a small map until no more fit.
+pub fn e3_build_houses() -> str {
+    let rows = "..#...|.#....|......|#...#.".split("|")
+    let empty = rows.clone()
+    let built: Vec<str> = []
+    while find_ground(rows, 2, 2) is .Some(at) {
+        let letter = "AB".repeat(5)[built.len()..built.len() + 1]
+        for y in at.y.to_u64()..at.y.to_u64() + 2 {
+            let x = at.x.to_u64()
+            rows[y] = "${rows[y][..x]}$letter$letter${rows[y][x + 2..]}"
+        }
+        built.push("${at.x}/${at.y}")
+    }
+    let big = find_ground(empty, 3, 2) is .Some(Pos { x, y: 0 }) && x == 3
+    "${std.text.join(rows, " ")} | ${std.text.join(built, " ")} | $big ${find_ground(empty, 3, 4) is .None} | ${empty[0]}"
+}
+
+pub type Percent = u64 where self <= 100
+
+// Takes a part off a price in cents, rounding half a cent up.
+priv fn less(cents: u64, off: Percent) -> u64 { cents - (cents * off + 50) / 100 }
+
+// Prices a cart with a discount for each kind of item, where some discounts make no sense.
+pub fn e4_cart_discounts() -> str {
+    let cart: Vec<(str, u64, u64)> = [("hat", 1_999, 15), ("gem", 50, 101), ("map", 333, 100), ("oar", 5, 50)]
+    let total: u64 = 0
+    let full: u64 = 0
+    let bad: Vec<str> = []
+    let notes: Vec<str> = []
+    for (item, cents, off) in cart {
+        full += cents
+        let price = if Percent.check(off) is .Some(p) {
+            less(cents, p)
+        } else {
+            bad.push(item.clone())
+            cents
+        }
+        notes.push("$item $price")
+        total += price
+    }
+    let saved = full - total
+    let share = (saved * 1_000 / full).to_f64() / 10.0
+    "${std.text.join(notes, ", ")} | $total of $full, saved $saved ($share%) | no such discount: $bad"
+}
+
+// The first letter of a name as a capital, or nothing for an empty name.
+priv fn first_letter(name: str) -> str {
+    for c in name.chars() { return std.text.from_scalar(c).upper() }
+    ""
+}
+
+// Sorts names as a machine does and as players like it, and groups them by their first letter.
+pub fn e5_sort_names() -> str {
+    let names: Vec<str> = ["bo", "Zoe", "Émile", "ana", "Bea", "Zoe", "anton", "an"]
+    let plain = names.clone()
+    plain.sort()
+    plain.dedup()
+    let friendly = names.clone()
+    friendly.sort_by { a, b => a.lower().cmp(b.lower()) }
+    let groups: Map<str, Vec<str>> = Map.new()
+    for name in friendly { groups.push_entry(first_letter(name), name.clone()) }
+    let sizes = ["$letter${members.len()}" for (letter, members) in groups.entries()]
+    "${std.text.join(plain, " ")} | ${std.text.join(friendly, " ")} | ${std.text.join(sizes, " ")} | ${names[0]}"
+}
+
+@derive(Copy, Eq, Ord, Show, Hash)
+pub struct Version { pub major: u16, pub minor: u16 = 0, pub patch: u16 = 0 }
+
+// Reads a version such as "v1.10.2", where the last numbers may be missing.
+priv fn read_version(text: str) -> Version fails { Malformed, std.Overflow } {
+    let numbers: [u16; 3] = [0, 0, 0]
+    let parts = (text.strip_prefix("v") ?? text.clone()).split(".")
+    if parts.len() > 3 { fail Malformed { at: text.len() } }
+    for i in 0..parts.len() { numbers[i] = std.num.parse_u16(parts[i])? }
+    Version { major: numbers[0], minor: numbers[1], patch: numbers[2] }
+}
+
+// Finds the newest of some versions, sorts them, and says what is wrong with the rest.
+pub fn e6_newest_version() -> str {
+    let good: Vec<Version> = []
+    let bad: Vec<str> = []
+    for text in ["1.9.3", "v1.10", "2", "1.10.0", "1.70000", "1..2", "0.99.99", "1.2.3.4"] {
+        let read = try { good.push(read_version(text)?) } catch {
+            Malformed { at } => bad.push("$text at $at")
+            std.Overflow {} => bad.push("$text too big")
+        }
+    }
+    let newest = good.fold(Version { major: 0 }) { best, v => std.num.max(best, v) }
+    let same = good[1] == good[3]
+    good.sort()
+    good.dedup()
+    let list = ["${v.major}.${v.minor}.${v.patch}" for v in good]
+    "${newest.major} | $same | ${std.text.join(list, " < ")} | ${std.text.join(bad, ", ")}"
+}
+
+// Finds a shortest way through a map from one place to another, if there is one.
+priv fn shortest_way(rows: Vec<str>, from: Pos, to: Pos) -> Option<Vec<Pos>> {
+    let came: Map<Pos, Pos> = Map.new()
+    let open = std.VecDeque.new<Pos>()
+    came.insert(from, from)
+    open.push_back(from)
+    while open.pop_front() is .Some(at) {
+        if at == to { break }
+        for step in [Pos { x: 1 }, Pos { y: 1 }, Pos { x: -1 }, Pos { y: -1 }] {
+            let next = Pos { x: at.x + step.x, y: at.y + step.y }
+            if next.y < 0 || next.y >= rows.len().to_i64() { continue }
+            let row = rows[next.y.to_u64()].clone()
+            if next.x < 0 || next.x >= row.len().to_i64() || row.byte(next.x.to_u64()) == '#' { continue }
+            if came.contains(next) { continue }
+            came.insert(next, at)
+            open.push_back(next)
+        }
+    }
+    if !came.contains(to) { return .None }
+    let way: Vec<Pos> = [to]
+    while way[way.len() - 1] != from { way.push(came.get_cloned(way[way.len() - 1]) ?? from) }
+    way.reverse()
+    .Some(way)
+}
+
+// Walks through a small maze, then again after a door was shut, and once more after a wall was built.
+pub fn e7_way_through_maze() -> str {
+    let rows = "...#.\n.#...\n.###.\n.....".lines()
+    let start = Pos { x: 0, y: 1 }
+    let end = Pos { x: 4, y: 3 }
+    let texts: Vec<str> = []
+    for door in ["open", "shut", "walled"] {
+        if door == "shut" { rows[3] = "..#.." }
+        if door == "walled" { rows[1] = ".##.." }
+        texts.push(match shortest_way(rows, start, end) {
+            .Some(way) => "$door ${way.len() - 1} steps by ${way[way.len() / 2].x},${way[way.len() / 2].y}"
+            .None => "$door no way"
+        })
+    }
+    "${std.text.join(texts, " | ")} | ${(shortest_way(rows, end, end) ?? []).len()}"
+}
+
+@derive(Copy, Eq, Ord, Hash)
+pub struct Clock { pub seconds: i64 }
+
+impl Show for Clock {
+    fn show(x: Self, mut s: str) {
+        if x.seconds < 0 { s.push("-") }
+        let all = x.seconds.abs().to_u64()
+        s.push_u64(all / 60)
+        s.push(":")
+        s.push_u64_pad_start(all % 60, 2, std.text.Char('0'))
+    }
+}
+
+// Reads a clock such as "2:05", where the seconds must be below sixty.
+priv fn read_clock(text: str) -> Option<Clock> {
+    let .Ok(pair) = try text.split_once(":") else { return .None }
+    let .Ok(minutes) = try { std.num.parse_i64(pair.before) catch { _ => fail NotFound {} } } else { return .None }
+    let seconds = std.num.parse_i64(pair.after) ?? -1
+    if pair.after.len() != 2 || seconds < 0 || seconds > 59 { return .None }
+    .Some(Clock { seconds: minutes * 60 + seconds })
+}
+
+pub struct Countdown { pub left: i64, pub step: i64 }
+
+impl std.Iter<Clock> for Countdown {
+    fn next(mut s: Self) -> Option<Clock> {
+        if s.left <= 0 { return .None }
+        let now = Clock { seconds: s.left }
+        s.left -= s.step
+        .Some(now)
+    }
+}
+
+// Shows a clock running down, reads clocks back, and finds the first warning time that was reached.
+pub fn e8_clock_runs_down() -> str {
+    let seen: Vec<Clock> = []
+    for now in (Countdown { left: 130, step: 45 }) { seen.push(now) }
+    let read = [read_clock(text) for text in ["2:05", "0:60", "12:5", "x:10", "100:00"]]
+    let sum = 0i64
+    for clock in read { if clock is .Some(c) { sum += c.seconds } }
+    let warning = for limit in [Clock { seconds: 30 }, Clock { seconds: 60 }, Clock { seconds: 90 }] {
+        if seen.any({ c => c <= limit && c.seconds > limit.seconds - 30 }) { break limit.seconds }
+    } else {
+        0
+    }
+    "$seen | ${read[0]} ${read.count { c => c.is_none() }} bad, sum ${Clock { seconds: sum }} | $warning | ${Clock { seconds: -65 }}"
+}
+
+@derive(Eq, Show)
+pub struct Kingdom { pub day: u64, pub gold: i64, pub towns: Map<str, u64>, pub allies: Set<str> }
+
+// Keeps the last three days of a kingdom, goes back to one of them and plays on from there.
+pub fn e9_go_back_in_time() -> str {
+    let allies: Set<str> = ["elves"]
+    let realm = Kingdom { day: 1, gold: 10, towns: Map.new(), allies }
+    let past: Vec<Kingdom> = []
+    for town in ["Oak", "Elm", "Ash", "Fir"] {
+        past.push(realm.clone())
+        if past.len() > 3 { past.drop_front(1) }
+        realm.day += 1
+        realm.towns.insert(town.clone(), realm.day * 100)
+        realm.gold = realm.gold * 2 - 15
+        if realm.gold < 0 { let _ = realm.allies.remove("elves") }
+    }
+    let end = "day ${realm.day} gold ${realm.gold} allies ${realm.allies.len()}"
+    let days = [k.day for k in past]
+    realm = past[1].clone()
+    let equal = realm == past[1]
+    let _ = realm.towns.modify("Oak") { mut people => people += 11 }
+    realm.allies.insert("orcs")
+    "$end | kept $days | back ${realm.day} ${realm.gold} ${realm.towns} | $equal ${realm == past[1]} | ${past[1].towns.values()}"
+}
+
+@derive(Eq, Show)
+pub enum JoinError { NoRoom, Full { most: u64 }, WrongWord { room: str } }
+
+pub struct Room { pub name: str, pub most: u64 = 2, pub word: Option<str> = .None, pub players: Vec<str> = [] }
+
+// Lets a player into a room and answers how many are in there now.
+priv fn join_room(mut rooms: Vec<Room>, name: str, who: str, word: str) -> Result<u64, JoinError> {
+    let at = rooms.find_index({ r => r.name == name }).ok_or(JoinError.NoRoom)?
+    if rooms[at].word is .Some(right) && right != word { return .Err(.WrongWord(name.clone())) }
+    if rooms[at].players.contains(who) { return .Ok(rooms[at].players.len()) }
+    if rooms[at].players.len() >= rooms[at].most { return .Err(.Full(rooms[at].most)) }
+    rooms[at].players.push(who.clone())
+    .Ok(rooms[at].players.len())
+}
+
+// Lets players into rooms, with every way in which that can go wrong.
+pub fn f1_join_rooms() -> str {
+    let rooms: Vec<Room> = [Room { name: "lobby" }, Room { name: "den", most: 1, word: .Some("owl") }]
+    let first = join_room(mut rooms, "lobby", "Ana", "")
+    let again = join_room(mut rooms, "lobby", "Ana", "?").map({ move n => n * 10 })
+    let wrong = join_room(mut rooms, "den", "Bob", "cat").is_err()
+    let inside = join_room(mut rooms, "den", "Bob", "owl").ok()
+    let texts: Vec<str> = []
+    for (room, who) in [("attic", "Cy"), ("den", "Cy"), ("lobby", "Cy")] {
+        texts.push(match join_room(mut rooms, room, who, "owl") {
+            .Ok(n) => "$who is $n in $room"
+            .Err(.Full(most)) => "$room is full at $most"
+            .Err(e) => "$e"
+        })
+    }
+    let counts = rooms.map { r => r.players.len() }
+    "$first ${again.unwrap_or(0)} $wrong ${inside ?? 0} | ${std.text.join(texts, ", ")} | $counts"
+}
+
+pub struct Ball { pub height: f64, pub speed: f64 = 0.0, pub bounces: u32 = 0 }
+
+// Lets a ball fall and bounce in steps of a tenth of a second.
+pub fn f2_bouncing_ball() -> str {
+    let ball = Ball { height: 2.0 }
+    let top = 0.0f64
+    let step: f64 = 0.1
+    for i in 0..20 {
+        ball.speed -= 9.81 * step
+        ball.height += ball.speed * step
+        if ball.height < 0.0 {
+            ball.height = -ball.height * 0.5
+            ball.speed = -ball.speed * 0.8
+            ball.bounces += 1
+        }
+        if ball.bounces == 1 { top = std.num.max(top, ball.height) }
+    }
+    let shown = std.text.fmt_f64_fixed(ball.height, 3)
+    let speed = std.text.fmt_f64_fixed(ball.speed, 1)
+    let small: f32 = 0.1
+    let bar = "#".repeat((ball.height * 10.0).round().to_u64())
+    "height $shown speed $speed after ${ball.bounces} | top ${(top * 100.0).floor().to_i64()} cm | $bar | ${small * 3.0} ${small.to_f64() > 0.1}"
+}
+
+// Drags one slot onto another: the same things pile up to the limit, others change places.
+priv fn drag(mut slots: Vec<Option<Stack>>, from: u64, to: u64) -> str {
+    if from == to { return "same" }
+    match (slots[from].clone(), slots[to].clone()) {
+        (.None, _) => "nothing"
+        (.Some(a), .Some(b)) if a.item == b.item && b.count < MAX_STACK => {
+            let moved = std.num.min(a.count, MAX_STACK - b.count)
+            slots[to] = .Some(Stack { count: b.count + moved, ..b })
+            slots[from] = if a.count > moved { .Some(Stack { item: a.item, count: a.count - moved }) } else { .None }
+            "piled $moved"
+        }
+        (.Some(_), other) => {
+            slots.swap(from, to)
+            if other.is_some() { "swapped" } else { "moved" }
+        }
+    }
+}
+
+// Drags stacks around in a small bag, over the limit, onto others, onto free slots and from free ones.
+pub fn f3_drag_stacks() -> str {
+    let slots: Vec<Option<Stack>> = [.Some(Stack { item: "arrow", count: 15 }), .None, .Some(Stack { item: "arrow", count: 12 }), .Some(Stack { item: "bow" })]
+    let said: Vec<str> = []
+    for (from, to) in [(2u64, 0u64), (0, 3), (2, 1), (2, 0), (1, 3), (0, 0)] {
+        said.push(drag(mut slots, from, to))
+    }
+    let shown = [if slot is .Some(s) { "${s.item}${s.count}" } else { "." } for slot in slots]
+    let arrows = slots.fold(0u64) { sum, slot => if slot is .Some(s) && s.item == "arrow" { sum + s.count } else { sum } }
+    "${std.text.join(said, ", ")} | ${std.text.join(shown, " ")} | $arrows arrows"
+}
+
+@derive(Copy, Eq, Show)
+pub struct Color { pub r: u8, pub g: u8, pub b: u8 }
+
+@derive(Eq, Show)
+pub struct BadColor { pub text: str }
+
+// Reads a color such as "#ff8000" or "#f80".
+priv fn read_color(text: str) -> Color fails { BadColor } {
+    let digits = text.strip_prefix("#") catch { NotFound {} => fail BadColor { text: text.clone() } }
+    let long = if digits.len() == 3 {
+        let twice = ""
+        for c in digits.chars() {
+            twice.push_char(c)
+            twice.push_char(c)
+        }
+        twice
+    } else {
+        digits
+    }
+    if long.len() != 6 { fail BadColor { text: long } }
+    let all = std.num.parse_u64_radix(long, 16) catch { _ => fail BadColor { text: long } }
+    Color { r: (all >> 16).to_u8(), g: (all >> 8).to_u8(), b: all.to_u8() }
+}
+
+// One channel between two others.
+priv fn between(x: u8, y: u8, percent: u32) -> u8 { ((x.to_u32() * (100 - percent) + y.to_u32() * percent) / 100).to_u8() }
+
+// Mixes two colors, with a weight from nothing of the second to all of it.
+priv fn mix(a: Color, b: Color, percent: u32) -> Color requires percent <= 100 {
+    Color { r: between(a.r, b.r, percent), g: between(a.g, b.g, percent), b: between(a.b, b.b, percent) }
+}
+
+// A color as text, such as "#ff8000".
+pub fn Color.to_hex(c: Color) -> str { "#${std.text.fmt_hex_u64(c.r.to_u64() << 16 | c.g.to_u64() << 8 | c.b.to_u64(), 6)}" }
+
+// Reads colors, mixes them, makes them brighter up to the limit and writes them back.
+pub fn f4_mix_colors() -> str {
+    let orange = read_color("#f80") ?? Color { r: 0, g: 0, b: 0 }
+    let night = read_color("#000a40") ?? orange
+    let dusk = mix(orange, night, 25)
+    let bright = Color { r: dusk.r.saturating_add(80), g: dusk.g.saturating_add(80), ..dusk }
+    let bad = [read_color(text) catch { BadColor { text: why } => Color { r: why.len().to_u8(), g: 0, b: 0 } } for text in ["ff8000", "#ff80", "#ggg"]]
+    let lengths = [c.r for c in bad]
+    "${orange.to_hex()} ${night.to_hex()} ${dusk.to_hex()} ${bright.to_hex()} | ${dusk.g} ${mix(orange, night, 0) == orange} | $lengths"
+}
+
+@derive(Eq, Show)
+pub struct Save { pub seed: u32, pub hard: bool, pub players: Vec<Player> }
+
+// A number that changes when anything in the text changes.
+priv fn check_sum(text: str) -> u32 {
+    let sum: u32 = 2_166_136_261
+    for i in 0..text.len() { sum = (sum ^ text.byte(i).to_u32()).wrapping_mul(16_777_619) }
+    sum
+}
+
+// Writes a save as lines, with a check sum in front.
+priv fn write_save(save: Save) -> str {
+    let body = "${save.seed} ${save.hard}"
+    for p in save.players { body.push("\n${p.name.replace(" ", "_")} ${p.health} ${p.pos.x},${p.pos.y}") }
+    "${check_sum(body)}\n$body"
+}
+
+// Reads a save, or fails with the number of the first line that is wrong.
+priv fn read_save(text: str) -> Save fails { Malformed } {
+    let whole = text.split_once("\n") catch { NotFound {} => fail Malformed { at: 1 } }
+    if whole.before != "${check_sum(whole.after)}" { fail Malformed { at: 1 } }
+    let lines = whole.after.lines()
+    let head = lines[0].split(" ")
+    let seed = std.num.parse_u32(head[0]) catch { _ => fail Malformed { at: 2 } }
+    let save = Save { seed, hard: head[1] == "true", players: [] }
+    for i in 1..lines.len() {
+        let words = lines[i].split(" ")
+        let player = try {
+            let pos = words[2].split_once(",")?
+            Player { name: words[0].replace("_", " "), health: std.num.parse_i64(words[1])?, pos: Pos { x: std.num.parse_i64(pos.before)?, y: std.num.parse_i64(pos.after)? } }
+        } catch { _ => fail Malformed { at: i + 2 } }
+        save.players.push(player)
+    }
+    save
+}
+
+// Saves a game, loads it again, and refuses a save that was changed by hand or is not whole.
+pub fn f5_save_and_load() -> str {
+    let save = Save { seed: 4_000_000_000, hard: true, players: [Player { name: "Old Bo", health: -3 }, Player { name: "Ana", pos: Pos { x: 7, y: -8 } }] }
+    let text = write_save(save)
+    let back = read_save(text) ?? Save { seed: 0, hard: false, players: [] }
+    let same = back == save
+    back.players[1].pos.y += 1
+    let body = "1 no\nBo x 1,1"
+    let tries = [try { "${read_save(t)?.seed}" } catch { Malformed { at } => "line $at" } for t in [text.replace("-3", "3"), "12", "${check_sum(body)}\n$body"]]
+    "$same ${back == save} ${back.players[0].name} ${save.players[1].pos.y} | ${std.text.join(tries, ", ")} | ${text.lines().len()} lines, sum ${check_sum("a")}"
+}
+
+test "all" { assert "${a1_drink_potions()}; ${a2_locked_door()}; ${a3_regen_until_full()}; ${a4_bench_and_field()}; ${a5_clone_then_change()}; ${a6_spawn_and_blast()}; ${a7_team_scores()}; ${a8_split_gold()}; ${a9_guard_states()}; ${b1_shop_errors()}; ${b2_chat_commands()}; ${b3_rank_runs()}; ${b4_chunks_below_zero()}; ${b5_name_plates()}; ${b6_rounding_ways()}; ${b7_small_number_limits()}; ${b8_bag_there_and_back()}; ${b9_unlocked_sets()}; ${c1_money_text()}; ${c2_average_and_median()}; ${c3_three_targets()}; ${c4_branching_talk()}; ${c5_freeze_a_lake()}; ${c6_best_weapon_table()}; ${c7_dice_layers()}; ${c8_undo_and_redo()}; ${c9_pool_of_anything()}; ${d1_turns_with_blocks()}; ${d2_craft_from_parts()}; ${d3_turn_circle()}; ${d4_level_ups()}; ${d5_cooldowns_run_out()}; ${d6_wrap_a_sign()}; ${d7_what_changed()}; ${d8_battle_log()}; ${d9_merge_best_scores()}; ${e1_buff_bits()}; ${e2_swap_hands()}; ${e3_build_houses()}; ${e4_cart_discounts()}; ${e5_sort_names()}; ${e6_newest_version()}; ${e7_way_through_maze()}; ${e8_clock_runs_down()}; ${e9_go_back_in_time()}; ${f1_join_rooms()}; ${f2_bouncing_ball()}; ${f3_drag_stacks()}; ${f4_mix_colors()}; ${f5_save_and_load()}" == "potion x2, rope x1, potion x3 | missing 0: rope x1, potion x1 | missing 4: rope x1; stuck, stuck, unlocked, opened, walked through, closed again | Door.Open { by: Ana } then Door.Closed; Ana 100 after 6 ticks, Bob -3, alive false; field Ana,Cy,Dee bench Bob | true true false | Bob 12; true false | 0 map x1 Bob 0 | 5 map x3, key x1 Bobby 7; first 3 from 2 | fresh 5 | 4bat10 5rat5 | killed 3; Team.Green=5 Team.Red=4 Team.Blue=7 | Team.Blue Team.Red Team.Green | 5 goals; [26, 26, 26, 25] makes 103 | [1, 1, 1, 0, 0, 0, 0], 3 paid, first without is 3; Guard.Idle ic3c2c2c1ri Guard.Idle true; ok, sold out, ok, poor 10/30 | gold 10, bows 8 | sword x1, bow x1; Bob+3potion, Ana+1rope, word 2?, BadCount, Unknown, Empty, 'hi all'; Cy bo Ana Dee Eve | was Dee bo | slowest 30.25 of 5; -17 is -2:15 not -1:-1, -16 is -1:0 not -1:0, -1 is -1:15 not 0:-1, 0 is 0:0 not 0:0, 31 is 1:15 not 1:15, 5 agree; [ZOË..][ŁUKA…][李小龍..][ANA..] 23 bytes, 6 letters, starts with Ł true; 2.0 3.0 3.0 2.0 / -3.0 -2.0 -3.0 -2.0 / 0.0 1.0 0.0 0.0 / -8.0 -7.0 -8.0 -7.0 | 66.7% | 66 67 | 0.30000000000000004; 250 255 4 true | -300 212 -44 -42 -6 | 4464 -1; arrow:40,bow:12 | true false | 3 without sword | broken at 4; 3 new, both [dash, swim], either [climb, dash, fly, swim] | true false 2 true; $999.50 $1,000.55 $1,235,000.55 -$0.13 | $0.00 -$0.07 -$1.00 | -13; 50/4 is 12 or 12.5 | medians 7.5 3.0 true | now -10: -2 -2 | 12 -5 40 3 -60; barrel 0, wall stands, GRÖLL missed | barrel missed, wall stands, GRÖLL 440 | 0 440; 3 ends 4 deep | 4 ends 5 deep | hello>quest>why>fame | nowhere; 6 then 0 | ##.~ .#.~ ###. | 6 changed, was ~~~.; 1: knife 50, 2: bomb 24, 5: bomb 60, 12: bow 42 of 3; [6] 9 | [3, 4, 5, 6] 17 | [4, 5, 6] | [4, 4, 4, 4, 4]; rock--tree | true true true false tree--rock | true true rock-lake-tree | false hut-lake-tree 3; b - 0 | [Option.Some { value: d }, Option.None, Option.Some { value: c }] [1] | [orc, bat] true; Ana(60)Bob()Cy(90) | 0 gold, 135 points; torch made, lamp needs 1 glass, trial had 4, wood3 coal1 stick0 torch1; Cy>Ana13 Ana>Bob27 Bobz Cy>Ana-4 Bob>Cy7 Cy>Bob10 Bob>Cy-11 | Bob 10 after 7; 0 2 2 | level 3 xp 9 | Hero { level: 5, xp: 3509, points: 8 } top | twin 1 0; dash@1 heal@2 | roar1 bomb3 heal9 | [bomb, roar] | false; Beware of/the very/grumpy/Übertroll | 2 lines, widest 18 | |   Beware of the very   | | 0; Team.Blue leads / Team.Blue to Team.Red & flag by -3,4 / no leader & more time | [flag by -3,4] 0; Ana crushes #4, 49, Bo trips, Cy -7 by luck, axe in the west, dust at 0/3, DONG, 12 bells (2 quiet); 1.bo 75 2.dee 60 3.ana 45 | [(ana, true), (cy, false)] | 3 40; 129 false 136 shield glow then 8 | 008881 8 | 2 on, 17; - saber5 1 | saber5 dirk8 0 | axe2 - 1 | put away saber5, belt dirk 8; ..#AA. .#.AA. .BB... #BB.#. | 3/0 1/2 | true true | ..#...; hat 1699, gem 50, map 0, oar 2 | 1751 of 2387, saved 636 (26.6%) | no such discount: [gem]; Bea Zoe an ana anton bo Émile | an ana anton Bea bo Zoe Zoe Émile | A3 B2 Z2 É1 | bo; 2 | true | 0.99.99 < 1.9.3 < 1.10.0 < 2.0.0 | 1.70000 too big, 1..2 at 0, 1.2.3.4 at 7; open 6 steps by 1,3 | shut 8 steps by 2,1 | walled no way | 1; [2:10, 1:25, 0:40] | Option.Some { value: 2:05 } 3 bad, sum 102:05 | 60 | -1:05; day 5 gold -65 allies 0 | kept [2, 3, 4] | back 3 -5 [Oak: 211, Elm: 300] | true false | [200, 300]; Result.Ok { value: 1 } 10 true 1 | JoinError.NoRoom, den is full at 1, Cy is 2 in lobby | [2, 1]; height 0.250 speed -1.6 after 2 | top 93 cm | ## | 0.3 true; piled 5, swapped, moved, nothing, swapped, same | bow1 arrow20 . arrow7 | 27 arrows; #ff8800 #000a40 #bf6810 #ffb810 | 104 true | [6, 4, 6]; true false Old Bo -8 | line 1, line 1, line 3 | 4 lines, sum 3826002220" }
