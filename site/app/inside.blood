@@ -11,10 +11,11 @@ pub fn inside_rail(mut v: web.View<web.NoMsg>) {
 }
 
 /// What it is called, the exhibit that shows it, or nothing when none does, and what it is.
-const INSIDE: [(str, str, str); 15] = [
+const INSIDE: [(str, str, str); 17] = [
     ("things", "thing", "a model in Studio with a tag, and a struct with the same name."),
     ("asks", "shop", "what a player wants, as a function. it can say no, and the button shows why."),
     ("felt at once", "boost", "the device runs ahead, the server has the last word. one function for both."),
+    ("near you", "", "one word more, and a door close by opens at once, on a bad line too."),
     ("screens", "lamp", "labels and buttons stand in the place. one function fills them in."),
     ("controls", "", "a key, a prompt or a button asks for a function by its name."),
     ("sounds", "", "a sound in the place, named like a field, plays when that happens."),
@@ -25,7 +26,8 @@ const INSIDE: [(str, str, str); 15] = [
     ("refusals", "refused", "a mistake in the wiring stops the build, and it says what to write instead."),
     ("new code", "fresh", "a running game can take new code. a test in Studio did it, the tool not yet."),
     ("a compiler", "luau", "Blood's own reads and checks. ours writes the Luau, with your names in it."),
-    ("a starter", "lamp", "one command writes a game of 37 lines that runs."),
+    ("tools", "", "a finished piece from another repo: take it, and it is yours to change."),
+    ("a starter", "lamp", "one command makes a repo of your own, with a game of 37 lines that runs."),
     ("a gym", "gym", "a mech, a kaiju, a door, a shop, a briefing. play it at the end of the page."),
 ]
 

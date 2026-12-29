@@ -5,33 +5,36 @@ namespace shots
 fn all() -> Vec<str> {
     let names: Vec<str> = [
         "mech", "kaiju", "hall", "fight", "above", "door", "shop", "briefing", "part", "blood", "plate", "card"
-        "beast", "beast-front", "beast-side", "beast-back", "beast-around", "beast-head", "beast-low", "beast-player", "beast-bare"
-        "beast-walk", "beast-roar", "beast-charge", "beast-stomp", "beast-stunned", "beast-hurt", "beast-dies"
-        "beast-roaring", "beast-striking", "beast-running", "beast-sitting", "beast-fallen"
-        "phone-mech", "phone-above", "phone-fight", "all"
-        "name", "name-phone", "name-empty", "name-wave"
+        "blow", "phone-mech", "phone-above", "phone-fight", "all"
+        "name", "name-phone", "name-empty", "name-wave", "name-hop"
     ]
     for n in scout_names() { names.push(n.clone()) }
     for n in stage_names() { names.push(n.clone()) }
+    for n in beast_names() { names.push(n.clone()) }
     names
 }
 
 struct Models {
-    gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju, scout: press.Body, beast: press.Body, sitting: Vec<press.Block>
-    crawler: Vec<press.Block>, peg: Vec<press.Block>, plate: Vec<press.Block>, flare: Vec<press.Block>
+    gym: press.Gym, mech: press.Mech, kaiju: press.Kaiju, scout: press.Body
+    crawler: Vec<press.Block>, peg: Vec<press.Block>, plate: Vec<press.Block>, flare: Vec<press.Block>, splinters: Vec<press.Block>
 }
 fn Models.new() -> Models {
     Models {
-        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), scout: press.Body.new(shapes.scout()), beast: press.Body.new(shapes.beast()), sitting: sitting()
+        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), scout: scout_standing()
         crawler: press.crawler(.Paper), peg: press.player(.Paper), plate: press.plate(.Red), flare: press.flare()
+        splinters: [splinter(i) for i in 0u32..40]
     }
+}
+priv fn splinter(i: u32) -> press.Block {
+    let size = press.v3(0.3 + (i % 3).to_f32() * 0.15, 0.2, 0.25 + (i % 4).to_f32() * 0.12)
+    press.Block { size, at: press.v3(0.0, 0.0, 0.0), shade: if i % 2 == 0 { 0.9 } else { 0.2 } }
 }
 
 /// Prints the picture `name` as it is after `t` seconds, while the eye goes around a little.
-fn Models.print(mut m: Models, mut p: press.Print, name: str, t: f32) {
+fn Models.print(m: Models, mut p: press.Print, name: str, t: f32) {
     let sway = std.f32.sin(t) * 3.0
-    if name.starts_with("scout") { m.scout_picture(mut p, name, sway); return }
-    if beast_picture(mut p, name) { return }
+    if name.starts_with("scout") { scout_picture(mut p, m.scout, name, sway); return }
+    if name.starts_with("beast") { beast_picture(mut p, name); return }
     match name {
         // The mech from the front.
         "mech" => {
@@ -60,6 +63,16 @@ fn Models.print(mut m: Models, mut p: press.Print, name: str, t: f32) {
             m.gym.put(mut p)
             m.mech.put(mut p, press.Pose { at: press.v3(0.0, 0.0, -32.0) }, press.MechMove { step: 0.1, stride: 1.0, right: 1.0 })
             m.kaiju.put(mut p, press.Pose.facing(press.v3(0.0, 0.0, -56.0), press.v3(0.0, 0.0, -30.0)), press.KaijuMove { rear: 0.8 })
+        }
+        // A blow lands: its light on both, sparks, dust, splinters, and the way of the fist. The strong light stands still in the hall.
+        "blow" => {
+            let sun = press.v3(0.5, 0.75, 0.45)
+            p.begin(press.Eye { at: press.v3(28.0 + sway, 5.0, -33.0), look: press.v3(0.0, 7.6, -45.5), fov: 44.0, sun: .Some(sun) })
+            p.hall_floor()
+            m.gym.put(mut p)
+            m.mech.put(mut p, press.Pose { at: press.v3(0.0, 0.0, -34.0) }, press.MechMove { step: 0.1, stride: 1.0, right: 1.0 })
+            m.kaiju.put(mut p, press.Pose.facing(press.v3(0.0, 0.0, -58.0), press.v3(0.0, 0.0, -30.0)), press.KaijuMove { rear: 1.0 })
+            blow(mut p, m.splinters, press.v3(3.4, 7.4, -46.5), 0.12 + 0.05 * std.f32.sin(t))
         }
         // From above, as one plays: with a ghost, reaches, a line and players.
         "above" => {
@@ -153,14 +166,41 @@ fn Models.print(mut m: Models, mut p: press.Print, name: str, t: f32) {
     }
 }
 
-/// A body by itself, at rest: from the front and a little aside, or from the side that its name ends with. Its red is red here.
-priv fn portrait(mut p: press.Print, body: press.Body, middle: f32, name: str, sway: f32) {
-    let from = if name.ends_with("-front") { press.v3(sway, 7.5, -30.0) } else if name.ends_with("-side") { press.v3(-31.0, 8.0, sway) } else if name.ends_with("-back") { press.v3(-15.0 + sway, 12.0, 27.0) } else { press.v3(-17.0 + sway, 6.0, -25.0) }
-    p.begin(press.Eye { at: from, look: press.v3(0.0, middle, 0.0), fov: 34.0, clear: 70.0, dark: 200.0 })
-    p.paint(true)
-    p.spot_floor(press.v3(0.0, 0.0, 0.0), 24.0)
-    body.put(mut p)
-    p.paint(false)
+/// What flies when a fist lands at `hit`, `age` seconds later.
+priv fn blow(mut p: press.Print, splinters: [press.Block], hit: press.V3, age: f32) {
+    for i in 0u64..splinters.len() {
+        let turn = press.Turn.spin(i.to_f32() + age * 9.0).with(press.Turn.nod(i.to_f32() * 2.0 + age * 14.0))
+        p.put(splinters[i..i + 1], press.Pose { at: flown(hit, scattered(i.to_u32(), 0.4).mul(34.0), age), turn })
+    }
+    p.flash(hit.add(press.v3(1.5, 0.5, 1.0)), 30.0, 2.2 * (1.0 - age * 2.0))
+    for i in 0u32..12 {
+        let way = scattered(i * 5 + 3, 0.1)
+        p.puff(hit.add(way.mul(1.0 + age * 14.0)), 0.8 + age * 9.0, 0.5, 0.9)
+    }
+    // And dust from under the foot on which the mech stands.
+    for i in 0u32..7 {
+        let a = i.to_f32() * 0.9
+        let out = press.v3(std.f32.cos(a) * 5.0, 0.8, std.f32.sin(a) * 5.0)
+        p.puff(press.v3(3.0, 0.0, -36.0).add(out), 1.6 + (i % 3).to_f32() * 0.4, 0.5, 0.8)
+    }
+    for i in 0u32..46 {
+        let way = scattered(i, 0.0).mul(26.0 + (i % 7).to_f32() * 9.0)
+        p.spark(flown(hit, way, age - 0.05), flown(hit, way, age), 1.2)
+    }
+    let path: [press.V3; 9] = [press.v3(0.0, 0.0, 0.0); 9]
+    for i in 0u64..9 {
+        let a = i.to_f32() / 8.0
+        path[i] = hit.add(press.v3(3.5 * std.f32.sin(a * 3.0), 4.5 * (1.0 - a) * a, 15.0 * (1.0 - a)))
+    }
+    p.ribbon(path, 1.8, 0.8)
+}
+/// Where something is that flew off so fast this long ago, and falls.
+priv fn flown(from: press.V3, fast: press.V3, age: f32) -> press.V3 { from.add(fast.mul(age)).sub(press.v3(0.0, age * age * 35.0, 0.0)) }
+/// The `i`th of many ways that go evenly to all sides, one stud long, and `up` more.
+priv fn scattered(i: u32, up: f32) -> press.V3 {
+    let (y, a) = (1.0 - ((i * 13) % 47).to_f32() / 23.0, i.to_f32() * 2.4)
+    let flat = std.f32.sqrt(std.f32.max(0.0, 1.0 - y * y))
+    press.v3(std.f32.cos(a) * flat, y + up, std.f32.sin(a) * flat).unit()
 }
 
 /// `blood bench`: so long the press takes for one picture, here and not in a browser. What an exhibit really takes there, its look in site/eyes
@@ -170,32 +210,9 @@ pub fn bench_all_on_a_phone(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "all"
 pub fn bench_mech(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "mech", 600, 330) }
 pub fn bench_fight(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "fight", 600, 330) }
 pub fn bench_plate(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "plate", 600, 330) }
-/// The kaiju by itself, on the run: its moves, its bends and its stones.
-pub fn bench_beast(mut b: std.perf.Bencher) -> u64 {
-    let p = press.Print.new(600, 330)
-    let body = press.Body.new(shapes.beast())
-    let moves = shapes.BeastMoves.new()
-    let ink: u64 = 0
-    let t: f32 = 0.0
-    while b.step() {
-        moves.see(beast_scene("beast-charge", t), 0.016)
-        body.bend(press.Pose {}, moves.bends())
-        alone(mut p, body, press.v3(-24.0, 7.5, -31.0), press.v3(0.6, 7.6, 1.0), 34.0)
-        ink ^= p.finish()[4001].to_u64()
-        t += 0.016
-    }
-    ink
-}
-/// Its moves without the picture.
-pub fn bench_beast_moves(mut b: std.perf.Bencher) -> u64 {
-    let moves = shapes.BeastMoves.new()
-    let t: f32 = 0.0
-    while b.step() {
-        moves.see(beast_scene("beast-charge", t), 0.016)
-        t += 0.016
-    }
-    moves.bends().len()
-}
+/// The largest that the page asks for: the whole hall with both bodies, and a blow with all that flies.
+pub fn bench_hall(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "hall", 800, 400) }
+pub fn bench_blow(mut b: std.perf.Bencher) -> u64 { drawn(mut b, "blow", 800, 400) }
 priv fn drawn(mut b: std.perf.Bencher, name: str, w: u32, h: u32) -> u64 {
     let p = press.Print.new(w, h)
     let models = Models.new()
@@ -207,111 +224,4 @@ priv fn drawn(mut b: std.perf.Bencher, name: str, w: u32, h: u32) -> u64 {
         t += 0.02
     }
     ink
-}
-
-/// The kaiju from where one meets it. Says no to a name that is not one of these.
-priv fn beast_picture(mut p: press.Print, name: str) -> bool {
-    if !name.starts_with("beast") { return false }
-    if moments(name) is .Some(when) { return beast_strip(mut p, name, when) }
-    let body = press.Body.new(shapes.beast())
-    match name {
-        "beast" => alone(mut p, body, press.v3(-25.0, 9.0, -32.0), press.v3(0.6, 8.3, 1.0), 35.0)
-        "beast-front" => alone(mut p, body, press.v3(0.0, 9.0, -41.0), press.v3(0.0, 9.0, 0.0), 34.0)
-        "beast-side" => alone(mut p, body, press.v3(-48.0, 9.0, 4.0), press.v3(0.0, 7.6, 4.0), 32.0)
-        "beast-back" => alone(mut p, body, press.v3(-22.0, 15.0, 42.0), press.v3(0.0, 6.4, 3.0), 34.0)
-        "beast-head" => alone(mut p, body, press.v3(-11.0, 10.4, -26.0), press.v3(-0.8, 11.4, -7.0), 38.0)
-        "beast-low" => alone(mut p, body, press.v3(-11.0, 1.4, -22.0), press.v3(0.6, 8.8, -2.0), 56.0)
-        // As the one who plays sees it.
-        "beast-player" => alone(mut p, body, press.v3(5.0, 14.0, -42.0), press.v3(0.0, 7.0, 0.0), 46.0)
-        // Its great moments, as large as they go.
-        "beast-roaring" => at_its_height(mut p, "beast-roar", 1.0, press.v3(-19.0, 5.0, -38.0), press.v3(0.0, 11.0, 0.0), 40.0)
-        "beast-striking" => at_its_height(mut p, "beast-stomp", 0.46, press.v3(-24.0, 5.0, -35.0), press.v3(0.0, 11.6, 0.0), 42.0)
-        "beast-running" => at_its_height(mut p, "beast-charge", 0.84, press.v3(-30.0, 6.0, -26.0), press.v3(0.0, 7.0, 1.0), 38.0)
-        "beast-sitting" => at_its_height(mut p, "beast-stunned", 1.0, press.v3(-24.0, 8.0, -33.0), press.v3(0.0, 7.4, 1.0), 36.0)
-        "beast-fallen" => at_its_height(mut p, "beast-dies", 2.8, press.v3(-26.0, 12.0, -31.0), press.v3(1.0, 5.0, 1.0), 38.0)
-        // All its crags are broken off.
-        "beast-bare" => {
-            body.bend(press.Pose {}, [shapes.Bend { shift: if l.name.starts_with("Plate") { shapes.at(0.0, -60.0, 0.0) } else { shapes.At {} } } for l in shapes.beast()])
-            alone(mut p, body, press.v3(-22.0, 17.0, 38.0), press.v3(0.0, 7.4, 1.0), 34.0)
-        }
-        // Six of it, each turned a little more: what it is as a black shape, from everywhere.
-        "beast-around" => {
-            p.begin(press.Eye { at: press.v3(0.0, 30.0, -250.0), look: press.v3(0.0, -2.0, 0.0), fov: 14.5, clear: 400.0, dark: 700.0 })
-            for i in 0u32..6 {
-                let here = press.v3(-44.0 + (i % 3).to_f32() * 44.0, if i < 3 { 9.0 } else { -20.0 }, 0.0)
-                body.bend(press.Pose { at: here, turn: press.Turn.spin(i.to_f32() * std.f32.PI / 3.0) }, [])
-                body.put(mut p, false)
-            }
-        }
-        _ => return false
-    }
-    true
-}
-priv fn alone(mut p: press.Print, body: press.Body, from: press.V3, to: press.V3, fov: f32) {
-    p.begin(press.Eye { at: from, look: to, fov, clear: 90.0, dark: 260.0 })
-    p.spot_floor(press.v3(0.0, 0.0, 0.0), 30.0)
-    body.put(mut p)
-}
-
-/// The seconds that a strip shows, from the left to the right and then the row below; .None for a picture that is no strip.
-priv fn moments(name: str) -> Option<[f32; 8]> {
-    match name {
-        // One round of steps, in eight parts.
-        "beast-walk" => .Some([2.0, 2.125, 2.25, 2.375, 2.5, 2.625, 2.75, 2.875])
-        "beast-charge" => .Some([0.7, 0.746, 0.793, 0.839, 0.886, 0.932, 0.979, 1.025])
-        "beast-roar" => .Some([0.0, 0.2, 0.32, 0.45, 0.65, 1.0, 1.4, 1.6])
-        "beast-stomp" => .Some([0.0, 0.18, 0.34, 0.5, 0.57, 0.64, 0.9, 1.4])
-        "beast-stunned" => .Some([0.0, 0.08, 0.2, 0.5, 1.0, 1.7, 2.5, 3.0])
-        "beast-hurt" => .Some([0.0, 0.05, 0.1, 0.17, 0.27, 0.4, 0.6, 1.0])
-        "beast-dies" => .Some([0.0, 0.5, 0.9, 1.15, 1.35, 1.5, 1.7, 2.6])
-        _ => .None
-    }
-}
-/// What the game would say `t` seconds after the strip begins.
-priv fn beast_scene(name: str, t: f32) -> shapes.BeastSeen {
-    let since = std.f32.max(0.0, t)
-    let now = shapes.BeastSeen { prey: .Some(shapes.at(6.0, 0.0, -400.0)) }
-    match name {
-        "beast-walk" => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -10.0 * t), ..now }
-        "beast-charge" => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -70.0 * since), temper: if t < 0.0 { .Walking } else { .Charging }, since, ..now }
-        "beast-roar" => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -70.0 * std.f32.max(0.0, t - 1.5)), temper: if t < 0.0 { .Walking } else if t < 1.5 { .Roaring } else { .Charging }, since, ..now }
-        "beast-stomp" => shapes.BeastSeen { stomped: if t < 0.0 { 1000.0 } else { t }, ..now }
-        "beast-stunned" => shapes.BeastSeen { at: shapes.at(0.0, 0.0, -70.0 * std.f32.min(t, 0.0)), temper: if t < 0.0 { .Charging } else { .Stunned }, since: if t < 0.0 { t + 1.0 } else { t }, ..now }
-        "beast-hurt" => shapes.BeastSeen { hurt: if t < 0.0 { 1000.0 } else { t }, health: if t < 0.0 { 0.45 } else { 0.35 }, ..now }
-        _ => shapes.BeastSeen { temper: if t < 0.0 { .Walking } else { .Dead }, since, health: if t < 0.0 { 0.1 } else { 0.0 }, ..now }
-    }
-}
-/// One moment of a movement, large, where it stands then.
-priv fn at_its_height(mut p: press.Print, name: str, when: f32, from: press.V3, to: press.V3, fov: f32) {
-    let body = press.Body.new(shapes.beast())
-    let moves = shapes.BeastMoves.new()
-    let t: f32 = -1.0
-    while t <= when {
-        moves.see(beast_scene(name, t), 1.0 / 60.0)
-        t += 1.0 / 60.0
-    }
-    body.bend(press.Pose {}, moves.bends())
-    alone(mut p, body, from, to, fov)
-}
-/// Eight moments of a movement side by side, seen from its left, each on a slab of floor.
-priv fn beast_strip(mut p: press.Print, name: str, when: [f32; 8]) -> bool {
-    p.begin(press.Eye { at: press.v3(-300.0, 52.0, -40.0), look: press.v3(0.0, -4.0, 1.5), fov: 15.6, clear: 500.0, dark: 900.0 })
-    let body = press.Body.new(shapes.beast())
-    let moves = shapes.BeastMoves.new()
-    let slab: [press.Block; 1] = [press.Block { size: press.v3(18.0, 0.2, 32.0), at: press.v3(0.0, -0.1, 5.0), shade: 0.05 }]
-    // It has a second to come to rest, or into its stride.
-    let step: f32 = 1.0 / 60.0
-    let t: f32 = -1.0
-    for i in 0u64..8 {
-        while t <= when[i] + 0.001 {
-            moves.see(beast_scene(name, t), step)
-            t += step
-        }
-        let here = press.v3(0.0, if i < 4 { 7.0 } else { -29.0 }, -56.0 + (i % 4).to_f32() * 37.0)
-        // What is far under the floor would stand in the row below.
-        body.bend(press.Pose { at: here }, [if b.shift.y < -50.0 { shapes.Bend { shift: shapes.at(0.0, -900.0, 0.0) } } else { b } for b in moves.bends()])
-        p.put(slab, press.Pose { at: here }, false)
-        body.put(mut p, false)
-    }
-    true
 }

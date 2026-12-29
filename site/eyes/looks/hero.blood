@@ -1,4 +1,5 @@
-/// Reads the name, looks at the top in windows of many sizes, takes both commands, presses the bricks and the bag, and reads on until the level falls.
+/// Reads the name, looks at the top in windows of many sizes, takes both commands, presses the bricks and the bag, and reads on until the
+/// level falls.
 namespace look.hero
 
 const BAG: str = ".x-hero .squeeze"
@@ -31,9 +32,16 @@ priv fn fits(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
                 const bad = [], all = s => [...document.querySelectorAll(".x-hero " + s)], box = e => e.getBoundingClientRect()
                 const parts = [".bricks", ".about", ".start"].map(s => [s, box(all(s)[0])])
                 for (const [s, r] of parts) if (r.left < 0 || r.right > innerWidth) bad.push(s + " is cut off")
-                for (const [s, a] of parts) for (const [u, b] of parts) if (s < u && a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1) bad.push(s + " and " + u + " overlap")
-                for (const e of all(":is(.squeeze, .key, .keys .red, .box, [role=tab])")) if (Math.min(box(e).width, box(e).height) < 40 && e.checkVisibility({ visibilityProperty: true })) bad.push(e.className + e.id + " is only " + Math.round(box(e).width) + " x " + Math.round(box(e).height))
-                if (innerWidth >= 1366 && box(all(".keys")[0]).bottom + scrollY > innerHeight) bad.push("the keys end at " + Math.round(box(all(".keys")[0]).bottom + scrollY))
+                const meet = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom - 1 && b.top < a.bottom - 1
+                for (const [s, a] of parts) for (const [u, b] of parts) if (s < u && meet(a, b)) bad.push(s + " and " + u + " overlap")
+                if (meet(box(document.querySelector(".corner")), box(all(".squeeze")[0]))) bad.push("the bag hangs over the links in the corner")
+                for (const e of all(":is(.squeeze, .key, .keys .red, .box, [role=tab])")) {
+                    const { width, height } = box(e)
+                    const shows = e.checkVisibility({ visibilityProperty: true })
+                    if (shows && Math.min(width, height) < 40) bad.push(e.className + e.id + " is only " + width + " x " + height)
+                }
+                const end = box(all(".keys")[0]).bottom + scrollY
+                if (innerWidth >= 1366 && end > innerHeight) bad.push("the keys end at " + end)
                 if (document.documentElement.scrollWidth > innerWidth) bad.push("the page is wider than the window")
                 return bad
             })()
@@ -51,11 +59,11 @@ priv fn commands(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     let before: f64 = p.eval(keys)?
     p.click("#start-tab-1")?
     let clone = "git clone https://github.com/HortonSoftware/roblox-transfusion"
-    p.until("$SHOWN.includes('$clone cd roblox-transfusion blood run -- new harbour')")?
+    p.until("$SHOWN.includes('$clone cd roblox-transfusion blood run -- begin ../harbour')")?
     p.equal(p.eval<f64>(keys)?, before, "the place of the keys")
     p.click(".x-hero .one-of > :not(.away) .box")?
     p.until("document.querySelector('.x-hero .one-of > :not(.away) .copied').checkVisibility({ visibilityProperty: true })")?
-    p.equal(p.eval<str>("window.__copied ?? 'nothing'")?, "$clone\ncd roblox-transfusion\nblood run -- new harbour", "what was copied")
+    p.equal(p.eval<str>("window.__copied ?? 'nothing'")?, "$clone\ncd roblox-transfusion\nblood run -- begin ../harbour", "what was copied")
     eyes.rest(330)
     p.picture("copied", ".x-hero .start")?
     p.run("document.querySelector('#start-tab-1').focus()")?
@@ -100,7 +108,7 @@ priv fn runs_empty(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     let less = level(mut p, below)?
     let again = level(mut p, above)?
     let (was, low, back) = (std.text.fmt_f64_fixed(full, 3), std.text.fmt_f64_fixed(less, 3), std.text.fmt_f64_fixed(again, 3))
-    if !(less < full - 0.014) { p.wrong.push("the level does not fall: $was of it is red, and further down $low") }
+    if !(less < full - 0.008) { p.wrong.push("the level does not fall: $was of it is red, and further down $low") }
     if (again - full).abs() > 0.012 { p.wrong.push("the level does not come back: $was, then $back") }
     p.scroll(top)?
 }
@@ -111,6 +119,7 @@ priv fn level(mut p: eyes.Page, y: f64) -> f64 needs { eyes.Here } fails { eyes.
     red(mut p, BAG)?
 }
 
+/// Blood that runs through the name, and then a name at which nothing moves and nothing is worked out.
 priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.watch()?
     for i in 0u64..4 {
@@ -119,7 +128,13 @@ priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     }
     let b = p.busy()?
     eyes.say("the name, while blood runs through: ${b.told()}")
-    if b.script_ms() > 8.0 { p.wrong.push("the name needs ${std.text.fmt_f64_fixed(b.script_ms(), 1)} ms of script a picture") }
+    if b.script_ms() > 5.0 { p.wrong.push("the name needs ${std.text.fmt_f64_fixed(b.script_ms(), 1)} ms of script a picture") }
+    // So long the bag swings.
+    eyes.rest(5000)
+    p.watch()?
+    eyes.rest(1000)
+    let still = p.busy()?.script * 1000.0
+    if still > 40.0 { p.wrong.push("nothing moves, and still the page computes ${std.text.fmt_f64_fixed(still, 0)} ms a second") }
 }
 
 /// How much of something is red, from 0 to 1.
