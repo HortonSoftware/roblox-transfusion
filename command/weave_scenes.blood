@@ -4,110 +4,122 @@ namespace weave
 /// A question that a scene asks: the list of names that it offers, its words, and where it stands.
 struct Choice { list: str, said: str, at: str }
 /// What all scenes of a game say.
-struct Told { scenes: Vec<Scene>, choices: Vec<Choice>, films: bool }
+struct Told { scenes: Vec<Scene>, choices: Vec<Choice>, films: bool, wrong: Wrong }
 
-/// Every scene from its first beat to the last, with those of the parts that it calls. `all` is every function of the game.
-fn read_scenes(pages: Vec<Page>, all: Vec<Func>, k: Kinds, mut wrong: Vec<str>) -> Told fails { sys.Stop } {
-    let story = reader()?
-    let scenes: Vec<Scene> = []
-    for f in all {
-        if !(f.role is .Some(.Scene)) { continue }
-        story.beats = []
-        story.seen = []
-        if telling(all, f.ns, f.name) is .Some(t) { walk(t, pages, all, k, mut story)? }
-        wrong.append_move(std.mem.take(mut story.wrong))
-        let name = pascal(f.name)
-        let other: Vec<Param> = [p.clone() for p in f.params.view_of()[1..f.params.len()] if p.ty != "Step"]
-        if !other.is_empty() {
-            wrong.push("${f.place()}: a scene takes `mut ${f.params[0].name}: $STORY` and `step: Step`, nothing else; it gets the world inside its beats: `{ w => w.${k.many(other[0].kind())} .. }`")
-        }
-        let twin = scenes.find_index({ s => s.name == name })
-        let scene = Scene { fn_name: f.full(), at: f.place(), name: name.clone(), beats: std.mem.take(mut story.beats) }
-        if twin is .Some(i) {
-            wrong.push("${f.place()}: two scenes are called `$name`, here and at ${scenes[i].at}, and an instance finds its scene by the name")
-            scenes[i] = scene
-        } else { scenes.push(scene) }
-    }
-    Told { scenes, choices: story.choices, films: story.films }
-}
-/// The function that tells `ns.name`: a scene, or a part of one, `fn arrival(mut s: Story<World>, ..)`.
-fn telling(all: Vec<Func>, ns: str, name: str) -> Option<view Func> from { all } {
-    for i in 0..all.len() {
-        let f = all[all.len() - 1 - i]
-        if f.ns == ns && f.name == name && !f.params.is_empty() && f.params[0].changes && f.params[0].ty == STORY { return .Some(all[all.len() - 1 - i]) }
-    }
-    .None
-}
-
-/// What the reading has found so far, and the patterns that it looks for.
+/// Reads scenes: what it has found so far, and the patterns that it looks for.
 struct Reader {
-    beats: Vec<Said>
-    seen: Vec<str>
-    choices: Vec<Choice>
-    films: bool
-    wrong: Vec<str>
+    told: Told
+    beats: Vec<Said>               // of the scene that it is in
+    seen: Vec<str>                 // the functions of this scene that it has read
     declared: pattern.Pattern    // `let stand: Stand = ` in front of a question
-    taken: pattern.Pattern       // `w =>`: what a block gets
+    given: pattern.Pattern       // `w =>`, what a block gets
     made: pattern.Pattern        // `let crew`, `for (a, b)`
     writes: pattern.Pattern      // `x = `, `x.y += `, `x.push(` at the beginning of a statement
     parts: pattern.Pattern       // `arrival(mut s, step)`
 }
 fn reader() -> Reader fails { sys.Stop } {
     Reader {
+        told: Told { scenes: [], choices: [], films: false, wrong: Wrong { lines: [] } }
         beats: []
         seen: []
-        choices: []
-        films: false
-        wrong: []
         declared: pattern.of(r"let \w+: (\w+) = $")?
-        taken: pattern.of(r"(?:^|[{(,;\s])(?:mut )?(\w+)(?:, (?:mut )?\w+)* =>")?
+        given: pattern.of(r"(?:^|[{(,;\s])(?:mut )?(\w+)(?:, (?:mut )?\w+)* =>")?
         made: pattern.of(r"\b(?:let|for) (?:mut )?\(?(\w+)(?:, (\w+))?")?
         writes: pattern.of(r"(?:^|[;{\n]|=>)\s*(\w+)(?:\.\w+|\[[^\]]*\])*(?:\s*[-+*/]?=(?![=>])|\.(?:push|add|remove|clear|insert)\()")?
         parts: pattern.of(r"(?:(\w+)\.)?(\w+)\(mut \w+\b[^\n]*?\)")?
     }
 }
-/// Reads the body of one function, and those of the parts it calls behind it.
-fn walk(f: Func, pages: Vec<Page>, all: Vec<Func>, k: Kinds, mut story: Reader) fails { sys.Stop } {
-    if story.seen.contains(f.full()) { return }
-    story.seen.push(f.full())
+
+/// Every scene from its first beat to the last, with those of the parts that it calls. `all` is every function of the game.
+fn read_scenes(pages: Vec<Page>, all: Vec<Func>, k: Kinds) -> Told fails { sys.Stop } {
+    let r = reader()?
+    for f in all {
+        if !(f.role is .Some(.Scene)) { continue }
+        r.seen = []
+        if telling(all, f.ns, f.name) is .Some(t) { walk(t, pages, all, k, mut r) }
+        let scene = Scene { fn_name: f.full(), at: f.place(), name: pascal(f.name), beats: std.mem.take(mut r.beats) }
+        let other: Vec<Param> = [p.clone() for p in f.params.view_of()[1..f.params.len()] if p.ty != "Step"]
+        if !other.is_empty() {
+            r.told.wrong.add(scene.at, [
+                "a scene takes `mut ${f.params[0].name}: $STORY` and `step: Step`, nothing else;"
+                "it gets the world inside its beats: `{ w => w.${k.many(other[0].kind())} .. }`"
+            ])
+        }
+        if r.told.scenes.find_index({ s => s.name == scene.name }) is .Some(i) {
+            r.told.wrong.add(scene.at, [
+                "two scenes are called `${scene.name}`, here and at ${r.told.scenes[i].at}, and an instance finds its scene by the name"
+            ])
+            r.told.scenes[i] = scene
+        } else { r.told.scenes.push(scene) }
+    }
+    r.told
+}
+/// The function that tells `ns.name`: a scene, or a part of one, `fn arrival(mut s: Story<World>, ..)`.
+fn telling(all: Vec<Func>, ns: str, name: str) -> Option<view Func> from { all } {
+    for i in 0..all.len() {
+        // of two with one name the later one counts
+        let f = all[all.len() - 1 - i]
+        if f.ns == ns && f.name == name && f.tells() { return .Some(all[all.len() - 1 - i]) }
+    }
+    .None
+}
+fn Func.tells(f: Func) -> bool { !f.params.is_empty() && f.params[0].changes && f.params[0].ty.starts_with(STORY) }
+
+/// Reads the body of one function, and behind it those of the parts that it calls.
+fn walk(f: Func, pages: Vec<Page>, all: Vec<Func>, k: Kinds, mut r: Reader) {
+    if r.seen.contains(f.full()) { return }
+    r.seen.push(f.full())
     let .Some(p) = page_of(pages, f.file) else { return }
     let s = f.params[0].name.clone()
-    // the body, in which all that happens in a beat is blank: what is left runs in every step
-    let bare: Vec<u8> = std.bytes.of_str(p.text)
+    // the whole file, in which all that happens in a beat becomes blank: what is left runs in every step
+    let bare = std.bytes.of_str(p.text)
     for c in calls_in(p.text, f, s) {
         if c.what == "film" {
-            story.films = true
+            r.told.films = true
             continue
         }
         let end = closes(p.text, c.open)
         let args = split(p.text[c.open + 1..end])
         let words = if args.is_empty() { [] } else { quoted(args[0]) }
-        for w in words { story.beats.push(Said { text: if c.what == "look" { "look: $w" } else { w.clone() }, at: p.place(c.at) }) }
-        if c.what == "choose" {
-            let list = declared(p.text, c.at, story.declared)
-            if !k.is(list, "Word") {
-                story.wrong.push("${p.place(c.at)}: say what can be chosen, a list of names: `let stand: Stand = $s.choose(..)?`")
-            } else if !story.choices.any({ x => x.list == list }) {
-                story.choices.push(Choice { list, said: words.get_cloned(0) ?? "", at: p.place(c.at) })
+        for w in words { r.beats.push(Said { text: if c.what == "look" { "look: $w" } else { w.clone() }, at: p.place(c.at) }) }
+        match c.what {
+            "choose" => choice(declared(p.text, c.at, r.declared), words.get_cloned(0) ?? "", s, p.place(c.at), k, mut r.told)
+            "once" | "note" | "until" | "within" => {
+                let open = after_space(p.text, std.num.min(end + 1, p.text.len()))
+                if !p.text.matches_at(open, "{") { continue }
+                let shut = closes(p.text, open)
+                blank(mut bare, open, shut)
+                for w in forgotten(p.text[open + 1..shut], r) {
+                    r.told.wrong.add(p.place(open + 1 + w.at), [
+                        "this beat writes into `${w.name}`, which is new in every step, so the scene forgets it;"
+                        "let the beat answer it: `let ${w.name} = $s.note(\"..\") { w => .. }`"
+                    ])
+                }
             }
-            continue
-        }
-        if c.what == "say" || c.what == "look" || c.what == "wait" { continue }
-        // a beat: `s.once("..") { .. }`
-        let open = after_space(p.text, std.num.min(end + 1, p.text.len()))
-        if !p.text.matches_at(open, "{") { continue }
-        let shut = closes(p.text, open)
-        blank(mut bare, open, shut)
-        for w in forgotten(p.text[open + 1..shut], story) {
-            story.wrong.push("${p.place(open + 1 + w.at)}: this beat writes into `${w.name}`, which is new in every step, so the scene forgets it; let the beat answer it: `let ${w.name} = $s.note(\"..\") { w => .. }`")
+            _ => {}
         }
     }
-    parts_and_step(f, p, move bare, pages, all, k, mut story)?
+    for l in lines_of(std.text.from_utf8_lossy(bare.view_of()[f.from..f.to])) {
+        let note = l.text.find("//") ?? continue
+        blank(mut bare, f.from + l.at + note, f.from + l.at + l.text.len())
+    }
+    for c in r.parts.all(std.text.from_utf8_lossy(bare.view_of()[f.from..f.to])) {
+        let .Some(part) = telling(all, if c.all[1] == "" { f.ns } else { c.all[1] }, c.all[2]) else { continue }
+        walk(part, pages, all, k, mut r)
+        blank(mut bare, f.from + c.at, f.from + c.to)
+    }
+    if find_word(std.text.from_utf8_lossy(bare.view_of()[f.from..f.to]), "step") is .Some(at) {
+        r.told.wrong.add(p.place(f.from + at), [
+            "outside of a beat `step` is another one in every step that the scene waits; look at it inside of one"
+        ])
+    }
 }
 fn page_of(pages: Vec<Page>, name: str) -> Option<view Page> from { pages } {
     for p in pages { if p.name == name { return .Some(p) } }
     .None
 }
+/// Spaces instead of what stands there; the lines stay.
+fn blank(mut t: Vec<u8>, from: u64, to: u64) { for i in from..to { if t[i] != '\n' { t[i] = ' ' } } }
 
 /// `s.once(..)` in the body of a function: where it begins, what is called, and where its bracket opens.
 struct Call { at: u64, what: str, open: u64 }
@@ -128,59 +140,35 @@ fn calls_in(t: str, f: Func, s: str) -> Vec<Call> {
     }
     out
 }
+
 /// The type in `let stand: Stand = `, when that is what stands in front of `i`.
-fn declared(t: str, i: u64, let_of: pattern.Pattern) -> str {
+fn declared(t: str, i: u64, to_find: pattern.Pattern) -> str {
     let line = std.text.rskip_bytes(t, i, { c => c != '\n' })
-    let found = let_of.all(t[line..i])
+    let found = to_find.all(t[line..i])
     if found.is_empty() { "" } else { found[0].all[1].clone() }
 }
+fn choice(list: str, said: str, s: str, at: str, k: Kinds, mut told: Told) {
+    if !k.is(list, "Word") {
+        told.wrong.add(at, ["say what can be chosen, a list of names: `let stand: Stand = $s.choose(..)?`"])
+    } else if !told.choices.any({ c => c.list == list }) {
+        told.choices.push(Choice { list: list.clone(), said: said.clone(), at: at.clone() })
+    }
+}
 
-/// The names that a beat writes into although they stand outside of it. What is worked out in a beat is gone in the next step, unless the world or a
-/// note keeps it.
-fn forgotten(beat: str, look: Reader) -> Vec<Named> {
-    // what the beat has for itself
+/// The names that a beat writes into although they stand outside of it. What is worked out in a beat is gone in the next step, unless the world
+/// or a note keeps it.
+fn forgotten(beat: str, r: Reader) -> Vec<Named> {
     let own: Vec<str> = ["let", "_"]
-    for f in look.taken.all(beat) { own.push(f.all[1].clone()) }
-    for f in look.made.all(beat) {
+    for f in r.given.all(beat) { own.push(f.all[1].clone()) }
+    for f in r.made.all(beat) {
         own.push(f.all[1].clone())
         own.push(f.all[2].clone())
     }
-    [Named { name: f.all[1].clone(), at: f.at } for f in look.writes.all(beat) if !own.contains(f.all[1])]
+    [Named { name: f.all[1].clone(), at: f.at } for f in r.writes.all(beat) if !own.contains(f.all[1])]
 }
 
-/// What stands outside of the beats: the parts of the scene, and nothing that asks for the time.
-fn parts_and_step(f: Func, p: Page, move bare: Vec<u8>, pages: Vec<Page>, all: Vec<Func>, k: Kinds, mut story: Reader) fails { sys.Stop } {
-    let left = std.text.from_utf8_lossy(bare)
-    for l in lines_of(left[f.from..f.to].clone()) {
-        let note = l.text.find("//") ?? continue
-        blank(mut bare, f.from + l.at + note, f.from + l.at + l.text.len())
-    }
-    left = std.text.from_utf8_lossy(bare)
-    for c in story.parts.all(left[f.from..f.to]) {
-        let .Some(part) = telling(all, if c.all[1] == "" { f.ns } else { c.all[1] }, c.all[2]) else { continue }
-        walk(part, pages, all, k, mut story)?
-        blank(mut bare, f.from + c.at, f.from + c.to)
-    }
-    left = std.text.from_utf8_lossy(bare)
-    if find_word(left[f.from..f.to], "step") is .Some(at) {
-        story.wrong.push("${p.place(f.from + at)}: outside of a beat `step` is another one in every step that the scene waits; look at it inside of one")
-    }
-}
-/// Spaces instead of what stands there; the lines stay.
-fn blank(mut t: Vec<u8>, from: u64, to: u64) { for i in from..to { if t[i] != '\n' { t[i] = ' ' } } }
-
-/// Where the place has a scene: an instance with the tag `Scene`, by its name. Without one nobody ever sees it.
+/// Where a place has a scene, an instance with the tag `Scene`.
 struct Placed { name: str, at: str }
-/// `Convoy` in `Convoy Configuration @0,0,0 #Scene`.
-fn placed_scene(line: str) -> Option<str> {
-    let words = line[after_space(line, 0)..line.len()].clone().split(" ")
-    if words.len() < 3 || !is_name(words[0]) || !is_name(words[1]) { return .None }
-    for w in words.view_of()[2..words.len()] {
-        if w.starts_with("#Scene") && (w.len() == 6 || !is_word(w.byte(6))) { return .Some(words[0].clone()) }
-        if w.len() < 2 || !(w.starts_with("#") || w.starts_with("@")) { return .None }
-    }
-    .None
-}
 fn scenes_placed(pages: Vec<Page>) -> Vec<Placed> {
     let out: Vec<Placed> = []
     for p in pages {
@@ -190,6 +178,17 @@ fn scenes_placed(pages: Vec<Page>) -> Vec<Placed> {
         }
     }
     out
+}
+/// `Convoy` in `Convoy Configuration @0,0,0 #Scene`.
+fn placed_scene(line: str) -> Option<str> {
+    if !line.contains("#Scene") { return .None }
+    let words = line[after_space(line, 0)..line.len()].clone().split(" ")
+    if words.len() < 3 || !is_name(words[0]) || !is_name(words[1]) { return .None }
+    for w in words.view_of()[2..words.len()] {
+        if w.starts_with("#Scene") && (w.len() == 6 || !is_word(w.byte(6))) { return .Some(words[0].clone()) }
+        if w.len() < 2 || !(w.starts_with("#") || w.starts_with("@")) { return .None }
+    }
+    .None
 }
 /// What the prompts in the places ask for: `Prompt ProximityPrompt Asks="Open"`.
 fn prompts_in(pages: Vec<Page>) -> Vec<str> {
@@ -203,15 +202,4 @@ fn prompts_in(pages: Vec<Page>) -> Vec<str> {
         }
     }
     out
-}
-fn check_places(told: Told, placed: Vec<Placed>, mut wrong: Vec<str>) {
-    for s in told.scenes {
-        if placed.any({ p => p.name == s.name }) { continue }
-        wrong.push("${s.at}: no place has an instance `${s.name}` with the tag Scene, so this scene never plays; add the line `${s.name} Configuration #Scene`")
-    }
-    let names = std.text.join([s.name.clone() for s in told.scenes], ", ")
-    for p in placed {
-        if told.scenes.any({ s => s.name == p.name }) { continue }
-        wrong.push("${p.at}: no scene is called `${p.name}`; there is ${if names == "" { "none" } else { names }}")
-    }
 }

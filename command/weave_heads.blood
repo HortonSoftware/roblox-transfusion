@@ -118,6 +118,11 @@ struct Func {
 /// `mech.boost`, as others call it.
 fn Func.full(f: Func) -> str { "${f.ns}.${f.name}" }
 fn Func.place(f: Func) -> str { "${f.file}:${f.line}" }
+/// Where the lines of the function end, by the first `}` that stands at the beginning of one.
+fn Func.end(f: Func, text: str) -> u64 {
+    let end = text.find_from("\n}", f.at) ?? text.len()
+    std.num.min(end, text.find_from("\npub fn ", f.at) ?? end)
+}
 fn Func.takes_step(f: Func) -> bool { f.params.any({ p => p.ty == "Step" }) }
 /// The kind that the function is about.
 fn Func.one(f: Func) -> Option<str> { if f.about is .Some(i) { .Some(f.params[i].ty.clone()) } else { .None } }
@@ -160,7 +165,8 @@ fn first_words(above: Vec<str>) -> str {
 }
 fn param(text: str) -> Param {
     let changes = text.starts_with("mut ")
-    let rest: str = if changes { text[4..text.len()].clone() } else if text.starts_with("move ") { text[5..text.len()].clone() } else { text.clone() }
+    let from: u64 = if changes { 4 } else if text.starts_with("move ") { 5 } else { 0 }
+    let rest: str = text[from..text.len()].clone()
     let at = rest.find(":") ?? return Param { name: rest.trim(), ty: "", changes }
     Param { name: rest[0..at].trim(), ty: rest[at + 1..rest.len()].trim(), changes }
 }

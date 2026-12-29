@@ -3,7 +3,13 @@ namespace weave
 
 /// What the file says, and what follows for the functions that there are now.
 struct Order { before: Vec<str>, now: Vec<str> }
-const ORDER_HEAD: str = "# The rules in the order in which they run in a step, after what the players ask. Move a line to change it."
+fn write_order(o: Order) -> str {
+    """
+    # The rules in the order in which they run in a step, after what the players ask. Move a line to change it.
+    ${std.text.join(o.now, "\n")}
+
+    """
+}
 
 fn order_of(text: str, fns: Vec<Func>) -> Order {
     let before: Vec<str> = [l.trim() for l in text.split("\n") if !l.trim().is_empty() && !l.trim().starts_with("#")]
@@ -47,4 +53,6 @@ fn rule_called(fns: Vec<Func>, full: str) -> Option<view Func> from { fns } {
     if f.role is .Some(.Rule) { .Some(f) } else { .None }
 }
 /// What both take and one of them changes.
-fn shared(a: Vec<Need>, b: Vec<Need>, k: Kinds) -> Vec<str> { [k.many(x.kind) for x in a if b.any({ y => x.kind == y.kind && (x.changes || y.changes) })] }
+fn shared(a: Vec<Need>, b: Vec<Need>, k: Kinds) -> Vec<str> {
+    [k.many(x.kind) for x in a if b.any({ y => x.kind == y.kind && (x.changes || y.changes) })]
+}

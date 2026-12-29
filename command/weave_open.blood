@@ -2,7 +2,10 @@
 namespace weave
 
 fn open_of(g: Game) -> Open {
-    let asked = [Ask { fn_name: "the answer to \"${c.said}\"", at: c.at.clone(), name: c.list.clone(), many: true, says: [] } for c in g.story.choices]
+    let asked: Vec<Ask> = []
+    for c in g.story.choices {
+        asked.push(Ask { fn_name: "the answer to \"${c.said}\"", at: c.at.clone(), name: c.list.clone(), many: true, says: [] })
+    }
     if g.story.films { asked.push(Ask { fn_name: "Skip", at: g.story.scenes[0].at.clone(), name: "Skip", many: false, says: [] }) }
     Open {
         asks: [Ask { fn_name: f.full(), at: f.place(), name: f.verb.clone(), many: f.list.is_some(), says: says_in(f, g) } for f in g.of(.Ask)]
