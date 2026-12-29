@@ -127,7 +127,8 @@ priv fn turn(path: str, tell: str -> ()) -> (std.sys.Fs.Lock, bool) needs { std.
 
 /// The room on the disk of this checkout, from the last line that `dir` says: `63 Dir(s)  27107926016 bytes free`. 0 when it says no number.
 priv fn free_gb(root: str) -> f64 needs { sys.Here } fails { sys.Stop } {
-    let r = sys.run(sys.Call { words: ["C:/Windows/System32/cmd.exe", "/d", "/c", "dir", "/-c", "/ad", sys.win(root)], at: root.clone(), env: [] })?
+    // with slashes in its own name, cmd.exe takes a part of that for a flag
+    let r = sys.run(sys.Call { words: ["C:\\Windows\\System32\\cmd.exe", "/d", "/c", "dir", "/-c", "/ad"], at: root.clone(), env: [] })?
     let lines = r.out.trim().split("\n")
     let most = 0u64
     for word in lines[lines.len() - 1].split(" ") { most = std.num.max(most, std.num.parse_u64(word) ?? 0) }
