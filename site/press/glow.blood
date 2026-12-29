@@ -1,0 +1,243 @@
+//! Light that is on no face: what glows lights the air around it and what stands near, and the floor mirrors a little.
+namespace press
+
+/// A small picture with soft edges: one place for every `by` cells, with four numbers in each. Only rows `top` up to `bottom` hold anything.
+struct Soft { w: u64, h: u64, by: u64, at: Vec<f32>, spare: Vec<f32>, top: u64, bottom: u64 }
+fn Soft.new(cols: u64, rows: u64, by: u64) -> Soft {
+    let (w, h) = (cols / by + 4, rows / by + 4)
+    Soft { w, h, by, at: Vec.filled<f32>(w * h * 4, 0.0), spare: Vec.filled<f32>(w * h * 4, 0.0), top: h, bottom: 0 }
+}
+fn Soft.wipe(mut s: Soft) {
+    if s.top < s.bottom {
+        let held = s.at.slice_mut(s.top * s.w * 4, s.bottom * s.w * 4)
+        held.fill(0.0)
+    }
+    s.top = s.h
+    s.bottom = 0
+}
+/// Whether there is anything over this row of cells.
+@inline
+fn Soft.over(s: Soft, y: u64) -> bool { let row = y / s.by; row + 1 >= s.top && row < s.bottom }
+
+/// Every place in rows `y0` up to `y1` becomes the mean of those up to `rx` beside it and up to `ry` over and under it.
+fn Soft.blur(mut s: Soft, rx: u64, ry: u64, y0: u64, y1: u64) {
+    let (w, from, to) = (s.w, y0 * s.w * 4, y1 * s.w * 4)
+    let (at, spare) = (s.at.slice_mut(from, to), s.spare.slice_mut(from, to))
+    means(at, mut spare, y1 - y0, w * 4, w, 4, rx)
+    means(spare, mut at, w, 4, y1 - y0, w * 4, ry)
+}
+/// Along lines that begin `next` numbers apart, of `n` places that lie `step` numbers apart.
+@overflow(wrap)
+priv fn means(from: [f32], mut to: [f32], lines: u64, next: u64, n: u64, step: u64, r: u64) {
+    let by = f4(1.0 / (2 * r + 1).to_f32())
+    for line in 0..lines {
+        let first = line * next
+        let sum = f4(0.0)
+        for i in 0..std.num.min(r, n) { sum = sum + load(from, first + i * step) }
+        for i in 0..n {
+            if i + r < n { sum = sum + load(from, first + (i + r) * step) }
+            if i > r { sum = sum - load(from, first + (i - r - 1) * step) }
+            store(sum * by, mut to, first + i * step)
+        }
+    }
+}
+
+/// The places over one row of cells, between the two rows of places that lie next to it.
+@overflow(wrap)
+fn Soft.line(s: Soft, y: u64, mut to: [f32]) {
+    let v = (y.to_f32() + 0.5) / s.by.to_f32()
+    let row = v.to_u64()
+    let (a, b, t) = (row * s.w * 4, (row + 1) * s.w * 4, f4(v - row.to_f32()))
+    for c in 0..s.w {
+        let from = load(s.at, a + c * 4)
+        store(from + (load(s.at, b + c * 4) - from) * t, mut to, c * 4)
+    }
+}
+
+/// More light in the air around a cell, from something that is so `near`. A place of the air holds white light, red light, and how near
+/// both are, as much as they are strong.
+@inline @overflow(wrap)
+fn Soft.shine(mut air: Soft, x: u64, y: u64, near: f32, light: f32, red: bool) {
+    let row = (y + 2) / 4
+    let i = (row * air.w + (x + 2) / 4) * 4
+    air.at[i + (if red { 1 } else { 0 })] += light
+    air.at[i + 2] += light * near
+    air.top = std.num.min(air.top, row)
+    air.bottom = std.num.max(air.bottom, row + 1)
+}
+
+/// The light in the air over four cells from `x` on: white, red, and how near what gives it is, as much as both together. `line` is one row.
+@inline(always) @overflow(wrap)
+priv fn lit_air(line: [f32], x: u64) -> (simd<f32, 4>, simd<f32, 4>, simd<f32, 4>) {
+    // One place for every four cells.
+    let a = load(line, x / 4 * 4)
+    let more = load(line, x / 4 * 4 + 4) - a
+    let t = f4((x & 3).to_f32() * 0.25) + std.simd.f32x4.from_array([0.125, 0.375, 0.625, 0.875])
+    (f4(lane(a, 0)) + t * f4(lane(more, 0)), f4(lane(a, 1)) + t * f4(lane(more, 1)), f4(lane(a, 2)) + t * f4(lane(more, 2)))
+}
+
+/// From which side the light in the air comes to four cells, as the picture has it: to the right and down, together not longer than 1.
+@inline(always) @overflow(wrap)
+priv fn lit_from(line: [f32], x: u64, light: simd<f32, 4>) -> (simd<f32, 4>, simd<f32, 4>) {
+    let c = x / 4 * 4
+    let (last, a, b, next) = (load(line, if c == 0 { 0 } else { c - 4 }), load(line, c), load(line, c + 4), load(line, c + 8))
+    let (left, right) = (b - last, next - a)
+    let t = f4((x & 3).to_f32() * 0.25) + std.simd.f32x4.from_array([0.125, 0.375, 0.625, 0.875])
+    let (from, to) = (lane(left, 0) + lane(left, 1), lane(right, 0) + lane(right, 1))
+    let (u, v) = (f4(from) + t * f4(to - from), f4(lane(a, 3)) + t * f4(lane(b, 3) - lane(a, 3)))
+    // In the middle of what glows it comes from no side.
+    let by = f4(1.0) / std.simd.f32x4.sqrt(u * u + v * v + light * light * f4(0.004) + f4(0.000_001))
+    (u * by, v * by)
+}
+
+/// What glows shines into the air, and so do red lines on the floor.
+@overflow(wrap)
+fn Print.gather(mut p: Print) {
+    p.air.top = p.sparks.top
+    p.air.bottom = p.sparks.bottom
+    let air = p.air.at.view_of_mut()
+    air.copy_from(p.sparks.at)
+    let (none, dark, clear) = (u4(0), p.cells.dark, p.clear)
+    for y in 0..p.h {
+        let row = p.cells.row(y)
+        let x: u64 = 0
+        while x < p.w {
+            let words = load_u(p.cells.what, row + x)
+            if any(((words & u4(GLOW)) != none) | ((words & u4(FLAT | BARE | RED)) == u4(FLAT | RED))) {
+                for k in x..std.num.min(x + 4, p.w) {
+                    let (word, near) = (p.cells.what[row + k], p.cells.near[row + k])
+                    let light = if word & GLOW != 0 { 1.0f32 } else if word & (FLAT | BARE | RED) == FLAT | RED { 0.4 } else { continue }
+                    let fade = std.f32.clamp((near - dark) * clear, 0.0, 1.0)
+                    p.air.shine(k, y, near, p.cells.faces[(word >> 16).to_u64()].paint * light * fade * (1.0 / 16.0), word & RED != 0)
+                }
+            }
+            x += 4
+        }
+    }
+}
+
+/// The light in the air spreads: a part stays close to what glows, the rest goes far.
+@overflow(wrap)
+fn Print.spread(mut p: Print) {
+    if p.air.top >= p.air.bottom { return }
+    let (far, w) = (std.num.clamp(p.h / 40, 2, 12), p.air.w)
+    // No light goes farther up and down than this, and one row more knows from which side it comes.
+    let reach = far / 4 + far + far * 2 / 3 + 1
+    let (top, bottom) = (p.air.top - std.num.min(p.air.top, reach), std.num.min(p.air.bottom + reach, p.air.h))
+    let (from, to) = (top * w * 4, bottom * w * 4)
+    p.air.top = top
+    p.air.bottom = bottom
+    p.air.blur(far / 4, far / 4, top, bottom)
+    let close = p.sparks.spare.slice_mut(from, to)
+    close.copy_from(p.air.at[from..to])
+    p.air.blur(far, far, top, bottom)
+    p.air.blur(far * 2 / 3, far * 2 / 3, top, bottom)
+    let i: u64 = 0
+    while i < close.len() {
+        let v = load(close, i) + load(p.air.at, from + i) * f4(6.5)
+        // Much light does not become much more.
+        store(v * f4(1.0 / (1.0 + (lane(v, 0) + lane(v, 1)))), mut p.air.at, from + i)
+        i += 4
+    }
+    // The fourth number: how much more light there is under a place than over it.
+    for i in std.num.max(top, 1) * w..std.num.min(bottom, p.air.h - 1) * w {
+        let (over, under) = ((i - w) * 4, (i + w) * 4)
+        p.air.at[i * 4 + 3] = p.air.at[under] + p.air.at[under + 1] - p.air.at[over] - p.air.at[over + 1]
+    }
+}
+
+/// So high a thing may stand and still be seen in the floor. What glows is seen from any height.
+priv const MIRRORED: f32 = 16.0
+
+/// A polished floor: whatever stands on it is seen in it upside down, the fainter the higher it is, and best where one looks along the floor.
+@overflow(wrap)
+fn Print.mirror(mut p: Print) {
+    if p.eye.y <= 0.0 { return }
+    p.images()
+    let (top, bottom) = (p.pool.top, p.pool.bottom)
+    if top >= bottom { return }
+    p.pool.blur(1, 3, top, bottom)
+    let small = 1.0 / (p.cells.sharp * p.cells.sharp)
+    for y in top * 2..std.num.min(bottom * 2 - 2, p.h) {
+        let look = p.cells.ahead.add(p.cells.down_way.mul((y.to_f32() + 0.5 - p.cells.my) * small))
+        if look.y >= 0.0 { continue }
+        let flat = 1.0 + look.y / look.length()
+        let shiny = f4(0.28 + 0.7 * flat * flat * flat)
+        let line = p.line_of.view_of_mut()
+        p.pool.line(y, mut line)
+        let row = p.cells.row(y)
+        let x: u64 = 0
+        while x < p.w {
+            let bare = (load_u(p.cells.what, row + x) & u4(BARE)) != u4(0)
+            let c = x / 2 * 4
+            let white = std.simd.f32x4.from_array([line[c], line[c + 4], line[c + 4], line[c + 8]])
+            let red = std.simd.f32x4.from_array([line[c + 1], line[c + 5], line[c + 5], line[c + 9]])
+            if any(bare & (white + red > f4(0.004))) {
+                store(load(p.white, row + x) + pick(bare, white * shiny, f4(0.0)), mut p.white, row + x)
+                store(load(p.red, row + x) + pick(bare, red * shiny, f4(0.0)), mut p.red, row + x)
+            }
+            x += 4
+        }
+    }
+}
+/// Every second cell of every second row that stands on the floor goes to where its image is.
+@overflow(wrap)
+priv fn Print.images(mut p: Print) {
+    p.pool.wipe()
+    let (none, half) = (u4(0), f4(0.5))
+    let small = 1.0 / (p.cells.sharp * p.cells.sharp)
+    let xs = f4(0.5 - p.cells.mx) + std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    let (wide, high_up) = (f4(p.w.to_f32()), f4(p.h.to_f32()))
+    let (top, bottom) = (p.pool.h, 0u64)
+    let y: u64 = 0
+    while y < p.h {
+        let (row, v) = (p.cells.row(y), y.to_f32() + 0.5 - p.cells.my)
+        let climb = p.cells.ahead.y + v * p.cells.down_way.y * small
+        let x: u64 = 0
+        while x < p.w {
+            let words = load_u(p.cells.what, row + x)
+            let stands = (words != none) & ((words & u4(BARE)) == none)
+            if any(stands) {
+                // From a point to its image: down by twice its height.
+                let far = f4(1.0) / larger(load(p.cells.near, row + x), f4(0.000_01))
+                let high = f4(p.eye.y) + far * f4(climb)
+                let z = far - high * f4(2.0 * p.cells.ahead.y)
+                let by = far / z
+                let u = (xs + f4(x.to_f32())) * by + f4(p.cells.mx)
+                let w = f4(v) * by - high * f4(2.0 * p.cells.down_way.y) / z + f4(p.cells.my)
+                let glows = (words & u4(GLOW)) != none
+                let inside = (z > f4(NEAR)) & (u > f4(0.0)) & (w > f4(0.0)) & (u < wide) & (w < high_up)
+                let on = std.simd.boolx4.bitmask(stands & inside & (high > f4(0.05)) & (glows | (high < f4(MIRRORED))))
+                if on != 0 {
+                    let k = f4(1.0) - high * f4(1.0 / MIRRORED)
+                    let faint = pick(glows, f4(30.0) / (f4(18.0) + high), k * k)
+                    let (cols, rows) = (std.simd.u32x4.to_array(whole_of(u * half)), std.simd.u32x4.to_array(whole_of(w * half)))
+                    let (white, red) = (load(p.white, row + x) * faint, load(p.red, row + x) * faint)
+                    let (whites, reds) = (std.simd.f32x4.to_array(white), std.simd.f32x4.to_array(red))
+                    let near = std.simd.f32x4.to_array(f4(1.0) / z)
+                    let i: u64 = 0
+                    while i < 4 {
+                        if on >> i.to_u32() & 1 != 0 {
+                            let to = rows[i].to_u64()
+                            top = std.num.min(top, to)
+                            bottom = std.num.max(bottom, to)
+                            let at = (to * p.pool.w + cols[i].to_u64()) * 4
+                            if near[i] > p.pool.at[at + 2] {
+                                p.pool.at[at] = whites[i]
+                                p.pool.at[at + 1] = reds[i]
+                                p.pool.at[at + 2] = near[i]
+                            }
+                        }
+                        i += 2
+                    }
+                }
+            }
+            x += 4
+        }
+        y += 2
+    }
+    if top > bottom { return }
+    // As much more as `blur` spreads it.
+    p.pool.top = std.num.max(top, 2) - 2
+    p.pool.bottom = std.num.min(bottom + 3, p.pool.h)
+}

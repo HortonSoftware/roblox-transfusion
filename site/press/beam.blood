@@ -46,7 +46,9 @@ priv fn Cone.of(p: Print, from: V3, to: V3, wide: f32) -> Cone {
     let (a, b) = (seen_from(p.cells, from.sub(p.eye)), seen_from(p.cells, to.sub(p.eye)))
     // It comes past the eye: it can be anywhere.
     if a.z < NEAR + START || b.z < NEAR + wide { return Cone { ax: 0.0, ay: 0.0, ar: 0.0, bx: 0.0, by: 0.0, br: 0.0, open: true } }
-    Cone { ax: a.x / a.z + p.cells.mx, ay: a.y / a.z + p.cells.my, ar: START * p.cells.sharp / (a.z - START) * 1.3, bx: b.x / b.z + p.cells.mx, by: b.y / b.z + p.cells.my, br: wide * p.cells.sharp / (b.z - wide) * 1.2 }
+    let (mx, my) = (p.cells.mx, p.cells.my)
+    let (ar, br) = (START * p.cells.sharp / (a.z - START) * 1.3, wide * p.cells.sharp / (b.z - wide) * 1.2)
+    Cone { ax: a.x / a.z + mx, ay: a.y / a.z + my, ar, bx: b.x / b.z + mx, by: b.y / b.z + my, br }
 }
 /// The cells of a row that it can reach.
 priv fn Cone.row(c: Cone, y: f32, w: u64) -> (u64, u64) {

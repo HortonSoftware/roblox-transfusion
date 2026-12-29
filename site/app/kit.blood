@@ -163,7 +163,7 @@ void main() {
   if (t < 0.014) { ink = vec4(0); return; }
   float side = min(1.08, sqrt(t));
   vec2 cover = clamp((0.5 * side - abs(vec2(u - col, at.y - row))) / px + 0.5, 0.0, min(1.0, side / px));
-  float a = mix(cover.x * cover.y, 1.0, smoothstep(0.45, 1.0, t)) * min(1.0, 3.0 * t), hot = smoothstep(0.7, 1.1, t);
+  float a = mix(cover.x * cover.y, 1.0, smoothstep(0.6, 1.0, t)) * min(1.0, 3.0 * t), hot = smoothstep(0.7, 1.1, t);
   vec3 paper = mix(vec3(238, 236, 230), vec3(255, 254, 252), hot) / 255.0, red = mix(vec3(220, 31, 58), vec3(255, 77, 97), hot) / 255.0;
   ink = vec4(mix(paper, red, c.g) * a, a);
 }"
