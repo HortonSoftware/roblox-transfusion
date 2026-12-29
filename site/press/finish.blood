@@ -5,30 +5,31 @@ namespace press
 /// whether it is an edge (0 or 255), and always 255: one texel of the dot screen.
 @overflow(wrap)
 pub fn Print.finish(mut p: Print) -> [u8] {
-    let (w, h, wide) = (p.w, p.h, p.wide)
+    let (w, h, wide) = (p.w, p.h, p.cells.wide)
     // Around its edges the picture goes on as it is, so that nothing ends there.
     for y in 0..h {
-        let i = row(p, y)
-        p.near[i - 1] = p.near[i]
-        p.what[i - 1] = p.what[i]
-        p.near[i + w] = p.near[i + w - 1]
-        p.what[i + w] = p.what[i + w - 1]
+        let i = p.cells.row(y)
+        p.cells.near[i - 1] = p.cells.near[i]
+        p.cells.what[i - 1] = p.cells.what[i]
+        p.cells.near[i + w] = p.cells.near[i + w - 1]
+        p.cells.what[i + w] = p.cells.what[i + w - 1]
     }
-    let (first_row, last_row) = (row(p, 0), row(p, h - 1))
+    let (first_row, last_row) = (p.cells.row(0), p.cells.row(h - 1))
     for x in 0..w {
-        p.near[first_row + x - wide] = p.near[first_row + x]
-        p.what[first_row + x - wide] = p.what[first_row + x]
-        p.near[last_row + x + wide] = p.near[last_row + x]
-        p.what[last_row + x + wide] = p.what[last_row + x]
+        p.cells.near[first_row + x - wide] = p.cells.near[first_row + x]
+        p.cells.what[first_row + x - wide] = p.cells.what[first_row + x]
+        p.cells.near[last_row + x + wide] = p.cells.near[last_row + x]
+        p.cells.what[last_row + x + wide] = p.cells.what[last_row + x]
     }
+    for y in 0..h { light_row(mut p, y) }
     // How fast a look through a row climbs: with how far it goes that gives the height of what it meets.
-    let small = 1.0 / (p.sharp * p.sharp)
+    let small = 1.0 / (p.cells.sharp * p.cells.sharp)
     let clean = !p.hazy && !p.haunted
     for y in 0..h {
-        let climb = p.ahead.y + (y.to_f32() + 0.5 - p.my) * p.down_way.y * small
+        let climb = p.cells.ahead.y + (y.to_f32() + 0.5 - p.cells.my) * p.cells.down_way.y * small
         let x: u64 = 0
         while x < w {
-            let tones = four(p, row(p, y) + x, climb, clean)
+            let tones = four(p, p.cells.row(y) + x, climb, clean)
             std.simd.u32x4.store(tones, mut p.rgba, (y * w + x) * 4)
             x += 4
             if x < w && x + 4 > w { x = w - 4 }
@@ -41,22 +42,23 @@ pub fn Print.finish(mut p: Print) -> [u8] {
 /// picture. What few cells need stands in branches.
 @inline(always) @overflow(wrap)
 priv fn four(p: Print, i: u64, climb: f32, clean: bool) -> simd<u32, 4> {
-    let what = std.simd.u32x4.load_slice(p.what, i)
-    let (up_is, down_is, west_is, east_is) = (std.simd.u32x4.load_slice(p.what, i - p.wide), std.simd.u32x4.load_slice(p.what, i + p.wide), std.simd.u32x4.load_slice(p.what, i - 1), std.simd.u32x4.load_slice(p.what, i + 1))
+    let wide = p.cells.wide
+    let what = std.simd.u32x4.load_slice(p.cells.what, i)
+    let (up_is, down_is, west_is, east_is) = (std.simd.u32x4.load_slice(p.cells.what, i - wide), std.simd.u32x4.load_slice(p.cells.what, i + wide), std.simd.u32x4.load_slice(p.cells.what, i - 1), std.simd.u32x4.load_slice(p.cells.what, i + 1))
     let (up_not, down_not, west_not, east_not) = (up_is ^ what, down_is ^ what, west_is ^ what, east_is ^ what)
     let apart = up_not | down_not | west_not | east_not
     let (none, other) = (std.simd.u32x4.splat(0), std.simd.u32x4.splat(0xFFFF))
     // Nothing is here, nothing beside, and nothing lies over it.
     if !std.simd.boolx4.any((apart | what) != none) && (clean || !std.simd.boolx4.any((std.simd.f32x4.load_slice(p.haze, i) > f4(0.0)) | (std.simd.u32x4.load_slice(p.over, i) != none))) { return std.simd.u32x4.splat(OPAQUE) }
-    let near = std.simd.f32x4.load_slice(p.near, i)
-    let fade = std.simd.f32x4.max(f4(0.0), std.simd.f32x4.min(f4(1.0), (near - f4(p.dark)) * f4(p.clear)))
-    let light = std.simd.u32x4.to_f32(what & std.simd.u32x4.splat(255)) * (fade * f4(1.0 / 255.0))
+    let near = std.simd.f32x4.load_slice(p.cells.near, i)
+    let fade = std.simd.f32x4.max(f4(0.0), std.simd.f32x4.min(f4(1.0), (near - f4(p.cells.dark)) * f4(p.clear)))
+    let light = std.simd.f32x4.load_slice(p.white, i) + std.simd.f32x4.load_slice(p.red, i)
     // Ink grows a little slower than light: light ^ 1.12 * 1.06, near enough without a power.
     let tone = light * (f4(0.7738) + light * (f4(0.477) - light * f4(0.1908)))
     let kind = std.simd.u32x4.splat(OPAQUE)
     // Most cells lie in the middle of a face and have no other beside them.
     if std.simd.boolx4.any(apart > other) {
-        let (up, down, west, east) = (std.simd.f32x4.load_slice(p.near, i - p.wide), std.simd.f32x4.load_slice(p.near, i + p.wide), std.simd.f32x4.load_slice(p.near, i - 1), std.simd.f32x4.load_slice(p.near, i + 1))
+        let (up, down, west, east) = (std.simd.f32x4.load_slice(p.cells.near, i - wide), std.simd.f32x4.load_slice(p.cells.near, i + wide), std.simd.f32x4.load_slice(p.cells.near, i - 1), std.simd.f32x4.load_slice(p.cells.near, i + 1))
         let flat = std.simd.u32x4.splat(FLAT)
         // Just outside of an edge it is dark: the farther of two faces gives way.
         let most = near * f4(1.03)
@@ -78,7 +80,7 @@ priv fn four(p: Print, i: u64, climb: f32, clean: bool) -> simd<u32, 4> {
             let full = (what & std.simd.u32x4.splat(FILL)) != none
             let below = full & (up < top)
             tone = std.simd.f32x4.select(full & (up >= top), tone * f4(0.45), tone)
-            tone = std.simd.f32x4.select(below & (up > top - std.simd.f32x4.max(near * f4(0.1), f4(2.0 / p.sharp))), f4(1.0), tone)
+            tone = std.simd.f32x4.select(below & (up > top - std.simd.f32x4.max(near * f4(0.1), f4(2.0 / p.cells.sharp))), f4(1.0), tone)
             red = red | below
         }
         tone = std.simd.f32x4.select(red, tone * f4(1.25) + fade * f4(0.1), tone)

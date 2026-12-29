@@ -1,0 +1,88 @@
+//! Light on cells: of the strong light with its shadows, and of the little that fills the dark.
+namespace press
+
+/// What does not change along a row of looks, `d0 + x * dx`, with x counted from the middle of the picture; and where the strong light sees
+/// what lies so many studs along such a look: `at + far * (m0 + x * m1)`.
+@derive(Copy)
+struct Looks { d0: V3, dx: V3, long: f32, small: f32, at: V3, m0: V3, m1: V3 }
+priv fn looks_of(p: Print, y: u64) -> Looks {
+    let l = p.cells.sharp
+    let small = 1.0 / (l * l)
+    let d0 = p.cells.ahead.add(p.cells.down_way.mul((y.to_f32() + 0.5 - p.cells.my) * small))
+    let dx = p.cells.right_way.mul(small)
+    Looks { d0, dx, long: d0.dot(d0), small, at: seen_from(p.sunny, p.eye.sub(p.sunny.eye)).add(v3(p.sunny.mx, p.sunny.my, 0.0)), m0: seen_from(p.sunny, d0), m1: seen_from(p.sunny, dx) }
+}
+
+/// Light for every cell of a row, into `white` and `red`.
+@overflow(wrap)
+priv fn light_row(mut p: Print, y: u64) {
+    let k = looks_of(p, y)
+    let at = p.cells.row(y)
+    let shaded = p.sunny.seen[0] < p.sunny.seen[1]
+    let (zero, one, none) = (f4(0.0), f4(1.0), std.simd.u32x4.splat(0))
+    let x = f4(0.5 - p.cells.mx) + std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    let i = at
+    while i < at + p.w {
+        let what = std.simd.u32x4.load_slice(p.cells.what, i)
+        if !std.simd.boolx4.any(what != none) {
+            std.simd.f32x4.store_slice(zero, mut p.white, i)
+            std.simd.f32x4.store_slice(zero, mut p.red, i)
+            x = x + f4(4.0)
+            i += 4
+            continue
+        }
+        let near = std.simd.f32x4.load_slice(p.cells.near, i)
+        let own = std.simd.u32x4.to_f32(what & std.simd.u32x4.splat(255)) * f4(1.0 / 255.0)
+        let floor = (what & std.simd.u32x4.splat(BARE)) != none
+        let given = (what & std.simd.u32x4.splat(FLAT | GLOW)) != none
+        let n = ways(std.simd.u32x4.load_slice(p.cells.way, i))
+        let sun = std.simd.f32x4.max(zero, n.dot(p.sun))
+        let free = one
+        if shaded {
+            let far = one / std.simd.f32x4.max(near, f4(0.000_01))
+            // A little nearer to the light than it is, and more where it only grazes the face.
+            let lift = std.simd.f32x4.select(floor, f4(0.1), f4(0.12) + f4(0.25) * (one - sun))
+            let (u, v, h) = (f4(k.at.x) + far * (f4(k.m0.x) + x * f4(k.m1.x)), f4(k.at.y) + far * (f4(k.m0.y) + x * f4(k.m1.y)), f4(k.at.z) + far * (f4(k.m0.z) + x * f4(k.m1.z)) + lift)
+            let asks = floor | (!given & (sun > zero))
+            if std.simd.boolx4.any(asks) { free = std.simd.f32x4.select(asks, reached(p.sunny, u, v, h), one) }
+        }
+        let key = sun * free
+        let light = f4(0.05) + f4(1.15) * key * (f4(0.2) + sun) + f4(0.14) * std.simd.f32x4.max(zero, n.dot(p.fill))
+        let tone = own * std.simd.f32x4.select(given, one, light * f4(1.0 / PAINT))
+        tone = std.simd.f32x4.select(floor, own * (f4(0.13) + f4(0.87) * free), tone)
+        let fade = std.simd.f32x4.max(zero, std.simd.f32x4.min(one, (near - f4(p.cells.dark)) * f4(p.clear)))
+        tone = std.simd.f32x4.min(one, tone) * fade
+        let is_red = (what & std.simd.u32x4.splat(RED)) != none
+        std.simd.f32x4.store_slice(std.simd.f32x4.select(is_red, zero, tone), mut p.white, i)
+        std.simd.f32x4.store_slice(std.simd.f32x4.select(is_red, tone, zero), mut p.red, i)
+        x = x + f4(4.0)
+        i += 4
+    }
+}
+
+/// How much of the strong light reaches four places that it sees at `u`, `v` and that lie as high as `h`: 1 all, 0 none. An edge is as soft as
+/// three of its cells are wide.
+@inline(always) @overflow(wrap)
+priv fn reached(sunny: Layer, u: simd<f32, 4>, v: simd<f32, 4>, h: simd<f32, 4>) -> simd<f32, 4> {
+    let most = f4(sunny.w.to_f32() - 4.0)
+    let (x, y) = (u - f4(1.5), v - f4(1.5))
+    let inside = (x > f4(0.0)) & (y > f4(0.0)) & (x < most) & (y < most)
+    let some = std.simd.boolx4.bitmask(inside)
+    if some == 0 { return f4(1.0) }
+    let (cx, cy) = (std.simd.f32x4.to_u32(std.simd.f32x4.select(inside, x, f4(0.0))), std.simd.f32x4.to_u32(std.simd.f32x4.select(inside, y, f4(0.0))))
+    let (tx, ty) = (std.simd.f32x4.to_array(x - std.simd.u32x4.to_f32(cx)), std.simd.f32x4.to_array(y - std.simd.u32x4.to_f32(cy)))
+    let from = std.simd.u32x4.to_array(cy * std.simd.u32x4.splat(sunny.wide.to_u32()) + cx)
+    let high = std.simd.f32x4.to_array(h)
+    let out: [f32; 4] = [1.0; 4]
+    let begin = sunny.row(0)
+    for i in 0u64..4 {
+        if some >> i.to_u32() & 1 == 0 { continue }
+        let at = begin + from[i].to_u64()
+        let (here, none) = (f4(high[i]), f4(0.0))
+        let (a, b, c, d) = (std.simd.f32x4.load_slice(sunny.near, at), std.simd.f32x4.load_slice(sunny.near, at + sunny.wide), std.simd.f32x4.load_slice(sunny.near, at + 2 * sunny.wide), std.simd.f32x4.load_slice(sunny.near, at + 3 * sunny.wide))
+        let across = std.simd.f32x4.from_array([1.0 - tx[i], 1.0, 1.0, tx[i]])
+        let sum = std.simd.f32x4.select(a > here, across, none) * f4(1.0 - ty[i]) + std.simd.f32x4.select(b > here, across, none) + std.simd.f32x4.select(c > here, across, none) + std.simd.f32x4.select(d > here, across, none) * f4(ty[i])
+        out[i] = 1.0 - std.simd.f32x4.reduce_add(sum) * (1.0 / 9.0)
+    }
+    std.simd.f32x4.from_array(out)
+}

@@ -17,8 +17,8 @@ pub fn Print.beam(mut p: Print, from: V3, to: V3, wide: f32, time: f32 = 0.0) {
     let w = p.eye.sub(from)
     let cone = Cone.of(p, from, from.add(u.mul(LAST)), wide * LAST)
     p.hazy = true
-    let small = 1.0 / (p.sharp * p.sharp)
-    let side = p.right_way.mul(small)
+    let small = 1.0 / (p.cells.sharp * p.cells.sharp)
+    let side = p.cells.right_way.mul(small)
     let sunk = 64.0 - (time * 0.35) % 64.0
     for r in 0..p.h {
         let (x0, x1) = cone.row(r.to_f32() + 0.5, p.w)
@@ -26,16 +26,16 @@ pub fn Print.beam(mut p: Print, from: V3, to: V3, wide: f32, time: f32 = 0.0) {
         let begin = x0 / GRID * GRID
         // Groups of four; the border has room for the rest of the last one.
         let end = begin + (x1 - begin + 3) / 4 * 4
-        let way = p.ahead.add(p.down_way.mul((r.to_f32() + 0.5 - p.my) * small))
+        let way = p.cells.ahead.add(p.cells.down_way.mul((r.to_f32() + 0.5 - p.cells.my) * small))
         let ray = Ray {
-            x: begin.to_f32() + 0.5 - p.mx, a0: way.dot(way), a2: small, b0: way.dot(u), b1: side.dot(u), e0: way.dot(w), e1: side.dot(w),
+            x: begin.to_f32() + 0.5 - p.cells.mx, a0: way.dot(way), a2: small, b0: way.dot(u), b1: side.dot(u), e0: way.dot(w), e1: side.dot(w),
             f: u.dot(w), c: u.dot(u), g: w.dot(w), widen: wide - START,
         }
-        let at = row(p, r)
+        let at = p.cells.row(r)
         let dust = p.dust.view_of_mut()
         motes(mut dust, p.grain, begin, end, r.to_f32() / GRID_DOWN + sunk)
         let haze = p.haze.slice_mut(at + begin, at + end)
-        beam_row(mut haze, p.near[at + begin..at + end], p.dust[begin..end], ray)
+        beam_row(mut haze, p.cells.near[at + begin..at + end], p.dust[begin..end], ray)
     }
 }
 
@@ -43,10 +43,10 @@ pub fn Print.beam(mut p: Print, from: V3, to: V3, wide: f32, time: f32 = 0.0) {
 @derive(Copy)
 priv struct Cone { ax: f32, ay: f32, ar: f32, bx: f32, by: f32, br: f32, open: bool = false }
 priv fn Cone.of(p: Print, from: V3, to: V3, wide: f32) -> Cone {
-    let (a, b) = (seen_from(p, from.sub(p.eye)), seen_from(p, to.sub(p.eye)))
+    let (a, b) = (seen_from(p.cells, from.sub(p.eye)), seen_from(p.cells, to.sub(p.eye)))
     // It comes past the eye: it can be anywhere.
     if a.z < NEAR + START || b.z < NEAR + wide { return Cone { ax: 0.0, ay: 0.0, ar: 0.0, bx: 0.0, by: 0.0, br: 0.0, open: true } }
-    Cone { ax: a.x / a.z + p.mx, ay: a.y / a.z + p.my, ar: START * p.sharp / (a.z - START) * 1.3, bx: b.x / b.z + p.mx, by: b.y / b.z + p.my, br: wide * p.sharp / (b.z - wide) * 1.2 }
+    Cone { ax: a.x / a.z + p.cells.mx, ay: a.y / a.z + p.cells.my, ar: START * p.cells.sharp / (a.z - START) * 1.3, bx: b.x / b.z + p.cells.mx, by: b.y / b.z + p.cells.my, br: wide * p.cells.sharp / (b.z - wide) * 1.2 }
 }
 /// The cells of a row that it can reach.
 priv fn Cone.row(c: Cone, y: f32, w: u64) -> (u64, u64) {
@@ -152,5 +152,3 @@ priv fn grains() -> Vec<f32> {
     all
 }
 
-@inline(always)
-priv fn f4(x: f32) -> simd<f32, 4> { std.simd.f32x4.splat(x) }

@@ -31,77 +31,83 @@ priv fn table_turn(i: u64) -> Turn {
 }
 priv fn whole(x: i16, y: i16, z: i16, by: f32) -> V3 { v3(x.to_f32() * by, y.to_f32() * by, z.to_f32() * by) }
 
-/// Prints a model where `pose` says. Models may come in any order: what is nearer hides what is farther. Its shadow falls
-/// on the floor, if that is printed already.
+/// Prints a model where `pose` says. Models may come in any order: what is nearer hides what is farther. With `shadow` it stands in the way
+/// of the strong light, and its shadow falls on whatever is behind it.
 pub fn Print.put(mut p: Print, blocks: [Block], pose: Pose, shadow: bool = true) {
-    for b in blocks { put_block(mut p, b, pose) }
-    if shadow && !p.ghostly { for b in blocks { cast(mut p, b, pose) } }
+    let how = How { marks: p.marks, lift: p.lift, painted: p.painted }
+    if p.ghostly {
+        for b in blocks { put_block(mut p.veil, b, pose, how) }
+        return
+    }
+    for b in blocks { put_block(mut p.cells, b, pose, how) }
+    if shadow { for b in blocks { put_block(mut p.sunny, b, pose, how) } }
 }
+/// How everything is printed that is put now.
+@derive(Copy)
+struct How { marks: u32, lift: f32, painted: bool }
 
-priv fn put_block(mut p: Print, b: Block, pose: Pose) {
+/// So far away stands the strong light.
+priv const FAR: f32 = 100_000.0
+
+priv fn put_block(mut l: Layer, b: Block, pose: Pose, how: How) {
     // Its middle as seen from the eye, and a ball around it: is it in the picture at all, and large enough to see?
-    let c = pose.of(b.at).sub(p.eye)
-    let q = seen_from(p, c)
+    let c = pose.of(b.at).sub(l.eye)
+    let q = seen_from(l, c)
     let half = b.size.mul(0.5)
     let round = half.length()
-    if q.z + round < NEAR || (q.z - round) * p.dark > 1.0 { return }
-    let reach = round * p.sharp
-    // A side of the picture is a plane through the eye; this is the distance to it, but for a factor that is never below 1.
-    if std.f32.abs(q.x) > q.z * p.mx + reach + round * p.mx || std.f32.abs(q.y) > q.z * p.my + reach + round * p.my { return }
-    if reach < 0.4 * q.z { return }
+    let reach = round * l.sharp
+    if l.even {
+        if std.f32.abs(q.x) > l.mx + reach || std.f32.abs(q.y) > l.my + reach || reach < 0.7 { return }
+        // Of what stands in the light only the sides count that it does not reach: so nothing lies in its own shadow.
+        c = l.ahead.mul(FAR)
+    } else {
+        if q.z + round < NEAR || (q.z - round) * l.dark > 1.0 { return }
+        // A side of the picture is a plane through the eye; this is the distance to it, but for a factor that is never below 1.
+        if std.f32.abs(q.x) > q.z * l.mx + reach + round * l.mx || std.f32.abs(q.y) > q.z * l.my + reach + round * l.my { return }
+        if reach < 0.4 * q.z { return }
+    }
     let turn = pose.turn.with(b.turn)
+    let stamp = Stamp { word: if l.bare { 0 } else { how.word(b) }, lift: how.lift }
     match b.shape {
-        .Box => box_faces(mut p, b, c, q, turn, half)
-        .Wedge => wedge_faces(mut p, b, c, q, turn, half)
-        .Rod => rod_faces(mut p, b, c, q, turn, half)
-        .Ball => ball(mut p, b, c, turn, half)
+        .Box => box_faces(mut l, c, q, turn, half, stamp)
+        .Wedge => wedge_faces(mut l, c, q, turn, half, stamp)
+        .Rod => rod_faces(mut l, c, q, turn, half, stamp)
+        .Ball => ball(mut l, c, q, turn, half, stamp)
     }
 }
 
-/// How light a face is that looks to `n`, as a word.
-@inline
-priv fn toned(p: Print, b: Block, n: V3) -> u32 {
-    if b.glow { return word(p, faint(p, b.ink), b.ink) }
-    word(p, lightness(n.dot(p.sun), n.dot(p.fill)) * painted(p, b), b.ink)
+/// What a block is made of, as a word: how light its paint is, its ink, and whether it is light itself.
+fn How.word(how: How, b: Block) -> u32 {
+    let red = b.ink == .Red || (b.ink == .Paint && how.painted) || how.marks & RED != 0
+    // Red paint that may not be red is a little darker than paper.
+    let faint: f32 = if b.ink == .Paint && !red { 0.8 } else { 1.0 }
+    let light = if b.glow { faint } else { (0.2 + 1.35 * b.shade) * faint * PAINT }
+    (std.f32.min(1.0, light) * 255.0).to_u32() | how.marks | (if red { RED } else { 0 }) | (if b.glow { GLOW } else { 0 })
 }
-/// The light on a face, from how straight it looks into the sun and into the other light. More than straight makes the
-/// difference between two faces large enough to see in dots.
-@inline
-priv fn lightness(sun: f32, fill: f32) -> f32 {
-    let s = std.f32.max(0.0, sun)
-    0.05 + 1.15 * s * (0.2 + s) + 0.14 * std.f32.max(0.0, fill)
-}
-@inline
-priv fn painted(p: Print, b: Block) -> f32 { (0.2 + 1.35 * b.shade) * faint(p, b.ink) }
-/// Red paint that may not be red is a little darker than paper.
-@inline
-priv fn faint(p: Print, ink: Ink) -> f32 { if ink == .Paint && !p.painted && p.marks & RED == 0 { 0.8 } else { 1.0 } }
-@inline
-priv fn red(p: Print, ink: Ink) -> bool { ink == .Red || (ink == .Paint && p.painted) }
-@inline
-priv fn word(p: Print, light: f32, ink: Ink) -> u32 { (std.f32.min(1.0, light) * 255.0).to_u32() | (if red(p, ink) { RED } else { 0 }) }
+/// Paint may be lighter than 1; in a word it is so much smaller.
+priv const PAINT: f32 = 0.5
 
-priv fn box_faces(mut p: Print, b: Block, c: V3, q: V3, turn: Turn, half: V3) {
-    let u = seen_from(p, turn.x.mul(half.x))
-    let v = seen_from(p, turn.y.mul(half.y))
-    let w = seen_from(p, turn.z.mul(half.z))
+priv fn box_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {
+    let u = seen_from(l, turn.x.mul(half.x))
+    let v = seen_from(l, turn.y.mul(half.y))
+    let w = seen_from(l, turn.z.mul(half.z))
     // Of two faces across from each other at most one looks at the eye, and from inside a block none does.
     let sx = turn.x.dot(c)
-    if sx < -half.x { quad(mut p, q.add(u), v, w, toned(p, b, turn.x)) } else if sx > half.x { quad(mut p, q.sub(u), v, w, toned(p, b, turn.x.mul(-1.0))) }
+    if sx < -half.x { quad(mut l, q.add(u), v, w, stamp.to(turn.x)) } else if sx > half.x { quad(mut l, q.sub(u), v, w, stamp.to(turn.x.mul(-1.0))) }
     let sy = turn.y.dot(c)
-    if sy < -half.y { quad(mut p, q.add(v), u, w, toned(p, b, turn.y)) } else if sy > half.y { quad(mut p, q.sub(v), u, w, toned(p, b, turn.y.mul(-1.0))) }
+    if sy < -half.y { quad(mut l, q.add(v), u, w, stamp.to(turn.y)) } else if sy > half.y { quad(mut l, q.sub(v), u, w, stamp.to(turn.y.mul(-1.0))) }
     let sz = turn.z.dot(c)
-    if sz < -half.z { quad(mut p, q.add(w), u, v, toned(p, b, turn.z)) } else if sz > half.z { quad(mut p, q.sub(w), u, v, toned(p, b, turn.z.mul(-1.0))) }
+    if sz < -half.z { quad(mut l, q.add(w), u, v, stamp.to(turn.z)) } else if sz > half.z { quad(mut l, q.sub(w), u, v, stamp.to(turn.z.mul(-1.0))) }
 }
 
-priv fn wedge_faces(mut p: Print, b: Block, c: V3, q: V3, turn: Turn, half: V3) {
-    let u = seen_from(p, turn.x.mul(half.x))
-    let v = seen_from(p, turn.y.mul(half.y))
-    let w = seen_from(p, turn.z.mul(half.z))
-    if turn.y.dot(c) > half.y { quad(mut p, q.sub(v), u, w, toned(p, b, turn.y.mul(-1.0))) }
-    if turn.z.dot(c) < -half.z { quad(mut p, q.add(w), u, v, toned(p, b, turn.z)) }
+priv fn wedge_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {
+    let u = seen_from(l, turn.x.mul(half.x))
+    let v = seen_from(l, turn.y.mul(half.y))
+    let w = seen_from(l, turn.z.mul(half.z))
+    if turn.y.dot(c) > half.y { quad(mut l, q.sub(v), u, w, stamp.to(turn.y.mul(-1.0))) }
+    if turn.z.dot(c) < -half.z { quad(mut l, q.add(w), u, v, stamp.to(turn.z)) }
     let slope = turn.y.mul(half.z).sub(turn.z.mul(half.y)).unit()
-    if slope.dot(c) < 0.0 { quad(mut p, q, u, v.add(w), toned(p, b, slope)) }
+    if slope.dot(c) < 0.0 { quad(mut l, q, u, v.add(w), stamp.to(slope)) }
     let sx = turn.x.dot(c)
     if sx < -half.x || sx > half.x {
         let side = if sx < 0.0 { 1.0f32 } else { -1.0f32 }
@@ -110,7 +116,7 @@ priv fn wedge_faces(mut p: Print, b: Block, c: V3, q: V3, turn: Turn, half: V3) 
         corner(mut s, m.sub(v).sub(w))
         corner(mut s, m.sub(v).add(w))
         corner(mut s, m.add(v).add(w))
-        face(mut p, mut s, m, v, w, toned(p, b, turn.x.mul(side)))
+        face(mut l, mut s, m, v, w, stamp.to(turn.x.mul(side)))
     }
 }
 
@@ -120,12 +126,12 @@ priv const AROUND: [f32; 34] = [
     -1.0, 0.0, -0.923_879_5, -0.382_683_4, -0.707_106_8, -0.707_106_8, -0.382_683_4, -0.923_879_5, 0.0, -1.0, 0.382_683_4, -0.923_879_5, 0.707_106_8, -0.707_106_8, 0.923_879_5, -0.382_683_4, 1.0, 0.0,
 ]
 
-priv fn rod_faces(mut p: Print, b: Block, c: V3, q: V3, turn: Turn, half: V3) {
-    let u = seen_from(p, turn.x.mul(half.x))
-    let v = seen_from(p, turn.y.mul(half.y))
-    let w = seen_from(p, turn.z.mul(half.z))
+priv fn rod_faces(mut l: Layer, c: V3, q: V3, turn: Turn, half: V3, stamp: Stamp) {
+    let u = seen_from(l, turn.x.mul(half.x))
+    let v = seen_from(l, turn.y.mul(half.y))
+    let w = seen_from(l, turn.z.mul(half.z))
     // A thin rod gets eight sides, a thick one sixteen.
-    let step: u64 = if half.y * p.sharp < 5.0 * q.z { 2 } else { 1 }
+    let step: u64 = if l.even || half.y * l.sharp < 5.0 * q.z { 2 } else { 1 }
     let (cy, cz) = (turn.y.dot(c), turn.z.dot(c))
     let flat = half.y * (if step == 2 { 0.923_879_5f32 } else { 0.980_785_3f32 })
     let i: u64 = 0
@@ -135,7 +141,7 @@ priv fn rod_faces(mut p: Print, b: Block, c: V3, q: V3, turn: Turn, half: V3) {
         let long = std.f32.sqrt(cm * cm + sm * sm)
         if cm * cy + sm * cz < -flat * long {
             let n = turn.y.mul(cm / long).add(turn.z.mul(sm / long))
-            quad(mut p, q.add(v.mul(cm)).add(w.mul(sm)), u, v.mul((c1 - c0) * 0.5).add(w.mul((s1 - s0) * 0.5)), toned(p, b, n))
+            quad(mut l, q.add(v.mul(cm)).add(w.mul(sm)), u, v.mul((c1 - c0) * 0.5).add(w.mul((s1 - s0) * 0.5)), stamp.to(n))
         }
         i += step
     }
@@ -149,62 +155,6 @@ priv fn rod_faces(mut p: Print, b: Block, c: V3, q: V3, turn: Turn, half: V3) {
             corner(mut s, m.add(v.mul(AROUND[i * 2])).add(w.mul(AROUND[i * 2 + 1])))
             i += step
         }
-        face(mut p, mut s, m, v, w, toned(p, b, turn.x.mul(side)))
+        face(mut l, mut s, m, v, w, stamp.to(turn.x.mul(side)))
     }
-}
-
-/// The shadow of a block on the floor. Every corner goes along the light until it is down; what faces the light covers
-/// all that the block covers.
-priv fn cast(mut p: Print, b: Block, pose: Pose) {
-    let c = pose.of(b.at)
-    let turn = pose.turn.with(b.turn)
-    let half = b.size.mul(0.5)
-    let (u, v, w) = (turn.x.mul(half.x), turn.y.mul(half.y), turn.z.mul(half.z))
-    let m = seen_from(p, down(p, c).sub(p.eye))
-    // Too far away to be seen.
-    if m.z * p.dark > 1.0 { return }
-    let (du, dv, dw) = (seen_from(p, down(p, u)), seen_from(p, down(p, v)), seen_from(p, down(p, w)))
-    match b.shape {
-        .Box => {
-            shade(mut p, if u.dot(p.sun) > 0.0 { m.add(du) } else { m.sub(du) }, dv, dw)
-            shade(mut p, if v.dot(p.sun) > 0.0 { m.add(dv) } else { m.sub(dv) }, du, dw)
-            shade(mut p, if w.dot(p.sun) > 0.0 { m.add(dw) } else { m.sub(dw) }, du, dv)
-        }
-        .Wedge => {
-            shade(mut p, m.sub(dv), du, dw)
-            shade(mut p, m.add(dw), du, dv)
-            shade(mut p, m, du, dv.add(dw))
-        }
-        .Rod => {
-            let side = turn.x.cross(p.sun).unit().mul(half.y)
-            shade(mut p, m, du, seen_from(p, down(p, side)))
-            shade_round(mut p, m.add(du), dv, dw)
-            shade_round(mut p, m.sub(du), dv, dw)
-        }
-        .Ball => {
-            // The rim of a ball, as the light sees it.
-            let s = own(turn, half, p.sun).unit()
-            let e = (if std.f32.abs(s.x) < 0.7 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 1.0, 0.0) }).cross(s).unit()
-            let f = s.cross(e)
-            shade_round(mut p, m, du.mul(e.x).add(dv.mul(e.y)).add(dw.mul(e.z)), du.mul(f.x).add(dv.mul(f.y)).add(dw.mul(f.z)))
-        }
-    }
-}
-/// Along the light down to the floor.
-@inline
-priv fn down(p: Print, v: V3) -> V3 { v.sub(p.sun.mul(v.y / p.sun.y)) }
-priv fn shade(mut p: Print, m: V3, u: V3, v: V3) {
-    let s = corners()
-    corner(mut s, m.sub(u).sub(v))
-    corner(mut s, m.add(u).sub(v))
-    corner(mut s, m.add(u).add(v))
-    corner(mut s, m.sub(u).add(v))
-    let (r0, r1) = placed(mut p, mut s)
-    fill_shadow(mut p, r0, r1)
-}
-priv fn shade_round(mut p: Print, m: V3, u: V3, v: V3) {
-    let s = corners()
-    for i in 0u64..16 { corner(mut s, m.add(u.mul(AROUND[i * 2])).add(v.mul(AROUND[i * 2 + 1]))) }
-    let (r0, r1) = placed(mut p, mut s)
-    fill_shadow(mut p, r0, r1)
 }

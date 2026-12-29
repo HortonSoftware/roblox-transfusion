@@ -71,21 +71,28 @@ test "a cell says how much ink, whether it is red and whether it is an edge" {
     assert p.finish()[middle + 1] == 255
 }
 
-test "a shadow lies on the floor and takes light only once" {
+test "a shadow lies on the floor and on what stands there, and a thing lies in none of its own" {
     let p = small()
-    let light: [Pool; 1] = [Pool { x: 0.0, z: 0.0, wide: 1000.0, light: 1.0 }]
+    let light: [Pool; 1] = [Pool { x: 0.0, z: 0.0, wide: 1000.0, light: 0.8 }]
     let none: [f32; 0] = []
     p.floor(light, none, none)
-    let block = lamp(v3(0.0, 3.0, 0.0), 2.0, .Paper)
+    let (hanging, low): ([Block; 1], [Block; 1]) = ([Block { size: v3(3.0, 0.4, 3.0), at: v3(0.0, 6.0, 0.0) }], [Block { size: v3(9.0, 1.0, 9.0), at: v3(0.0, 0.5, 0.0), shade: 1.0 }])
     // Light comes over the left shoulder: the shadow lies to the right and farther away.
-    let c = p.cell(down(p, v3(0.0, 3.0, 0.0))) ?? Cell {}
-    let i = row(p, c.y.to_u64()) + c.x.to_u64()
-    let bright = p.what[i] & 255
-    p.put(block, Pose {})
-    let dark = p.what[i] & 255
-    p.put(block, Pose {})
-    assert bright > 200 && dark < 40 && dark > 0 && p.what[i] & 255 == dark && c.x > 60.0
+    let floor = p.cell(v3(0.0, 6.0, 0.0).sub(p.sun.mul(6.0 / p.sun.y))) ?? Cell {}
+    let top = p.cell(v3(0.0, 6.0, 0.0).sub(p.sun.mul(5.0 / p.sun.y))) ?? Cell {}
+    let over = p.cell(v3(0.0, 6.2, 0.0)) ?? Cell {}
+    let bright = tone_at(mut p, floor)
+    p.put(hanging, Pose {}, false)
+    let lit = tone_at(mut p, over)
+    p.put(hanging, Pose {})
+    assert bright > 150 && tone_at(mut p, floor) < 60 && floor.x > 60.0 && lit > 60 && tone_at(mut p, over) == lit
+    p.put(low, Pose {}, false)
+    let shaded = tone_at(mut p, top)
+    p.begin(Eye { at: v3(0.0, 5.0, 10.0), look: v3(0.0, 5.0, 0.0), fov: 90.0 })
+    p.put(low, Pose {}, false)
+    assert tone_at(mut p, top) > 2 * shaded && shaded > 0
 }
+priv fn tone_at(mut p: Print, c: Cell) -> u32 { let i = (c.y.to_u64() * p.w + c.x.to_u64()) * 4; p.finish()[i].to_u32() }
 
 @budget(max_heap_allocs: 0)
 priv fn whole_picture(mut p: Print, gym: Gym, mech: Mech, kaiju: Kaiju) {
