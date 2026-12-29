@@ -1,5 +1,6 @@
-/// `build GAME`: writes games/GAME/.out, a project that gate delivers into Studio. In it stand the printed game, the engine's side with the functions of
-/// this game's types, and the place. It stops with a sentence, and the old .out stays, when something would not load in Roblox or does not fit the place.
+/// `build GAME`: writes games/GAME/.out, a project that gate delivers into Studio. In it stand the printed game, the engine's side with the functions
+/// of this game's types, and the place. It stops with a sentence, and the old .out stays, when something would not load in Roblox or does not fit the
+/// place.
 namespace deliver
 
 /// Studio takes no script with more letters than this.
@@ -21,7 +22,8 @@ pub fn build(w: parts.Where, name: str, with_checks: bool) -> bool needs { sys.H
     let changed = mirror(made.files, "${w.game(name)}/.out")?
     let largest = 0u64
     for text in made.files.values_view()[0..made.printed] { largest = std.num.max(largest, letters(text)) }
-    sys.say("games/$name/.out: ${made.files.len()} files, $changed of them changed. ${made.printed} printed from Blood, the largest $largest letters.")
+    let printed = "${made.printed} printed from Blood, the largest $largest letters."
+    sys.say("games/$name/.out: ${made.files.len()} files, $changed of them changed. $printed")
     if !made.plain.is_empty() { sys.say("Plain ones, because games/$name/models has none: ${std.text.join(made.plain, ", ")}") }
     true
 }
@@ -68,7 +70,8 @@ priv fn copy_of(w: parts.Where, name: str, copy: str) needs { sys.Here } fails {
     sys.remove("$copy/stage")?
     let _ = sys.write("$copy/border/border.blood", sys.read("${w.root}/framework/engine/border.blood")?)?
     let _ = sys.write("$copy/game/package.blood", "Package { name: \"game\", caps: [], deps: [Dep { name: \"place\" }] }\n")?
-    let _ = sys.write("$copy/border/package.blood", "Package { name: \"border\", caps: [], deps: [Dep { name: \"place\" }, Dep { name: \"game\" }] }\n")?
+    let deps = "[Dep { name: \"place\" }, Dep { name: \"game\" }]"
+    let _ = sys.write("$copy/border/package.blood", "Package { name: \"border\", caps: [], deps: $deps }\n")?
     let _ = sys.write("$copy/workspace.blood", "Workspace { members: [\"place\", \"game\", \"border\"] }\n")?
 }
 
@@ -86,25 +89,24 @@ priv fn print(w: parts.Where, name: str, dir: str) needs { sys.Here } fails { sy
     let held = 0u64
     for f in sys.names("$dir/printed") {
         if !f.ends_with(".luau") { continue }
-        let text = sys.read("$dir/printed/$f")?
-        if with_body(text, "mistake_in", MISTAKE_IN) is .Some(holds) {
+        // `catches` tells the game whether a mistake is held
+        let text = sys.read("$dir/printed/$f")?.replace("catches(): boolean\n\treturn false\n", "catches(): boolean\n\treturn true\n")
+        if holding(text) is .Some(holds) {
             held += 1
             text = holds
         }
-        let _ = sys.write("$dir/printed/$f", with_body(text, "catches", "\treturn true") ?? text)?
+        let _ = sys.write("$dir/printed/$f", text)?
     }
     if held == 1 { return }
     sys.stop<()>("the printed game has `mistake_in` $held times, and the build knows how to hold it once; a rule that stops would stop the game")?
 }
-/// The one place where the Luau says more than the Blood: a run of the game's code that stops is an answer, and not the end.
-/// framework/place/past.blood says why Blood itself cannot; `catches` tells that here it is so.
-const MISTAKE_IN: str = "\tlocal fine, why = xpcall(f, function(e) return tostring(e) end)\n\treturn if fine then \"\" else why"
-
-/// Printed Luau in which the function `name` does something else; nothing when there is no such function.
-priv fn with_body(text: str, name: str, body: str) -> Option<str> {
-    let head = text.find("function $name(") ?? text.find("function own.$name(") ?? return .None
+/// The one place where the Luau says more than the Blood: a run of the game's code that stops is an answer, and not the end. Why it cannot be written
+/// in Blood says framework/place/past.blood. Nothing when `mistake_in` does not stand in this file.
+priv fn holding(text: str) -> Option<str> {
+    let head = text.find("function mistake_in(") ?? text.find("function own.mistake_in(") ?? return .None
     let from = (text.find_from("\n", head) ?? return .None) + 1
     let to = text.find_from("\nend", from) ?? return .None
+    let body = "\tlocal fine, why = xpcall(f, function(e) return tostring(e) end)\n\treturn if fine then \"\" else why"
     .Some("${text[0..from]}$body${text[to..text.len()]}")
 }
 
@@ -132,8 +134,8 @@ priv fn take(printed: str, name: str, mut files: Map<str, str>) needs { std.sys.
     for n in needs[1..needs.len()] { take(printed, n.split("\"")[0], mut files)? }
 }
 
-/// The named checks of a game, for a copy of the place in Studio: games/GAME/checks.luau with a script for each side, the plain Workspace, and for each
-/// `-- plant NAME: "OLD" => "NEW"` in it the game's code once more with that change, as new code that comes while somebody plays.
+/// The named checks of a game, for a copy of the place in Studio: games/GAME/checks.luau with a script for each side, the plain Workspace, and for
+/// each `-- plant NAME: "OLD" => "NEW"` in it the game's code once more with that change, as new code that comes while somebody plays.
 priv fn checks(game: str, engine: str, mut files: Map<str, str>) needs { std.sys.Fs } fails { sys.Stop } {
     let file = "$game/checks.luau"
     if !sys.is_there(file) { return sys.stop<()>("$file is missing")? }
@@ -145,25 +147,27 @@ priv fn checks(game: str, engine: str, mut files: Map<str, str>) needs { std.sys
         for end in ["server.luau", "meta.json"] { files.insert("Blood/Checks/$side.$end", sys.read("$engine/$side.$end")?) }
     }
     for line in text.split("\n") {
-        let .Some(plant) = plant_of(line) else { continue }
+        let read = try { plant_of(line)? } catch { bad => return sys.stop<()>("$file: `$line` is no plant: ${bad.format()}")? }
+        let .Some(plant) = read else { continue }
         let found = 0u64
         for (f, t) in code {
             found += t.count(plant.old)
-            let at = t.find(plant.old) ?? t.len()
-            let planted = if at == t.len() { t.clone() } else { "${t[0..at]}${plant.now}${t[at + plant.old.len()..t.len()]}" }
-            files.insert(f.replace("Blood/game/", "Blood/Checks/${plant.name}/"), planted)
+            files.insert(f.replace("Blood/game/", "Blood/Checks/${plant.name}/"), t.replace(plant.old, plant.now))
         }
         if found != 1 { return sys.stop<()>("$file: what `${plant.name}` replaces is in the printed game $found times")? }
     }
 }
 priv struct Plant { name: str, old: str, now: str }
-priv fn plant_of(line: str) -> Option<Plant> {
+/// Both texts of it are written as in JSON.
+priv fn plant_of(line: str) -> Option<Plant> fails { std.json.Bad } {
     let named = line.strip_prefix("-- plant ") ?? return .None
     let .Ok(two) = try named.split_once(": \"") else { return .None }
     let .Ok(texts) = try two.after.rsplit_once("\" => \"") else { return .None }
-    let old = std.json.decode<str>("\"${texts.before}\"") ?? return .None
-    let now = std.json.decode<str>("\"${texts.after}") ?? return .None
-    .Some(Plant { name: two.before.clone(), old, now })
+    .Some(Plant {
+        name: two.before.clone()
+        old: std.json.decode<str>("\"${texts.before}\"")?
+        now: std.json.decode<str>("\"${texts.after}")?
+    })
 }
 
 /// Studio would refuse a script that is too long or is no Luau, and gate the whole delivery with it.

@@ -1,6 +1,6 @@
 /// The place as gate and Studio take it. What stands in ReplicatedStorage and StarterGui becomes one model file for each instance directly below the
-/// service: the one that somebody made, games/GAME/models/NAME.model.json, or a plain one from the place's text. Of the Workspace there is only a plain
-/// one to try the game in, as a script for Studio's Edit mode; the real one is world units, and no code stands on the same path.
+/// service: the one that somebody made, games/GAME/models/NAME.model.json, or a plain one from the place's text. Of the Workspace there is only a
+/// plain one to try the game in, as a script for Studio's Edit mode; the real one is world units, and no code stands on the same path.
 namespace world
 
 /// An instance of the place's text. Each of `vals` is a name and `{ value, tag }`; `:Name` is a property, `Name` an attribute.
@@ -32,7 +32,8 @@ pub fn files(roblox: api.Classes, root: str, game: str, nodes: Vec<Node>, grown:
             let own = "$game/models/$file"
             map(mut made.tree, service.name, n.name, one("$$path", ".out/$file"))
             if sys.is_there(own) {
-                let text = sys.read(own)?
+                // as it is, even with carriage returns
+                let text = try { std.sys.Fs.read_text(own)? } catch { _ => return sys.stop<Made>("cannot read $own")? }
                 for w in wrong_in(roblox, nodes, n, text) { made.wrong.push("models/$file$w") }
                 made.files.insert(file, text)
             } else {
@@ -152,7 +153,12 @@ priv fn with_tabs(m: Model) -> str {
 
 /// What is wrong with a model that somebody made; each begins behind the name of its file.
 priv fn wrong_in(roblox: api.Classes, nodes: Vec<Node>, n: Node, text: str) -> Vec<str> {
-    let m = try { std.json.decode<Model>(text)? } catch { bad => return [" is no JSON of a model: ${bad.format_in(std.bytes.of_str(text))}"] }
+    let m = try { std.json.decode<Model>(text)? } catch {
+        bad => {
+            let what = if (try std.json.Value.parse(text)).is_ok() { "model" } else { "JSON" }
+            return [" is no $what: ${bad.format_in(std.bytes.of_str(text))}"]
+        }
+    }
     let out: Vec<str> = []
     lacks(nodes, n, m, mut out)
     odd(roblox, m, ": ${n.name}", mut out)

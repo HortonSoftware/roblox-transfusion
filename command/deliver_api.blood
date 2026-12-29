@@ -21,10 +21,9 @@ pub fn of_text(text: str) -> Classes {
     Classes { all }
 }
 priv fn prop_of(text: str) -> Prop {
-    let step = text.ends_with("*")
-    let bare = text.replace("*", "")
-    let .Ok(two) = try bare.split_once(" ") else { return Prop { name: bare, holds: "", step } }
-    Prop { name: two.before.clone(), holds: two.after.clone(), step }
+    // the last word, because there are names of two: `Pivot Offset CFrame`
+    let .Ok(two) = try text.rsplit_once(" ") else { return Prop { name: text.clone(), holds: "", step: false } }
+    Prop { name: two.before.clone(), holds: two.after.replace("*", ""), step: two.after.ends_with("*") }
 }
 
 pub fn Classes.has(c: Classes, class: str) -> bool { c.all.contains(class) }
@@ -79,7 +78,9 @@ priv fn fetched(url: str, cache: str) -> str needs { sys.Here } fails { sys.Stop
     text
 }
 priv fn as_lines(list: str) -> str fails { sys.Stop } {
-    let all = try { std.json.decode<Dump>(list)?.classes } catch { bad => return sys.stop<str>("this is not Roblox's list of classes: ${bad.format()}")? }
+    let all = try { std.json.decode<Dump>(list)?.classes } catch {
+        bad => return sys.stop<str>("this is not Roblox's list of classes: ${bad.format()}")?
+    }
     all.sort_by { a, b => a.name.cmp(b.name) }
     let out = ""
     for class in all {

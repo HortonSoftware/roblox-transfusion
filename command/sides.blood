@@ -1,5 +1,5 @@
-/// Writes `rows.luau`: for each kind of thing of a game the few functions that go straight from its fields to its instance. In every step they look at
-/// every value, so they are written out for each type instead of asking a list of keys.
+/// Writes `rows.luau`: for each kind of thing of a game the few functions that go straight from its fields to its instance. In every step they look
+/// at every value, so they are written out for each type instead of asking a list of keys.
 namespace sides
 
 /// A value of a thing and where it stands, as the printed game says it: framework/place/cell.blood explains each of them.
@@ -49,12 +49,12 @@ priv fn row(roblox: api.Classes, kind: Kind) -> str {
         plain = plain && straight(kind.row, key)
     }
     let on = if kind.tag == "Player" { (", on", ", row.on") } else { ("", "") }
-    let how = if !plain { "" } else {
-        "\tstore = function(it: any, row: any, side: any)\n\t\tlocal raw${on.0}, v: any = row.raw${on.1}, nil\n${std.text.join(store, "\n")}\n\tend,\n"
-    }
+    let head = "\tstore = function(it: any, row: any, side: any)\n\t\tlocal raw${on.0}, v: any = row.raw${on.1}, nil\n"
+    let how = if plain { "$head${std.text.join(store, "\n")}\n\tend,\n" } else { "" }
     let here = if place > 0 { place + 3 } else { 0 }
-    let what = "at = $place, here = $here, body = \"$body\", seats = { ${std.text.join(seats, ", ")} }, now = { ${std.text.join(now, ", ")} }"
-    "rows.${kind.tag} = {\n\t$what :: { [number]: boolean },\n$how}\n"
+    let (sits, soon) = (std.text.join(seats, ", "), std.text.join(now, ", "))
+    let what = "at = $place, here = $here, body = \"$body\", seats = { $sits }, now = { $soon } :: { [number]: boolean }"
+    "rows.${kind.tag} = {\n\t$what,\n$how}\n"
 }
 
 /// `Prompt:Enabled` is a property of a child: the child, and the property.
