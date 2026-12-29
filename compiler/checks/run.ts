@@ -6,6 +6,7 @@
 // lent/, taken/: 20 changes that reach a table in a roundabout way: through a value that was lent and came back, through the parts of
 //   something taken apart, or in a function that leaves a type open.
 // engine/: 21 changes of a part of an engine value (`--native`), played with values that nobody can write to, and three to be refused.
+// slots/, places/: 53 with lists whose places can be empty. marks/: 16 with queues and with equal maps and sets. bits/: 27 with the bit functions of small numbers.
 // refused/: what blood2luau.ts has to refuse, with the line and the exit code.
 // Exit code 0 when nothing is wrong but what KNOWN names.
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
@@ -55,6 +56,9 @@ for (const [what, units] of [
   ["everyday functions written by three who never saw the printer", ["things", "flow", "values"].map(u => `unseen/${u}`)],
   ["changes of something lent", ["lent", "taken"]],
   ["changes of an engine value", ["engine"]],
+  ["lists whose places can be empty", ["slots", "places"]],
+  ["queues, and maps and sets that are equal", ["marks"]],
+  ["bit functions of small numbers", ["bits"]],
 ] as [string, string[]][]) {
   const rows = (await Promise.all(units.map(u => judge(`${checks}/${u}`, tools)))).flat()
   tell(what, rows, all)
@@ -66,8 +70,9 @@ const to = `${cache}/checks/refused`, faults: string[] = []
 rmSync(to, { recursive: true, force: true })
 const command = async (...more: string[]) => { const r = await run(["bun", `${here}/blood2luau.ts`, `${checks}/refused`, to, "--tools", tools, ...more], cache); return { ...r, wrote: existsSync(to) ? readdirSync(to).sort().join(" ") : "" } }
 const expect = (what: string, ok: boolean, r: { code: number; text: string; wrote: string }) => { if (!ok) faults.push(`    ${what}: exit code ${r.code}, in OUT ${r.wrote || "nothing"}\n        ${r.text.trim().split("\n").slice(0, 12).join("\n        ")}`) }
-const [no, long, nobody] = await Promise.all([command("refused.bits", "refused.holes", "refused.big", "refused.queue", "refused.fine"), command("refused.names"), command("refused.not_there")])
+const [no, long, nobody] = await Promise.all([command("refused.bits", "refused.holes", "refused.big", "refused.queue", "refused.fine"), command("refused.names"), command("refused.not_there")]), away = await command("refused.given_away")
 expect("four things that cannot be printed", no.code === 1 && !no.wrote && [6, 10, 14, 19].every(n => no.text.includes(`refused.blood:${n}: `)) && no.text.split("\n    Instead: ").length === 5, no)
+expect("an `Option` that has another form outside", away.code === 1 && !away.wrote && away.text.includes("refused.blood:25: ") && away.text.includes("nobody outside knows that"), away)
 expect("a function that Luau cannot load", long.code === 1 && !long.wrote && /^refused\.blood:\d+: Luau cannot load what this becomes/m.test(long.text) && long.text.includes("200 names"), long)
 expect("a root that is not there", nobody.code === 2 && !nobody.wrote, nobody)
 const some = await command("refused.bits", "refused.fine", "--allow-gaps")
@@ -84,6 +89,6 @@ if (gave.code === 0) writeFileSync(`${named}/run.luau`, `local names = require("
 const said = gave.code === 0 ? (await run([luau, "run.luau"], named)).text : gave.text
 expect("--names", said.trim() === "Mech { hp: 10, name: m } Mech { hp: 10, name: m }", { code: gave.code, text: said, wrote: "" })
 bad += faults.length
-console.log(`7 calls of the command: ${7 - faults.length} do what README.md says${faults.length ? `\n${faults.join("\n")}` : ""}`)
+console.log(`8 calls of the command: ${8 - faults.length} do what README.md says${faults.length ? `\n${faults.join("\n")}` : ""}`)
 console.log(`${bad ? `${bad} wrong` : "nothing wrong but what is known"} (${((performance.now() - from) / 1000).toFixed(0)} s)`)
 process.exit(bad ? 1 : 0)

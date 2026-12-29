@@ -10,7 +10,11 @@ With it, the rest is printed, and such a function stops with `not printed from B
   For "none" use an `Option`, or the highest u32. Count time in f64 seconds or u32 milliseconds, not in nanoseconds since 1970.
 - `|`, `&`, `^`, `~` and shifts on i64, and `~` on u64. Use u32 for sets of bits.
 - `to_bits` and `from_bits` of an f64. Those of an f32 work.
-- A list of values that can be nothing (`Vec<Option<T>>`, `Vec<()>`). Use an enum of your own with two variants, or a `Map<u32, T>`.
+- A list of `()`. Count instead.
+- An `Option` whose type also stands in a list, among the parameters or as the answer of a root, or inside of something that an operation of the engine
+  (`--host`) takes or gives. It is a table here (see below), and nobody outside knows that. Hand over a struct or an enum of your own that holds it:
+  that is let through as it is, so whoever opens it from Luau finds the table in its field.
+- `(try f()).ok()` where `f` can fail in more than one way, as `std.num.parse_u32` can. Write `let n: Option<u32> = try std.num.parse_u32(word)`.
 - A part of a list lent `mut` (`f(mut xs[1..3])`). Lend the whole list and the two places. All of it (`xs.slice_mut(0, xs.len())`) prints.
 - A part of an engine value (`--native`) lent `mut`: `lower(mut v.y)`, `std.mem.swap(mut a.x, mut b.x)`, `for Vector3 { x, .. } in mut all { x += 1.0 }`.
   Take it out, change it, put it back: `let y = v.y; lower(mut y); v.y = y`. A plain `v.y = 1.0` or `v.y += 1.0` prints, and so does `lower(mut b.vel)`.
@@ -25,18 +29,18 @@ With it, the rest is printed, and such a function stops with `not printed from B
 - Code that writes code (a `quote` function). What it writes is printed; the function itself is not.
 - Reading files, the network, arguments. Put it behind a service of your own, and name the Luau for each operation with `--host SERVICE.op=symbol`.
 - SIMD and raw memory, and the library functions made of them: `std.enc.*`, `std.json`, `std.hash`, dates (`std.time.days_from_civil` and
-  its kind), `parse_hex`, `camel_case`, `is_alphabetic`, `is_alphanumeric`, `from_utf8_lossy`, `push_f64_sci`, `fma`, `reverse_bits`, `copy_from_slice`, `std.sync.Atomic`. The everyday functions of lists, maps, sets,
+  its kind), `parse_hex`, `camel_case`, `is_alphabetic`, `is_alphanumeric`, `from_utf8_lossy`, `push_f64_sci`, `fma`, `reverse_bits` of a u64, `copy_from_slice`, `std.sync.Atomic`. The everyday functions of lists, maps, sets,
   texts and numbers are printed, and so are `std.bytes.Bytes`, `Writer`, `Reader`, `std.text.Builder`, and a `Vec<u8>` with `push_u16_le`, `push_str`, `push_bytes`.
 - An enum as the id of a `std.arena.Arena` (a list that only its own ids open). A struct with one number in it prints.
 - `min`, `max` and `clamp` of a struct, tuple or enum that holds a float. Compare what counts, or write the `if`.
 - `sort_unstable_by`: Blood does not say how equal items end up. Write `sort_by`.
 - `Box.set` and `Box.take`. Put the value in a struct, and change that.
 - A few small functions of the library that lead to raw memory: `text.find_from(word, at)` (cut the text first), `parse_u64_radix`, `fmt_f64_sci`,
-  `std.text.byte(text, i)` (write `text.byte(i)`), and `popcount` of a u8 or u16 (make it a u32 first).
+  and `std.text.byte(text, i)` (write `text.byte(i)`).
 - An enum taken apart by a loop that changes its items (`for Only { n } in mut all` prints when `Only` is a struct). Give the item a new value.
 - A very long function. Luau allows a function 200 names at a time and does not load the file otherwise: cut it in two. `--allow-gaps` does not help here.
-- The other containers: `VecDeque`, `BinaryHeap`, `OrderedMap`, `BTreeMap`, `BTreeSet`, `BitSet`, `BitMatrix`, `IdSet`, `Worklist`, and parts of `Flags`.
-  Use `Vec`, `Map` and `Set` (both keep the order things went in), `sort_by`, and a u32 for flags.
+- The other containers: `BinaryHeap`, `OrderedMap`, `BTreeMap`, `BTreeSet`, `BitSet`, `BitMatrix`, `IdSet`, `Worklist`, and parts of `Flags`.
+  Use `Vec`, `VecDeque`, `Map` and `Set` (the last two keep the order things went in), `sort_by`, and a u32 for flags.
 
 ## Stops when it runs
 
@@ -67,7 +71,9 @@ With it, the rest is printed, and such a function stops with `not printed from B
 
 - A list, struct or map lent `mut` is changed in place. A number, text, bool, enum or option lent `mut` comes back as an extra result, before the answer; a failure is always the last result.
 - `b.vel.y = 1.0` becomes `b.vel = Vector3.new(b.vel.X, 1, b.vel.Z)` when `Vector3` is the engine's: nobody can change a part of an engine value.
-- An `Option` of something that can itself be nothing is a table `{ value = x }`.
+- An `Option` is the value or nil. An `Option` of something that can itself be nothing is a table `{ value = x }`.
+- An `Option` whose type stands in a list, a map or a set somewhere in the program is a table everywhere, `{ tag = "Some", value = x }` or
+  `{ tag = "None" }`, because a list in Luau ends at the first nil. Other types of `Option` stay as they are.
 - `xs[i + 1] or rt.past()` is the check that the place exists. In a loop `for i in 0..xs.len()` over the same list it is not needed and not written.
 - An extra local or `rt.copy` in the middle of a line stands where Blood reads or copies a value before a later part of the same line changes it.
 - `error("not printed from Blood: ...")` in a file is a gap that `--allow-gaps` let through. Look it up above.

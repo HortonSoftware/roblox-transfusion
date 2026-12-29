@@ -619,7 +619,8 @@ fn Page.run_for(mut o: Page, p: tree.Program, mut s: Shop, source: tree.Source, 
             // Asking `next(state)` until it answers nil is what Luau's own `for` does.
             let r = o.ready(p, mut s, next)
             let held = o.ty_of(p, mut s, next)
-            let (item, boxed): (u32, bool) = if s.kind(p, held) is .Maybe { inner, boxed: b } { (inner, b) } else { (held, true) }
+            let known = s.option_of(p, held) ?? Opt { inner: held, boxed: true, tagged: false }
+            let (item, boxed): (u32, bool) = (known.inner, known.boxed)
             let halves = r.text.text.split("(")
             if boxed || r.outs.len() > 0 || r.fails || halves.len() < 2 || halves[0].contains(" ") {
                 s.gap("a loop over an iterator that Luau's `for` cannot ask: ${r.text.text}")
@@ -629,7 +630,7 @@ fn Page.run_for(mut o: Page, p: tree.Program, mut s: Shop, source: tree.Source, 
             let state = Text.atom(r.text.text[halves[0].len() + 1..r.text.text.len() - 1].clone())
             let mine = o.own(p, mut s, from, state, .None)
             let name = if slot is .Some(at) { o.new_local(p, at) } else if d.pats[pat.to_u64()].node is .Any { "_" } else { o.fresh("item") }
-            o.say("for $name in ${halves[0]}, ${mine.text} do")
+            o.say("for $name in ${if known.tagged { "rt.steps(${halves[0]})" } else { halves[0].clone() }}, ${mine.text} do")
             if slot is .None && name != "_" { o.unpack(p, mut s, pat, name, item, false) }
         }
     }
@@ -872,7 +873,7 @@ fn Page.unwrap(mut o: Page, p: tree.Program, mut s: Shop, e: u32, value: u32, go
         o.raise("${on.at_least(ATOM)}.$bad")
     } else {
         // The other variant is the answer as it stands: it holds the same whatever the good one would.
-        o.put(if kind is .Maybe { .. } { Text { text: "nil", tight: LITERAL, fixed: true } } else { on }, .Return { last: false })
+        o.put(if s.option_of(p, held) is .Some { s.none_of(p, o.answer) } else { on }, .Return { last: false })
     }
     o.close(move kept)
     o.say("end")
@@ -915,11 +916,13 @@ fn Page.run_or(mut o: Page, p: tree.Program, mut s: Shop, value: u32, other: u32
 /// `option ?? other` where the other side leaves or needs statements.
 fn Page.run_if_none(mut o: Page, p: tree.Program, mut s: Shop, value: u32, other: u32, dest: Dest) {
     let ty = o.ty_of(p, mut s, value)
-    let .Maybe { inner, boxed } = s.kind(p, ty) else { s.gap("`??` on a value that is no Option"); return }
-    let truth = s.types.at(inner) is .Bool
+    let .Some(held) = s.option_of(p, ty) else { s.gap("`??` on a value that is no Option"); return }
+    let boxed = held.boxed
+    let truth = s.types.at(held.inner) is .Bool
     let t = o.value(p, mut s, value)
     let keep = o.keeps(dest)
     if keep { let own = o.own(p, mut s, value, t, slot_of(dest)); t = own }
+    if held.tagged && !boxed { t = t.opened() }
     if !boxed && !truth && o.trial(p, mut s, other) is .Some(u) {
         let v = if keep { o.own(p, mut s, other, u, .None) } else { u }
         o.put(Text { text: "${t.at_least(OR)} or ${v.at_least(AND)}", tight: OR }, dest)
@@ -928,7 +931,7 @@ fn Page.run_if_none(mut o: Page, p: tree.Program, mut s: Shop, value: u32, other
     let apart = o.looks_back(p.defs[o.frame.def.to_u64()], dest, other)
     let name = match dest { .New { name: n, .. } => n.clone(), .Into { name: n } if !apart => n.clone(), _ => o.fresh("value") }
     o.say(if dest is .Into { .. } && !apart { "$name = ${t.text}" } else { "local $name = ${t.text}" })
-    o.say("if $name == nil then")
+    o.say("if ${held.is_none(atom(name))} then")
     let kept = o.open()
     o.run(p, mut s, other, .Into { name: name.clone() })
     o.close(move kept)
@@ -937,16 +940,23 @@ fn Page.run_if_none(mut o: Page, p: tree.Program, mut s: Shop, value: u32, other
     if dest is .Return { .. } || apart { o.put(atom(name), dest) }
 }
 
+/// `.None` when there is a failure, else `.Some` of the value, for an `Option` that is a table.
+pub fn Opt.if_not(held: Opt, err: str, got: str) -> Text {
+    let value = if got.len() > 0 { got } else { "nil" }
+    Text { text: if held.tagged { "if $err then $NONE else { tag = \"Some\", value = $value }" } else { "if $err then nil else { value = $value }" }, tight: LOOSEST, record: held.tagged }
+}
+
 /// `try f()`: the outcome as a value.
 fn Page.outcome(mut o: Page, p: tree.Program, mut s: Shop, value: u32, ty: u32, dest: Dest) {
     let copier = if o.keeps(dest) { o.copier(p, mut s, value, .None) } else { "" }
-    if s.kind(p, ty) is .Maybe { boxed, .. } {
+    if s.option_of(p, ty) is .Some(held) {
+        let boxed = held.boxed || held.tagged
         // `let x: Option<T> = try f()` keeps the value and drops the failure.
         let r = o.ready(p, mut s, value)
         if !r.fails { s.gap("the outcome of a call that cannot fail"); return }
         let (got, err) = o.caught(r, if r.gives { o.fresh("value") } else { "" })
         if copier.len() > 0 && got.len() > 0 { got = if boxed { "$copier($got)" } else { "rt.copy($got)" } }
-        o.put(if boxed { Text { text: "if $err then nil else { value = ${if got.len() > 0 { got } else { "nil" }} }", tight: LOOSEST } } else { atom(got) }, dest)
+        o.put(if boxed { held.if_not(err, got) } else { atom(got) }, dest)
         return
     }
     let r = o.ready(p, mut s, value)

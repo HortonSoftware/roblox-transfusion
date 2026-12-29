@@ -14,8 +14,32 @@ fn print_all(a: Vec<str>) -> str needs { std.sys.Fs } fails { Trouble } {
     if a.len() == 4 && a[1] == "--break" { return measured(program, std.num.parse_u64(a[2]) ?? 1, (std.num.parse_u64(a[3]) ?? 100).to_u32()) }
     // A broken tree on purpose: `--broken KIND NAME NODE SEED`, after TREE and OUT_DIR.
     if a.len() > 6 && a[2] == "--broken" { program = put_in(move program, std.num.parse_u64(a[3]) ?? 0, a[4], (std.num.parse_u64(a[5]) ?? 0).to_u32(), std.num.parse_u64(a[6]) ?? 0) }
-    let shop = Shop { types: tree.Types.from_rows(program.types.clone()) }
     let roots: Vec<u32> = []
+    let shop = shop_for(program, a, tree.Types.from_rows(program.types.clone()), Set.new(), mut roots)
+    let files = shop.files(program, if roots.len() > 0 { roots } else { program.roots.clone() })
+    // An `Option` that turned out to stand in a list has another form everywhere, also in what was printed before that was known.
+    let known = 0u64
+    while shop.slots.len() > known {
+        known = shop.slots.len()
+        shop = shop_for(program, a, shop.types.clone(), shop.slots.clone(), mut roots)
+        files = shop.files(program, if roots.len() > 0 { roots } else { program.roots.clone() })
+    }
+    let size = 0u64
+    std.sys.Fs.make_dir_all(a[1]) ?? fail Trouble { why: "cannot make ${a[1]}" }
+    for f in files {
+        size += f.text.len()
+        std.sys.write_text("${a[1]}/${f.path}.luau", f.text) ?? fail Trouble { why: "cannot write ${f.path}" }
+        std.sys.write_text("${a[1]}/${f.path}.map", f.map) ?? fail Trouble { why: "cannot write ${f.path}.map" }
+    }
+    let out = "${files.len()} files, ${shop.jobs.len()} things printed, $size bytes, ${shop.copies} copies kept apart"
+    for g in shop.gaps { out.push("\nnot printed: $g") }
+    out
+}
+
+/// A shop with nothing printed yet, set up as the arguments say.
+fn shop_for(program: tree.Program, a: [str], move types: tree.Types, move slots: Set<u32>, mut roots: Vec<u32>) -> Shop {
+    let shop = Shop { types, slots }
+    roots.clear()
     let i = 2u64
     while i < a.len() {
         if a[i] == "--fast" { shop.checked = false; shop.careful = false }
@@ -39,17 +63,7 @@ fn print_all(a: Vec<str>) -> str needs { std.sys.Fs } fails { Trouble } {
         i += 1
     }
     shop.survey(program)
-    let files = shop.files(program, if roots.len() > 0 { roots } else { program.roots.clone() })
-    let size = 0u64
-    std.sys.Fs.make_dir_all(a[1]) ?? fail Trouble { why: "cannot make ${a[1]}" }
-    for f in files {
-        size += f.text.len()
-        std.sys.write_text("${a[1]}/${f.path}.luau", f.text) ?? fail Trouble { why: "cannot write ${f.path}" }
-        std.sys.write_text("${a[1]}/${f.path}.map", f.map) ?? fail Trouble { why: "cannot write ${f.path}.map" }
-    }
-    let out = "${files.len()} files, ${shop.jobs.len()} things printed, $size bytes, ${shop.copies} copies kept apart"
-    for g in shop.gaps { out.push("\nnot printed: $g") }
-    out
+    shop
 }
 
 pub fn main() -> u8 {

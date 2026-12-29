@@ -1,0 +1,110 @@
+/// Lists whose places can be empty, `Vec<Option<T>>` and its kin, and what the same `Option` does everywhere else in such a program.
+namespace slots
+
+@derive(Eq, Show)
+struct Item { name: str, count: u32 = 1 }
+fn item(name: str, count: u32) -> Item { Item { name: name.clone(), count } }
+
+struct Bag { slots: Vec<Option<Item>> = [], owner: str = "ana" }
+fn bag() -> Bag { Bag { slots: [.None, .Some(item("axe", 1)), .None, .Some(item("rope", 3))] } }
+fn Bag.put(mut b: Bag, x: Item) -> bool {
+    for i in 0..b.slots.len() { if b.slots[i] is .None { b.slots[i] = .Some(x.clone()); return true } }
+    false
+}
+fn numbers() -> Vec<Option<u32>> { [.Some(4), .None, .Some(0), .Some(2)] }
+fn told(all: [Option<u32>]) -> str { std.text.join([if x is .Some(n) { "$n" } else { "-" } for x in all], " ") }
+
+pub fn a1_first_free_place() -> str { let b = bag(); let one = b.put(item("lamp", 2)); let two = b.put(item("map", 1)); let no = b.put(item("pan", 1)); "$one $two $no ${b.slots[0]} ${b.slots[2]}" }
+
+pub fn a2_taken_out() -> str { let b = bag(); let got = b.slots[1].take(); let none = b.slots[1].take(); "$got $none ${b.slots[1]} ${b.slots.len()}" }
+
+pub fn a3_each_place_lent() -> str { let b = bag(); for slot in mut b.slots { if slot is .Some(x) && x.count > 2 { slot = .None } else if slot is .None { slot = .Some(item("new", 9)) } }; "${b.slots[0]} ${b.slots[1]} ${b.slots[3]}" }
+
+fn grow(mut slot: Option<Item>) { if slot is .Some(x) { slot = .Some(item(x.name, x.count + 1)) } }
+pub fn a4_one_place_lent() -> str { let b = bag(); grow(mut b.slots[1]); grow(mut b.slots[1]); grow(mut b.slots[0]); "${b.slots[0]} ${b.slots[1]}" }
+
+pub fn a5_counted() -> str { let b = bag(); let sum = 0u32; for s in b.slots { if s is .Some(x) { sum += x.count } }; let free = b.slots.count({ s => s is .None }); let full = for s in b.slots { if s is .None { break false } } else { true }; "$sum $free $full" }
+
+pub fn a6_of_numbers() -> str { let all = numbers(); let where = all.index_of(.None) ?? 99; let zero = all.index_of(.Some(0)) ?? 99; "${all[0]} ${all[1]} ${all[2]} $where $zero ${all.contains(.Some(7))} ${all.len()}" }
+
+pub fn a7_of_bools() -> str { let all: Vec<Option<bool>> = [.Some(false), .None, .Some(true)]; all.push(.None); all[2] = .Some(false); let on = all.count({ s => s ?? true }); "${all[0]} ${all[1]} ${all[2]} $on ${all[0] == all[2]} ${all[0] == all[1]}" }
+
+pub fn a8_of_texts() -> str { let all: Vec<Option<str>> = [.Some(""), .None, .Some("b")]; all.push(.Some("c")); all[1] = .Some("x"); let _ = all.remove(0) ?? .None; "${all[0]} ${all[1]} ${all[2]} ${all.len()}" }
+
+pub fn a9_sorted() -> str { let all = numbers(); all.push(.None); all.push(.Some(1)); all.sort_by({ a, b => (a ?? 100).cmp(b ?? 100) }); let up = told(all); all.sort_by({ a, b => (b ?? 0).cmp(a ?? 0) }); "$up | ${told(all)}" }
+
+pub fn b1_out_of_the_middle() -> str { let all = numbers(); let gone = all.remove(1) ?? .Some(50); let more = all.remove(0) ?? .None; all.insert(1, .None) ?? {}; all.insert(0, .Some(8)) ?? {}; "$gone $more ${told(all)}" }
+
+pub fn b2_swapped_and_replaced() -> str { let all = numbers(); all.swap(0, 1); let was = all.replace(3, .None) ?? .Some(50); let old = std.mem.replace(mut all[2], .Some(6)); let other = numbers(); std.mem.swap(mut all[1], mut other[1]); "$was $old ${told(all)}" }
+
+pub fn b3_off_the_end() -> str { let all = numbers(); all.push(.None); let last = all.pop() ?? .Some(50); let two = all.try_pop(); let left = all.len(); all.clear(); let none = all.try_pop(); let no = all.pop() ?? .Some(51); "$last ${two is .Some(.Some(2))} $left ${none is .None} $no" }
+
+pub fn b4_equal_lists() -> str { let a = numbers(); let b = numbers(); let same = a == b; b[1] = .Some(0); let other = a == b; b[1] = .None; let again = a == b; b.push(.None); "$same $other $again ${a == b}" }
+
+pub fn b5_a_copy_of_its_own() -> str { let b = bag(); let twin = b.slots.clone(); twin[1] = .None; twin[0] = .Some(item("pan", 1)); let one = b.slots[3].clone(); b.slots[3] = .None; "${b.slots[0]} ${b.slots[1]} ${twin[1]} $one ${twin[3]}" }
+
+pub fn b6_lists_of_lists() -> str { let grid: Vec<Vec<Option<u32>>> = [[.None, .Some(1)], [.Some(2), .None]]; let was = grid.clone(); grid[0][0] = .Some(7); grid[1].push(.Some(3)); for row in mut grid { row[1] = .None }; "${told(grid[0])} | ${told(grid[1])} | ${told(was[0])} | ${told(was[1])}" }
+
+enum Chest { Shut, Open { slots: Vec<Option<Item>>, best: Option<Item> } }
+fn Chest.look(c: Chest) -> str { match c { .Shut => "shut", .Open { slots, best } => "${slots.len()} ${best ?? item("none", 0)} ${slots[0]}" } }
+pub fn b7_in_an_enum() -> str { let c = Chest.Open { slots: [.None, .Some(item("axe", 1))], best: .None }; let d = Chest.Open { slots: [.Some(item("ring", 1))], best: .Some(item("ring", 2)) }; "${c.look()} | ${d.look()} | ${Chest.Shut.look()}" }
+
+pub fn b8_a_fixed_list() -> str { let belt: [Option<u32>; 4] = [.None; 4]; let was = belt; belt[1] = .Some(3); belt[3] = .Some(0); let then = belt; for s in mut belt { if s is .None { s = .Some(9) } }; "${told(was)} | ${told(then)} | ${told(belt)}" }
+
+fn free(slots: [Option<Item>]) -> u32 { let n = 0u32; for s in slots { if s is .None { n += 1 } }; n }
+pub fn b9_a_part_of_it() -> str { let b = bag(); "${free(b.slots)} ${free(b.slots[1..3])} ${free(b.slots[3..])} ${told(numbers().slice(1, 3))}" }
+
+pub fn c1_in_a_map() -> str { let m: Map<str, Option<u32>> = Map.new(); m.insert("a", .Some(1)); m.insert("b", .None); let a = m.lookup("a"); let b = m.lookup("b"); let c = m.lookup("c"); "${a is .Some(.Some(1))} ${b is .Some(.None)} ${c is .None} ${m.get("b") ?? .Some(50)} ${m.get("c") ?? .Some(51)} ${m.len()}" }
+
+pub fn c2_one_in_another() -> str { let all: Vec<Option<Option<u32>>> = [.None, .Some(.None), .Some(.Some(0))]; let said = [match x { .None => "no", .Some(.None) => "empty", .Some(.Some(n)) => "n$n" } for x in all]; all[0] = .Some(.Some(5)); let inner = all[0] ?? .None; "${std.text.join(said, " ")} $inner" }
+
+fn find(slots: [Option<Item>], name: str) -> Option<Item> { for s in slots { if s is .Some(x) && x.name == name { return .Some(x.clone()) } }; .None }
+fn count_of(slots: [Option<Item>], name: str) -> Option<u32> { let x = find(slots, name)?; .Some(x.count) }
+pub fn c3_answers_of_the_same_kind() -> str { let b = bag(); let axe = find(b.slots, "axe"); let no = find(b.slots, "pan"); let r = count_of(b.slots, "rope"); let n = count_of(b.slots, "pan"); "$axe $no $r $n ${count_of(b.slots, "axe") ?? 0} ${(no ?? item("else", 1)).name}" }
+
+pub fn c4_numbers_out_of_words() -> str { let all: Vec<Option<i32>> = [{ let n: Option<i32> = try std.num.parse_i32(w); n } for w in ["4", "x", "-2", ""]]; let sum = 0; for n in all { if n is .Some(v) { sum += v } }; "${all[0]} ${all[1]} ${all[2]} ${all[3]} $sum" }
+
+struct Down { n: u32 }
+impl std.Iter<u32> for Down { fn next(mut d: Down) -> Option<u32> { if d.n == 0 { return .None }; d.n -= 1; .Some(d.n) } }
+pub fn c5_an_iterator() -> str { let all = numbers(); let sum = 0u32; for x in (Down { n: 4 }) { sum += x; all.push(.Some(x)) }; let d = Down { n: 1 }; let a = d.next(); let b = d.next(); "$sum ${told(all)} $a $b" }
+
+pub fn c6_what_a_map_knows() -> str { let m: Map<str, u32> = Map.new(); m.insert("a", 5); let all = numbers(); all.push(m.lookup("a")); all.push(m.lookup("z")); all[0] = m.lookup("a"); let gone = m.remove("a") ?? 50; "${told(all)} $gone ${m.lookup("a") ?? 77}" }
+
+pub fn c7_what_a_list_finds() -> str { let nums: Vec<u32> = [1, 5, 9]; let all = numbers(); let hit = nums.find({ n => n > 4 }); let miss = nums.find({ n => n > 40 }); all.push(hit.clone()); all.push(nums.get_cloned(7)); let at = all.find_index({ s => s is .None }); let deep = all.get_cloned(1); let past = all.get_cloned(70); "$hit $miss ${told(all)} ${at ?? 99} ${deep is .Some(.None)} ${past is .None}" }
+
+fn filled<T>(slots: [Option<T>]) -> u32 { let n = 0u32; for s in slots { if s is .Some { n += 1 } }; n }
+fn first<T: std.Clone>(slots: [Option<T>], move or: T) -> T { for s in slots { if s is .Some(x) { return x.clone() } }; or }
+pub fn c8_for_any_type() -> str { "${filled(numbers())} ${filled(bag().slots)} ${first(numbers(), 9)} ${first(bag().slots, item("no", 0))} ${first([Option<bool>.None], true)}" }
+
+@derive(Eq, Show)
+struct Hands { left: Option<Item> = .None, right: Option<Item> = .Some(Item { name: "fist" }), last: Option<u32> = .None }
+pub fn c9_fields_of_the_same_kind() -> str { let h = Hands {}; let was = h.clone(); h.left = .Some(item("axe", 1)); h.last = .Some(0); let b = bag(); b.slots[0] = h.right.take(); "$h | ${was == Hands {}} ${h == was} ${b.slots[0]}" }
+
+pub fn d1_made_by_a_block() -> str { let nums: Vec<u32> = [1, 2, 3]; let all: Vec<Option<u32>> = nums.map({ n => if n == 2 { Option<u32>.None } else { .Some(n * 10) } }); let some = all.filter({ s => s is .Some }); let any = all.any({ s => s is .None }); "${told(all)} | ${told(some)} $any ${all.fold(0u32, { sum, s => sum + (s ?? 1) })}" }
+
+pub fn d2_all_at_once() -> str { let all = numbers(); all.push(.None); all.push(.None); all.dedup(); let one = told(all); all.reverse(); let two = told(all); all.retain({ s => s is .Some }); let three = told(all); all.truncate(1); let more = numbers(); all.append_move(more); "$one | $two | $three | ${told(all)}" }
+
+pub fn d3_made_empty() -> str { let all: Vec<Option<u32>> = std.Vec.filled<Option<u32>>(3, .None); all[1] = .Some(1); let more: Vec<Option<str>> = std.Vec.from_fn<Option<str>>(3, { i => if i == 1 { Option<str>.None } else { .Some("s$i") } }); "${told(all)} ${more[0]} ${more[1]} ${more[2]}" }
+
+pub fn d4_told_apart() -> str { let said: Vec<str> = []; for i in 0..4u64 { said.push(match numbers()[i] { .Some(n) if n > 3 => "big", .Some(0) => "zero", .Some(n) => "n$n", .None => "none" }) }; std.text.join(said, " ") }
+
+pub fn d5_let_or_else() -> str { let all = numbers(); let sum = 0u32; for i in 0..all.len() { let .Some(n) = all[i] else { continue }; sum = sum * 10 + n }; "$sum" }
+
+pub fn d6_until_empty() -> str { let all = numbers(); let said: Vec<str> = []; while all.try_pop() is .Some(last) { said.push(if last is .Some(n) { "$n" } else { "-" }) }; std.text.join(said, "") }
+
+pub fn d7_from_bag_to_bag() -> str { let a = bag(); let b = Bag { slots: [.None, .None], owner: "bo" }; b.slots[0] = a.slots[1].take(); std.mem.swap(mut a.slots[3], mut b.slots[1]); std.mem.swap(mut a.slots, mut b.slots); "${a.slots.len()} ${a.slots[0]} ${a.slots[1]} ${b.slots[1]} ${b.slots[3]} ${b.owner}" }
+
+pub fn d8_asked_of_one_place() -> str { let all = numbers(); let a = all[0].unwrap_or(7); let b = all[1].unwrap_or(7); let c = all[1].unwrap_or_else({ => 8 }); let d = all[2].get() ?? 9; let e = all[1].get() ?? 9; "$a $b $c $d $e ${all[0].is_some()} ${all[1].is_none()}" }
+
+struct Node { n: u32, kids: Vec<Option<Node>> = [] }
+fn Node.sum(node: Node) -> u32 { let all = node.n; for k in node.kids { if k is .Some(kid) { all += kid.sum() } }; all }
+pub fn d9_a_tree_with_gaps() -> str { let leaf = Node { n: 5 }; let top = Node { n: 1, kids: [.None, .Some(leaf.clone()), .Some(Node { n: 10, kids: [.Some(leaf.clone()), .None] })] }; let twin = top.clone(); twin.kids[1] = .None; "${top.sum()} ${twin.sum()} ${top.kids.len()}" }
+
+pub fn e1_pairs_that_hold_one() -> str { let all: Vec<(str, Option<u32>)> = [("a", .Some(1)), ("b", .None)]; for (name, n) in mut all { if n is .None { n = .Some(0) } else { n = .None }; name.push("!") }; let (x, y) = all[1].clone(); "${all[0].0} ${all[0].1} $x $y" }
+
+fn both(a: Option<u32>, b: Option<u32>) -> Option<u32> { .Some((a?) + (b?)) }
+pub fn e2_the_question_mark() -> str { let all = numbers(); "${both(all[0], all[3])} ${both(all[0], all[1])} ${both(.Some(1), .Some(1)) ?? 0}" }
+
+pub fn e3_in_a_set() -> str { let seen: Set<Option<u32>> = Set.new(); let a = seen.insert(.None); let b = seen.insert(.Some(1)); let c = seen.insert(.None); let d = seen.insert(.Some(1)); "$a $b $c $d ${seen.len()} ${seen.contains(.Some(1))} ${seen.contains(.Some(2))}" }
+
+test "all" { assert "${a1_first_free_place()}; ${a2_taken_out()}; ${a3_each_place_lent()}; ${a4_one_place_lent()}; ${a5_counted()}; ${a6_of_numbers()}; ${a7_of_bools()}; ${a8_of_texts()}; ${a9_sorted()}; ${b1_out_of_the_middle()}; ${b2_swapped_and_replaced()}; ${b3_off_the_end()}; ${b4_equal_lists()}; ${b5_a_copy_of_its_own()}; ${b6_lists_of_lists()}; ${b7_in_an_enum()}; ${b8_a_fixed_list()}; ${b9_a_part_of_it()}; ${c1_in_a_map()}; ${c2_one_in_another()}; ${c3_answers_of_the_same_kind()}; ${c4_numbers_out_of_words()}; ${c5_an_iterator()}; ${c6_what_a_map_knows()}; ${c7_what_a_list_finds()}; ${c8_for_any_type()}; ${c9_fields_of_the_same_kind()}; ${d1_made_by_a_block()}; ${d2_all_at_once()}; ${d3_made_empty()}; ${d4_told_apart()}; ${d5_let_or_else()}; ${d6_until_empty()}; ${d7_from_bag_to_bag()}; ${d8_asked_of_one_place()}; ${d9_a_tree_with_gaps()}; ${e1_pairs_that_hold_one()}; ${e2_the_question_mark()}; ${e3_in_a_set()}" == "true true false Option.Some { value: Item { name: lamp, count: 2 } } Option.Some { value: Item { name: map, count: 1 } }; Option.Some { value: Item { name: axe, count: 1 } } Option.None Option.None 4; Option.Some { value: Item { name: new, count: 9 } } Option.Some { value: Item { name: axe, count: 1 } } Option.None; Option.None Option.Some { value: Item { name: axe, count: 3 } }; 4 2 false; Option.Some { value: 4 } Option.None Option.Some { value: 0 } 1 2 false 4; Option.Some { value: false } Option.None Option.Some { value: false } 2 true false; Option.Some { value: x } Option.Some { value: b } Option.Some { value: c } 3; 0 1 2 4 - - | 4 2 1 0 - -; Option.None Option.Some { value: 4 } 8 0 - 2; Option.Some { value: 2 } Option.Some { value: 0 } - - 6 -; Option.None true 3 true Option.Some { value: 51 }; true false true false; Option.None Option.Some { value: Item { name: axe, count: 1 } } Option.None Option.Some { value: Item { name: rope, count: 3 } } Option.Some { value: Item { name: rope, count: 3 } }; 7 - | 2 - 3 | - 1 | 2 -; 2 Item { name: none, count: 0 } Option.None | 1 Item { name: ring, count: 2 } Option.Some { value: Item { name: ring, count: 1 } } | shut; - - - - | - 3 - 0 | 9 3 9 0; 2 1 0 - 0; true true true Option.None Option.Some { value: 51 } 2; no empty n0 Option.Some { value: 5 }; Option.Some { value: Item { name: axe, count: 1 } } Option.None Option.Some { value: 3 } Option.None 1 else; Option.Some { value: 4 } Option.None Option.Some { value: -2 } Option.None 2; 6 4 - 0 2 3 2 1 0 Option.Some { value: 0 } Option.None; 5 - 0 2 5 - 5 77; Option.Some { value: 5 } Option.None 4 - 0 2 5 - 1 true true; 3 2 4 Item { name: axe, count: 1 } true; Hands { left: Option.Some { value: Item { name: axe, count: 1 } }, right: Option.None, last: Option.Some { value: 0 } } | true false Option.Some { value: Item { name: fist, count: 1 } }; 10 - 30 | 10 30 true 41; 4 - 0 2 - | - 2 0 - 4 | 2 0 4 | 2 4 - 0 2; - 1 - Option.Some { value: s0 } Option.None Option.Some { value: s2 }; big none zero n2; 402; 20-4; 2 Option.Some { value: Item { name: axe, count: 1 } } Option.Some { value: Item { name: rope, count: 3 } } Option.None Option.None bo; 4 7 8 0 9 true true; 21 16 3; a! Option.None b! Option.Some { value: 0 }; Option.Some { value: 6 } Option.None 2; true true false false 2 true false" }

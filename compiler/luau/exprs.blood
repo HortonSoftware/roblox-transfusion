@@ -759,19 +759,27 @@ fn Shop.make(mut s: Shop, p: tree.Program, def: u32, ty: u32, variant: u32, name
     }
 }
 
+/// What an `Option` with a tag holds, or `nil` for `.None`.
+pub fn Text.opened(t: Text) -> Text { Text { text: "${t.base()}.value", tight: ATOM, fixed: t.fixed } }
+
+/// The test for `.None`. One with a tag that was opened is tested as the value it is by then.
+pub fn Opt.is_none(held: Opt, t: Text) -> str { if held.tagged && held.boxed { "${t.at_least(ATOM)}.tag == \"None\"" } else { "${t.at_least(CONCAT)} == nil" } }
+
 /// `option ?? other` as one expression, or as an `if` when `other` leaves or takes statements.
 fn Page.if_none(mut o: Page, p: tree.Program, mut s: Shop, e: u32, value: u32, other: u32) -> Text {
     let ty = o.ty_of(p, mut s, value)
-    let .Maybe { inner, boxed } = s.kind(p, ty) else { s.gap("`??` on a value that is no Option"); return atom("nil") }
-    let truth = s.types.at(inner) is .Bool
+    let .Some(held) = s.option_of(p, ty) else { s.gap("`??` on a value that is no Option"); return atom("nil") }
+    let boxed = held.boxed
+    let truth = s.types.at(held.inner) is .Bool
     let t = o.value(p, mut s, value)
+    if held.tagged && !boxed { t = t.opened() }
     let u = o.trial(p, mut s, other)
     if !boxed && !truth && u is .Some(x) { return Text { text: "${t.at_least(OR)} or ${x.at_least(AND)}", tight: OR, fixed: t.fixed && x.fixed } }
     let named = t.fixed || root_of(p.defs[o.frame.def.to_u64()], value) is .Some
-    if named && u is .Some(x) { return Text { text: "if ${t.at_least(CONCAT)} == nil then ${x.text} else ${t.at_least(ATOM)}${if boxed { ".value" } else { "" }}", tight: LOOSEST } }
+    if named && u is .Some(x) { return Text { text: "if ${held.is_none(t)} then ${x.text} else ${t.at_least(ATOM)}${if boxed { ".value" } else { "" }}", tight: LOOSEST } }
     let name = o.fresh("value")
     o.say("local $name = ${t.text}")
-    o.say("if $name == nil then")
+    o.say("if ${held.is_none(atom(name))} then")
     let kept = o.open()
     o.run(p, mut s, other, .Into { name: name.clone() })
     o.close(move kept)
@@ -818,6 +826,7 @@ fn Page.closure(mut o: Page, p: tree.Program, mut s: Shop, e: u32, slots: Vec<u3
     let spelled = o.spell
     o.outs = move outs
     o.gives = gives
+    o.answer = answer
     o.fails = fails
     if gives && !s.may_be_nil(p, answer) { o.nothing = "nil :: any" }
     o.run(p, mut s, body, .Return { last: true })

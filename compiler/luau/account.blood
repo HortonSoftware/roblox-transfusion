@@ -953,6 +953,10 @@ fn Books.unsaid(b: Books, p: tree.Program, d: tree.Def, n: u32, row: tree.Row) -
             if place_of(p, d, n) is .Some(mine) {
                 let lent = p.types[x.ty.to_u64()] is .List { .. } && spot.steps.len() == mine.steps.len() + 1 && same_spot(mine, spot, true)
                 if lent { return .None }
+                // A list in a list, looked at in place and lent: the row names the list in the element, and the look beside it says which element.
+                if x.node is .Item { .. } && p.types[x.ty.to_u64()] is .List { .. } && ty == x.ty && spot.slot == NOWHERE && spot.steps.len() == 1 {
+                    if for r in rows { if r is .Call { callee: .Builtin { row: "buf_look", .. }, ty: seen, .. } && seen == x.ty { break true } } else { false } { return .None }
+                }
                 if same_spot(mine, spot, false) {
                     if ty != x.ty { return .Some("the value read here has another type in the tree") }
                     if how is .Copy && !(x.how is .Copy) { return .Some("a copy is taken here") }
@@ -1306,7 +1310,8 @@ fn Books.taken_wrong(b: Books, p: tree.Program, d: tree.Def, n: u32) -> Option<s
     if through != x.through { return .Some(if through { "this is read through a view, and the tree does not say so" } else { "the tree reads this through a view, and the graph does not" }) }
     if x.how is .Lent && !views { return .Some("this is a view in the tree, and the graph has no view here") }
     if copies && !(x.how is .Copy) { return .Some("the graph takes a copy of this, and the tree does not say so") }
-    if views && !copies && !(x.how is .Lent | .View | .Mut) && !(p.types[x.ty.to_u64()] is .Str) { return .Some("this is a view in the graph, and the tree takes it by ${x.how}") }
+    // Nobody can change a text, a number or a yes or no in place, so a look at one is as good as the thing.
+    if views && !copies && !(x.how is .Lent | .View | .Mut) && !(p.types[x.ty.to_u64()] is .Str | .Int { .. } | .Float { .. } | .Bool) { return .Some("this is a view in the graph, and the tree takes it by ${x.how}") }
     if x.how is .None | .Lent || !(x.node is .Local { .. } | .Field { .. } | .Item { .. }) { return .None }
     let asked = false
     for r in b.rows[n.to_u64()] {

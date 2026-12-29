@@ -7,20 +7,23 @@ pub fn bits(a: i64, b: i64) -> i64 {
 }
 
 pub fn holes(n: u32) -> u64 {
-    let all: Vec<Option<u32>> = [.None, .Some(n)]
-    all.len()
+    let all: Vec<()> = [(), ()]
+    all.len() + n.to_u64()
 }
 
 const BIG: u64 = 1 << 62
 pub fn big() -> u64 { BIG }
 
 pub fn queue() -> u64 {
-    let q: std.VecDeque<u32> = std.VecDeque.new()
-    q.push_back(3)
+    let q: std.BinaryHeap<u32> = std.BinaryHeap.new()
+    q.push(3)
     q.len()
 }
 
 pub fn fine(n: u32) -> u32 { n + 1 }
+
+/// An `Option` that a root gives away, of a type that also stands in a list.
+pub fn given_away(n: u32) -> Option<u32> { let all: Vec<Option<u32>> = [.None, .Some(n)]; all[1] }
 
 /// Luau allows 200 names at a time.
 pub fn names(x: u32) -> u32 {

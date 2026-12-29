@@ -8,7 +8,7 @@ pub struct Open { name: str, near: bool }
 
 /// What a function inside the one being printed must not touch.
 struct Aside {
-    lines: Vec<Line>, used: Map<str, u32>, outs: Vec<str>, gives: bool, fails: bool, nothing: str, lends: bool, left: bool
+    lines: Vec<Line>, used: Map<str, u32>, outs: Vec<str>, gives: bool, answer: u32, fails: bool, nothing: str, lends: bool, left: bool
     catches: Vec<Catch>, loops: Vec<Dest>, turns: Vec<Vec<str>>, flags: Vec<str>, later: Vec<Later>, promise: Vec<Line>
     binds: Vec<Bind>, scopes: Vec<Open>, adding: Option<Adding>
 }
@@ -18,7 +18,7 @@ fn Page.step_aside(mut o: Page) -> Aside {
     let far = [Open { name: a.name.clone(), near: false } for a in o.scopes]
     let kept = Aside {
         lines: std.mem.replace(mut o.lines, Vec.new<Line>()), used: o.used.clone()
-        outs: std.mem.replace(mut o.outs, Vec.new<str>()), gives: o.gives, fails: o.fails, nothing: o.nothing.clone(), lends: o.lends, left: o.left
+        outs: std.mem.replace(mut o.outs, Vec.new<str>()), gives: o.gives, answer: o.answer, fails: o.fails, nothing: o.nothing.clone(), lends: o.lends, left: o.left
         catches: std.mem.replace(mut o.catches, Vec.new<Catch>()), loops: std.mem.replace(mut o.loops, Vec.new<Dest>())
         turns: std.mem.replace(mut o.turns, Vec.new<Vec<str>>()), flags: std.mem.replace(mut o.flags, Vec.new<str>())
         later: std.mem.replace(mut o.later, Vec.new<Later>()), promise: std.mem.replace(mut o.promise, Vec.new<Line>())
@@ -35,12 +35,13 @@ fn Page.step_aside(mut o: Page) -> Aside {
 
 /// Goes back to the function around, with the lines of the one inside.
 fn Page.step_back(mut o: Page, move kept: Aside) -> Vec<Line> {
-    let Aside { lines, used, outs, gives, fails, nothing, lends, left, catches, loops, turns, flags, later, promise, binds, scopes, adding } = move kept
+    let Aside { lines, used, outs, gives, answer, fails, nothing, lends, left, catches, loops, turns, flags, later, promise, binds, scopes, adding } = move kept
     o.depth -= 1
     o.aside -= 1
     o.used = move used
     o.outs = move outs
     o.gives = gives
+    o.answer = answer
     o.fails = fails
     o.nothing = move nothing
     o.lends = lends
@@ -75,6 +76,7 @@ fn Page.apart(mut o: Page, p: tree.Program, mut s: Shop, body: u32, starts: bool
     let kept = o.step_aside()
     o.scopes = []
     o.gives = true
+    o.answer = o.ty_of(p, mut s, body)
     o.fails = can_leave(d, body)
     if starts && starts_tasks(p, d, body) { o.enter(.None) }
     o.run(p, mut s, body, .Return { last: true })

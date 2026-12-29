@@ -99,8 +99,8 @@ pub fn Page.outcome_of_block(mut o: Page, p: tree.Program, mut s: Shop, value: u
     let to = if gives { o.ready_for(inner, .New { name: got.clone(), ty: inner }) } else { Dest.Drop }
     let err = o.guarded(p, mut s, value, to)
     if dest is .Drop { return }
-    if s.kind(p, ty) is .Maybe { boxed, .. } {
-        o.put(if boxed { Text { text: "if $err then nil else { value = ${if gives { got } else { "nil" }} }", tight: LOOSEST } } else { atom(got) }, dest)
+    if s.option_of(p, ty) is .Some(held) {
+        o.put(if held.boxed || held.tagged { held.if_not(err, if gives { got } else { "" }) } else { atom(got) }, dest)
         return
     }
     let row = s.types.get(ty)

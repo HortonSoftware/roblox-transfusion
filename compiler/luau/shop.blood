@@ -71,6 +71,11 @@ pub struct Shop {
     trusting: bool = false
     /// Whether every function can be reached, and replaced, under its full name in Blood (`names.luau`).
     naming: bool = false
+    /// Each `Option` that stands in a list or a map somewhere. `nil` would end the list, so there `.None` is a
+    /// table, and it is one wherever that type goes. All of them are known only when everything is printed.
+    slots: Set<u32> = Set.new()
+    /// The types that were looked through for them.
+    looked: Set<u32> = Set.new()
 }
 
 /// How a type is held in Luau.
@@ -180,7 +185,7 @@ pub fn Shop.kind(mut s: Shop, p: tree.Program, ty: u32) -> Kind {
             let named = p.defs[def.to_u64()]
             match named.name {
                 "std.Box" => return s.kind(p, args[0])
-                "std.Option" => return .Maybe { inner: args[0], boxed: s.may_be_nil(p, args[0]) }
+                "std.Option" => return if s.slots.contains(ty) { .Tagged { def, args } } else { .Maybe { inner: args[0], boxed: s.may_be_nil(p, args[0]) } }
                 "std.Map" | "std.OrderedMap" => return .Map { key: args[0], value: args[1] }
                 "std.bytes.Bytes" => return .List { item: s.types.id(.Int { signed: false, bits: 8 }) }
                 _ => {}
@@ -201,6 +206,82 @@ pub fn Shop.kind(mut s: Shop, p: tree.Program, ty: u32) -> Kind {
         }
         _ => .Plain
     }
+}
+
+/// What an `Option` holds, whether that can be `nil` itself, and whether the `Option` is a table with a tag, which
+/// `.None` then is too.
+pub struct Opt { inner: u32, boxed: bool, tagged: bool }
+
+pub fn Shop.option_of(mut s: Shop, p: tree.Program, ty: u32) -> Option<Opt> {
+    match s.kind(p, ty) {
+        .Maybe { inner, boxed } => .Some(Opt { inner, boxed, tagged: false })
+        .Tagged { def, args } if p.defs[def.to_u64()].name == "std.Option" => .Some(Opt { inner: args[0], boxed: s.may_be_nil(p, args[0]), tagged: true })
+        _ => .None
+    }
+}
+
+const NONE: str = "{ tag = \"None\" }"
+
+/// `.None` where an `Option` of type `ty` is wanted.
+pub fn Shop.none_of(mut s: Shop, p: tree.Program, ty: u32) -> Text {
+    if ty != NOWHERE && s.option_of(p, ty) is .Some(held) && held.tagged { Text { text: NONE, tight: ATOM, record: true } } else { Text { text: "nil", tight: LITERAL, fixed: true } }
+}
+
+/// Finds every `Option` that a value of type `ty` holds in a list or a map.
+pub fn Shop.look(mut s: Shop, p: tree.Program, ty: u32) {
+    if !s.looked.insert(ty) { return }
+    match s.types.get(ty) {
+        .List { item } => { s.slot_in(p, item); s.look(p, item) }
+        .Tuple { items } => { for t in items { s.look(p, t) } }
+        .Fn { params, ret, .. } => { for t in params { s.look(p, t) }; s.look(p, ret) }
+        .Named { def, args } => {
+            let name = p.defs[def.to_u64()].name.clone()
+            if name == "std.Map" || name == "std.OrderedMap" || name == "std.Set" { for t in args { s.slot_in(p, t) } }
+            for t in args { s.look(p, t) }
+            // What the library keeps to itself shows when a function that touches it is printed.
+            if p.defs[def.to_u64()].path.len() > 0 { for t in s.parts_of(p, def, args) { s.look(p, t) } }
+        }
+        _ => {}
+    }
+}
+
+/// The types of a struct's fields, or of all that an enum can hold.
+fn Shop.parts_of(mut s: Shop, p: tree.Program, def: u32, args: [u32]) -> Vec<u32> {
+    let raw: Vec<u32> = match p.defs[def.to_u64()].item {
+        .Struct { fields, .. } => [f.ty for f in fields]
+        .Enum { variants, .. } => { let all: Vec<u32> = []; for v in variants { for f in v.fields { all.push(f.ty) } }; all }
+        _ => []
+    }
+    s.types.fill_all(raw, args)
+}
+
+/// Something of type `ty` stands in a list.
+fn Shop.slot_in(mut s: Shop, p: tree.Program, ty: u32) {
+    let .Named { def, args } = s.types.get(ty) else { return }
+    let name = p.defs[def.to_u64()].name.clone()
+    if name == "std.Option" { let _ = s.slots.insert(ty); return }
+    if name == "std.Box" { s.slot_in(p, args[0]); return }
+    if stands_for(p, def) is .Some(field) { let inner = s.types.fill(field, args); s.slot_in(p, inner) }
+}
+
+/// Whether a value of type `ty` shows an `Option` that is a table. `deep`: also inside of the program's own structs and enums.
+pub fn Shop.shows_slot(mut s: Shop, p: tree.Program, ty: u32, deep: bool, mut seen: Set<u32>) -> bool {
+    if s.slots.len() == 0 || !seen.insert(ty) { return false }
+    if s.slots.contains(ty) { return true }
+    let inside: Vec<u32> = match s.types.get(ty) {
+        .List { item } => [item]
+        .Tuple { items } => items.clone()
+        .Fn { params, ret, .. } => { let all = params.clone(); all.push(ret); all }
+        .Named { def, args } => {
+            if s.natives.contains(def) { return false }
+            let own = p.defs[def.to_u64()].path.len() > 0
+            if own && !deep { return false }
+            if own { s.parts_of(p, def, args) } else { args.clone() }
+        }
+        _ => []
+    }
+    for t in inside { if s.shows_slot(p, t, deep, mut seen) { return true } }
+    false
 }
 
 /// Whether a value of this type can be `nil`, which decides how an `Option` of it is held.

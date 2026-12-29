@@ -1,0 +1,39 @@
+/// The bit functions of the small whole numbers.
+namespace bits
+
+fn u8s() -> Vec<u8> { [0, 1, 2, 0x80, 0xa5, 0xf0, 0xff] }
+fn u16s() -> Vec<u16> { [0, 1, 0x80, 0x8000, 0xa5c3, 0x0ff0, 0xffff] }
+fn u32s() -> Vec<u32> { [0, 1, 0x8000, 0x8000_0000, 0xa5c3_0f1e, 0x00ff_ff00, 0xffff_ffff] }
+fn i8s() -> Vec<i8> { [0, 1, -1, 127, -128, 53, -90] }
+fn i16s() -> Vec<i16> { [0, 1, -1, 32767, -32768, 12345, -300] }
+fn i32s() -> Vec<i32> { [0, 1, -1, 2147483647, -2147483648, 123456789, -70000] }
+
+pub fn a1_how_many_u8() -> str { std.text.join(["${x.popcount()}" for x in u8s()], " ") }
+pub fn a2_how_many_u16() -> str { std.text.join(["${x.popcount()}" for x in u16s()], " ") }
+pub fn a3_how_many_u32() -> str { std.text.join(["${x.popcount()}" for x in u32s()], " ") }
+pub fn a4_low_zeros_u8() -> str { std.text.join(["${x.trailing_zeros()}" for x in u8s()], " ") }
+pub fn a5_low_zeros_u16() -> str { std.text.join(["${x.trailing_zeros()}" for x in u16s()], " ") }
+pub fn a6_low_zeros_u32() -> str { std.text.join(["${x.trailing_zeros()}" for x in u32s()], " ") }
+pub fn a7_high_zeros_u8() -> str { std.text.join(["${x.leading_zeros() * 2}" for x in u8s()], " ") }
+pub fn a8_high_zeros_u16() -> str { std.text.join(["${x.leading_zeros() * 2}" for x in u16s()], " ") }
+pub fn a9_high_zeros_u32() -> str { std.text.join(["${x.leading_zeros() * 2}" for x in u32s()], " ") }
+pub fn b1_bytes_swapped() -> str { "${std.text.join(["${x.swap_bytes()}" for x in u8s()], " ")} | ${std.text.join(["${x.swap_bytes()}" for x in u16s()], " ")} | ${std.text.join(["${x.swap_bytes()}" for x in u32s()], " ")}" }
+pub fn b2_reversed_u8() -> str { std.text.join(["${x.reverse_bits()}" for x in u8s()], " ") }
+pub fn b3_reversed_u16() -> str { std.text.join(["${x.reverse_bits()}" for x in u16s()], " ") }
+pub fn b4_reversed_u32() -> str { std.text.join(["${x.reverse_bits()}" for x in u32s()], " ") }
+pub fn b5_reversed_i8() -> str { std.text.join(["${x.reverse_bits()}" for x in i8s()], " ") }
+pub fn b6_reversed_i16() -> str { std.text.join(["${x.reverse_bits()}" for x in i16s()], " ") }
+pub fn b7_reversed_i32() -> str { std.text.join(["${x.reverse_bits()}" for x in i32s()], " ") }
+pub fn b8_left_u8() -> str { std.text.join(["${x.rotate_left(3)} ${x.rotate_left(0)} ${x.rotate_left(8)} ${x.rotate_left(13)}" for x in u8s()], ", ") }
+pub fn b9_left_u16() -> str { std.text.join(["${x.rotate_left(5)} ${x.rotate_left(16)} ${x.rotate_left(21)}" for x in u16s()], ", ") }
+pub fn c1_left_i8() -> str { std.text.join(["${x.rotate_left(3)} ${x.rotate_left(-1)} ${x.rotate_left(8)}" for x in i8s()], ", ") }
+pub fn c2_left_i16() -> str { std.text.join(["${x.rotate_left(5)} ${x.rotate_left(-20)}" for x in i16s()], ", ") }
+pub fn c3_left_i32() -> str { std.text.join(["${x.rotate_left(9)} ${x.rotate_left(-1)}" for x in i32s()], ", ") }
+pub fn c4_right_u8() -> str { std.text.join(["${x.rotate_right(3)} ${x.rotate_right(0)} ${x.rotate_right(8)} ${x.rotate_right(13)}" for x in u8s()], ", ") }
+pub fn c5_right_u16() -> str { std.text.join(["${x.rotate_right(5)} ${x.rotate_right(16)} ${x.rotate_right(21)}" for x in u16s()], ", ") }
+pub fn c6_right_i8() -> str { std.text.join(["${x.rotate_right(3)} ${x.rotate_right(-1)} ${x.rotate_right(8)}" for x in i8s()], ", ") }
+pub fn c7_right_i16() -> str { std.text.join(["${x.rotate_right(5)} ${x.rotate_right(-20)}" for x in i16s()], ", ") }
+pub fn c8_right_i32() -> str { std.text.join(["${x.rotate_right(9)} ${x.rotate_right(-1)}" for x in i32s()], ", ") }
+pub fn c9_there_and_back() -> str { let sum = 0u32; for i in 0..40u32 { let x = 0xa5c3_0f1eu32.rotate_left(i); if x.rotate_right(i) == 0xa5c3_0f1e { sum += 1 }; if (i * 5 + 1).to_u8().rotate_left(3).rotate_right(3) == (i * 5 + 1).to_u8() { sum += 100 } }; "$sum" }
+
+test "all" { assert "${a1_how_many_u8()}; ${a2_how_many_u16()}; ${a3_how_many_u32()}; ${a4_low_zeros_u8()}; ${a5_low_zeros_u16()}; ${a6_low_zeros_u32()}; ${a7_high_zeros_u8()}; ${a8_high_zeros_u16()}; ${a9_high_zeros_u32()}; ${b1_bytes_swapped()}; ${b2_reversed_u8()}; ${b3_reversed_u16()}; ${b4_reversed_u32()}; ${b5_reversed_i8()}; ${b6_reversed_i16()}; ${b7_reversed_i32()}; ${b8_left_u8()}; ${b9_left_u16()}; ${c1_left_i8()}; ${c2_left_i16()}; ${c3_left_i32()}; ${c4_right_u8()}; ${c5_right_u16()}; ${c6_right_i8()}; ${c7_right_i16()}; ${c8_right_i32()}; ${c9_there_and_back()}" == "0 1 1 1 4 4 8; 0 1 1 1 8 8 16; 0 1 1 1 16 16 32; 8 0 1 7 0 4 0; 16 0 7 15 0 4 0; 32 0 15 31 1 8 0; 16 14 12 0 0 0 0; 32 30 16 0 0 8 0; 64 62 32 0 0 16 0; 0 1 2 128 165 240 255 | 0 256 32768 128 50085 61455 65535 | 0 16777216 8388608 128 504349605 16776960 4294967295; 0 128 64 1 165 15 255; 0 32768 256 1 50085 4080 65535; 0 2147483648 65536 1 2029044645 16776960 4294967295; 0 -128 -1 -2 1 -84 101; 0 -32768 -1 -2 1 -25588 11135; 0 -2147483648 -1 -2 1 -1464608032 158826495; 0 0 0 0, 8 1 1 32, 16 2 2 64, 4 128 128 16, 45 165 165 180, 135 240 240 30, 255 255 255 255; 0 0 0, 32 1 32, 4096 128 4096, 16 32768 16, 47220 42435 47220, 65025 4080 65025, 65535 65535 65535; 0 0 0, 8 -128 1, -1 -1 -1, -5 -65 127, 4 64 -128, -87 -102 53, 53 83 -90; 0 0, 32 4096, -1 -1, -17 -2049, 16 2048, 1830 -27901, -9569 20461; 0 0, 512 -2147483648, -1 -1, -257 -1073741825, 256 1073741824, -1214633458 -2085755254, -35839489 2147448648; 0 0 0 0, 32 1 1 8, 64 2 2 16, 16 128 128 4, 180 165 165 45, 30 240 240 135, 255 255 255 255; 0 0 0, 2048 1 2048, 4 128 4, 1024 32768 1024, 7470 42435 7470, 32895 4080 32895, 65535 65535 65535; 0 0 0, 32 2 1, -1 -1 -1, -17 -2 127, 16 1 -128, -90 106 53, -44 77 -90; 0 0, 2048 16, -1 -1, -1025 -9, 1024 8, -13951 915, -22538 -4785; 0 0, 8388608 2, -1 -1, -4194305 -2, 4194304 1, -1971081754 246913578, 1216348023 -139999; 4040" }

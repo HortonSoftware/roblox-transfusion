@@ -1,0 +1,53 @@
+/// More lists whose places can be empty: in types for any kind, in constants, maps and services, and next to calls that can fail.
+namespace places
+
+@derive(Eq, Show)
+struct Item { name: str, count: u32 = 1 }
+fn told(all: [Option<u32>]) -> str { std.text.join([if x is .Some(n) { "$n" } else { "-" } for x in all], " ") }
+fn numbers() -> Vec<Option<u32>> { [.Some(4), .None, .Some(0), .Some(2)] }
+
+struct Grid<T> { cells: Vec<T>, wide: u64 }
+fn Grid.at<T: std.Clone>(g: Grid<T>, x: u64, y: u64) -> T { g.cells[y * g.wide + x].clone() }
+fn Grid.put<T>(mut g: Grid<T>, x: u64, y: u64, move v: T) { g.cells[y * g.wide + x] = v }
+pub fn a1_a_grid_of_any_kind() -> str { let g: Grid<Option<Item>> = Grid { cells: std.Vec.filled<Option<Item>>(4, .None), wide: 2 }; g.put(1, 1, .Some(Item { name: "axe" })); let n: Grid<Option<u32>> = Grid { cells: numbers(), wide: 2 }; n.put(1, 0, .Some(8)); "${g.at(1, 1)} ${g.at(0, 1)} ${n.at(1, 0)} ${n.at(0, 1)}" }
+
+const START: [Option<u32>; 3] = [.None, .Some(5), .None]
+pub fn a2_a_constant() -> str { let all = START; all[0] = .Some(1); "${told(START)} | ${told(all)}" }
+
+pub fn a3_through_a_map() -> str { let m: Map<str, Option<u32>> = Map.new(); m.insert("a", .None); m.insert("b", .Some(2)); let said: Vec<str> = []; for (k, v) in m.entries() { said.push("$k ${v ?? 9}") }; for v in m.values() { said.push(if v is .None { "none" } else { "some" }) }; m.insert("a", .Some(3)); "${std.text.join(said, " ")} ${m.get("a") ?? .None}" }
+
+pub fn a4_two_at_once() -> str { let all = numbers(); let said: Vec<str> = []; for i in 0..3u64 { said.push(match (all[i], all[i + 1]) { (.Some(a), .Some(b)) => "$a+$b", (.Some(a), .None) => "$a+", (.None, .Some(b)) => "+$b", (.None, .None) => "none" }) }; std.text.join(said, " ") }
+
+struct Bad { why: str }
+fn load(i: u32) -> Option<u32> fails { Bad } { if i > 5 { fail Bad { why: "far" } }; if i > 2 { return .None }; .Some(i) }
+fn twice(i: u32) -> Option<u32> fails { Bad } { let x = load(i)?; .Some((x ?? 10) * 2) }
+pub fn a5_that_can_also_fail() -> str { let all: Vec<Option<u32>> = [.None]; all.push(load(1) ?? .Some(50)); all.push(load(4) ?? .Some(51)); all.push(load(9) ?? .Some(52)); let t = twice(4) ?? .None; let u = twice(9) ?? .None; let r = try load(9); let said = match r { .Ok(x) => "ok", .Err(e) => e.why }; "${told(all)} $t $u $said" }
+
+pub service Store {
+    fn find(k: str) -> Option<u32>
+    fn keep(k: str, v: Option<u32>) -> u32
+}
+pub layer Store.Small: Store {
+    fn find(k: str) -> Option<u32> { if k == "a" { .Some(4) } else { .None } }
+    fn keep(k: str, v: Option<u32>) -> u32 { k.len().to_u32() + (v ?? 0) }
+}
+fn use_store() -> str needs { Store } { let n = Store.keep("a", .Some(4)); let _ = Store.keep("b", .None); let all: Vec<Option<u32>> = [Store.find("a"), Store.find("b"), Store.find("c")]; "$n ${told(all)}" }
+pub fn a6_a_service_of_its_own() -> str { provide { Store.Small } { use_store() } }
+
+pub fn a7_a_block_that_answers_one() -> str { let pick: fn(u32) -> Option<u32> = { i => if i > 1 { .Some(i) } else { .None } }; let all: Vec<Option<u32>> = [pick(1), pick(2)]; let first = pick(3) ?? 0; "${told(all)} $first" }
+
+pub fn a8_sorted_by_itself() -> str { let all = numbers(); all.sort(); told(all) }
+
+pub fn a9_smallest() -> str { let all = numbers(); "${std.num.max(all[0], all[1])} ${all[0] < all[2]} ${all[1] < all[2]}" }
+
+pub fn b1_in_a_loop_with_an_end() -> str { let all = numbers(); let hit = for s in all { if s is .Some(n) && n < 3 { break Option<u32>.Some(n) } } else { .None }; let miss = for s in all { if s is .Some(n) && n > 30 { break Option<u32>.Some(n) } } else { .None }; "$hit $miss" }
+
+pub fn b2_if_and_match_answers() -> str { let n = 3u32; let a: Option<u32> = if n > 2 { .Some(n) } else { .None }; let b: Option<u32> = match n { 3 => .None, _ => .Some(1) }; let c: Option<u32> = { let x = n * 2; if x > 100 { .None } else { .Some(x) } }; "${told([a, b, c])}" }
+
+pub fn b3_kept_in_a_local() -> str { let all = numbers(); let last: Option<u32> = .None; for s in all { if s is .Some(n) { last = .Some(n + 1) } }; let seen = last; last = .None; "$seen $last ${last == .None} ${seen != .None} ${seen == .Some(3)}" }
+
+pub fn b4_given_as_the_default() -> str { let all = numbers(); let x = all.get(9) ?? .Some(1); let y = all.get(1) ?? .Some(1); let z = (all.get(0) ?? .None) ?? 7; let w = (all.get(1) ?? .None) ?? 7; "$x $y $z $w" }
+
+pub fn b5_lists_side_by_side() -> str { let names: Vec<Option<str>> = [.Some("a"), .None]; let counts = numbers(); let said: Vec<str> = []; for i in 0..2u64 { said.push("${names[i].clone() ?? "?"}${counts[i] ?? 0}") }; for i in 0..2u64 { if names[i] is .None { said.push("$i") } }; std.text.join(said, " ") }
+
+test "all" { assert "${a1_a_grid_of_any_kind()}; ${a2_a_constant()}; ${a3_through_a_map()}; ${a4_two_at_once()}; ${a5_that_can_also_fail()}; ${a6_a_service_of_its_own()}; ${a7_a_block_that_answers_one()}; ${a8_sorted_by_itself()}; ${a9_smallest()}; ${b1_in_a_loop_with_an_end()}; ${b2_if_and_match_answers()}; ${b3_kept_in_a_local()}; ${b4_given_as_the_default()}; ${b5_lists_side_by_side()}" == "Option.Some { value: Item { name: axe, count: 1 } } Option.None Option.Some { value: 8 } Option.Some { value: 0 }; - 5 - | 1 5 -; a 9 b 2 none some Option.Some { value: 3 }; 4+ +0 0+2; - 1 - 52 Option.Some { value: 20 } Option.None far; 5 4 - -; - 2 3; - 0 2 4; Option.Some { value: 4 } false true; Option.Some { value: 0 } Option.None; 3 - 6; Option.Some { value: 3 } Option.None true true true; Option.Some { value: 1 } Option.None 4 7; a4 ?0 1" }

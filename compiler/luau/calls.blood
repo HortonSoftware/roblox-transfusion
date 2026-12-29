@@ -82,6 +82,12 @@ pub fn Page.ready(mut o: Page, p: tree.Program, mut s: Shop, e: u32) -> Ready {
                 if named.name.starts_with("std.Map.") || named.name.starts_with("std.Set.") { for h in hs { if s.is_own_equal(p, h) { s.gap("a map or set whose key says itself what is equal") } } }
                 let fit = if is_nearest(named.name) { o.nearest(p, mut s, named.name, if ts.len() > 0 { ts[0] } else { ret }, hs, args) } else { s.fitted(p, if by_text { named.name[0..named.name.len() - 4] } else { named.name }, ts, hs, ret, w) }
                 let r = o.swapped(p, mut s, fit, args)
+                match named.item {
+                    .Fn { func } => s.told_apart(p, named.name, func, ts, mut r)
+                    // These come without what they say of themselves, and among them only a map's answer an `Option` of their own.
+                    .Opaque { .. } => if named.name == "std.Map.lookup" || named.name == "std.Map.remove" || named.name == "std.Map.get_cloned" || named.name == "std.Map.get_view" { s.as_table(p, named.name, ret, mut r) }
+                    _ => {}
+                }
                 if named.item is .Fn { func } && func.fails.len() > 0 { r.fails = true; r.gives = gives; r.errors = func.fails.clone() }
                 if w.fails { r.fails = true; r.gives = gives }
                 if gives && !r.gives { r.lost = named.name.clone() }
@@ -132,7 +138,7 @@ fn Shop.fitted(mut s: Shop, p: tree.Program, name: str, types: [u32], proofs: [u
     let place = if path is .Some(way) { "function(k) return k$way end" } else { "rt.key" }
     match name {
         "std.buf.filled" | "std.Vec.filled" => if s.types.get(ret) is .List { item } {
-            if s.may_be_nil(p, item) { s.gap("a list of values that can be nil: Luau's lists end at the first one") }
+            if s.may_be_nil(p, item) { s.gap("a list of `()`: Luau's lists hold no nil") }
             // What cannot change in place needs no table of its own in every place.
             if s.is_fixed(p, item) { text = "table.create($0, $1)" }
         }
@@ -148,7 +154,7 @@ fn Shop.fitted(mut s: Shop, p: tree.Program, name: str, types: [u32], proofs: [u
         "std.num.clamp" => if s.order_of(p, types[0], proofs) is .Some(order) { if order != "rt.compare" { let seen: Set<u32> = Set.new(); if s.may_be_odd(p, types[0], mut seen) { s.gap("std.num.clamp of values that can hold a float that is no number") }; text = "rt.clamp($0, $1, $2, $order)" } } else if s.types.at(types[0]) is .Str { text = "rt.clamp($0, $1, $2)" }
         "std.Vec.append_copy" | "std.Vec.append_cloned" => if !s.is_fixed(p, types[0]) { text = "rt.append($0, rt.copy($1))" }
         "std.slice.cmp" => if s.order_of(p, types[0], proofs) is .Some(order) { text = "rt.compare_lists($0, $1, $order)" }
-        "std.Map.index_of" | "std.Map.index_of_opt" => if !bare { text = text.replace("$1", key) }
+        "std.Map.index_of" | "std.Map.index_of_opt" | "std.seek" => if !bare { text = text.replace("$1", key) }
         "std.Map.ensure" => if !bare { text = "rt.ensure($0, @1, @2, $key)" }
         "std.Map.put" => if !bare { text = "rt.put_in($0, @1, @2, $key)" }
         "std.Map.with_value_mut" => if s.comes_back(p, types[1]) { text = "rt.change_at($0, $1, $2, true)" }
@@ -187,8 +193,59 @@ fn Shop.fitted(mut s: Shop, p: tree.Program, name: str, types: [u32], proofs: [u
         _ => {}
     }
     // `nil` cannot say both "nothing there" and "there, and empty".
-    if s.kind(p, ret) is .Maybe { boxed: true, .. } { text = text.replace("rt.get(", "rt.get_boxed(").replace("rt.remove(", "rt.remove_boxed("); if text.starts_with("rt.shift_remove(") || text.starts_with("rt.swap_in(") { s.gap("$name of values that can be nil") } }
+    if s.option_of(p, ret) is .Some(held) && held.boxed { text = text.replace("rt.get(", "rt.get_boxed(").replace("rt.remove(", "rt.remove_boxed("); if text.starts_with("rt.shift_remove(") || text.starts_with("rt.swap_in(") { s.gap("$name of values that can be nil") } }
     Swap { how: w.how, text, fails: w.fails, waits: w.waits }
+}
+
+/// The runtime knows an `Option` as the value or `nil`. Where it is a table in this program, the answer of `func` is made
+/// one. `types`: what stands for its parameters.
+fn Shop.told_apart(mut s: Shop, p: tree.Program, what: str, func: tree.Func, types: [u32], mut r: Ready) {
+    if s.slots.len() == 0 { return }
+    let raw = [a.ty for a in func.params]
+    let rest = func.ret
+    if s.types.get(func.ret) is .Named { def, args } && p.defs[def.to_u64()].name == "std.Option" {
+        rest = args[0]
+        let ret = s.types.fill(func.ret, types)
+        s.as_table(p, what, ret, mut r)
+    }
+    raw.push(rest)
+    for t in raw {
+        if !names_option(p, s, t) { continue }
+        let whole = s.types.fill(t, types)
+        let seen: Set<u32> = Set.new()
+        if s.shows_slot(p, whole, true, mut seen) { s.gap("$what, with an `Option` of a type that also stands in a list") }
+    }
+}
+
+/// Makes a value or `nil` that the runtime answers the table that this `Option` is here, if it is one.
+fn Shop.as_table(mut s: Shop, p: tree.Program, what: str, ret: u32, mut r: Ready) {
+    let .Some(held) = s.option_of(p, ret) else { return }
+    if !held.tagged { return }
+    if r.fails || !r.is_plain() { s.gap("the answer of $what, an `Option` of a type that also stands in a list") }
+    r.text = call_text(if held.boxed { "rt.slot_of" } else { "rt.slot" }, [r.text.clone()])
+}
+
+/// Whether a value that goes to the engine or comes from it is an `Option` that is a table here, and so changes its form
+/// on the way. One that lies inside of something else is not printed.
+fn Shop.crosses(mut s: Shop, p: tree.Program, ty: u32, what: str) -> bool {
+    if s.slots.len() == 0 { return false }
+    let on = ty
+    let top = false
+    if s.option_of(p, ty) is .Some(held) && held.tagged && !held.boxed { on = held.inner; top = true }
+    let seen: Set<u32> = Set.new()
+    if s.shows_slot(p, on, true, mut seen) { s.gap("$what: the engine knows an `Option` as the value or nil, and this one lies inside of something and also stands in a list") }
+    top
+}
+
+/// Whether a type names `Option` itself. `Vec.pop` answers a `T`, which may be one and is then as it was put in.
+fn names_option(p: tree.Program, s: Shop, ty: u32) -> bool {
+    match s.types.get(ty) {
+        .List { item } => names_option(p, s, item)
+        .Tuple { items } => for t in items { if names_option(p, s, t) { break true } } else { false }
+        .Fn { params, ret, .. } => names_option(p, s, ret) || for t in params { if names_option(p, s, t) { break true } } else { false }
+        .Named { def, args } => p.defs[def.to_u64()].name == "std.Option" || for t in args { if names_option(p, s, t) { break true } } else { false }
+        _ => false
+    }
 }
 
 /// How a value stands as a map's key: the way from it to the one plain value it holds, or nothing
@@ -298,9 +355,13 @@ fn Page.builtin_call(mut o: Page, p: tree.Program, mut s: Shop, ret: u32, name: 
         // All of a list, lent to be changed, is the list. A part of it would need its own length.
         let all = o.given(p, mut s, args)
         if all[1].text == "0" && all[2].text == "#${all[0].text}" { return plain(all[0]) }
+        // A `VecDeque` turns one of its two stacks round, all of it, and has the length in a name of its own.
+        if p.defs[o.frame.def.to_u64()].name == "std.vd_pop_empty" { return plain(all[0]) }
         s.gap("a part of a list lent to be changed")
         return plain(atom("nil"))
     }
+    // It asks whether its items take no room at all. Only `()` does, and no list here holds that.
+    if name == "std.mem.size_of" && p.defs[o.frame.def.to_u64()].name.starts_with("std.vd_") { return plain(atom("1")) }
     if name == "std.str.byte" && s.careful {
         let both = o.given(p, mut s, args)
         let plain_text = "string.byte(${both[0].text}, ${one_more(both[1])})"
@@ -529,11 +590,13 @@ fn Page.outside(mut o: Page, p: tree.Program, mut s: Shop, by: str, service: u32
     let named = p.defs[service.to_u64()]
     let known = if named.item is .Service { ops, .. } && op.to_u64() < ops.len() { Option<tree.Func>.Some(ops[op.to_u64()].clone()) } else { Option<tree.Func>.None }
     if known is .Some(f) && named.name == "std.tasks.Tasks" && f.name == "token" && o.scopes.len() > 0 { return plain(atom(o.scopes[o.scopes.len() - 1].name)) }
-    if known is .Some(f) && by.len() > 0 && swap("$by.${f.name}") is .Some(w) { return o.swapped(p, mut s, w, args) }
+    if known is .Some(f) && by.len() > 0 && swap("$by.${f.name}") is .Some(w) { let r = o.swapped(p, mut s, w, args); s.told_apart(p, f.name, f, [], mut r); return r }
     if known is .Some(f) && swap("${named.name}.${f.name}") is .Some(w) {
         // Text that goes out as bytes goes out as the text it is.
         if w.text == "rt.write($0)" && args.len() == 1 && p.defs[o.frame.def.to_u64()].exprs[args[0].value.to_u64()].node is .Call { callee: .Builtin { name: "std.bytes.of_str", .. }, args: inner, .. } { return o.swapped(p, mut s, w, inner) }
-        return o.swapped(p, mut s, w, args)
+        let r = o.swapped(p, mut s, w, args)
+        s.told_apart(p, f.name, f, [], mut r)
+        return r
     }
     let .Some(func) = known else { s.gap("the service ${named.name}"); return plain(atom("nil")) }
     o.expect(p, s, func, args)
@@ -549,15 +612,17 @@ fn Page.outside(mut o: Page, p: tree.Program, mut s: Shop, by: str, service: u32
 /// global function such as `task.wait`.
 fn Page.foreign(mut o: Page, p: tree.Program, mut s: Shop, func: tree.Func, symbol: str, args: [tree.Arg], gives: bool) -> Ready {
     let all = o.given(p, mut s, args)
+    for i in 0..all.len() { if i < func.params.len() && s.crosses(p, func.params[i].ty, symbol) { all[i] = all[i].opened() } }
+    let made = s.crosses(p, func.ret, symbol)
     let words = symbol.split(".")
     let owner = if func.params.len() > 0 && s.types.get(func.params[0].ty) is .Named { def, .. } { tail(p.defs[def.to_u64()].label) } else { "" }
-    if words.len() < 2 || owner != words[0] || all.len() == 0 { return Ready { text: call_text(symbol, all), gives } }
+    if words.len() < 2 || owner != words[0] || all.len() == 0 { let t = call_text(symbol, all); return Ready { text: if made { call_text("rt.slot", [t]) } else { t }, gives } }
     let on = "${all[0].base()}"
     let how = if words.len() > 2 { words[2].clone() } else { "get" }
     match how {
         "set" => Ready { text: atom("$on.${words[1]} = ${all[1].text}"), gives: false, stmt: true }
-        "call" => Ready { text: call_text("$on:${words[1]}", all.slice(1, all.len())), gives }
-        _ => plain(atom("$on.${words[1]}"))
+        "call" => { let t = call_text("$on:${words[1]}", all.slice(1, all.len())); Ready { text: if made { call_text("rt.slot", [t]) } else { t }, gives } }
+        _ => plain(if made { call_text("rt.slot", [atom("$on.${words[1]}")]) } else { atom("$on.${words[1]}") })
     }
 }
 
@@ -607,7 +672,8 @@ fn power(bits: u8) -> str {
 /// `(try f()).ok()`: a call that failed left nil where its value would be, and nil is `.None`.
 fn Page.outcome_or_nil(mut o: Page, p: tree.Program, mut s: Shop, value: u32, ret: u32) -> Ready {
     let r = o.ready(p, mut s, value)
-    let boxed = if s.kind(p, ret) is .Maybe { boxed: b, .. } { b } else { false }
+    let held = s.option_of(p, ret) ?? Opt { inner: ret, boxed: false, tagged: false }
+    let boxed = held.boxed || held.tagged
     if !r.fails { return if r.is_plain() && !boxed { r.clone() } else { s.gap("the outcome of a call that cannot fail"); plain(atom("nil")) } }
     if !boxed {
         let same = r.clone()
@@ -617,7 +683,7 @@ fn Page.outcome_or_nil(mut o: Page, p: tree.Program, mut s: Shop, value: u32, re
     }
     let wanted = o.fresh("value")
     let (got, err) = o.caught(r, wanted)
-    plain(Text { text: "if $err then nil else { value = $got }", tight: LOOSEST })
+    plain(held.if_not(err, got))
 }
 
 /// A place without its check, to be written to.

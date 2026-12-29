@@ -69,6 +69,8 @@ pub struct Page {
     /// Whether the answer is a value, and whether the function can fail.
     gives: bool = false
     fails: bool = false
+    /// The type of the answer, where that is known.
+    answer: u32 = NOWHERE
     /// What stands where the answer would be when there is a failure instead.
     nothing: str = "nil"
     /// Closures in the arguments being printed need the types of their parameters written out.

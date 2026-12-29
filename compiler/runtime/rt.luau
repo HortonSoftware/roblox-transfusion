@@ -224,6 +224,14 @@ function rt.popcount(x: number): number
 	return ones(x // HALF) + ones(x % HALF)
 end
 
+--- The lowest `width` bits of `x`, turned left by `n` places: what falls out on one side comes in on the other.
+function rt.turn(x: number, n: number, width: number): number
+	local all = 2 ^ width - 1
+	x = bit32.band(x, all)
+	n %= width
+	return bit32.bor(bit32.band(bit32.lshift(x, n), all), bit32.rshift(x, width - n))
+end
+
 function rt.bor64(a: number, b: number): number
 	return bit32.bor(a // HALF, b // HALF) * HALF + bit32.bor(a % HALF, b % HALF)
 end
@@ -297,6 +305,23 @@ function rt.text32(x: number): string
 		end
 	end
 	return rt.f64(x)
+end
+
+--- An answer that is nil for `.None`, as the table that an `Option` is when lists hold it too.
+function rt.slot(value: any): any
+	return if value == nil then { tag = "None" } else { tag = "Some", value = value }
+end
+
+--- The same for a value that may be nil itself, and so comes in a box.
+function rt.slot_of(box: any): any
+	return if box == nil then { tag = "None" } else { tag = "Some", value = box.value }
+end
+
+--- For a loop: `next` answers such an `Option`, and Luau's `for` asks until nil.
+function rt.steps(next: (any) -> any): (any) -> any
+	return function(state)
+		return next(state).value
+	end
 end
 
 --- The item at a place that has to exist.

@@ -106,6 +106,7 @@ fn wanted(made: [Made], first: u64) -> Set<u32> {
 
 fn Shop.printed(mut s: Shop, p: tree.Program, job: Job, d: tree.Def) -> Made {
     let o = Page { frame: Frame { def: job.def, op: job.op, types: job.types.clone(), proofs: job.proofs.clone(), wires: job.wires.clone(), given: job.wires.clone() }, line: d.line }
+    for x in d.exprs { let ty = s.types.fill(x.ty, job.types); s.look(p, ty) }
     if d.item is .Const { root, .. } {
         o.depth = 0
         o.frame.census.walk(d, root, 0)
@@ -127,13 +128,14 @@ fn Shop.printed(mut s: Shop, p: tree.Program, job: Job, d: tree.Def) -> Made {
     s.keep_engine_whole(d)
     for x in d.exprs {
         let ty = s.types.fill(x.ty, job.types)
-        if s.types.get(ty) is .List { item } && s.may_be_nil(p, item) { if x.line > 0 { s.at = x.line }; s.gap("a list of values that can be nil: Luau's lists end at the first one"); break }
+        if s.types.get(ty) is .List { item } && s.may_be_nil(p, item) { if x.line > 0 { s.at = x.line }; s.gap("a list of `()`: Luau's lists hold no nil"); break }
     }
     o.frame.census.walk(d, root, 0)
     o.frame.census.settle()
     o.frame.bases = bases_of(generics_of(p, job.def, func))
     let ret = s.types.fill(func.ret, job.types)
     o.gives = !(s.types.at(ret) is .Unit | .Never)
+    o.answer = ret
     o.fails = func.fails.len() > 0 || func.forwards
     o.lends = func.lends
     if o.gives && !s.may_be_nil(p, ret) { o.nothing = "nil :: any" }
@@ -185,9 +187,10 @@ fn Shop.print_rule(mut s: Shop, p: tree.Program, move o: Page, op: u32, base: u3
         ret = s.types.id(.Bool)
     } else if op == 1 {
         let c = o.value(p, mut s, rule)
-        o.say("return if ${c.text} then x else nil")
         if s.may_be_nil(p, base) { s.gap("${d.name}.check of a value that can be nil") }
         for i in 0..p.defs.len() { if p.defs[i].name == "std.Option" { ret = s.types.id(.Named { def: i.to_u32(), args: [base] }) } }
+        let none = s.none_of(p, ret)
+        o.say("return if ${c.text} then ${if none.text == NONE { "{ tag = \"Some\", value = x }" } else { "x" }} else ${none.text}")
     } else {
         o.must(p, mut s, rule, "assertion_failed")
         o.say("return x")
@@ -449,14 +452,15 @@ fn Shop.named_type(mut s: Shop, p: tree.Program, ty: u32, def: u32, args: Vec<u3
         "std.sync.Shared" => return "{ value: ${s.type_text(p, args[0], mut r)} }"
         "std.sync.Mutex" => return s.type_text(p, args[0], mut r)
         "std.Box" => return s.type_text(p, args[0], mut r)
-        "std.Option" => {
+        "std.Option" if !s.slots.contains(ty) => {
+            // In a declaration the form hangs on what the parameter will be.
+            if s.slots.len() > 0 && s.is_open(args[0]) { return "any" }
             let boxed = s.may_be_nil(p, args[0])
             let inner = s.type_text(p, args[0], mut r)
             return if boxed { "{ value: $inner }?" } else if inner.starts_with("(") { "($inner)?" } else { "$inner?" }
         }
         _ => {}
     }
-    let _ = ty
     let _ = s.named.insert(def)
     let filled: Vec<str> = []
     for a in args { filled.push(s.type_text(p, a, mut r)) }
@@ -465,6 +469,18 @@ fn Shop.named_type(mut s: Shop, p: tree.Program, ty: u32, def: u32, args: Vec<u3
     r.need(module)
     let name = flat(named.label)
     if module == r.name { "$name$tail" } else { "${module_local(module)}.$name$tail" }
+}
+
+/// Whether a type has a type parameter in it.
+fn Shop.is_open(s: Shop, ty: u32) -> bool {
+    match s.types.get(ty) {
+        .Param { .. } => true
+        .List { item } => s.is_open(item)
+        .Fn { params, ret, .. } => s.is_open(ret) || for t in params { if s.is_open(t) { break true } } else { false }
+        .Named { args, .. } => for t in args { if s.is_open(t) { break true } } else { false }
+        .Tuple { items } => for t in items { if s.is_open(t) { break true } } else { false }
+        _ => false
+    }
 }
 
 /// The highest type parameter a declaration mentions, as names for all of them.
@@ -606,6 +622,7 @@ pub fn Shop.files(mut s: Shop, p: tree.Program, roots: [u32]) -> Vec<File> {
     let made: Vec<Made> = []
     while made.len() < s.jobs.len() { let m = s.print(p, made.len()); made.push(move m) }
     s.now = ""
+    for r in roots { s.border(p, r) }
     s.spread(p, mut made)
     let wants = wanted(made, first)
     let by: Vec<Vec<(u32, u32)>> = []
@@ -637,6 +654,18 @@ pub fn Shop.files(mut s: Shop, p: tree.Program, roots: [u32]) -> Vec<File> {
         }
         place = [s.joined.lookup(m) ?? m.clone() for m in place]
         continue
+    }
+}
+
+/// Whoever calls a root from outside knows an `Option` as the value or `nil`.
+fn Shop.border(mut s: Shop, p: tree.Program, root: u32) {
+    let d = p.defs[root.to_u64()]
+    let .Fn { func } = d.item else { return }
+    let all = [a.ty for a in func.params]
+    all.push(func.ret)
+    for t in all {
+        let seen: Set<u32> = Set.new()
+        if s.shows_slot(p, t, false, mut seen) { s.gap("${d.name} (${d.path}:${d.line}): an `Option` of a type that also stands in a list, handed to or by what calls this from outside"); return }
     }
 }
 
