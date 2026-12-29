@@ -46,7 +46,7 @@ fn check_refusals(fns: Vec<Func>, pages: Vec<Page>, mut wrong: Vec<str>) {
 fn check_methods(pages: Vec<Page>, mut wrong: Vec<str>) {
     for p in pages {
         if p.ns == "" { continue }
-        for l in lines_of(p.text) {
+        for l in p.lines {
             if l.at < p.ns_at || !l.text.starts_with("pub fn ") { continue }
             let of = word_at(l.text, 7)
             let name = word_at(l.text, std.num.min(8 + of.len(), l.text.len()))
@@ -130,20 +130,24 @@ fn Type.words(t: Type) -> Vec<str> {
 fn check_calls(fns: Vec<Func>, pages: Vec<Page>, mut wrong: Vec<str>) {
     for f in fns {
         if !(f.role is .Some(.Rule)) { continue }
+        let short = "${f.name}("
+        let whole = "${f.full()}("
+        let made = "fn $short"
         for p in pages {
-            for l in lines_of(p.text) {
-                let here = p.name == f.file && calls(l.text, f.name) && !l.text.contains("fn ${f.name}(")
-                if !here && !calls(l.text, f.full()) { continue }
+            if !p.text.contains(short) { continue }
+            for l in p.lines {
+                let here = p.name == f.file && calls(l.text, short) && !l.text.contains(made)
+                if !here && !calls(l.text, whole) { continue }
                 wrong.push("${p.place(l.at)}: `${f.full()}` takes a `Step` and only things, so it is a rule and runs by itself in every step; do not call it, or let it take what it needs of the step, `step.now`")
             }
         }
     }
 }
-/// `name(` stands in the line, and not as the end of another name or as a method.
-fn calls(line: str, name: str) -> bool {
+/// `what` stands in the line, and neither as the end of a longer name nor behind a dot.
+fn calls(line: str, what: str) -> bool {
     let at: u64 = 0
     loop {
-        at = line.find_from("$name(", at) ?? return false
+        at = line.find_from(what, at) ?? return false
         if at == 0 || !(is_word(line.byte(at - 1)) || line.byte(at - 1) == '.') { return true }
         at += 1
     }
@@ -191,7 +195,7 @@ fn check_alone(fns: Vec<Func>, k: Kinds, mut wrong: Vec<str>) {
 fn check_helpers(pages: Vec<Page>, mut wrong: Vec<str>) {
     let everything = std.text.join([without_notes(p.text) for p in pages], "\n")
     for p in pages {
-        for l in lines_of(p.text) {
+        for l in p.lines {
             let head: view str = if l.text.starts_with("priv ") { l.text[5..l.text.len()] } else { l.text[0..l.text.len()] }
             if !head.starts_with("fn ") { continue }
             let name = word_at(head, 3)
@@ -249,7 +253,7 @@ fn check_scene_asks(asks: Vec<Func>, told: Told, mut wrong: Vec<str>) {
 }
 fn clash(asks: Vec<Func>, name: str, why: str, mut wrong: Vec<str>) {
     for f in asks {
-        if verb(f, asks) != name { continue }
+        if f.verb != name { continue }
         wrong.push("${f.place()}: `$name` is what a scene lets players ask$why; call this ask something else")
         return
     }

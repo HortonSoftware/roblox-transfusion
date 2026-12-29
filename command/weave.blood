@@ -31,8 +31,11 @@ pub fn prove(root: str, game: str) -> Open needs { sys.Here } fails { sys.Stop }
 /// A game that the build takes; its code is written. `hints`: a line for every new rule whose place in the order may matter.
 struct Made { game: Game, hints: str }
 fn weave(root: str, folder: str) -> Made needs { std.sys.Fs } fails { sys.Stop } {
-    let every = pages_of(folder)?
-    let pages: Vec<Page> = [p.clone() for p in every if p.is_game()]
+    let pages = pages_of(folder)?
+    // the places stand in the tests
+    let placed = scenes_placed(pages)
+    let prompts = prompts_in(pages)
+    pages.retain { p => p.is_game() }
     let types: Vec<Type> = []
     for p in pages { for t in types_in(p) { add_type(mut types, t.clone()) } }
     let k = kinds_of(move types)?
@@ -47,7 +50,7 @@ fn weave(root: str, folder: str) -> Made needs { std.sys.Fs } fails { sys.Stop }
     check_methods(pages, mut wrong)
     check_matches(pages, k.types, mut wrong)
     let story = read_scenes(pages, all, k, mut wrong)?
-    check_places(story, scenes_placed(every), mut wrong)
+    check_places(story, placed, mut wrong)
     check_calls(fns, pages, mut wrong)
     check_parts(fns, k, mut wrong)
     check_alone(fns, k, mut wrong)
@@ -56,7 +59,7 @@ fn weave(root: str, folder: str) -> Made needs { std.sys.Fs } fails { sys.Stop }
     check_one_and_all(fns, mut wrong)
     check_asks(those(fns, .Ask), k, mut wrong)
     let order = order_of(if sys.is_there("$folder/order.txt") { sys.read("$folder/order.txt")? } else { "" }, fns)
-    let g = Game { pages, kinds: k, fns, story, order, prompts: prompts_in(every) }
+    let g = Game { pages, kinds: k, fns, story, order, prompts }
     let code = write_code(g, classes_in(sys.read("$root/framework/tools/api.txt")?), mut wrong)
     check_scene_asks(g.of(.Ask), g.story, mut wrong)
     if !wrong.is_empty() { sys.stop<()>(std.text.join(each_once(wrong), "\n"))? }

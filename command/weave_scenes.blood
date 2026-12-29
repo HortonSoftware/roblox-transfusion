@@ -8,7 +8,7 @@ struct Told { scenes: Vec<Scene>, choices: Vec<Choice>, films: bool }
 
 /// Every scene from its first beat to the last, with those of the parts that it calls. `all` is every function of the game.
 fn read_scenes(pages: Vec<Page>, all: Vec<Func>, k: Kinds, mut wrong: Vec<str>) -> Told fails { sys.Stop } {
-    let story = Reader { beats: [], seen: [], choices: [], films: false, wrong: [] }
+    let story = reader()?
     let scenes: Vec<Scene> = []
     for f in all {
         if !(f.role is .Some(.Scene)) { continue }
@@ -39,7 +39,33 @@ fn telling(all: Vec<Func>, ns: str, name: str) -> Option<view Func> from { all }
     .None
 }
 
-struct Reader { beats: Vec<Said>, seen: Vec<str>, choices: Vec<Choice>, films: bool, wrong: Vec<str> }
+/// What the reading has found so far, and the patterns that it looks for.
+struct Reader {
+    beats: Vec<Said>
+    seen: Vec<str>
+    choices: Vec<Choice>
+    films: bool
+    wrong: Vec<str>
+    declared: regex.PcreMatcher    // `let stand: Stand = ` in front of a question
+    taken: regex.PcreMatcher       // `w =>`: what a block gets
+    made: regex.PcreMatcher        // `let crew`, `for (a, b)`
+    writes: regex.PcreMatcher      // `x = `, `x.y += `, `x.push(` at the beginning of a statement
+    parts: regex.PcreMatcher       // `arrival(mut s, step)`
+}
+fn reader() -> Reader fails { sys.Stop } {
+    Reader {
+        beats: []
+        seen: []
+        choices: []
+        films: false
+        wrong: []
+        declared: pattern(r"let \w+: (\w+) = $")?
+        taken: pattern(r"(?:^|[{(,;\s])(?:mut )?(\w+)(?:, (?:mut )?\w+)* =>")?
+        made: pattern(r"\b(?:let|for) (?:mut )?\(?(\w+)(?:, (\w+))?")?
+        writes: pattern(r"(?:^|[;{\n]|=>)\s*(\w+)(?:\.\w+|\[[^\]]*\])*(?:\s*[-+*/]?=(?![=>])|\.(?:push|add|remove|clear|insert)\()")?
+        parts: pattern(r"(?:(\w+)\.)?(\w+)\(mut \w+\b[^\n]*?\)")?
+    }
+}
 /// Reads the body of one function, and those of the parts it calls behind it.
 fn walk(f: Func, pages: Vec<Page>, all: Vec<Func>, k: Kinds, mut story: Reader) fails { sys.Stop } {
     if story.seen.contains(f.full()) { return }
@@ -58,7 +84,7 @@ fn walk(f: Func, pages: Vec<Page>, all: Vec<Func>, k: Kinds, mut story: Reader) 
         let words = if args.is_empty() { [] } else { quoted(args[0]) }
         for w in words { story.beats.push(Said { text: if c.what == "look" { "look: $w" } else { w.clone() }, at: p.place(c.at) }) }
         if c.what == "choose" {
-            let list = declared(p.text, c.at)?
+            let list = declared(p.text, c.at, story.declared)
             if !k.is(list, "Word") {
                 story.wrong.push("${p.place(c.at)}: say what can be chosen, a list of names: `let stand: Stand = $s.choose(..)?`")
             } else if !story.choices.any({ x => x.list == list }) {
@@ -72,7 +98,7 @@ fn walk(f: Func, pages: Vec<Page>, all: Vec<Func>, k: Kinds, mut story: Reader) 
         if !p.text.matches_at(open, "{") { continue }
         let shut = closes(p.text, open)
         blank(mut bare, open, shut)
-        for w in forgotten(p.text[open + 1..shut])? {
+        for w in forgotten(p.text[open + 1..shut], story) {
             story.wrong.push("${p.place(open + 1 + w.at)}: this beat writes into `${w.name}`, which is new in every step, so the scene forgets it; let the beat answer it: `let ${w.name} = $s.note(\"..\") { w => .. }`")
         }
     }
@@ -103,25 +129,23 @@ fn calls_in(t: str, f: Func, s: str) -> Vec<Call> {
     out
 }
 /// The type in `let stand: Stand = `, when that is what stands in front of `i`.
-fn declared(t: str, i: u64) -> str fails { sys.Stop } {
+fn declared(t: str, i: u64, let_of: regex.PcreMatcher) -> str {
     let line = std.text.rskip_bytes(t, i, { c => c != '\n' })
-    let found = find_all(pattern(r"let \w+: (\w+) = $")?, t[line..i])
+    let found = find_all(let_of, t[line..i])
     if found.is_empty() { "" } else { found[0].all[1].clone() }
 }
 
 /// The names that a beat writes into although they stand outside of it. What is worked out in a beat is gone in the next step, unless the world or a
 /// note keeps it.
-fn forgotten(beat: str) -> Vec<Named> fails { sys.Stop } {
-    // what the beat makes for itself: in front of a `=>`, and behind `let` and `for`
+fn forgotten(beat: str, look: Reader) -> Vec<Named> {
+    // what the beat has for itself
     let own: Vec<str> = ["let", "_"]
-    for f in find_all(pattern(r"(?:^|[{(,;\s])(?:mut )?(\w+)(?:, (?:mut )?\w+)* =>")?, beat) { own.push(f.all[1].clone()) }
-    for f in find_all(pattern(r"\b(?:let|for) (?:mut )?\(?(\w+)(?:, (\w+))?")?, beat) {
+    for f in find_all(look.taken, beat) { own.push(f.all[1].clone()) }
+    for f in find_all(look.made, beat) {
         own.push(f.all[1].clone())
         own.push(f.all[2].clone())
     }
-    // `x = `, `x.y += `, `x.push(` at the beginning of a statement
-    let writes = pattern(r"(?:^|[;{\n]|=>)\s*(\w+)(?:\.\w+|\[[^\]]*\])*(?:\s*[-+*/]?=(?![=>])|\.(?:push|add|remove|clear|insert)\()")?
-    [Named { name: f.all[1].clone(), at: f.at } for f in find_all(writes, beat) if !own.contains(f.all[1])]
+    [Named { name: f.all[1].clone(), at: f.at } for f in find_all(look.writes, beat) if !own.contains(f.all[1])]
 }
 
 /// What stands outside of the beats: the parts of the scene, and nothing that asks for the time.
@@ -132,7 +156,7 @@ fn parts_and_step(f: Func, p: Page, move bare: Vec<u8>, pages: Vec<Page>, all: V
         blank(mut bare, f.from + l.at + note, f.from + l.at + l.text.len())
     }
     left = std.text.from_utf8_lossy(bare)
-    for c in find_all(pattern(r"(?:(\w+)\.)?(\w+)\(mut \w+\b[^\n]*?\)")?, left[f.from..f.to]) {
+    for c in find_all(story.parts, left[f.from..f.to]) {
         let .Some(part) = telling(all, if c.all[1] == "" { f.ns } else { c.all[1] }, c.all[2]) else { continue }
         walk(part, pages, all, k, mut story)?
         blank(mut bare, f.from + c.at, f.from + c.to)
@@ -160,7 +184,7 @@ fn placed_scene(line: str) -> Option<str> {
 fn scenes_placed(pages: Vec<Page>) -> Vec<Placed> {
     let out: Vec<Placed> = []
     for p in pages {
-        for l in lines_of(p.text) {
+        for l in p.lines {
             let name = placed_scene(l.text) ?? continue
             if !out.any({ x => x.name == name }) { out.push(Placed { name, at: p.place(l.at) }) }
         }
@@ -171,7 +195,7 @@ fn scenes_placed(pages: Vec<Page>) -> Vec<Placed> {
 fn prompts_in(pages: Vec<Page>) -> Vec<str> {
     let out: Vec<str> = []
     for p in pages {
-        for l in lines_of(p.text) {
+        for l in p.lines {
             let prompt = l.text.find("ProximityPrompt") ?? continue
             let at = (l.text.rfind("Asks=\"") ?? continue) + 6
             let name = word_at(l.text, at)
