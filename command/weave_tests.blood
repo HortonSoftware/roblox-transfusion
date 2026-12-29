@@ -74,9 +74,10 @@ test "weave: a scene that only gate has written down has its place" {
     provide { std.sys.MemFs } {
         let _ = takes(DOORS, HAS_KEYS, "")?
         sys.remove("game/places_tests.blood")?
-        assert (try weave("root", "game", ["lib/doors"])).is_err()
+        // the scene of a tool plays by itself only where a place has it
+        assert weave("root", "game", ["lib/doors"])?.story.scenes.is_empty()
         let _ = sys.write("game/place.txt", "Workspace\n  Knock Configuration #Scene\n")?
-        let _ = weave("root", "game", ["lib/doors"])?
+        assert weave("root", "game", ["lib/doors"])?.story.scenes.len() == 1
         let _ = sys.write("game/place.txt", "Workspace\n  Knock Configuration #Scene\n  Nobody Configuration #Scene\n")?
         let .Err(sys.Stop { why }) = try weave("root", "game", ["lib/doors"]) else { return std.test.fail_msg("a scene that the code does not have") }
         assert why.contains("place.txt:3")
