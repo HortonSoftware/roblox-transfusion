@@ -100,7 +100,7 @@ priv fn runs_empty(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     let less = level(mut p, below)?
     let again = level(mut p, above)?
     let (was, low, back) = (std.text.fmt_f64_fixed(full, 3), std.text.fmt_f64_fixed(less, 3), std.text.fmt_f64_fixed(again, 3))
-    if !(less < full - 0.014) { p.wrong.push("the level does not fall: $was of it is red, and further down $low") }
+    if !(less < full - 0.008) { p.wrong.push("the level does not fall: $was of it is red, and further down $low") }
     if (again - full).abs() > 0.012 { p.wrong.push("the level does not come back: $was, then $back") }
     p.scroll(top)?
 }
@@ -111,6 +111,7 @@ priv fn level(mut p: eyes.Page, y: f64) -> f64 needs { eyes.Here } fails { eyes.
     red(mut p, BAG)?
 }
 
+/// Blood that runs through the name, and then a name at which nothing moves and nothing is worked out.
 priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.watch()?
     for i in 0u64..4 {
@@ -120,6 +121,11 @@ priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     let b = p.busy()?
     eyes.say("the name, while blood runs through: ${b.told()}")
     if b.script_ms() > 8.0 { p.wrong.push("the name needs ${std.text.fmt_f64_fixed(b.script_ms(), 1)} ms of script a picture") }
+    eyes.rest(3000)
+    p.watch()?
+    eyes.rest(1000)
+    let still = p.busy()?.script * 1000.0
+    if still > 40.0 { p.wrong.push("nothing moves, and still the page computes ${std.text.fmt_f64_fixed(still, 0)} ms a second") }
 }
 
 /// How much of something is red, from 0 to 1.

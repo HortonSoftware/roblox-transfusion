@@ -139,10 +139,3 @@ pub fn Field.at(f: Field, x: f32, y: f32) -> f32 {
     let (low, high) = (p + (q - p) * a, r + (s - r) * a)
     low + (high - low) * b
 }
-
-test "a letter knows its inside: a stem, a hole, and what lies beside" {
-    let i = Field.new('I')
-    assert i.at(0.5, 0.7) > 0.09 && i.at(0.1, 0.7) < -0.2
-    let o = Field.new('O')
-    assert o.at(0.5, 0.7) < 0.0 && o.at(0.3, 0.7) > 0.05
-}

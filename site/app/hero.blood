@@ -80,8 +80,10 @@ priv fn hero_stamp(mut v: web.View<HeroMsg>, word: str, to: str) { v.a(to) { v =
 /// What goes into the clipboard: a line for an agent, or three for a terminal, each a command of its own, because not every shell knows `&&`.
 priv fn hero_command(at: u32) -> str { if at == 0 { "Set up $HERO_REPO and read its guide." } else { "git clone $HERO_REPO\ncd roblox-transfusion\nblood run -- new harbour" } }
 
-/// The address of the repository. A narrow screen breaks it behind a slash.
-priv fn hero_address(mut v: web.View<HeroMsg>) { v.span { v => v.class("url"); v.text("https://github.com/"); v.wbr(); v.text("StephenSHorton/"); v.wbr(); v.text("roblox-transfusion") } }
+/// The address of the repository. A narrow box breaks it behind a slash.
+priv fn hero_address(mut v: web.View<HeroMsg>) {
+    v.span { v => v.class("url"); v.text("https://github.com/"); v.wbr(); v.text("StephenSHorton/"); v.wbr(); v.span { v => v.text("roblox-transfusion") } }
+}
 
 /// The whole box is the key that copies.
 priv fn hero_box(mut v: web.View<HeroMsg>, at: u32) {
