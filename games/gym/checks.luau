@@ -308,7 +308,9 @@ local function play()
 		must(math.abs(far - far_there) < 2, `here {n(far)} studs, on the server {n(far_there)}`)
 		return `{n(far)} studs in a second`
 	end)
+	local stand
 	check("get in by the prompt", function()
+		stand = ask("spot", "Mech")
 		local pressed = use(one("Mech"), Vector3.new(6, 0, 0))
 		must(pressed, "the prompt was not triggered")
 		must(until_true(function() return ask("sits") end), "they do not sit in it on the server")
@@ -436,7 +438,9 @@ local function play()
 		return `{had} to {has}, on the screen "{me.PlayerGui.Hud.Kaiju.Text}"`
 	end)
 	check("the kaiju hunts", function()
-		ask("move", "Kaiju", ask("spot", "Mech") + Vector3.new(0, 0, -40))
+		-- Between the stand of the machine and the ring nothing is in the way. Elsewhere a board of the hall may stop the charge.
+		ask("move", "Mech", stand)
+		ask("move", "Kaiju", stand + Vector3.new(0, 0, -40))
 		local moods, last = {}, nil
 		until_true(function()
 			local mood = one("Kaiju"):GetAttribute("Mood")
