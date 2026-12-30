@@ -72,8 +72,7 @@ priv fn Print.haze_over(mut p: Print) {
     p.hazy = true
     if p.smoky { return }
     p.smoky = true
-    let left = p.left.view_of_mut()
-    left.fill(1.0)
+    blank(mut p.left, 1.0)
 }
 
 /// A spark: a short streak that is bright at its `head` and gone at its `tail`. It lights the air around it.

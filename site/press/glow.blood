@@ -10,7 +10,7 @@ fn Soft.new(cols: u64, rows: u64, by: u64) -> Soft {
 fn Soft.wipe(mut s: Soft) {
     if s.top < s.bottom {
         let held = s.at.slice_mut(s.top * s.w * 4, s.bottom * s.w * 4)
-        held.fill(0.0)
+        blank(mut held, 0.0)
     }
     s.top = s.h
     s.bottom = 0

@@ -170,22 +170,17 @@ pub fn Print.begin(mut p: Print, eye: Eye) {
     p.filled = false
     if p.hazy {
         p.hazy = false
-        let haze = p.haze.view_of_mut()
-        haze.fill(0.0)
-        let haze = p.haze_red.view_of_mut()
-        haze.fill(0.0)
+        blank(mut p.haze, 0.0)
+        blank(mut p.haze_red, 0.0)
     }
     p.sparks.wipe()
     p.smoky = false
     p.flash_light = 0.0
-    let near = p.cells.near.view_of_mut()
-    near.fill(0.0)
-    let what = p.cells.what.view_of_mut()
-    what.fill(0)
+    blank(mut p.cells.near, 0.0)
+    blank_words(mut p.cells.what)
     if p.haunted {
         p.haunted = false
-        let over = p.over.view_of_mut()
-        over.fill(0)
+        blank_words(mut p.over)
     }
 }
 
