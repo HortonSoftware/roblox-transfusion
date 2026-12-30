@@ -241,7 +241,7 @@ A test plays like a person, by the names in the place. Ada and Ben are made-up p
 
 ## A repo of its own, and tools of others
 
-`transfusion begin harbour` makes a git repo for a game: `games/harbour`, and in `lib` what it is written with. Every command works there, and the name of its only game may be left out: `transfusion quick "lamp"`. With Blood and Clang of your own, `blood run -- quick` does the same as `transfusion quick`, and so with every command. `transfusion take` brings a newer framework from a tag with a number, like `v0.5.0`.
+`transfusion begin mygame` makes a git repo for a game: `games/mygame`, and in `lib` what it is written with. Every command works there, and the name of its only game may be left out: `transfusion quick "lamp"`. With Blood and Clang of your own, `blood run -- quick` does the same as `transfusion quick`, and so with every command. `transfusion take` brings a newer framework from a tag with a number, like `v0.5.0`.
 
 `transfusion take doors ADDRESS v0.1.0` lays the tool `doors` into `lib/doors`, with the tools that it needs, from the git repo at that address; your own git fetches it, so a private repo will do. The game names it in its `package.blood`. Later `take doors` brings the newest version, and `drop doors` takes it out.
 
@@ -251,19 +251,19 @@ A repo gives a tool by having it in its own `lib`: a folder with a `package.bloo
 
 ## Into Roblox
 
-[gate](https://github.com/StephenSHorton/gate) delivers a game like any other of your places; its README says how to get it. Once for a new game, here `harbour`:
+[gate](https://github.com/StephenSHorton/gate) delivers a game like any other of your places; its README says how to get it. Once for a new game, here `mygame`:
 
-1. **A place.** In Studio: Baseplate, then File, Save to Roblox. On Workspace set `AuthorityMode` to `Server` by hand. The number of the place goes into `games/harbour/default.project.json`, at `servePlaceIds`, once the build in step 2 has written that file.
-2. **gate.** `transfusion build harbour`, then `gate serve add games/harbour/default.project.json`.
-3. **A copy to try it in.** In `games/harbour`: `gate copy new --id harbour`, then `gate studio up harbour --wait`. It is a hidden Studio with the game in it, for you and your agents.
+1. **A place.** In Studio: Baseplate, then File, Save to Roblox. On Workspace set `AuthorityMode` to `Server` by hand. The number of the place goes into `games/mygame/default.project.json`, at `servePlaceIds`, once the build in step 2 has written that file.
+2. **gate.** `transfusion build mygame`, then `gate serve add games/mygame/default.project.json`.
+3. **A copy to try it in.** In `games/mygame`: `gate copy new --id mygame`, then `gate studio up mygame --wait`. It is a hidden Studio with the game in it, for you and your agents.
 4. **The things.** Build them in the copy and give them their tags and attributes. Or run `.out/plain.luau` there: it builds everything `places_tests.blood` names out of grey boxes, so that the game runs before anything looks good. `gate world add Workspace.Lamp` keeps a thing in git.
-5. **The real place in your tests** (gate 1.14 or newer). In the game's folder, `gate world tree --out place.txt` writes down what stands in git, one instance a line, and once more after every `gate world pull`. The tests and the build know that text as `PLACED`. Put it where your own lines stood, in `places_tests.blood`: `pub fn harbour() -> str { "$PLACED\n$SCREENS" }`. What belongs to ReplicatedStorage and StarterGui, here `SCREENS`, you go on writing yourself, because the build makes it from these lines. From now on a build stops when a thing in the real place lacks something that the code needs, and says which line of `place.txt` that is; you change it in your copy, never in the text. Of the parts inside a thing gate names only those that hold something or have a tag or an attribute: give one to the leaf of a door, so that it stops people in your tests too. Of the parts in a Folder that one can bump into it names the first of each name, and counts the rest: those that have to stop people in your tests need a tag or an attribute as well.
+5. **The real place in your tests** (gate 1.14 or newer). In the game's folder, `gate world tree --out place.txt` writes down what stands in git, one instance a line, and once more after every `gate world pull`. The tests and the build know that text as `PLACED`. Put it where your own lines stood, in `places_tests.blood`: `pub fn mygame() -> str { "$PLACED\n$SCREENS" }`. What belongs to ReplicatedStorage and StarterGui, here `SCREENS`, you go on writing yourself, because the build makes it from these lines. From now on a build stops when a thing in the real place lacks something that the code needs, and says which line of `place.txt` that is; you change it in your copy, never in the text. Of the parts inside a thing gate names only those that hold something or have a tag or an attribute: give one to the leaf of a door, so that it stops people in your tests too. Of the parts in a Folder that one can bump into it names the first of each name, and counts the rest: those that have to stop people in your tests need a tag or an attribute as well.
 
-After every change: `transfusion build harbour`, then `gate push --copy harbour` in its folder. Into the place itself: commit, then `gate land`, the first time `gate land --init`. The place has to be open in Studio for that.
+After every change: `transfusion build mygame`, then `gate push --copy mygame` in its folder. Into the place itself: commit, then `gate land`, the first time `gate land --init`. The place has to be open in Studio for that.
 
 No test needs Studio. From gate 1.14 on, `gate test` in the game's folder plays them all, like `transfusion test`, and with `--json` it says what came of each. And when somebody has edited a script in Studio, gate names the line of Blood that it was made from: write the edit there.
 
-What a screen, a key or a sound looks like stands in `games/harbour/models/`: `Hud.model.json`, `Inputs.model.json`, `Cues.model.json`. While a file is missing, the build takes that of a tool when it fits, or makes a plain one from the text of the place.
+What a screen, a key or a sound looks like stands in `games/mygame/models/`: `Hud.model.json`, `Inputs.model.json`, `Cues.model.json`. While a file is missing, the build takes that of a tool when it fits, or makes a plain one from the text of the place.
 
 In Studio saves stay in the memory of the server, so a test never touches a player's data. To try the real way there, give `ReplicatedStorage.Blood` the attribute `RealSaves`, ticked, before you press Play: they go to a data store for tests, `PlayersInStudio`, and never to that of your players. Studio needs "Enable Studio Access to API Services" for it (File, Experience Settings, Security). That opens the data stores to everything in Studio, so Roblox advises to do it in a game for tests and not in the live one.
 

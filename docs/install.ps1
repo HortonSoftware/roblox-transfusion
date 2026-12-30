@@ -39,5 +39,5 @@
         if ($code -ne 2) { Write-Host "$exe does not start here ($code). It needs Windows 10 or 11 and a processor with AVX2."; return }
     }
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) { Write-Host 'It needs git: winget install Git.Git, and then a new window.' }
-    Write-Host "transfusion is in $dir. Begin a game: transfusion begin harbour"
+    Write-Host "transfusion is in $dir. Begin a game: transfusion begin mygame"
 }
