@@ -23,7 +23,8 @@
         $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
         if ([Environment]::ExpandEnvironmentVariables($path).Split(';').TrimEnd('\') -notcontains $dir) {
             Set-ItemProperty HKCU:\Environment Path ("$($path.TrimEnd(';'));$dir".TrimStart(';')) -Type ExpandString
-            [Environment]::SetEnvironmentVariable('TRANSFUSION_NONE', $null, 'User') # tells open programs of the change
+            # tells open programs of the change; $null would come as '', which makes a variable since PowerShell 7.5
+            [Environment]::SetEnvironmentVariable('TRANSFUSION_NONE', [NullString]::Value, 'User')
         }
         if ($env:Path.Split(';') -notcontains $dir) { $env:Path += ";$dir" }
     } catch {
