@@ -1,0 +1,16 @@
+namespace transfusion
+
+/// The game that a call means, and what stands behind it.
+fn read(call: str, games: Vec<str>) -> str {
+    let (name, more) = meant(call.split(" "), games)
+    "$name: $more"
+}
+
+test "the name of a test needs no quotes, and the name of the only game may be left out" {
+    let (one, two): (Vec<str>, Vec<str>) = (["gym"], ["gym", "hello"])
+    assert read("quick gym the door opens", two) == "gym: the door opens" && read("test gym door", two) == "gym: door"
+    assert read("test the door opens", one) == "gym: the door opens" && read("quick", one) == "gym: "
+    assert meant(["quick", "gym", "the door opens"], two) == ("gym", "the door opens")
+    // only a test has a sentence for a name, and a name that is no game stays, so that somebody hears of it
+    assert read("diff ../old", one) == "gym: ../old" && read("build gym checks", two) == "gym: checks" && read("check gim", one) == "gim: "
+}
