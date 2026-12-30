@@ -3,34 +3,34 @@
 //! dots of that size. A native program draws the same picture.
 //!
 //!     let p = Print.new(587, 324)                     // once; a cell is 1.5 css px, so this is 880 x 484
-//!     let (gym, mech) = (Gym.new(), Mech.new())       // the models, once
+//!     let (gym, mech) = (Gym.new(), Body.new(shapes.scout()))     // the models, once
 //!     ..
 //!     p.begin(Eye { at: v3(13.0, 9.0, -44.0), look: v3(0.0, 7.0, -20.0) })
 //!     p.hall_floor()                                  // or spot_floor, or plate_floor with its studs. First of all: shadows need it
 //!     gym.put(mut p)
-//!     mech.put(mut p, pose, MechMove { left: 0.4 })   // a model that can move, or with p.put any blocks
+//!     mech.bend(pose, moves.bends()); mech.put(mut p) // a body that can move, or with p.put any blocks
 //!     p.line(from, to, 0.3, .Red); p.ring(at, 14.0, 0.3, .Red)
-//!     p.ghost(); mech.put(mut p, there, MechMove {}); p.solid(.Red)   // only its outline: where the server says it is
-//!     mech.beam(mut p, pose, seconds)                 // its head lamp shines; after all that is put, for it lies over what is there
+//!     p.ghost(); other.put(mut p); p.solid(.Red)      // only its outline: where the server says it is
+//!     p.beam(from, to, 4.6, seconds)                  // a lamp shines; after all that is put, for it lies over what is there
 //!     p.puff(at, 2.0); p.spark(tail, head)            // and so do smoke, sparks, a ribbon along the way of a fist, the light of a blow
 //!     p.ribbon(path, 1.5, 0.8, .Red); p.flash(at, 30.0, 1.5)
 //!     canvas(p.finish())
 //!
 //! Red means something, so the models have none of their own unless `p.paint(true)` says so. What is put
 //!
-//!     p.tint(.Red); mech.put_part(mut p, .Lamp, pose); p.tint(.Paper)     // in between is red: a part that was chosen
-//!     p.fill_to(height); mech.put(mut p, pose, MechMove {}); p.fill_off() // in between is full of blood up to this height
+//!     p.tint(.Red); mech.put_limb(mut p, mech.limb("Lamp")); p.tint(.Paper)   // in between is red: a limb that was chosen
+//!     p.fill_to(height); mech.put(mut p); p.fill_off()                        // in between is full of blood up to this height
 //!
 //! And from the picture to the world and back:
 //!
 //!     p.cell(v3(0.0, 14.0, -20.0))        // Option<Cell>: where a label for that point goes, and whether something hides it
-//!     mech.point(p, .Lamp, pose)          // V3: the middle of that part on the side one sees; `cell` says where a wire to it ends
+//!     mech.facing(p, mech.limb("Lamp"))   // V3: the middle of that limb on the side one sees; `cell` says where a wire to it ends
 //!     p.floor_under(x, y)                 // Option<V3>: which place on the floor somebody clicked
 //!
 //! `space` has places and turns, `blocks` what a model is made of, `fill` how a face becomes cells, `floor` the floors and what lies on them,
 //! `light` how much light falls on a cell, `shadow` where the strong light does not reach, `glow` what comes from things that glow and from
-//! the polished floor, `smoke` what lives for a moment, `beam` light on its way, `finish` the last step to bytes, `made` the models that
-//! move and the gym as a whole, `models` its blocks. After `new` nothing is allocated.
+//! the polished floor, `smoke` what lives for a moment, `beam` light on its way, `finish` the last step to bytes, `body` a body
+//! of the game with its limbs, `made` the gym as a whole, `models` its blocks. After `new` nothing is allocated.
 namespace press
 
 /// Where one looks from and to. `fov` is how many degrees one sees from top to bottom. What is nearer than `clear` studs

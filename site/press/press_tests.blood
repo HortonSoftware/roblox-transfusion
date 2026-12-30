@@ -96,37 +96,43 @@ test "a shadow lies on the floor and on what stands there, and a thing lies in n
 priv fn tone_at(mut p: Print, c: Cell) -> u32 { let i = (c.y.to_u64() * p.w + c.x.to_u64()) * 4; p.finish()[i].to_u32() }
 
 @budget(max_heap_allocs: 0)
-priv fn whole_picture(mut p: Print, gym: Gym, mech: Mech, kaiju: Kaiju) {
+priv fn whole_picture(mut p: Print, gym: Gym, mut mech: Body, mut kaiju: Body) {
+    let away = Pose { at: v3(0.0, 0.0, -70.0), turn: Turn.spin(std.f32.PI) }
     p.begin(Eye { at: v3(-38.0, 27.0, 44.0), look: v3(4.0, 4.0, -48.0) })
     p.hall_floor()
     gym.put(mut p)
-    mech.put(mut p, MECH_HOME, MechMove { step: 0.3, stride: 1.0 })
-    kaiju.put(mut p, KAIJU_HOME, KaijuMove { rear: 0.5 })
+    mech.bend(MECH_HOME, [])
+    mech.put(mut p)
+    kaiju.bend(away, [])
+    kaiju.put(mut p)
     p.mark(v3(0.0, 0.0, 0.0), 6.0, .Red)
     p.ghost()
-    mech.put(mut p, KAIJU_HOME, MechMove {})
+    mech.bend(away, [])
+    mech.put(mut p)
     p.solid(.Red)
     assert p.finish().len() == p.w * p.h * 4
-    p.begin(CARD_EYE)
+    p.begin(Eye { at: v3(-14.5, 2.6, -42.0), look: v3(5.2, 7.0, -24.5), fov: 36.0 })
     p.plate_floor(MECH_HOME.at, 12.0, 12.0)
     p.fill_to(6.0)
-    mech.put(mut p, MECH_HOME, MechMove {})
+    mech.bend(MECH_HOME, [])
+    mech.put(mut p)
     p.fill_off()
     p.tint(.Red)
-    mech.put_part(mut p, .Lamp, MECH_HOME)
+    kaiju.put(mut p)
     p.tint(.Paper)
-    mech.beam(mut p, MECH_HOME, 2.5)
+    p.beam(v3(0.0, 13.6, -20.0), v3(0.0, 6.0, -35.0), 4.6, 2.5)
     p.flash(v3(0.0, 6.0, -26.0), 20.0, 1.0)
     p.puff(v3(0.0, 2.0, -26.0), 3.0)
     p.spark(v3(0.0, 6.0, -26.0), v3(3.0, 9.0, -28.0), 1.0, .Red)
     let path: [V3; 3] = [v3(-4.0, 5.0, -26.0), v3(0.0, 6.0, -27.0), v3(4.0, 5.0, -28.0)]
     p.ribbon(path, 1.5)
-    assert p.floor_under(100.0, 90.0).is_some() && p.cell(mech.point(p, .Motor, MECH_HOME)).is_some()
+    assert p.floor_under(100.0, 90.0).is_some() && p.cell(mech.facing(p, mech.limb("Motor"))).is_some()
     assert p.finish().len() == p.w * p.h * 4
 }
 test "a whole picture allocates nothing" {
     let p = Print.new(203, 101)
-    whole_picture(mut p, Gym.new(), Mech.new(), Kaiju.new())
+    let (mech, kaiju) = (Body.new(shapes.scout()), Body.new(shapes.beast()))
+    whole_picture(mut p, Gym.new(), mut mech, mut kaiju)
 }
 
 test "what is tinted is red with its own light, also when it is put over itself" {
@@ -167,12 +173,11 @@ test "a cell on the floor and a place on the floor belong together" {
 
 test "a wire ends on the side of a part that one sees" {
     let p = Print.new(120, 80)
-    let mech = Mech.new()
-    p.begin(Eye { at: v3(0.0, 13.65, -60.0), look: v3(0.0, 13.65, -20.0) })
-    let front = mech.point(p, .Lamp, MECH_HOME)
-    p.begin(Eye { at: v3(0.0, 13.65, 60.0), look: v3(0.0, 13.65, -20.0) })
-    let back = mech.point(p, .Lamp, MECH_HOME)
-    assert std.f32.abs(front.z + 19.6) < 0.05 && std.f32.abs(back.z + 18.4) < 0.05 && std.f32.abs(front.y - 13.65) < 0.05
+    for (from, side) in [(-40.0f32, -0.6f32), (40.0, 0.6)] {
+        p.begin(Eye { at: v3(0.0, 13.65, from), look: v3(0.0, 13.65, 0.0) })
+        let end = facing_side(p, Pose {}, v3(0.0, 13.65, 0.0), v3(0.95, 0.45, 0.6))
+        assert std.f32.abs(end.z - side) < 0.05 && std.f32.abs(end.y - 13.65) < 0.05
+    }
 }
 
 test "a beam lies only in front of what it reaches, and lights it" {

@@ -21,15 +21,14 @@ It fetches blood-web at one commit, and needs what `blood run -- test` needs (`R
 | `app/cast.blood`, `app/motion.blood` | the running gym as a picture; springs and cameras |
 | `arena/` | the gym as a page needs it: one step, one press, what everybody sees |
 | `press/fight.blood`, `app/gym.blood` | the end of the page: a fight as one sees it, with its camera and all that flies, and the hands that play it |
-| `press/` | a small renderer in three inks: paper, black and red. In `press/shots`, `blood run -- mech` draws one of its pictures to look at, into `.cache/stills`, and `blood bench` says how long that takes |
+| `press/` | a small renderer in three inks: paper, black and red. Mech and kaiju are the game's own, out of `games/gym/shapes`; the hall in `press/models.blood` is the page's. In `press/shots`, `blood run -- mech` draws one of its pictures to look at, into `.cache/stills`, and `blood bench` says how long that takes |
 | `eyes/` | the visitor who tries every exhibit in Chrome; its README has all it can do |
 | `data/` | what the commands of this repo said, word for word |
 
-Four things stand here that a program made, and that nobody changes by hand:
+Three things stand here that a program made, and that nobody changes by hand:
 
 | | |
 |---|---|
-| `press/models.blood`, the gym's blocks | `blood run models.main` in `press/shots`, after the gym's world has changed. `blood test` in `press` says when it is old |
 | `public/roblox/cockpit.webp` and the others from Roblox | `blood run eyes.pictures.main -- C:/shots/cockpit.jpg` in `eyes`, with a screenshot of that name |
 | `public/name.png` and `public/name-phone.png`, the name until its bricks move | `blood run -- name name-phone` in `press/shots`, then copy both from `.cache/stills` |
 | `public/card.png`, the picture of a shared link | `blood run -- card` in `press/shots`, then at the top `blood run start.card.main -- site/.cache/stills/card.png` |

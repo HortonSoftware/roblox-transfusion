@@ -1,116 +1,11 @@
-//! Models that move, the gym as a whole, and by hand what the game makes only while it runs.
+//! The hangar door, the gym as a whole, and by hand what the game makes only while it runs.
 namespace press
 
-/// Where the mech and the kaiju stand before the game begins, on the floor.
+/// Where the mech stands before the game begins, and its dock over it, on the floor.
 pub const MECH_HOME: Pose = Pose { at: V3 { z: -20.0 } }
-pub const KAIJU_HOME: Pose = Pose { at: V3 { z: -70.0 }, turn: Turn { x: V3 { x: -1.0 }, z: V3 { z: -1.0 } } }
 
 pub const DOOR_HOME: Pose = Pose { at: V3 { x: 100.0, z: -30.0 } }
 
-/// For the picture of links, 1200 x 630, 800 x 420 cells: the mech at home, large, three quarters, from slightly below. It stands in
-/// the right half and shines to the left, where the name goes.
-pub const CARD_EYE: Eye = Eye { at: V3 { x: -14.5, y: 2.6, z: -42.0 }, look: V3 { x: 5.2, y: 7.0, z: -24.5 }, fov: 36.0 }
-
-/// How a mech holds itself. In the game its blocks are one piece; this much and no more is ours, and nothing of it is
-/// needed. `step` counts pairs of steps while it walks, `stride` is how far it steps from 0 to 1, `left` and `right` how
-/// far each fist is out.
-@derive(Copy)
-pub struct MechMove { pub step: f32 = 0.0, pub stride: f32 = 0.0, pub left: f32 = 0.0, pub right: f32 = 0.0 }
-
-/// What one can point at on the mech, after the fields of the game's own struct. The body is all of it.
-@derive(Copy, Eq)
-pub enum MechPart { Body, Seat, Lamp, Motor, Fists }
-
-pub struct Mech {
-    priv body: Vec<Block>
-    priv seat: Vec<Block>
-    priv lamp: Vec<Block>
-    priv lens: Vec<Block>
-    priv motor: Vec<Block>
-    priv legs: [Vec<Block>; 2]
-    priv thighs: [Vec<Block>; 2]
-    priv arms: [Vec<Block>; 2]
-    priv forearms: [Vec<Block>; 2]
-    priv fists: [Vec<Block>; 2]
-}
-pub fn Mech.new() -> Mech {
-    Mech {
-        body: mech_body(), seat: mech_seat(), lamp: mech_lamp(), lens: mech_lens(), motor: mech_motor(), legs: [mech_left_leg(), mech_right_leg()], thighs: [mech_left_thigh(), mech_right_thigh()],
-        arms: [mech_left_arm(), mech_right_arm()], forearms: [mech_left_forearm(), mech_right_forearm()], fists: [mech_left_fist(), mech_right_fist()],
-    }
-}
-pub fn Mech.put(m: Mech, mut p: Print, pose: Pose, move_: MechMove) {
-    p.put(m.body, pose)
-    p.put(m.seat, pose)
-    p.put(m.lamp, pose)
-    p.put(m.lens, pose, false)
-    p.put(m.motor, pose)
-    for side in 0u64..2 {
-        let turn = (move_.step + side.to_f32() * 0.5) * std.f32.TAU
-        // A foot goes forward in the air and back on the floor.
-        let foot = v3(0.0, std.f32.max(0.0, std.f32.cos(turn)) * 0.8, -1.4 * std.f32.sin(turn)).mul(move_.stride)
-        p.put(m.legs[side], pose.with(Pose { at: foot }))
-        p.put(m.thighs[side], pose.with(Pose { at: foot.mul(0.5) }))
-        p.put(m.arms[side], pose.with(hinged(SHOULDER, swing(side, move_))))
-        let fore = pose.with(forearm(side, move_))
-        p.put(m.forearms[side], fore)
-        p.put(m.fists[side], fore)
-    }
-}
-/// Prints one part, over the whole that is there already: `p.tint(.Red)` before it, `p.tint(.Paper)` after it.
-pub fn Mech.put_part(m: Mech, mut p: Print, part: MechPart, pose: Pose, move_: MechMove = MechMove {}) {
-    match part {
-        .Body => m.put(mut p, pose, move_)
-        .Seat => p.put(m.seat, pose, false)
-        .Lamp => {
-            // Its light stays white.
-            p.put(m.lamp, pose, false)
-            let marks = p.marks
-            p.marks = marks & FILL
-            p.put(m.lens, pose, false)
-            p.marks = marks
-        }
-        .Motor => p.put(m.motor, pose, false)
-        .Fists => for side in 0u64..2 { p.put(m.fists[side], pose.with(forearm(side, move_)), false) }
-    }
-}
-/// The light of its head lamp, over everything that is there. `time` in seconds moves the dust in it.
-pub fn Mech.beam(_m: Mech, mut p: Print, pose: Pose, time: f32 = 0.0) { p.beam(pose.of(v3(0.0, 13.65, 0.3)), pose.of(v3(0.0, 6.0, -15.0)), 4.6, time) }
-/// The middle of a part on the side one sees in this picture, where a wire ends or a label begins. Ask after the mech was put: if
-/// something stands before that place, it is another one of the same part, as the pipes of the motor.
-pub fn Mech.point(_m: Mech, p: Print, part: MechPart, pose: Pose, move_: MechMove = MechMove {}) -> V3 {
-    match part {
-        .Body => facing_side(p, pose, v3(0.0, 8.6, -0.6), v3(3.2, 1.8, 3.4))
-        .Seat => {
-            let some: [V3; 2] = [facing_side(p, pose, v3(0.0, 9.6, 1.52), v3(0.9, 1.1, 0.18)), pose.of(v3(0.0, 10.7, 1.5))]
-            first_free(p, some)
-        }
-        .Lamp => facing_side(p, pose, v3(0.0, 13.65, 1.0), v3(0.95, 0.45, 0.6))
-        .Motor => {
-            let some: [V3; 3] = [facing_side(p, pose, v3(0.0, 8.5, 3.2), v3(1.9, 1.2, 0.8)), pose.of(v3(-1.15, 11.6, 3.85)), pose.of(v3(1.15, 11.6, 3.85))]
-            first_free(p, some)
-        }
-        .Fists => {
-            let (left, right) = (pose.with(forearm(0, move_)), pose.with(forearm(1, move_)))
-            let (a, b) = (left.of(v3(-5.1, 6.25, -5.35)), right.of(v3(5.1, 6.25, -5.35)))
-            let half = v3(1.5, 1.55, 1.35)
-            let (on_left, on_right) = (facing_side(p, left, v3(-5.1, 6.25, -5.35), half), facing_side(p, right, v3(5.1, 6.25, -5.35), half))
-            let some: [V3; 3] = if a.sub(p.eye).length() < b.sub(p.eye).length() { [on_left, on_right, on_left] } else { [on_right, on_left, on_right] }
-            first_free(p, some)
-        }
-    }
-}
-priv const SHOULDER: V3 = V3 { y: 9.9 }
-priv const ELBOW: V3 = V3 { y: 6.4, z: 0.1 }
-priv fn swing(side: u64, move_: MechMove) -> Turn { Turn.nod((if side == 0 { move_.left } else { move_.right }) * 1.1) }
-/// The upper arm swings about the shoulder; what is below the elbow goes along and stays level.
-priv fn forearm(side: u64, move_: MechMove) -> Pose { Pose { at: hinged(SHOULDER, swing(side, move_)).of(ELBOW).sub(ELBOW) } }
-
-/// The first of these places that nothing stands before, or the last of all.
-priv fn first_free(p: Print, some: [V3]) -> V3 {
-    for at in some { if p.cell(at) is .Some(c) && c.free { return at } }
-    some[some.len() - 1]
-}
 /// Where a box of a model, given by its middle and half its size, meets the way from its middle to the eye.
 fn facing_side(p: Print, pose: Pose, middle: V3, half: V3) -> V3 {
     let c = pose.of(middle)
@@ -119,25 +14,6 @@ fn facing_side(p: Print, pose: Pose, middle: V3, half: V3) -> V3 {
     c.add(to.mul(std.f32.min(std.f32.min(1.0, side_at(own.x, half.x)), std.f32.min(side_at(own.y, half.y), side_at(own.z, half.z)))))
 }
 priv fn side_at(way: f32, half: f32) -> f32 { half / std.f32.max(0.001, std.f32.abs(way)) }
-
-/// How the kaiju holds itself: `rear` from 0 to 1 lifts its front and opens its jaw, `stagger` from -1 to 1 tips it to its
-/// left or its right.
-@derive(Copy)
-pub struct KaijuMove { pub rear: f32 = 0.0, pub stagger: f32 = 0.0 }
-
-pub struct Kaiju { priv back: Vec<Block>, priv front: Vec<Block>, priv jaw: Vec<Block> }
-pub fn Kaiju.new() -> Kaiju { Kaiju { back: kaiju_back(), front: kaiju_front(), jaw: kaiju_jaw() } }
-pub fn Kaiju.put(k: Kaiju, mut p: Print, pose: Pose, move_: KaijuMove) {
-    let foot = if move_.stagger < 0.0 { v3(6.0, 0.0, 0.0) } else { v3(-6.0, 0.0, 0.0) }
-    let whole = pose.with(hinged(foot, Turn.lean(move_.stagger * 0.16)))
-    let front = whole.with(hinged(v3(0.0, 4.6, 2.6), Turn.nod(move_.rear * 0.42)))
-    p.put(k.back, whole)
-    p.put(k.front, front)
-    p.put(k.jaw, front.with(hinged(v3(0.0, 9.0, -5.6), Turn.nod(-0.05 - 0.25 * move_.rear))))
-}
-
-/// The middle of the kaiju on the side one sees. Its struct has no other field with a part of its own.
-pub fn Kaiju.point(_k: Kaiju, p: Print, pose: Pose) -> V3 { facing_side(p, pose, v3(0.0, 6.4, -0.5), v3(3.4, 2.8, 4.4)) }
 
 /// What one can point at on the hangar door. The hinge itself has no block; the lip lies before it.
 @derive(Copy, Eq)
