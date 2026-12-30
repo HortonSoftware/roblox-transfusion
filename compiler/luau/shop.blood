@@ -170,9 +170,10 @@ pub fn Shop.hold(mut s: Shop, move held: Held) -> u32 {
     n
 }
 
-/// The one field of a transparent struct, whose type stands for the struct.
-fn stands_for(p: tree.Program, def: u32) -> Option<u32> {
-    if p.defs[def.to_u64()].item is .Struct { transparent: true, fields, .. } && fields.len() == 1 { .Some(fields[0].ty) } else { .None }
+/// The one field of a transparent struct, whose type stands for the struct. One that is thrown is a table like every other
+/// failure: a handler looks for its name, and what its field holds could be `nil`.
+fn Shop.stands_for(s: Shop, p: tree.Program, def: u32) -> Option<u32> {
+    if p.defs[def.to_u64()].item is .Struct { transparent: true, fields, .. } && fields.len() == 1 && !s.mixed.contains(def) { .Some(fields[0].ty) } else { .None }
 }
 
 pub fn Shop.kind(mut s: Shop, p: tree.Program, ty: u32) -> Kind {
@@ -191,7 +192,7 @@ pub fn Shop.kind(mut s: Shop, p: tree.Program, ty: u32) -> Kind {
                 _ => {}
             }
             if s.natives.contains(def) { return .Plain }
-            if stands_for(p, def) is .Some(field) {
+            if s.stands_for(p, def) is .Some(field) {
                 let inner = s.types.fill(field, args)
                 return s.kind(p, inner)
             }
@@ -261,7 +262,7 @@ fn Shop.slot_in(mut s: Shop, p: tree.Program, ty: u32) {
     let name = p.defs[def.to_u64()].name.clone()
     if name == "std.Option" { let _ = s.slots.insert(ty); return }
     if name == "std.Box" { s.slot_in(p, args[0]); return }
-    if stands_for(p, def) is .Some(field) { let inner = s.types.fill(field, args); s.slot_in(p, inner) }
+    if s.stands_for(p, def) is .Some(field) { let inner = s.types.fill(field, args); s.slot_in(p, inner) }
 }
 
 /// Whether a value of type `ty` shows an `Option` that is a table. `deep`: also inside of the program's own structs and enums.
@@ -384,6 +385,7 @@ fn Shop.part_words(mut s: Shop, p: tree.Program) {
             }
         }
     }
+    for def in failing.items_view() { if s.stands_for(p, def) is .Some { let _ = s.mixed.insert(def) } }
     let order: Vec<u32> = []
     for own in [false, true] { for i in 0..p.defs.len() { if failing.contains(i.to_u32()) && p.defs[i].name.starts_with("std.") != own { order.push(i.to_u32()) } } }
     let taken: Map<str, u32> = Map.new()

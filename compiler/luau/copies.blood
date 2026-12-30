@@ -18,7 +18,7 @@ fn holder(p: tree.Program, d: tree.Def, place: u32, s: Shop) -> Option<u32> {
         .Field { base, .. } => match s.types.at(d.exprs[base.to_u64()].ty) {
             // A struct that is nothing but its one field has no table: what holds the struct holds the field.
             // An engine's value has none either: a new one takes its place, and that changes what holds it.
-            .Named { def, .. } => if stands_for(p, def) is .Some || s.natives.contains(def) { holder(p, d, base, s) } else { .Some(def) }
+            .Named { def, .. } => if s.stands_for(p, def) is .Some || s.natives.contains(def) { holder(p, d, base, s) } else { .Some(def) }
             .Tuple { .. } => .Some(TUPLES)
             _ => .None
         }
@@ -130,6 +130,7 @@ fn Shop.table_of(s: Shop, ty: u32) -> Option<u32> {
 
 /// Finds out, before anything is printed, which tables are changed in place and by whom.
 pub fn Shop.survey(mut s: Shop, p: tree.Program) {
+    s.errors(p)
     for i in 0..p.defs.len() {
         let d = p.defs[i]
         let mine: Set<u32> = Set.new()
@@ -154,7 +155,6 @@ pub fn Shop.survey(mut s: Shop, p: tree.Program) {
     let all: Set<u32> = Set.new()
     for i in 0..p.defs.len() { if s.writes.get_view(i.to_u32()) is .Some(rows) { for r in rows.items_view() { if r != ASKED { let _ = all.insert(r) } } } }
     s.changed = all
-    s.errors(p)
     s.find_slow(p)
 }
 
@@ -321,6 +321,11 @@ fn Page.stays(o: Page, p: tree.Program, mut s: Shop, slot: u32, ty: u32, from: u
         if r.loops > deep { until = NOWHERE }
         if r.when > until { until = r.when }
     }
+    // Whoever reads it last may change where it came from before they are done.
+    for i in 0..d.exprs.len() {
+        let over = c.times.lookup(i.to_u32()) ?? continue
+        if over > until && o.looks_at(p, mut s, i.to_u32(), slot) { until = over }
+    }
     let inside: Set<u32> = Set.new()
     s.made_of(p, ty, mut inside)
     for a in c.acts {
@@ -338,6 +343,25 @@ fn Page.stays(o: Page, p: tree.Program, mut s: Shop, slot: u32, ty: u32, from: u
         }
     }
     true
+}
+
+/// Whether `e` is a call, a comparison or a loop that is given `slot`, or a table inside of it, and looks at it until it is done.
+fn Page.looks_at(o: Page, p: tree.Program, mut s: Shop, e: u32, slot: u32) -> bool {
+    let d = p.defs[o.frame.def.to_u64()]
+    let node = d.exprs[e.to_u64()].node
+    if !(node is .Call { .. } | .Binary { .. } | .Item { .. } | .For { .. }) { return false }
+    for i in parts(node) {
+        if !may_be(d, i, slot) { continue }
+        let ty = o.ty_of(p, mut s, i)
+        if !s.is_fixed(p, ty) { return true }
+    }
+    false
+}
+/// Whether the value of `e` may be `slot` or a part of it.
+fn may_be(d: tree.Def, e: u32, slot: u32) -> bool {
+    if root_of(d, e) is .Some(r) && r == slot { return true }
+    for i in givers(d.exprs[e.to_u64()].node) { if may_be(d, i, slot) { return true } }
+    false
 }
 
 /// Whether Blood copies a value of this type wherever it is read.
