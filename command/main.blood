@@ -97,7 +97,7 @@ priv fn said(r: weave.Woven) -> u8 needs { std.sys.Stdio } {
 }
 /// Blood checks the game and the framework, all of it.
 priv fn check(g: plays.Game) -> u8 needs { sys.Here } fails { sys.Stop } {
-    let r = sys.run(sys.Call { words: [tools.blood(), "check", "--all-errors"], at: parts.workspace_of(g.w, g.name, g.cache)?, env: parts.env_for(g.cache)? })?
+    let r = plays.asked(sys.Call { words: [tools.blood(), "check", "--all-errors"], at: parts.workspace_of(g.w, g.name, g.cache)?, env: parts.env_for(g.cache)? })?
     sys.say(r.out.trim())
     if r.ok { 0 } else { 1 }
 }

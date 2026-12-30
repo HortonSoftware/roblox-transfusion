@@ -58,7 +58,7 @@ test "a lost change is read, and the function that it is in is found by its name
     assert begins("pub fn switch(mut by: Person)", "switch") && !begins("fn switched()", "switch") && begins("fn Lamp.turn<T>()", "Lamp.turn")
 }
 test "what Blood says of its tests is read without what it says about itself" {
-    let said = "query-v2 warm\nfailed it rains (depth 3, fresh) native\nrefused it (never) snows: 3 rows require VM execution\n"
+    let said = "query-v2 warm\nfailed it rains (depth 3, fresh) native\n  rerun: blood test 'it rains' --engine vm\nrefused it (never) snows: 3 rows require VM execution\n"
     let r = clean(sys.Ran { ok: false, code: 1, out: said })?
     assert r.out == "failed it rains\nrefused it (never) snows: 3 rows require VM execution" && only_by_steps(r.out) == ["it (never) snows"]
     assert with_short_numbers("7.5000000000000000e+01 != -1.0000000000000001e-01, 1e3")? == "75 != -0.1, 1e3"
