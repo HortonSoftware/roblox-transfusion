@@ -8,16 +8,16 @@ pub fn yet_rail(mut v: web.View<web.NoMsg>) {
 
 const NOT_YET: [str; 8] = [
     "not tried on a phone.", "not tried on a live server.", "not tried with a real data store.", "not tried with more than two players."
-    "no game yet longer than the gym.", "no purchases with Robux.", "no teleports.", "not on a Mac."
+    "no game yet longer than the gym.", "no sounds in the gym yet.", "no purchases with Robux, no teleports.", "not on a Mac."
 ]
 /// A number, and what it is.
 const NUMBERS: [(str, str); 8] = [
     ("37 lines", "the starter: a lamp, a player, a screen."),
-    ("474 lines", "the gym, without its tests."),
-    ("40 tests, 104 s", "all of the gym's tests as Luau, on a busy PC."),
+    ("733 lines", "the gym, without its tests and the shapes of its two bodies."),
+    ("62 tests, 133 s", "all of the gym's tests as Luau, on a busy PC."),
     ("24 of 24", "checks of the gym in Roblox Studio, with one player."),
-    ("0.017 s", "from the push to the mech moving, there."),
-    ("0.28 ms, 0.20 ms", "a step on the server, and on the device."),
+    ("28 of 28", "with two players, on both devices, on a quiet PC."),
+    ("0.3 ms", "a step of the server in a fight there, and as long on the device."),
     ("155 of 190", "check programs come out right as Luau. 34 are refused, one stops."),
     ("15 min, once", "the first build for Roblox makes the compiler too, with 6 GB of memory."),
 ]

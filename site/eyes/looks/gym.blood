@@ -13,8 +13,8 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     if p.kind == .Desktop { is_shown(mut p)? }
     gets_in(mut p)?
     if p.kind == .Phone { thumbs(mut p)?; return }
-    drives(mut p)?
     walks(mut p)?
+    drives(mut p)?
     sees_the_server(mut p)?
     if p.kind == .Desktop { fights(mut p)? }
     gets_out(mut p)?
@@ -71,6 +71,8 @@ priv fn gets_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
         .Calm => p.click("#gym .get")?
     }
     p.until(has("#gym", "plays"))?
+    // On the desktop somebody else has fought until now, and the mech was hurt.
+    p.until("parseInt(${told("#gym .state span:nth-of-type(1) strong")}) > 70", 2000)?
     eyes.rest(1500)
     p.equal(p.eval<bool>("document.activeElement === $FLOOR")?, true, "that the picture has the focus")
     p.equal(p.eval<bool>("document.querySelector('#gym .get').hidden")?, true, "that get in is gone")
@@ -96,7 +98,7 @@ priv fn drives(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     eyes.rest(60)
     p.picture("flare")?
 }
-/// Out of it on foot, and in again.
+/// Out of it on foot, and in again: first of all, while the kaiju is still far. Later the ring of its stomp can throw the empty mech out of reach.
 priv fn walks(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.key("e")?
     p.until("${told("#gym .does-3")}.includes('get in')")?

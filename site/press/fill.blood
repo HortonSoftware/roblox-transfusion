@@ -258,8 +258,8 @@ priv fn Layer.fill_rows(mut l: Layer, r0: u64, r1: u64, p: Plane, word: u32) {
     let r = r0
     while r < r1 {
         // Where four rows begin and where they end.
-        let from = std.simd.u32x4.to_array(firsts(std.simd.f32x4.load_slice(l.left, r), most))
-        let to = std.simd.u32x4.to_array(firsts(std.simd.f32x4.load_slice(l.right, r), most))
+        let from = std.simd.u32x4.to_array(firsts(load(l.left, r), most))
+        let to = std.simd.u32x4.to_array(firsts(load(l.right, r), most))
         for k in 0..std.num.min(r1 - r, 4) {
             let (x0, x1) = (from[k].to_u64(), to[k].to_u64())
             if x0 >= x1 { continue }
@@ -291,7 +291,7 @@ priv fn span(mut near: [f32], mut what: [u32], n: u64, from: f32, step: f32, wor
     let (z, on) = (f4(from) + four * f4(step), f4(step * 4.0))
     let i: u64 = 0
     while i < n {
-        let old = std.simd.f32x4.load_slice(near, i)
+        let old = load(near, i)
         let nearer = z > old
         if i + 4 > n {
             // The rest of a group belongs to nobody.
@@ -299,8 +299,8 @@ priv fn span(mut near: [f32], mut what: [u32], n: u64, from: f32, step: f32, wor
             nearer = (z > old) & (four < f4((n - i).to_f32()))
         }
         if any(nearer) {
-            std.simd.f32x4.store_slice(pick(nearer, z, old), mut near, i)
-            std.simd.u32x4.store_slice(std.simd.u32x4.select(nearer, u4(word), std.simd.u32x4.load_slice(what, i)), mut what, i)
+            store(pick(nearer, z, old), mut near, i)
+            std.simd.u32x4.store_slice(std.simd.u32x4.select(nearer, u4(word), load_u(what, i)), mut what, i)
         }
         z = z + on
         i += 4
@@ -313,9 +313,9 @@ priv fn span_bare(mut near: [f32], n: u64, from: f32, step: f32) {
     let (z, on) = (f4(from) + four * f4(step), f4(step * 4.0))
     let i: u64 = 0
     while i < n {
-        let old = std.simd.f32x4.load_slice(near, i)
+        let old = load(near, i)
         if i + 4 > n { z = pick(four < f4((n - i).to_f32()), f4(from) + (f4(i.to_f32()) + four) * f4(step), old) }
-        std.simd.f32x4.store_slice(larger(z, old), mut near, i)
+        store(larger(z, old), mut near, i)
         z = z + on
         i += 4
     }
@@ -392,7 +392,7 @@ priv fn ball_rim(mut l: Layer, way: V3, q: V3, turn: Turn, half: V3) {
 @overflow(wrap)
 priv fn blank(mut to: [f32], x: f32) {
     let i: u64 = 0
-    while i + 4 <= to.len() { std.simd.f32x4.store_slice(f4(x), mut to, i); i += 4 }
+    while i + 4 <= to.len() { store(f4(x), mut to, i); i += 4 }
     while i < to.len() { to[i] = x; i += 1 }
 }
 /// And nothing into all of these.

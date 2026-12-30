@@ -54,9 +54,9 @@ fn Soft.line(s: Soft, y: u64, mut to: [f32]) -> (u64, u64) {
     let (a, b, t) = (row * s.w * 4, (row + 1) * s.w * 4, f4(v - row.to_f32()))
     let (first, last) = (s.w, 0u64)
     for c in 0..s.w {
-        let from = std.simd.f32x4.load_slice(s.at, a + c * 4)
-        let here = from + (std.simd.f32x4.load_slice(s.at, b + c * 4) - from) * t
-        std.simd.f32x4.store_slice(here, mut to, c * 4)
+        let from = load(s.at, a + c * 4)
+        let here = from + (load(s.at, b + c * 4) - from) * t
+        store(here, mut to, c * 4)
         if lane(here, 0) + lane(here, 1) > LEAST {
             first = std.num.min(first, c)
             last = c + 1

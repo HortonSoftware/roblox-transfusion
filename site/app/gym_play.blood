@@ -84,9 +84,11 @@ pub fn GymState.comes(mut s: GymState, much: f32, mut cmds: web.Cmds<GymMsg>) {
 /// Whether the visitor is in a fight that is not decided.
 pub fn GymState.fights(s: GymState) -> bool { s.seat == .Drives && s.over == 0.0 }
 
-/// Somebody takes the stick, from the next moment on. A fight that is over begins anew; one that somebody else has begun goes on.
+/// Somebody takes the stick, from the next moment on. A fight that is over begins anew; one that somebody else has begun goes on, and the mech
+/// has all of its blood again.
 pub fn GymState.sits(mut s: GymState, seat: press.Seat, mut cmds: web.Cmds<GymMsg>) {
     if s.over > 0.0 { s.opens() }
+    if s.seat == .Film { let _ = s.a.type_in("Workspace.MechSpot.Mech", "Health", .Num(100.0)) }
     s.let_go()
     s.seat = seat; s.sat = 0.0; s.played = true; s.came = 1.0; s.drove = false; s.goal = .None; s.chase = false
     gym_board(mut s.a)
