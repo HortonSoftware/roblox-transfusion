@@ -26,8 +26,8 @@ fn Hills.survey(mut h: Hills, l: Layer) {
     for r in r0..r1 {
         for c in c0..c1 {
             let (at, to) = (l.row(r * TILE) + c * TILE, r * h.wide + c)
-            let (a, b) = (std.simd.f32x4.load_slice(l.near, at), std.simd.f32x4.load_slice(l.near, at + l.wide))
-            let (d, e) = (std.simd.f32x4.load_slice(l.near, at + 2 * l.wide), std.simd.f32x4.load_slice(l.near, at + 3 * l.wide))
+            let (a, b) = (load(l.near, at), load(l.near, at + l.wide))
+            let (d, e) = (load(l.near, at + 2 * l.wide), load(l.near, at + 3 * l.wide))
             h.high[to] = std.simd.f32x4.reduce_max(larger(larger(a, b), larger(d, e)))
             h.low[to] = std.simd.f32x4.reduce_min(smaller(smaller(a, b), smaller(d, e)))
         }
@@ -75,8 +75,8 @@ fn Looks.free(k: Looks, sunny: Layer, hills: Hills, far: simd<f32, 4>, x: simd<f
     for i in 0u64..4 {
         if edge >> i.to_u32() & 1 == 0 { continue }
         let (at, wide, high, none) = (from[i].to_u64(), sunny.wide, f4(high[i]), f4(0.0))
-        let (a, b) = (std.simd.f32x4.load_slice(sunny.near, at), std.simd.f32x4.load_slice(sunny.near, at + wide))
-        let (c, d) = (std.simd.f32x4.load_slice(sunny.near, at + 2 * wide), std.simd.f32x4.load_slice(sunny.near, at + 3 * wide))
+        let (a, b) = (load(sunny.near, at), load(sunny.near, at + wide))
+        let (c, d) = (load(sunny.near, at + 2 * wide), load(sunny.near, at + 3 * wide))
         let across = std.simd.f32x4.from_array([1.0 - tu[i], 1.0, 1.0, tu[i]])
         let ends = pick(a > high, across, none) * f4(1.0 - tv[i]) + pick(d > high, across, none) * f4(tv[i])
         let sum = ends + pick(b > high, across, none) + pick(c > high, across, none)
