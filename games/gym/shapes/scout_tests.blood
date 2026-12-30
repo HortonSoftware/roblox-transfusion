@@ -79,6 +79,23 @@ test "scout: no foot slides while it carries or goes under the floor, and every 
     }
 }
 
+test "scout: however unevenly a device hears where it is, no foot is far from its leg" {
+    // Studs a second, the most pictures without news, and how far a foot may be from the end of its leg.
+    for (speed, waits, may) in [(24.0f32, 1.0f32, 1.0f32), (24.0, 15.0, 3.0), (48.0, 8.0, 3.0), (70.0, 15.0, 3.0)] {
+        let m = ScoutMoves.new()
+        let (is_at, heard, next, far) = (At {}, At {}, 0u32, 0.0f32)
+        for n in 0u32..900 {
+            // It runs to and fro.
+            is_at = is_at.add((if (n / 40) % 2 == 0 { at(0.0, 0.0, -1.0) } else { at(0.3, 0.0, 0.95) }).mul(speed / 60.0))
+            if n >= next { heard = is_at; next = n + 1 + ((chance_of(n) + 1.0) * waits / 2.0).to_u32() }
+            m.see(ScoutSeen { at: heard, manned: true }, 1.0 / 60.0)
+            let bends = m.bends()
+            for ankle in SCOUT_FEET { far = std.f32.max(far, bends[ankle].shift.length()) }
+        }
+        assert far < may
+    }
+}
+
 test "scout: a wreck is still, and nothing of it is under the floor" {
     let limbs = scout()
     let m = ScoutMoves.new()
