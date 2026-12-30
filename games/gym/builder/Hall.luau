@@ -381,6 +381,8 @@ local function pen(hall)
 			local cap = kit:box("Cap", L.steel, x - 1.5, x + 1.5, 14, 15, z - 1.5, z + 1.5, { CanCollide = false })
 			local ring = kit:box("Ring", L.cold, x - 0.8, x + 0.8, 15, 15.5, z - 0.8, z + 0.8)
 			if z == -96 then Parts.light("PointLight", "Light", ring, Ink.coldLight, 1.2, 34) end
+			-- No lamp of the nave hangs on this side, and without this one the white armour is black there.
+			if z == -46 and x > 0 then Parts.light("PointLight", "Light", ring, Ink.coldLight, 0.9, 48) end
 			for level, y in { -5.5, -10 } do
 				tops[`{x},{z},{level}`] = Parts.make("Attachment", "Hook" .. level, cap, { Position = V(0, y, 0) })
 			end

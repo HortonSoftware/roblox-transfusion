@@ -48,11 +48,11 @@ local KINDS: { [string]: { [string]: any } } = {
 		Texture = SMOKE, Color = ColorSequence.new(rgb(150, 148, 144)), LightInfluence = 1, Lifetime = range(0.5, 1.2), Speed = range(4, 13), Drag = 3,
 		SpreadAngle = Vector2.new(80, 80), Size = from_to(0, 1.6, 1, 5.5), Transparency = from_to(0, 0.55, 1, 1), Rotation = range(0, 360),
 	},
-	-- Around in a circle, as fast as the ring runs.
+	-- Around in a circle, as fast as the ring runs. It is not seen at first, when all of it is still in one spot.
 	Around = {
 		Texture = SMOKE, Color = ColorSequence.new(rgb(170, 168, 164)), LightInfluence = 1, Lifetime = range(FAR / RUNS), Speed = range(RUNS * 0.94, RUNS),
-		EmissionDirection = Enum.NormalId.Front, SpreadAngle = Vector2.new(0, 180), Size = from_to(0, 2, 1, 7), Transparency = from_to(0, 0.35, 1, 1),
-		Rotation = range(0, 360),
+		EmissionDirection = Enum.NormalId.Front, SpreadAngle = Vector2.new(0, 180), Rotation = range(0, 360), Size = from_to(0, 2, 1, 7),
+		Transparency = from_to(0, 1, 0.2, 0.45, 1, 1),
 	},
 	Wave = {
 		Texture = WAVE, Color = ColorSequence.new(WHITE), LightEmission = 1, LightInfluence = 0, Brightness = 2, Lifetime = range(0.22), Speed = range(0),
