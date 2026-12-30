@@ -39,15 +39,15 @@ pub fn files(
             map(mut made.tree, service.name, n.name, one("$$path", ".out/$file"))
             let found = ["$h/models/$file" for h in homes if sys.is_there("${w.home}/$h/models/$file")]
             if found.is_empty() {
-                made.plain.push(n.path.clone())
+                say_once(mut made.plain, n.path)
                 made.files.insert(file, with_tabs(plain_model(nodes, n, "", 0)))
                 continue
             }
             let look = found[0].clone()
             // as it is, even with carriage returns
             let text = try { std.sys.Fs.read_text("${w.home}/$look")? } catch { _ => return sys.stop<Made>("cannot read $look")? }
-            for why in wrong_in(roblox, nodes, n, text) { made.wrong.push("$look$why") }
-            if look.starts_with("lib/") { made.of_tools.push(look) }
+            for why in wrong_in(roblox, nodes, n, text) { say_once(mut made.wrong, "$look$why") }
+            if look.starts_with("lib/") { say_once(mut made.of_tools, look) }
             made.files.insert(file, text)
         }
     }
@@ -57,6 +57,8 @@ pub fn files(
     made.files.insert("plain.luau", "$builder\nreturn build(game:GetService(\"HttpService\"):JSONDecode($given))\n")
     made
 }
+/// A service can stand twice in the text, once in the lines of a tool, and then each instance below it comes by as often.
+priv fn say_once(mut all: Vec<str>, one: str) { if !all.contains(one) { all.push(one.clone()) } }
 /// JSON as a text of Luau. `]==]` would end it; in JSON that can only stand in quotes, where a bracket may also be written by its number.
 priv fn in_luau(p: Plain) -> str { "[==[${std.json.encode(p).replace("]==]", "]==\\u005d")}]==]" }
 /// Has the project file map something below a service.
