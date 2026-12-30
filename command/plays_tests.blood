@@ -38,6 +38,9 @@ test "what the player of tests prints is read as plays" {
 test "a text of the code is found again in what was said, whatever stood in the place of its values" {
     assert like(r"Ready in $n", "Ready in 3")? && like(r"${a} of ${b.c} left", "1 of 10 left")? && like("Taken", "Taken")?
     assert !like("Taken", "Taken by Ada")? && !like(r"$a, $b, $c", "1, 2")? && !like(r"Ready in $n s", "Ready in s")?
+    // in the code a quote has a `\` in front of it, and a dollar can stand there twice
+    assert like(r#"Say \"hi\", $name"#, r#"Say "hi", Ada"#)? && like(r"It costs 5$$ now", r"It costs 5$ now")? && like(r"$5 or $$n", r"$5 or $n")?
+    assert !like(r"It costs $$n", r"It costs $5")? && !like(r#"Say \"hi\""#, "Say hi")?
 }
 test "the end of a text is counted in letters" { assert tail("schön", 2) == "ön" && tail("schön", 9) == "schön" }
 test "two plays go apart in a state rather than in a place" {

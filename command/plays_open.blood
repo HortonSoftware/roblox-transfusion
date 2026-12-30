@@ -51,13 +51,17 @@ priv fn like(text: str, said: str) -> bool fails { sys.Stop } {
     }
     true
 }
+/// What stands between the values, as it is said: `\"` is a quote then, and `$$` one dollar.
 priv fn split_at_values(text: str) -> Vec<str> fails { sys.Stop } {
-    let values = pattern.of(r"\$\{[^}]*\}|\$\w+")?
-    let (pieces, at): (Vec<str>, u64) = ([], 0)
-    for v in values.all(text) {
-        pieces.push(text[at..v.at].clone())
-        at = v.to
+    let marks = pattern.of(r"\$\{[^}]*\}|\$\w+|\\(.)|\$(\$)")?
+    let (pieces, piece, at): (Vec<str>, str, u64) = ([], "", 0)
+    for m in marks.all(text) {
+        piece.push(text[at..m.at])
+        let letter = "${m.all[1]}${m.all[2]}"
+        if letter == "" { pieces.push(std.mem.take(mut piece)) } else { piece.push(letter) }
+        at = m.to
     }
-    pieces.push(text[at..text.len()].clone())
+    piece.push(text[at..text.len()])
+    pieces.push(piece)
     pieces
 }
