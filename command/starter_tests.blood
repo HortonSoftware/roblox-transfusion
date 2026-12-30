@@ -4,6 +4,16 @@ test "what can be the name of a game or a tool" {
     assert unfit("harbour") == "" && unfit("lava_run") == "" && unfit("go2") == ""
     for bad in ["Harbour", "x", "2go", "lava-run", "place", "start", ""] { assert unfit(bad) != "" }
 }
+test "a game that is called like a tool of lib has another name for its package" {
+    provide { std.sys.MemFs } {
+        let w = parts.Where { root: "root", home: "home" }
+        let _ = sys.write("root/games/hello/package.blood", parts.package("hello", ["place"]))?
+        let _ = sys.write("home/lib/doors/package.blood", parts.package("doors", ["place"]))?
+        for name in ["doors", "lamps"] { laid_out(w, name)? }
+        assert sys.read("home/games/doors/package.blood")? == parts.package("doors_game", ["place"])
+        assert sys.read("home/games/lamps/package.blood")? == parts.package("lamps", ["place"])
+    }
+}
 test "a repo begins only in a folder with nothing in it" {
     provide { std.sys.Host } {
         let dir = std.test.TempDir.with_prefix("begin")?

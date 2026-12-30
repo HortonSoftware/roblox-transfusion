@@ -263,8 +263,13 @@ pub fn Stage.wild<G: Place + Game>(mut s: Stage<G>, seconds: f64, cheats: bool =
         s.glance()
     }
 }
+/// The way there at the height where they stand. Straight to something high up they would fly over a shut door.
+priv fn on_foot(at: Vector3, to: Vector3) -> Vector3 { Vector3 { x: to.x, y: at.y, z: to.z } }
 /// One thing that a player just feels like.
 priv fn Stage.whim<G: Place + Game>(mut s: Stage<G>, p: u64) needs { std.test.Asserts } {
+    // Who has just come in: their own device does not know yet where they stand.
+    if !(s.devices[p].seen.any { r => r.id == s.devices[p].who.user_id() }) { return }
+    let at = s.devices[p].at()
     // Curious first: what they can do right now and nobody has done yet.
     if s.never().len() > 0 {
         let new: Vec<(u64, str)> = []
@@ -288,8 +293,8 @@ priv fn Stage.whim<G: Place + Game>(mut s: Stage<G>, p: u64) needs { std.test.As
         // Off to somewhere: a thing with a prompt, or anything that has a tag.
         let there = [n.at for n in s.nodes if n.tags.len() > 0 && !n.path.starts_with("ServerStorage.")]
         let i = s.dice.roll(there.len().to_u32()).to_u64()
-        if s.prompts.len() > 0 && s.dice.roll(3) > 0 { let k = s.dice.roll(s.prompts.len().to_u32()).to_u64(); s.devices[p].goal = .Some(s.devices[p].place_of(s.prompts[k].0).add(Vector3.new(0.0, 0.0, 4.0))) }
-        else if there.len() > 0 { s.devices[p].goal = .Some(there[i]) }
+        if s.prompts.len() > 0 && s.dice.roll(3) > 0 { let k = s.dice.roll(s.prompts.len().to_u32()).to_u64(); s.devices[p].goal = .Some(on_foot(at, s.devices[p].place_of(s.prompts[k].0).add(Vector3.new(0.0, 0.0, 4.0)))) }
+        else if there.len() > 0 { s.devices[p].goal = .Some(on_foot(at, there[i])) }
     } else if what < 55 {
         let near = [(i, a.clone()) for (i, a) in s.prompts if s.devices[p].place_of(i).distance(s.devices[p].at()) <= 12.0]
         if near.len() == 0 { return }

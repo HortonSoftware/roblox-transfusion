@@ -45,6 +45,8 @@ struct Type {
     fields: Vec<Field>
 }
 fn Type.place(t: Type) -> str { "${t.file}:${t.line}" }
+/// The first line of what stands above it.
+fn Type.doc(t: Type) -> str { first_words([l.clone() for l in t.marks.split("\n") if l.starts_with("///")]) }
 fn types_in(p: Page) -> Vec<Type> {
     let out: Vec<Type> = []
     let lines = p.lines.view_of()
@@ -205,7 +207,7 @@ fn heads_in(p: Page, methods: bool) -> Vec<Func> {
     }
     out
 }
-/// The first line of what stands above a function.
+/// The first line of what stands above a function or a type.
 fn first_words(above: Vec<str>) -> str {
     let all = std.text.join([l[(if l.starts_with("/// ") { 4 } else { 3 })..l.len()].clone() for l in above], "\n").trim()
     all.split("\n")[0].clone()

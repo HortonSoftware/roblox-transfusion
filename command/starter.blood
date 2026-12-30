@@ -17,7 +17,7 @@ pub fn make(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop
         std.sys.Stdio.eprintln(why)
         return 2
     }
-    copied("${w.root}/games/hello", w.game(name), name)?
+    laid_out(w, name)?
     if transfusion.go(["check", name.clone()])? != 0 {
         std.sys.Stdio.eprintln("games/$name is made, but Blood refuses it; most likely it does not like the name")
         return 2
@@ -38,6 +38,13 @@ pub fn unfit(name: str) -> str {
         return "NAME: a name in small letters, two to 24 of them, like `harbour` or `lava_run`"
     }
     if TAKEN.contains(" $name ") { "$name: that is a word of the framework; take another name" } else { "" }
+}
+/// The files of a new game. When lib has a tool of its name, the package gets another: the game may take the tool, and Blood wants each name once.
+priv fn laid_out(w: parts.Where, name: str) needs { std.sys.Fs } fails { sys.Stop } {
+    copied("${w.root}/games/hello", w.game(name), name)?
+    if !sys.is_there("${w.home}/lib/$name") { return }
+    let file = "${w.game(name)}/package.blood"
+    let _ = sys.write(file, sys.read(file)?.replace("name: \"$name\"", "name: \"${name}_game\""))?
 }
 /// The files of a folder in another one, with `hello` as the name that they get.
 priv fn copied(from: str, to: str, name: str) needs { std.sys.Fs } fails { sys.Stop } {

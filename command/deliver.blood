@@ -9,8 +9,8 @@ const LETTERS: u64 = 199_999
 /// What the printed game says of itself: its kinds of things, the instances of its place, what of them does not fit, and what its nests grow.
 @derive(std.Json) priv struct Told { kinds: Vec<sides.Kind>, nodes: Vec<world.Node>, misfits: Vec<str>, grown: Option<std.json.Value> }
 /// All files of a delivery by their paths. The first `printed` are the game's code, and as many again are its maps, for gate: they say from which line
-/// of Blood each line came, and do not go to Studio. `plain` are the paths of what nobody has made a model for.
-priv struct Delivery { files: Map<str, str>, printed: u64, plain: Vec<str> }
+/// of Blood each line came, and do not go to Studio. `of_tools` are the models of tools, `plain` the paths of what nobody has made one for.
+priv struct Delivery { files: Map<str, str>, printed: u64, of_tools: Vec<str>, plain: Vec<str> }
 
 /// Answers whether it is built; what there is to say it has said.
 pub fn build(w: parts.Where, name: str, with_checks: bool) -> bool needs { sys.Here } fails { sys.Stop } {
@@ -25,6 +25,7 @@ pub fn build(w: parts.Where, name: str, with_checks: bool) -> bool needs { sys.H
     for text in made.files.values_view()[0..made.printed] { largest = std.num.max(largest, letters(text)) }
     let printed = "${made.printed} printed from Blood, the largest $largest letters."
     sys.say("games/$name/.out: ${made.files.len() - made.printed} files, $changed of them changed. $printed")
+    if !made.of_tools.is_empty() { sys.say("From a tool, because games/$name/models has none: ${std.text.join(made.of_tools, ", ")}") }
     if !made.plain.is_empty() { sys.say("Plain ones, because games/$name/models has none: ${std.text.join(made.plain, ", ")}") }
     true
 }
@@ -47,8 +48,8 @@ priv fn made_of(w: parts.Where, name: str, with_checks: bool) -> Delivery needs 
     let roblox = api.read(w.root)?
     files.insert("Blood/game/rows.luau", sides.rows(roblox, told.kinds))
     for f in sys.names(engine) { if f.ends_with(".luau") || f.ends_with(".json") { files.insert("Blood/$f", sys.read("$engine/$f")?) } }
-    let place = world.files(roblox, w.root, w.game(name), told.nodes, told.grown ?? std.json.object().finish())?
-    if !place.wrong.is_empty() { return refuse("what stands in games/$name/models does not fit the code:", place.wrong)? }
+    let place = world.files(roblox, w, name, told.nodes, told.grown ?? std.json.object().finish())?
+    if !place.wrong.is_empty() { return refuse("these models do not fit the code:", place.wrong)? }
     place.files.for_each { f, text => files.insert(f.clone(), text.clone()) }
     if with_checks { checks(w.game(name), engine, mut files)? }
     fits_studio(files, "$dir/out")?
@@ -60,7 +61,7 @@ priv fn made_of(w: parts.Where, name: str, with_checks: bool) -> Delivery needs 
         // The runtime was Luau from the beginning.
         files.insert("$MAPS$path.map", if name == "rt" { "" } else { sys.read("$dir/printed/$name.map")? })
     }
-    Delivery { files, printed, plain: place.plain }
+    Delivery { files, printed, of_tools: place.of_tools, plain: place.plain }
 }
 priv fn refuse(what: str, why: Vec<str>) -> Delivery fails { sys.Stop } { sys.stop<Delivery>("$what\n  ${std.text.join(why, "\n  ")}")? }
 

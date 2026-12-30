@@ -36,23 +36,16 @@ pub fn run(words: [str]) -> u8 needs { sys.Here } {
 
 fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
     let what = word(words, 0)
-    let name = word(words, 1)
-    let more = word(words, 2)
     let w = parts.where_we_are()?
     match what {
-        "new" => return starter.make(w, name)?
-        "begin" => return starter.begin(w, name)?
+        "new" => return starter.make(w, word(words, 1))?
+        "begin" => return starter.begin(w, word(words, 1))?
         "take" => return take.run(w, words)?
-        "drop" => return take.drop(w, name)?
+        "drop" => return take.drop(w, word(words, 1))?
         _ => ()
     }
-    let itself = name == "framework" && w.root == w.home && (what == "check" || what == "quick")
-    // where there is one game only, its name may be left out: `check`, `quick "lamp"`
-    let goes_on = name == "" || what == "quick" || what == "test" || what == "diff" || (what == "build" && name == "checks")
-    if w.games().len() == 1 && !itself && !w.games().contains(name) && goes_on {
-        more = name
-        name = w.games()[0].clone()
-    }
+    let itself = word(words, 1) == "framework" && w.root == w.home && (what == "check" || what == "quick")
+    let (name, more) = meant(words, if itself { ["framework"] } else { w.games() })
     if what == "test" { plays.none_played()? }
     if what == "" || !KNOWN.contains(" $what ") || !(itself || w.games().contains(name)) {
         std.sys.Stdio.eprintln("${USAGE.trim()}\nthe games are: ${std.text.join(w.games(), ", ")}")
@@ -79,6 +72,17 @@ fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
         "diff" => plays.diff(g, sys.full(more)?)?
         _ => if deliver.build(w, name, more == "checks")? { 0 } else { 1 }
     }
+}
+/// The game that is meant, and what stands behind its name. Where there is one game only, its name may be left out: `check`, `quick "lamp"`. The name
+/// of a test is a sentence, and may stand there without quotes: `quick gym the door opens`.
+priv fn meant(words: [str], games: Vec<str>) -> (str, str) {
+    let (what, name) = (word(words, 0), word(words, 1))
+    let by_words = what == "quick" || what == "test"
+    let goes_on = name == "" || by_words || what == "diff" || (what == "build" && name == "checks")
+    let left_out = games.len() == 1 && !games.contains(name) && goes_on
+    let behind: u64 = if left_out { 1 } else { 2 }
+    let more = if by_words && behind < words.len() { std.text.join(words[behind..].to_vec(), " ") } else { word(words, behind) }
+    (if left_out { games[0].clone() } else { name }, more)
 }
 priv fn word(words: [str], i: u64) -> str { if i < words.len() { words[i].clone() } else { "" } }
 priv fn said(r: weave.Woven) -> u8 needs { std.sys.Stdio } {
