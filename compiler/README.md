@@ -34,7 +34,7 @@ What cannot be printed is named with its file, its line and what to write instea
 |---|---|
 | `--allow-gaps` | print the rest all the same: a function that cannot be printed stops the program when it is called, and says why |
 | `--host SERVICE.op=LUAU` | the Luau that answers an operation of a service which no layer answers |
-| `--native TYPE=LUAU` | a Blood struct that is a value of the engine, by its Luau type. If its parts are `x`, `y` and `z`, all `f32`, every other struct of just these three is printed as that value too, unless a part of it is lent `mut` somewhere |
+| `--native TYPE=LUAU` | a Blood struct that is a value of the engine, by its Luau type. If its parts are `x`, `y` and `z`, all `f32`, every other struct of just these three is printed as that value too, unless a part of it is lent `mut` somewhere, or the program fails with it |
 | `--fast` | leave out the checks of whole numbers and of places in a list |
 | `--names` | for tools: see below |
 | `--tools DIR` | use another build than `compiler/bin` |

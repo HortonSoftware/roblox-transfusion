@@ -20,6 +20,8 @@ With it, the rest is printed, and such a function stops with `not printed from B
 - A part of a list lent `mut` (`f(mut xs[1..3])`). Lend the whole list and the two places. All of it (`xs.slice_mut(0, xs.len())`) prints.
 - A part of an engine value (`--native`) lent `mut`: `lower(mut v.y)`, `std.mem.swap(mut a.x, mut b.x)`, `for Vector3 { x, .. } in mut all { x += 1.0 }`.
   Take it out, change it, put it back: `let y = v.y; lower(mut y); v.y = y`. A plain `v.y = 1.0` or `v.y += 1.0` prints, and so does `lower(mut b.vel)`.
+- An engine value you `fail` with, where a handler has to tell it from other failures: it has no name to ask for. Put it in a struct of your own:
+  `fail Blocked { at: v }`. As the only failure it prints.
 - A map or set whose key has an `Eq` you wrote yourself. Derive `Eq` and `Hash`, and make the key what counts (`word.lower()`).
 - A guard on a match arm that itself needs statements (a block, a loop, a call that can fail). Work it out before the `match`.
 - A struct you `fail` with that has a field called `tag`, where the same function can fail with another type too. Name the field something else.

@@ -34,6 +34,18 @@ priv fn refusals() -> Vec<Refusal> {
             says: ["engine.blood:67: ", "engine.blood:72: ", "engine.blood:77: ", "put it back"]
             times: 3
         }
+        Refusal {
+            what: "an engine value that fails beside others"
+            project: "engine"
+            roots: ["told_apart"]
+            says: ["engine.blood:201: ", "in a struct of your own"]
+        }
+        Refusal {
+            what: "an engine value that meets another failure in a handler"
+            project: "engine"
+            roots: ["only_met"]
+            says: ["engine.blood:190: ", "in a struct of your own"]
+        }
     ]
 }
 
