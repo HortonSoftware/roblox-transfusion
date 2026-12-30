@@ -1,8 +1,8 @@
 //! Rules that only draw. How a leg swings is no state of the game: every device works it out by itself, for each picture, and nobody else
 //! hears of it.
 
-/// What such a rule takes in place of `step: Step`. `step`: the last step, gone on to this picture. `dt`: the seconds since the last picture, 0.1 at
-/// most. `me`: who looks, and `eye`: where their camera is.
+/// What such a rule takes in place of `step: Step`. `step`: the last step, gone on to this picture. `dt`: the seconds since these rules ran last, 0.1
+/// at most. `me`: who looks, and `eye`: where their camera is.
 pub struct Frame { step: Step, dt: f64, me: Who, eye: Vector3 }
 /// How far from a camera something is still drawn, in studs.
 const DRAWN_WITHIN: f64 = 300.0

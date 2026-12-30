@@ -1,7 +1,8 @@
 --!strict
 -- What the rules that only draw do to a place: they bend joints, on this device alone. Roblox looks at the `Transform` of a joint
 -- only in a step of its physics, 60 times a second, and an `Animator` writes there just before. So this runs in those steps, behind
--- the game's own one, and in it the rules once for each picture that the player got.
+-- the game's own one. A slow device plays several of them for one picture, which shows what the last one left. No step knows whether
+-- it is that one, so the rules run in each.
 local RunService = game:GetService("RunService")
 local Key = require(script.Parent.Key)
 local Side = require(script.Parent.Side)
@@ -12,9 +13,9 @@ local ALL_HERE = 5
 local Draw = {}
 Draw.__index = Draw
 
---- `due`: the player got a picture since the rules ran. `since`: the seconds since they did, and `on`: those since the last step of the game.
+--- `on`: the seconds since the last step of the game.
 function Draw.new(side: any): any
-	return setmetatable({ side = side, new = false, eye = Vector3.zero, due = false, since = 0, on = 0, steps = 0, seek = {} }, Draw)
+	return setmetatable({ side = side, new = false, eye = Vector3.zero, on = 0, steps = 0, seek = {} }, Draw)
 end
 --- New code draws anew.
 function Draw.learn(draw: any) draw.new = true end
@@ -36,7 +37,7 @@ local function find(side: any, row: any)
 end
 --- Between two steps, with each picture: what a step may not ask for.
 function Draw.frame(draw: any)
-	draw.eye, draw.due = workspace.CurrentCamera.CFrame.Position, true
+	draw.eye = workspace.CurrentCamera.CFrame.Position
 	for row in draw.seek do find(draw.side, row) end
 	table.clear(draw.seek)
 end
@@ -53,8 +54,7 @@ function Draw.step(draw: any, dt: number)
 	if not again then
 		if draw.steps ~= side.steps then draw.steps, draw.on = side.steps, 0 end
 		draw.on += dt
-		draw.since += dt
-		if draw.due then draw:rules(dt) end
+		draw:rules(dt)
 	end
 	draw:bend(again)
 end
@@ -76,8 +76,7 @@ function Draw.rules(draw: any, dt: number)
 	end
 	local step = table.clone(side.step)
 	step.now += draw.on
-	local frame = { step = step, dt = math.min(draw.since, 0.1), me = { user = Key.user(side.me) }, eye = draw.eye }
-	draw.due, draw.since = false, 0
+	local frame = { step = step, dt = dt, me = { user = Key.user(side.me) }, eye = draw.eye }
 	side.code.draw(side.world, frame, side.stopped)
 end
 --- Writes what the rules bent, and nothing else. All of it where a rollback put back what stood there before (`again`), and where
