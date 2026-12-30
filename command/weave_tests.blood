@@ -208,6 +208,7 @@ test "weave: the build says which asks the code can give to a button, wherever i
             "let wish = Ask.Paint(.Red)\n    hud.red.asks(wish)"
             "hud.red.asks(\n        if hud.on { Ask.Paint(.Red) }\n        else { Ask.Paint(.Green) }\n    )"
             "hud.red.asks(wish(me))\n}\nfn wish(p: Person) -> Ask {\n    if p.kept.coins > 3 { .Paint(.Red) } else { .Paint(.Green) }"
+            "let row: Vec<(str, Ask)> = [(\"Red\", .Paint(.Red))]\n    for (_, wish) in row { hud.red.asks(wish) }"
             "hud.red.ask = \"Paint\""
             "if step.holds(me.who, Ask.Dim) { hud.red.asks(Ask.Paint(.Red)) } else { hud.says = \"Dim it first\" }"
         ] { assert given_when(does)? == "[\"Paint\"]" }
@@ -218,6 +219,8 @@ test "weave: the build says which asks the code can give to a button, wherever i
             "hud.red.ask = \"\"; hud.says = \"Dim the lamp first\""
             "hud.says = \"Ask the guard\"; hud.on = me.mood is .Dim"
         ] { assert given_when(does)? == "" }
+        let _ = sys.write("game/wishes.blood", "fn give(mut to: Button, wish: Ask) { to.asks(wish) }\n")?
+        assert given_when("give(mut hud.red, .Paint(.Red))")? == "[\"Paint\"]"
     }
 }
 test "weave: a tool has no `Ask`, and says in quotes what its buttons ask for" {

@@ -224,10 +224,11 @@ fn prompts_in(pages: Vec<Page>) -> Vec<str> {
 /// names, but for what it only looks at, `step.holds(who, Ask.Boost)`. A tool has no `Ask` and says it in quotes, `c.buy.ask = "ShopsBuyPower"`.
 /// `verbs`: with what the asks begin that there are.
 fn buttons_in(pages: Vec<Page>, verbs: Vec<str>) -> Vec<str> fails { sys.Stop } {
-    let (looks, as_type) = (pattern.of(r"\.(?:holds|held|pressed|key)\(")?, pattern.of(r"(?:-> |: |<)Ask\b(?!\.)")?)
+    let (looks, as_type) = (pattern.of(r"\.(?:holds|held|pressed|key)\(")?, pattern.of(r"(?:-> |: |, |[<(])Ask\b(?!\.)")?)
     let named = r#"\bAsk\.(\w+)|\bask(?: = |: )"(\w+)"#
-    // behind `-> Ask` it may also be a short `.Buy(item)`
+    // in a game with a `-> Ask` or a `wish: Ask` it may also be a short `.Buy(item)`
     let (long, short) = (pattern.of(named)?, pattern.of("$named|[^\\w)\\]]\\.(\\w+)")?)
+    let typed = pages.any({ p => tool_of(p.name).is_none() && as_type.find(without_notes(p.text), 0).is_some() })
     // `Asks="ShopsBuyPower"` is a line for the place
     let quoted = pattern.of(r#"(?:^|[^=\\])"(\w+)["$$]"#)?
     let out: Vec<str> = []
@@ -235,7 +236,7 @@ fn buttons_in(pages: Vec<Page>, verbs: Vec<str>) -> Vec<str> fails { sys.Stop } 
         let all = without_notes(p.text)
         let t = all.clone()
         for l in looks.all(all) { t = t.replace(all[l.at..closes(all, l.to - 1)], "") }
-        let found = if tool_of(p.name).is_some() { quoted.all(t) } else if as_type.find(t, 0).is_some() { short.all(t) } else { long.all(t) }
+        let found = if tool_of(p.name).is_some() { quoted.all(t) } else if typed { short.all(t) } else { long.all(t) }
         for f in found {
             for name in f.all.view_of()[1..f.all.len()] {
                 if verbs.any({ v => name.starts_with(v) }) && !out.contains(name) { out.push(name.clone()) }
