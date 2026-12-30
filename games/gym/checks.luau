@@ -348,6 +348,8 @@ local function play()
 		local mech, best = one("Mech"), 0
 		press("Boost", true)
 		until_true(function() best = math.max(best, speed("Mech")); return best > 80 end, 0.5)
+		-- As long as a finger does. A press of a single step can be lost on its way to the server.
+		task.wait(0.1)
 		press("Boost", false)
 		must(best > 80, `{n(best)} studs a second`)
 		must(until_true(function() return (ask("attr", "Mech", "Boosted") or 0) > 0 end), "the server knows nothing of it")
