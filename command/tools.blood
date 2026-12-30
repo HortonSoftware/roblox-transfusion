@@ -55,7 +55,7 @@ priv fn need_release(r: Release) needs { sys.Here } fails { sys.Stop } {
     let inside = if sys.is_there("$making/${r.has}") { making.clone() } else { "$making/${std.text.join(sys.names(making), "")}" }
     if !sys.is_there("$inside/${r.has}") { fail sys.Stop { why: "${r.name} has no ${r.has}" } }
     // another process may have been quicker
-    if !moved(inside, at) && !sys.is_there("$at/${r.has}") {
+    if !sys.settled(inside, at) && !sys.is_there("$at/${r.has}") {
         fail sys.Stop { why: "cannot put ${r.name} into $at: if a part of it is there, delete that folder and run the same command again" }
     }
 }

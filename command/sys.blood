@@ -74,6 +74,16 @@ pub fn remove(path: str) needs { std.sys.Fs } fails { Stop } {
     if !is_there(path) { return }
     try { std.sys.Fs.remove_tree(path)? } catch { _ => stop<()>("cannot take $path away")? }
 }
+/// Moves a folder that was just written to its place, and answers whether that went. Windows renames no folder while a program reads in it, and a
+/// virus scanner reads whatever is new, so this asks again for ten seconds. It does not wait where something stands in the place already.
+pub fn settled(making: str, at: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0u32..100u32 {
+        if (try std.sys.Fs.rename(making, at)).is_ok() { return true }
+        if is_there(at) { return false }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    false
+}
 
 /// What every checkout on this computer can use is kept once, here: Blood and Luau, finished builds of the compiler, and what was fetched. Without
 /// `..` and `//` in it, as Windows tells a program its own path: fetch.is_this holds the two against each other.

@@ -107,7 +107,7 @@ pub fn have_from(f: From, address: str) -> str needs { sys.Here } fails { sys.St
     let _ = git(["-c", "core.autocrlf=false", "checkout", "-q", "FETCH_HEAD"], making)?
     sys.remove("$making/.git")?
     // another process may have been quicker
-    if (try std.sys.Fs.rename(making, at)).is_err() && !sys.is_there(at) { fail sys.Stop { why: "cannot make the folder $at" } }
+    if !sys.settled(making, at) && !sys.is_there(at) { fail sys.Stop { why: "cannot make the folder $at" } }
     at
 }
 
@@ -243,7 +243,7 @@ pub fn command_of(root: str) -> str needs { sys.Here } fails { sys.Stop } {
     if !finished(root, "command", number, "$all/$making", ["command.exe"]) { build(root, number, "$all/$making")? }
     // those of other sources go; one that runs right now stays until the next time
     for old in sys.names(all) { if !old.starts_with(".") && old != making { let _ = try sys.remove("$all/$old") } }
-    try { std.sys.Fs.rename("$all/$making", "$all/$number")? } catch { _ => sys.stop<()>("cannot write $program")? }
+    if !sys.settled("$all/$making", "$all/$number") { fail sys.Stop { why: "cannot write $program" } }
     program
 }
 /// By the Blood that the framework brought to this computer, else by the one that is installed.

@@ -160,7 +160,7 @@ priv fn blood_sources(root: str, tell: str -> ()) -> str needs { sys.Here } fail
         let top = "blood-$BLOOD_SOURCES"
         for old in [making.clone(), ws.clone()] { sys.remove(old)? }
         fetch.unpack("https://codeload.github.com/anomalyco/blood/tar.gz/$BLOOD_SOURCES", "", making, ["$top/$p" for p in blood_parts()], tell)?
-        if !tools.moved("$making/$top", ws) { fail sys.Stop { why: "cannot put Blood's sources into $ws" } }
+        if !sys.settled("$making/$top", ws) { fail sys.Stop { why: "cannot put Blood's sources into $ws" } }
         sys.remove(making)?
         let members = blood_parts()
         members.push("tree")
@@ -185,7 +185,7 @@ priv fn keep(from: str, say: str) needs { sys.Here } fails { sys.Stop } {
         sys.folder(making)?
         for f in FILES { tools.copy("$from/$f", "$making/$f")? }
         // another process may have been quicker
-        if !tools.moved(making, at) { sys.remove(making)? }
+        if !sys.settled(making, at) { sys.remove(making)? }
     }
     let others: Vec<(str, i64)> = []
     for d in sys.names(builds()) {

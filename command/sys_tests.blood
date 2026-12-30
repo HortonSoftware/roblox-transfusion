@@ -10,6 +10,18 @@ test "a file is written once, with its folders, and read without carriage return
         assert (try read("a/b/c.txt")).is_err()
     }
 }
+test "a folder goes to its place at once, waits ten seconds at most, and not at all where something stands" {
+    provide { std.sys.MemFs, std.sim.SimClockStore() } {
+        provide { std.sim.SimClock } {
+            let _ = write("a.new/b.txt", "one")?
+            assert settled("a.new", "a") && read("a/b.txt")? == "one" && !is_there("a.new")
+            let _ = write("a.new/b.txt", "two")?
+            assert !settled("a.new", "a") && read("a/b.txt")? == "one"
+            assert std.sim.ClockCtrl.sleeps() == 0
+            assert !settled("nowhere", "c") && std.sim.ClockCtrl.sleeps() == 100 && std.sim.ClockCtrl.peek_ns() >= 10_000_000_000
+        }
+    }
+}
 test "a text is cut between letters" { assert beginning("aäb", 2) == "a" && beginning("aäb", 3) == "aä" && beginning("ab", 9) == "ab" }
 test "paths" { assert win("C:/a/../b/c.txt") == "C:\\b\\c.txt" && slash("C:\\b\\c") == "C:/b/c" }
 test "the shared folder is written as Windows writes the path of a program in it" {
