@@ -41,6 +41,7 @@ Workspace :AuthorityMode="Server"
     Door Model #Door @100,3,-30 :ModelStreamingMode="Persistent" Stay=3
       Root Part @100,3,-30 :CanCollide=false :Size=22,6,1
         Hinge HingeConstraint :ActuatorType="Servo" :AngularResponsiveness=60 :AngularSpeed=4 :ServoMaxTorque=400000
+        Prompt ProximityPrompt :ActionText="Open" :MaxActivationDistance=12 :RequiresLineOfSight=false Asks="Open"
         -- 1 more
       Name Part @100,20,-29.21 :Orientation=0,180,0 :CanCollide=false :Size=16,3.6,0.08
         Letters SurfaceGui
@@ -50,7 +51,6 @@ Workspace :AuthorityMode="Server"
           Text TextLabel :Text="02"
       BayLamp Part @86,13,-65.8 :CanCollide=false :Size=1,10,0.4
         Light PointLight :Range=36
-      Prompt ProximityPrompt :ActionText="Open" :MaxActivationDistance=12 :RequiresLineOfSight=false Asks="Open"
       -- 323 more
     -- 7 more
   Hall Folder
@@ -145,7 +145,7 @@ Workspace :AuthorityMode="Server"
       KeyMech Part @13,31,-8.333 :Orientation=-53.95,48.09,0 :CanCollide=false :Size=2,2,3
         Light SpotLight :Angle=48 :Range=60
       KeyKaiju Part @-16,32,-40 :Orientation=-36.33,-28.07,0 :CanCollide=false :Size=2,2,3
-        Light SpotLight :Angle=56 :Range=60
+        Light SpotLight :Angle=64 :Range=60
       Air Part @0,14,-40 :CanCollide=false :Size=80,24,120
         Motes ParticleEmitter
       -- 92 more

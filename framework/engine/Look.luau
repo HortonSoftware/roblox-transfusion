@@ -26,8 +26,11 @@ function Look.new(side: any, ask: (string) -> ()): any
 	}, Look)
 	look.gui.DescendantAdded:Connect(function(d) if d:IsA("GuiButton") then look.scan = true end end)
 	look.gui.DescendantRemoving:Connect(function(d) if d:IsA("GuiButton") then look.scan = true end end)
-	Prompts.PromptShown:Connect(function(p) look.prompts[p] = look.prompts[p] or {} end)
-	Prompts.PromptHidden:Connect(function(p) look.prompts[p] = nil end)
+	Prompts.PromptShown:Connect(function(p)
+		look.prompts[p] = look.prompts[p] or {}
+		look.prompts[p].hidden = nil
+	end)
+	Prompts.PromptHidden:Connect(function(p) if look.prompts[p] then look.prompts[p].hidden = true end end)
 	look:learn()
 	-- So that the first roar is heard when it happens and not when it has been loaded.
 	task.spawn(function()
@@ -176,9 +179,15 @@ local function buttons(look: any, hand: any, step: any)
 		return
 	end
 end
---- The prompts that are to be seen, usually none or one.
+--- The prompts that are to be seen, usually none or one. One that is out of sight gets its caption back: when it comes into sight
+--- again, the reason may be gone.
 local function prompts(look: any, hand: any, step: any)
 	for p, had in look.prompts do
+		if had.hidden then
+			reason(p, "ObjectText", had, nil)
+			look.prompts[p] = nil
+			continue
+		end
 		for _, one in look.side.prompts do
 			if one[3] ~= p then continue end
 			local why = why_of(look, hand, one[1], one[2], step)

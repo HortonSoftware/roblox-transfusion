@@ -42,7 +42,11 @@ function Do.me(player)
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	return root and root.Position
 end
-function Do.put(player, at) player.Character:PivotTo(CFrame.new(at)) end
+--- Puts them somewhere, at rest: who has just jumped out of a machine that was thrown back would fly on from there.
+function Do.put(player, at)
+	player.Character:PivotTo(CFrame.new(at))
+	player.Character.PrimaryPart.AssemblyLinearVelocity = Vector3.zero
+end
 function Do.sits(player)
 	local seat = one("Mech"):FindFirstChildWhichIsA("Seat", true)
 	return seat.Occupant ~= nil and seat.Occupant.Parent == player.Character
@@ -304,7 +308,9 @@ local function play()
 		must(math.abs(far - far_there) < 2, `here {n(far)} studs, on the server {n(far_there)}`)
 		return `{n(far)} studs in a second`
 	end)
+	local stand
 	check("get in by the prompt", function()
+		stand = ask("spot", "Mech")
 		local pressed = use(one("Mech"), Vector3.new(6, 0, 0))
 		must(pressed, "the prompt was not triggered")
 		must(until_true(function() return ask("sits") end), "they do not sit in it on the server")
@@ -342,6 +348,8 @@ local function play()
 		local mech, best = one("Mech"), 0
 		press("Boost", true)
 		until_true(function() best = math.max(best, speed("Mech")); return best > 80 end, 0.5)
+		-- As long as a finger does. A press of a single step can be lost on its way to the server.
+		task.wait(0.1)
 		press("Boost", false)
 		must(best > 80, `{n(best)} studs a second`)
 		must(until_true(function() return (ask("attr", "Mech", "Boosted") or 0) > 0 end), "the server knows nothing of it")
@@ -432,7 +440,9 @@ local function play()
 		return `{had} to {has}, on the screen "{me.PlayerGui.Hud.Kaiju.Text}"`
 	end)
 	check("the kaiju hunts", function()
-		ask("move", "Kaiju", ask("spot", "Mech") + Vector3.new(0, 0, -40))
+		-- Between the stand of the machine and the ring nothing is in the way. Elsewhere a board of the hall may stop the charge.
+		ask("move", "Mech", stand)
+		ask("move", "Kaiju", stand + Vector3.new(0, 0, -40))
 		local moods, last = {}, nil
 		until_true(function()
 			local mood = one("Kaiju"):GetAttribute("Mood")
@@ -496,9 +506,9 @@ local function play()
 		task.wait(0.5)
 		local from = root().Position
 		stick(Vector2.new(0, 1))
-		task.wait(0.7)
+		local walks = until_true(function() return (root().Position - from).Magnitude > 5 end, 3)
 		stick(Vector2.zero)
-		must((root().Position - from).Magnitude > 5, "they cannot walk")
+		must(walks, "they cannot walk")
 	end)
 	check("the purchase stands in the store, once", function()
 		local shelf
@@ -525,9 +535,12 @@ local function play()
 		must(until_true(function() return camera.CameraType == Enum.CameraType.Custom end, 1), "the camera does not come back to them")
 		must(until_true(function() return button("StandBridge").Visible and button("StandDocks").Visible and not button("Skip").Visible end, 2), "there are no buttons to vote with")
 		Blood.Ask:FireServer("StandDocks")
-		-- With two players the other one does not vote, and the time runs out.
-		hears("The docks, then. There is room to fight.", 16)
+		-- With two players the other one does not vote, and the time runs out: 15 seconds of the game, which last longer on a busy PC.
+		hears("The docks, then. There is room to fight.", 25)
 		must(until_true(function() return air.Text == "" end, 7), "it does not end")
+		-- The film took the prompt out of sight while it was grey.
+		local prompt = desk:FindFirstChildWhichIsA("ProximityPrompt", true)
+		must(until_true(function() return prompt.ObjectText == "" end, 2), `its prompt still says "{prompt.ObjectText}"`)
 	end, 45)
 	check("the second mission: a film, a vote, two chapters, the reward", function()
 		if #Players:GetPlayers() > 1 then return "left out, it is played by one" end

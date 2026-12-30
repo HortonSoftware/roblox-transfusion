@@ -202,13 +202,16 @@ priv fn ScoutMoves.walk(mut m: ScoutMoves, now: ScoutSeen, way: f32, dt: f32) {
     let on = way * gait.part / gait.carries
     // What is in the air comes down, also when nobody goes on.
     if m.feet[0].up || m.feet[1].up { on = std.f32.max(on, dt * (if m.feet[0].up && m.feet[1].up { 2.4 } else { 1.35 })) }
-    m.stride = std.f32.fract(m.stride + std.f32.min(on, 0.45))
+    on = std.f32.min(on, 0.45)
+    m.stride = std.f32.fract(m.stride + on)
     for side in 0u64..2 {
         let (sole, part) = (m.feet[side].now, std.f32.fract(m.stride + side.to_f32() * 0.5))
         let off = sole.far(m.home(now, side))
         let late = off > std.f32.min(gait.carries * 0.5 + 1.3, 3.1) || part >= gait.part && (m.vel.length() > 0.6 || off > 0.3)
+        // Its stride may end and the next one be well under way in the same picture. It comes down all the same.
+        let lands = m.feet[side].up && part < on
         if !m.feet[side].up && late { m.feet[side] = ScoutFoot { now: sole, up: true, from: sole, left: part } }
-        if m.feet[side].up { m.swing_foot(now, side, part, gait); continue }
+        if m.feet[side].up { m.swing_foot(now, side, if lands { 1.0 } else { part }, gait); continue }
         // It rolls over its toes before it goes.
         let ahead = std.f32.clamp(-scout_own(sole.faces, m.vel).z / SCOUT_RUN, 0.0, 1.0)
         m.feet[side].now.heel = 0.66 * ahead * smooth_step(2.0 * part / gait.part - 1.0)
@@ -224,10 +227,10 @@ priv fn ScoutMoves.settle(mut m: ScoutMoves, now: ScoutSeen, gait: ScoutGait) {
         if off > worst { worst = off; m.stride = std.f32.fract(gait.part - side.to_f32() * 0.5 + 1.0) }
     }
 }
-/// A foot in the air: from where it left to where it comes down, which is as far ahead of its home as it will carry behind it.
+/// A foot in the air: from where it left to where it comes down, at the `part` 1, which is as far ahead of its home as it will carry behind it.
 priv fn ScoutMoves.swing_foot(mut m: ScoutMoves, now: ScoutSeen, side: u64, part: f32, gait: ScoutGait) {
     let (f, home, speed) = (m.feet[side], m.home(now, side), m.vel.length())
-    let k = if part < f.left { 1.0f32 } else { (part - f.left) / std.f32.max(1.0 - f.left, 0.05) }
+    let k = if part >= 1.0 { 1.0f32 } else { (part - f.left) / std.f32.max(1.0 - f.left, 0.05) }
     let still = (1.0 - k) * (1.0 - f.left) * gait.carries / gait.part
     let there = home.at.add(m.vel.mul((still + 0.5 * gait.carries * std.f32.min(1.0, speed / 4.0)) / std.f32.max(speed, 0.01)))
     if k >= 1.0 {
@@ -240,7 +243,9 @@ priv fn ScoutMoves.swing_foot(mut m: ScoutMoves, now: ScoutSeen, side: u64, part
     let sole = f.from.to(ScoutSole { at: there, faces: home.faces }, go)
     sole.at.y = now.at.y + std.f32.max(high, (f.from.at.y - now.at.y) * (1.0 - go))
     sole.heel = f.from.heel * (1.0 - smooth_step(k * 1.7)) - 0.16 * k * std.f32.sin(std.f32.PI * k)
-    m.feet[side].now = sole
+    // A device that hears late of a mech sees it go in leaps. No foot stays further behind than a leg is long.
+    let off = sole.far(home)
+    m.feet[side].now = if off > SCOUT_LEG { home.to(sole, SCOUT_LEG / off) } else { sole }
 }
 /// In a boost both feet leave the floor and trail behind; then the left one comes down first. They lag in the mech's own directions, not in the
 /// world, which runs away under them.
