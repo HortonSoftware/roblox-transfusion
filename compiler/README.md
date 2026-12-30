@@ -5,13 +5,17 @@
 | `blood run start.printer.main -- PROJECT OUT ROOT..` | turns what the functions ROOT.. reach into Luau, in OUT |
 | `blood run start.checks.main` | checks the compiler against Blood's own answers |
 | `blood run start.checks.main -- only hard/odd refused` | plays only these groups of the checks, in seconds; without a group it says which there are |
-| `blood run start.compiler.main` | builds the compiler into `compiler/bin`. The others do that by themselves when it is needed |
+| `blood run start.compiler.main` | brings the compiler into `compiler/bin`. The others do that by themselves when it is needed |
 
-A finished build is kept in `~/.cache/roblox-blood/compiler`, under a number made of everything that goes into it. The last three
-stay. Any other checkout of this repo on the same computer with the same sources takes it from there at once. The very first build
-takes about a quarter of an hour, 6 GB of memory and 5 GB of free disk; after a change of the sources it is well under a minute. While
-the sources in a checkout do not build, nothing can be printed from it: try a change of the compiler in a copy when others are
-working in the same checkout.
+These are for work on the compiler, and need Blood and Clang. A game is printed by `transfusion test` and `transfusion build`, which bring
+the compiler by themselves too; with Blood and Clang of your own, `blood run -- test` does the same.
+
+The compiler has a number, made of everything that goes into it. `programs.txt` at the top names the one of the last release: with that
+number it is fetched, and with any other it is built here. Either way it is kept in `~/.cache/roblox-blood/compiler`, where the last three
+stay. Any other checkout of this repo on the same computer with the same sources takes it from there at once. The very first build takes
+about a quarter of an hour, 6 GB of memory and 5 GB of free disk; after a change of the sources it is well under a minute. While the
+sources in a checkout do not build, nothing can be printed from it: try a change of the compiler in a copy when others are working in the
+same checkout.
 
 ## Blood to Luau
 
@@ -61,7 +65,7 @@ engine has no place: `a + b` stands where it is called. Do not ship what `--name
 
 A second name for something is a copy of it as soon as it is changed: after `let e = w.list[0]` and `e.hp -= 1` the list is as it was,
 and Blood does not say so. `compiler/bin/print.exe TREE --lost`, with the tree that `--tree` keeps, names every such place and prints
-no Luau. `blood run -- test` asks for it.
+no Luau. `transfusion test` asks for it.
 
 ## New checks
 
@@ -83,13 +87,15 @@ gets wrong.
 
 ## What it needs, and where that comes from
 
-On the computer: Blood, Clang, and Microsoft's C++ build tools. The rest comes by itself, and nothing is installed:
+To print a game, the finished compiler needs Blood 0.0.25 beside it, which is fetched. To build the compiler, your computer needs Blood,
+Clang, and Microsoft's C++ build tools (`README.md` at the top, "Without our programs"). The rest comes by itself, and nothing is
+installed:
 
 | Where | What | From |
 |---|---|---|
 | `~/.cache/roblox-blood/tools` | Blood 0.0.25 and Luau 0.751, as released | GitHub |
-| `~/.cache/roblox-blood/compiler` | the last three finished builds | `blood run start.compiler.main` |
-| `.cache/ws` in this repo | Blood's own compiler, library and packages, for the join. They must be of the same version as `blood.exe`: the commit of tag v0.0.25 (427981f) | GitHub |
+| `~/.cache/roblox-blood/compiler` | the last three finished builds | a release of this repo, or `blood run start.compiler.main` |
+| `.cache/ws` in this repo | Blood's own compiler, library and packages, for building the join. They must be of the same version as `blood.exe`: the commit of tag v0.0.25 (427981f) | GitHub |
 | the rest of `.cache` | what is made on the way. All of it can be thrown away | |
 
 Blood refuses a cache inside a git checkout, unless it is where this user keeps their app data. `parts.env_for` in `command/parts.blood`

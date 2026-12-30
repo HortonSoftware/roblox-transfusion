@@ -21,6 +21,7 @@ pub struct HeroState {
 }
 
 priv const HERO_REPO: str = "https://github.com/HortonSoftware/roblox-transfusion"
+priv const HERO_INSTALL: str = "https://hortonsoftware.github.io/roblox-transfusion/install.ps1"
 /// Requests of this island. 1 and 2 belong to the sheet.
 priv const HERO_READ: u32 = 10
 priv const HERO_QUIET: u32 = 12
@@ -81,14 +82,14 @@ priv fn hero_name(s: HeroState, mut v: web.View<HeroMsg>) {
 
 priv fn hero_stamp(mut v: web.View<HeroMsg>, word: str, to: str) { v.a(to) { v => v.class("stamp"); v.text(word) } }
 
-/// What goes into the clipboard: a line for an agent, or three for a terminal, each a command of its own, because not every shell knows `&&`.
+/// What goes into the clipboard: a line for an agent, or two for PowerShell.
 priv fn hero_command(at: u32) -> str {
     if at == 0 { return "Set up $HERO_REPO and read its guide." }
-    "git clone $HERO_REPO\ncd roblox-transfusion\nblood run -- begin ../harbour"
+    "irm $HERO_INSTALL | iex\ntransfusion begin harbour"
 }
 
-/// The address of the repository. A narrow screen breaks it behind a slash.
-priv fn hero_address(mut v: web.View<HeroMsg>) { v.span { v => v.class("url"); v.text("https://github.com/"); v.wbr(); v.text("HortonSoftware/"); v.wbr(); v.text("roblox-transfusion") } }
+/// An address in its parts. A narrow screen breaks it between them, behind a slash.
+priv fn hero_address(mut v: web.View<HeroMsg>, parts: [str]) { v.span { v => v.class("url"); for i in 0..parts.len() { if i > 0 { v.wbr() }; v.text(parts[i]) } } }
 
 /// The whole box is the key that copies.
 priv fn hero_box(mut v: web.View<HeroMsg>, at: u32) {
@@ -96,9 +97,13 @@ priv fn hero_box(mut v: web.View<HeroMsg>, at: u32) {
         v.type_attr("button"); v.class("box"); v.client_copy(hero_command(at), ""); v.on_click(.Copied)
         v.span { v =>
             v.class("said")
-            v.span { v => v.text(if at == 0 { "Set up " } else { "git clone " }); hero_address(mut v) }
-            v.span { v => v.text(if at == 0 { "and read its guide." } else { "cd roblox-transfusion" }) }
-            if at == 1 { v.span { v => v.text("blood run -- begin ../harbour") } }
+            if at == 0 {
+                v.span { v => v.text("Set up "); hero_address(mut v, ["https://github.com/", "HortonSoftware/", "roblox-transfusion"]) }
+                v.span { v => v.text("and read its guide.") }
+            } else {
+                v.span { v => v.text("irm "); hero_address(mut v, ["https://hortonsoftware.github.io/", "roblox-transfusion/", "install.ps1"]); v.text(" | iex") }
+                v.span { v => v.text("transfusion begin harbour") }
+            }
         }
         v.span { v => v.class("copy"); v.text("copy") }
         v.span { v => v.class("copied"); v.aria_hidden(); v.span { v => v.class("stamp"); v.text("copied") } }
@@ -127,10 +132,10 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
         }
         v.div { v =>
             v.class("start")
-            tabs(mut v, "start", "How to begin", ["agent", "terminal"], s.at, { i => HeroMsg.Tab(i) }, .Key)
+            tabs(mut v, "start", "How to begin", ["agent", "powershell"], s.at, { i => HeroMsg.Tab(i) }, .Key)
             panel(mut v, "start", s.at) { v => one_of(mut v, s.at, 2) { v, i => hero_box(mut v, i) } }
             v.p { v =>
-                v.class("needs"); v.text("it needs Windows, git, Blood, Clang, Microsoft's C++, and ")
+                v.class("needs"); v.text("it needs Windows and git, and ")
                 v.a("https://github.com/StephenSHorton/gate") { v => v.class("red"); v.text("gate") }; v.text(" for Studio.")
             }
             v.p { v =>

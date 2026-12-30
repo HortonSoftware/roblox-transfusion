@@ -13,8 +13,8 @@ no motion.
 | `blood run -- all` | every look, on `docs/` |
 | `blood run -- drip --keep` | plays it, and leaves the page up for a browser of your own: it says the address |
 
-It needs Chrome (or Edge; the variable `CHROME` names another one) and what `blood run -- test` needs. It runs with Blood 0.0.25. When yours is
-newer, take the one that the first `blood run` brought, once with `pkg fetch` and then with `run -- drip`:
+It needs Chrome (or Edge; the variable `CHROME` names another one) and Blood and Clang (`README.md` at the top, "Without our programs"). It runs with Blood 0.0.25. When yours is
+newer, take the one that the commands of this repo fetch, once with `pkg fetch` and then with `run -- drip`:
 `~/.cache/roblox-blood/tools/blood-0.0.25/bin/blood.exe`.
 
 The page is served on 127.0.0.1 as GitHub Pages does it. Chrome has no window, no sound and a profile of its own, and only this one is ended. It

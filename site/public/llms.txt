@@ -4,17 +4,29 @@
 > happens to it is a plain function. Tests play the game in a pretend Roblox, seconds after an edit. A compiler prints Luau, and a sync tool brings
 > it into Studio. Unofficial: made by neither Roblox nor Anomaly. Early: tried in Roblox Studio with one and two players, never on a live server.
 
-Begin here, in this order, in https://github.com/HortonSoftware/roblox-transfusion
+Begin a game, in PowerShell on Windows 10 or 11 with git:
 
-- README.md: what it needs (Windows, git and Blood, with Clang and Microsoft's C++ build tools), and the first commands
+    irm https://hortonsoftware.github.io/roblox-transfusion/install.ps1 | iex
+    transfusion begin harbour
+
+A shell that was open before the install does not know `transfusion` yet. In PowerShell: `& "$env:LOCALAPPDATA\Programs\roblox-transfusion\transfusion.exe"`,
+in Git Bash: `"$LOCALAPPDATA/Programs/roblox-transfusion/transfusion.exe"`. From another shell the install line is `powershell -NoProfile -Command "irm ADDRESS | iex"`.
+`harbour` is then a git repo with a small game, and lib/GUIDE.md in it is the guide below.
+
+Read, in this order, in https://github.com/HortonSoftware/roblox-transfusion
+
+- README.md: how to begin, and what it needs
 - framework/GUIDE.md: how a game is written. Read all of it before you write a line; Blood is probably not in your training
 - games/hello: a whole game in 37 lines, a lamp that players switch and a count that is saved. The pattern for a new one
 - games/gym: the exhibit, a mech, a kaiju, a door, a shop, a briefing, with tests that play it
 - compiler/CANNOT.md: what the compiler refuses, and what to write instead
 
-Commands, from the root of the repo:
+Commands, in the folder of the game:
 
-- `blood run -- new harbour` begins a game called harbour
-- `blood run -- quick hello` plays the tests of a game as Blood; `blood run -- quick gym "mech"` only those with that word
-- `blood run -- list gym` says what each function was understood as
-- `blood run -- test gym` plays them as Luau; `blood run -- build gym` prints what goes into Roblox. The first of them builds the compiler too, once, about a quarter of an hour
+- `transfusion check` lets Blood check everything
+- `transfusion quick` plays the tests; `transfusion quick "lamp"` only those with that word
+- `transfusion list` says what each function was understood as
+- `transfusion test` plays them as Luau; `transfusion build` prints what goes into Roblox
+- in a clone of the framework, which has several games, the name of the game comes first: `transfusion quick gym "mech"`
+
+With Blood and Clang of your own, `blood run -- quick` does the same as `transfusion quick`, and so with every command.

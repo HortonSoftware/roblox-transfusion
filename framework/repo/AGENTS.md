@@ -9,11 +9,15 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
 2. For the language itself: `~/.cache/roblox-blood/tools/blood-0.0.25/share/blood/skill/SKILL.md`, there since the first command on
    this computer, and what the library has: `std.sig` beside it (search it, it is long).
 
+`transfusion` is the program that starts the commands; `README.md` says how it comes onto a computer. A shell that was open before that
+does not know the word yet: `"$LOCALAPPDATA/Programs/roblox-transfusion/transfusion.exe"`. With Blood and Clang of your own,
+`blood run -- quick` does the same as `transfusion quick`, and so with every command.
+
 | While you work | |
 |---|---|
-| after an edit | `blood run -- check`, then `blood run -- quick "words"`: the tests with these words in their name |
-| before you hand in | `blood run -- test` once, all tests as the Luau that Roblox gets. It also names what no test has seen |
-| in Roblox | `blood run -- build`, then gate, into a copy of a place (`lib/GUIDE.md`, "Into Roblox"; gate has a skill, `roblox-gate`) |
+| after an edit | `transfusion check`, then `transfusion quick "words"`: the tests with these words in their name |
+| before you hand in | `transfusion test` once, all tests as the Luau that Roblox gets. It also names what no test has seen |
+| in Roblox | `transfusion build`, then gate, into a copy of a place (`lib/GUIDE.md`, "Into Roblox"; gate has a skill, `roblox-gate`) |
 
 - A test shows what the game decides. How it looks, sounds and feels you know only when you have seen it in the copy.
 - Written by the build, never by hand: `games/*/build.blood`, `games/*/placed_tests.blood`, `games/*/.out`, `.cache`, `lib/from.txt`. And
