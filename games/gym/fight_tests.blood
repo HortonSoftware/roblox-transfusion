@@ -84,6 +84,18 @@ test "small ones in its way do not slow a charge down" {
     assert s.spot("Kaiju").distance(from) > 30.0 && s.num("Mech", "Health") == 75.0
 }
 
+test "a kaiju in the very middle of a mech stays on its feet and on the floor" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let _ = facing(mut s, 50.0)
+    // In Roblox no two things stand equally high. So near, the way to the mech led up or down: the kaiju tipped over, or charged at the roof.
+    for mood in ["Walking", "Roaring"] {
+        s.set("Kaiju", ":Position", .Spot(s.spot("Mech").add(Vector3.new(0.0, -0.2, -0.1))))
+        begins(mut s, "Kaiju", mood); s.run(if mood == "Roaring" { 1.1 } else { 0.1 })
+        assert s.get("Kaiju", ":LookVector") is .Spot(looks) && looks.y == 0.0
+        assert s.get("Kaiju", ":AssemblyLinearVelocity") is .Spot(goes) && goes.y <= 0.0
+    }
+}
+
 test "a wall that takes half of its speed ends a charge, and one that it only grazes does not" {
     for (across, mood) in [(25.0f64, "Stunned"), (100.0, "Charging")] {
         let s = Stage.open<World>(gym(), Net.good(), 1)
