@@ -164,6 +164,14 @@ function Side.enter(side: any, inst: any, tag: string, id: number): any
 		box = if tag == "Player" then box_of(side, inst) else nil,
 	}
 	side.rows[id], side.id_of[inst] = row, id
+	-- The things around it may have taken a child of this one for theirs while nobody knew that it is a thing itself: the prompt of the
+	-- lock in a door for that of the door.
+	local at = inst.Parent
+	while at do
+		local around = side.rows[side.id_of[at]]
+		for i, child in if around then around.child else {} do if child:IsDescendantOf(inst) then around.child[i], around.fresh = nil, true end end
+		at = at.Parent
+	end
 	local n = #side.order
 	while n > 0 and side.order[n].id > id do n -= 1 end
 	table.insert(side.order, n + 1, row)

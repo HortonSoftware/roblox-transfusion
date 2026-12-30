@@ -74,6 +74,8 @@ local function build(given)
 		local class = if n.class == "ProceduralModel" then "Model" else n.class
 		local inst = Instance.new(class)
 		inst.Name = n.name
+		-- as long as the text says nothing else of a light
+		if inst:IsA("Light") then inst.Brightness, inst.Shadows = 1, true; if not inst:IsA("SurfaceLight") then inst.Range = 24 end end
 		count += 1
 		local sized = false
 		for _, pair in n.vals do
@@ -89,7 +91,6 @@ local function build(given)
 			-- a part without a size only marks a place, except on a model that is a thing
 			if not sized then inst.CanCollide, inst.CanQuery, inst.Transparency = false, false, 1 end
 		elseif inst:IsA("Model") then root(inst, tag, stands); things[#things + 1] = { inst, tag }
-		elseif inst:IsA("Light") then inst.Brightness = 6; if not inst:IsA("SurfaceLight") then inst.Range = 24 end
 		elseif inst:IsA("SurfaceGui") then inst.SizingMode, inst.PixelsPerStud = Enum.SurfaceGuiSizingMode.PixelsPerStud, 40
 		elseif inst:IsA("TextLabel") then inst.Size, inst.TextScaled, inst.Text = UDim2.fromScale(1, 1), true, "" end
 		local thing = if above:IsA("Model") then above else above:FindFirstAncestorWhichIsA("Model")
