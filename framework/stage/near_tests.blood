@@ -173,6 +173,19 @@ test "whoever walks at a slant against a wall goes along it, and whoever walks s
     s.run(1.0)
     assert s.spot("Ada").z > 9.0 && s.devices[ada].corrected == before
 }
+test "a thin leaf stops people alike, whichever of its sides was written as the thin one" {
+    let stood: Vec<f64> = []
+    for text in [LANE.clone(), LANE.replace(":Size=40,8,0.4", ":Size=0.4,8,40 :Orientation=0,90,0")] {
+        let s = Stage.open<Lane>(text, Net { delay: 5 }, 1)
+        let ada = s.join("Ada")
+        s.run(1.0)
+        assert !s.walk(ada, Vector3 { y: 3.0, z: -26.0 })
+        stood.push(s.spot("Ada").z.to_f64())
+        // Past its end nothing stands.
+        assert s.walk(ada, Vector3 { x: 20.5, y: 3.0, z: -10.0 }) && s.walk(ada, Vector3 { x: 20.5, y: 3.0, z: -26.0 })
+    }
+    assert (stood[0] - stood[1]).abs() < 0.01
+}
 test "whoever wanders about stays on the ground, also on the way to a thing high up" (seed: u64) {
     let s = Stage.open<Lane>("$LANE\n  Loft Model #Hatch @0,43,-20\n    Prompt ProximityPrompt Asks=\"Ring\"", Net.good(), seed)
     let _ = s.join("Ada")

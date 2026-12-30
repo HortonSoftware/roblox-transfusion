@@ -77,7 +77,8 @@ fn half_along(size: Vector3, turn: Vector3, facing: Vector3) -> Vector3 {
 }
 /// The box of a thing where that stands now. Here a person is only a point, so a thin leaf is a stud thicker on both sides.
 fn Wall.on(w: Wall, b: Body) -> Wall {
-    Wall { at: b.at.add(way_of(b.facing, w.at)), half: w.half.add(Vector3 { z: 1.0 }), of: w.of, facing: way_of(b.facing, w.facing) }
+    let thicker = if w.half.x < w.half.z { Vector3 { x: 1.0 } } else { Vector3 { z: 1.0 } }
+    Wall { at: b.at.add(way_of(b.facing, w.at)), half: w.half.add(thicker), of: w.of, facing: way_of(b.facing, w.facing) }
 }
 priv fn way_of(facing: Vector3, seen: Vector3) -> Vector3 {
     right_of(facing).mul(seen.x.to_f64()).add(facing.mul(seen.z.to_f64())).add(Vector3 { y: seen.y })
