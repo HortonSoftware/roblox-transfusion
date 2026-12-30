@@ -156,7 +156,7 @@ test "weave: what a beat writes into must live longer than the beat" {
         pub fn convoy(mut s: Story<World>, step: Step) fails { Later } {
             let left = 3
             s.once("they come") { mut w => let on = true; w.lamps.each { mut l => l.lit = on }; left -= 1 }
-            s.wait("a while", step.now)?
+            s.wait("a // while", step.now)?
             s.until("the lamp was lit") { w => w.lamps.just(step) { l => l.lit_at } > 0 }?
         }
         //    Convoy Configuration #Scene

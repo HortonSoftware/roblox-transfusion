@@ -77,10 +77,7 @@ fn walk(f: Func, pages: Vec<Page>, all: Vec<Func>, k: Kinds, mut r: Reader) {
     // the whole file, in which all that happens in a beat becomes blank: what is left runs in every step
     let bare = std.bytes.of_str(p.text)
     for c in calls_in(p.text, f) { hear(c, f, p, k, mut r, mut bare) }
-    for l in lines_of(body_in(bare, f)) {
-        let note = l.text.find("//") ?? continue
-        blank(mut bare, f.from + l.at + note, f.from + l.at + l.text.len())
-    }
+    for l in lines_of(body_in(bare, f)) { blank(mut bare, f.from + l.at + note_at(l.text), f.from + l.at + l.text.len()) }
     for c in r.parts.all(body_in(bare, f)) {
         let .Some(part) = telling(all, if c.all[1] == "" { f.ns } else { c.all[1] }, c.all[2]) else { continue }
         walk(part, pages, all, k, mut r)

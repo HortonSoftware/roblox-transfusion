@@ -43,9 +43,11 @@ pub fn files(
                 if !sys.is_there("${w.home}/$look") { continue }
                 // as it is, even with carriage returns
                 let text = try { std.sys.Fs.read_text("${w.home}/$look")? } catch { _ => return sys.stop<Made>("cannot read $look")? }
-                let wrong = wrong_in(roblox, nodes, n, text)
+                let own = !h.starts_with("lib/")
+                let looks: Vec<(str, Model)> = if own { of_tools(w.home, homes, file) } else { [] }
+                let wrong = wrong_in(roblox, nodes, n, text, { c, above => if own { to_copy(nodes, c, above, looks) } else { "" } })
                 // the game's own has to fit, and a tool does not know what else the game has
-                if h.starts_with("lib/") {
+                if !own {
                     if !wrong.is_empty() { not.push("not $look${wrong[0]}"); continue }
                     say_once(mut made.of_tools, look)
                 }
@@ -172,8 +174,23 @@ priv fn with_tabs(m: Model) -> str {
     out
 }
 
-/// What is wrong with a model that somebody made; each begins behind the name of its file.
-priv fn wrong_in(roblox: api.Classes, nodes: Vec<Node>, n: Node, text: str) -> Vec<str> {
+/// The looks that tools have for a file.
+priv fn of_tools(home: str, homes: Vec<str>, file: str) -> Vec<(str, Model)> needs { std.sys.Fs } {
+    let out: Vec<(str, Model)> = []
+    for h in homes {
+        if !h.starts_with("lib/") { continue }
+        if (try std.json.decode<Model>(sys.read("$home/$h/models/$file") ?? "")) is .Ok(m) { out.push(("$h/models/$file", move m)) }
+    }
+    out
+}
+/// Where to get what a look lacks: from that of a tool, else a plain one to paste.
+priv fn to_copy(nodes: Vec<Node>, c: Node, above: str, looks: Vec<(str, Model)>) -> str {
+    for l in looks { if find(l.1, c.name, c.class).is_some() { return "; copy the one in ${l.0}" } }
+    "; a plain one: ${std.json.encode(Model { name: c.name.clone(), ..plain_model(nodes, c, above, 0) })}"
+}
+/// What is wrong with a model that somebody made; each begins behind the name of its file. `help` says where to get a child that it lacks, which
+/// stands below an instance of the class.
+priv fn wrong_in(roblox: api.Classes, nodes: Vec<Node>, n: Node, text: str, help: |Node, str| -> str) -> Vec<str> {
     let m = try { std.json.decode<Model>(text)? } catch {
         bad => {
             let what = if (try std.json.Value.parse(text)).is_ok() { "model" } else { "JSON" }
@@ -181,12 +198,12 @@ priv fn wrong_in(roblox: api.Classes, nodes: Vec<Node>, n: Node, text: str) -> V
         }
     }
     let out: Vec<str> = []
-    lacks(nodes, n, m, mut out)
+    lacks(nodes, n, m, help, mut out)
     odd(roblox, m, ": ${n.name}", mut out)
     out
 }
 /// What the text names and this model lacks. A child may stand deeper than in the text.
-priv fn lacks(nodes: Vec<Node>, n: Node, m: Model, mut out: Vec<str>) {
+priv fn lacks(nodes: Vec<Node>, n: Node, m: Model, help: |Node, str| -> str, mut out: Vec<str>) {
     for pair in n.vals {
         let (name, value) = named(pair)
         if name.starts_with(":") { continue }
@@ -195,11 +212,11 @@ priv fn lacks(nodes: Vec<Node>, n: Node, m: Model, mut out: Vec<str>) {
     }
     for c in below(nodes, n.path) {
         if find(m, c.name, c.class) is .Some(there) {
-            lacks(nodes, c, there, mut out)
+            lacks(nodes, c, there, help, mut out)
             continue
         }
         let other = if find(m, c.name, "") is .Some(o) { ", but a ${o.class} with that name" } else { "" }
-        out.push(": `${n.name}` has no ${c.class} `${c.name}` in it$other")
+        out.push(": `${n.name}` has no ${c.class} `${c.name}` in it$other${help(c, n.class)}")
     }
 }
 /// The first one inside with this name, and of this class when one is named.

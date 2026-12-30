@@ -96,18 +96,18 @@ test "a model by hand may lay its things deeper, and its numbers may be written 
     let nodes = screen()
     let score = r#"{"name":"Score","className":"TextLabel","attributes":{"Level":5.0}}"#
     let text = "{\"className\":\"ScreenGui\",\"children\":[{\"className\":\"Frame\",\"children\":[$score]}]}"
-    assert wrong_in(api.of_text(ROBLOX), nodes, nodes[1], text).is_empty()
+    assert wrong_in(api.of_text(ROBLOX), nodes, nodes[1], text, { _, _ => "" }).is_empty()
 }
 test "a model by hand has to have what the text names, and only what Roblox knows" {
     let nodes = screen()
     let roblox = api.of_text(ROBLOX)
     let other = r#"{"className":"ScreenGui","children":[{"name":"Score","className":"Frame","properties":{"Txt":1}}]}"#
-    assert wrong_in(roblox, nodes, nodes[1], other) == [
+    assert wrong_in(roblox, nodes, nodes[1], other, { _, _ => "" }) == [
         ": `Hud` has no TextLabel `Score` in it, but a Frame with that name"
         ": Hud.Score: a Frame has no Txt"
     ]
     let label = r#"{"className":"ScreenGui","children":[{"name":"Score","className":"TextLabel","properties":{"Text":7,"TextColor3":[1,1,1]}}]}"#
-    assert wrong_in(roblox, nodes, nodes[1], label) == [
+    assert wrong_in(roblox, nodes, nodes[1], label, { _, _ => "" }) == [
         ": `Score` has no attribute Level=5"
         ": Hud.Score.Text has to be a string, and it is 7"
     ]
@@ -126,7 +126,14 @@ test "a look that the game does not have comes from a tool" {
         // the game's own goes first, and what does not fit is said with the name of its file
         let _ = sys.write("home/games/town/models/Hud.model.json", "{\"className\":\"ScreenGui\"}")?
         let own = files(roblox, w, "town", screen(), .Null)?
-        assert own.of_tools.is_empty() && own.wrong == ["games/town/models/Hud.model.json: `Hud` has no TextLabel `Score` in it"]
+        let lacks = "games/town/models/Hud.model.json: `Hud` has no TextLabel `Score` in it"
+        assert own.of_tools.is_empty() && own.wrong == ["$lacks; copy the one in lib/menu/models/Hud.model.json"]
+        // no tool has it: one to paste
+        let _ = sys.write("home/lib/menu/models/Hud.model.json", "{\"className\":\"ScreenGui\"}")?
+        let plain = files(roblox, w, "town", screen(), .Null)?.wrong[0].clone()
+        assert plain.starts_with("$lacks; a plain one: ")
+        let one = std.json.decode<Model>(plain[plain.find("{")?..plain.len()])?
+        assert one.name == "Score" && one.class == "TextLabel" && std.json.encode(one.attributes).contains("\"Level\":5")
     }
 }
 test "a look of a tool that does not fit is passed over for that of the next one, and for a plain one" {
