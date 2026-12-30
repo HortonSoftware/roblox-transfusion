@@ -216,6 +216,7 @@ local function shaft(lamp: BasePart, to: Vector3, wide: number, clear: number)
 		Attachment1 = down,
 		Texture = "rbxasset://textures/gradient.png", -- soft at both sides
 		TextureMode = Enum.TextureMode.Stretch,
+		TextureSpeed = 0, -- else it runs down the shaft, and the light comes and goes
 		Color = ColorSequence.new(Ink.light),
 		Transparency = NumberSequence.new(clear, 1),
 		LightEmission = 1,
