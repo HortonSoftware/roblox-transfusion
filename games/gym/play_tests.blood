@@ -166,6 +166,17 @@ test "a stand is put back by who asks at its board, but not while somebody drive
     assert s.num("Mech", "Health") == 100.0 && s.num("Kaiju", "Health") == 300.0
 }
 
+test "a stand leaves a mech alone for as long as somebody sits in it, however far they drive" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ada = piloting(mut s, "Ada", "Mech")
+    s.set("Kaiju", "Health", .Num(50.0))
+    s.push(ada, Vector3.new(1.0, 0.0, 0.0)); s.run(5.0); s.push(ada, Vector3 {}); s.run(6.0)
+    assert s.num("Mech", "Seat:Occupant") != 0.0 && s.spot("Mech").x > 100.0 && s.num("Kaiju", "Health") == 50.0
+    let ben = s.join("Ben"); s.run(0.5)
+    let _ = s.walk(ben, Vector3.new(-18.0, 3.0, -6.0))
+    assert s.use(ben, "MechSpot") == "Somebody is in it"
+}
+
 test "credits stay as the server has them, whatever the stick does in the step after a purchase" {
     let s = Stage.open<World>(town(), Net.good(), 1)
     s.shelve("Ada", Saved { version: 1, vals: [("Coins", Val.Num(20.0))] })

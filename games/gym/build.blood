@@ -182,8 +182,12 @@ fn run_mission_enlist(mut the_mission: Mission, all_mechs: Things<Mech>, step: S
     mission.enlist(mut the_mission, all_mechs, step)
 }
 
+fn run_stand_stays(mut all_exhibits: Things<Exhibit>, all_mechs: Things<Mech>, step: Step) {
+    all_exhibits.run_each { mut it => stand.stays(mut it, all_mechs, step) }
+}
+
 fn run_stomp_rear(mut all_kaiju: Things<Kaiju>, all_mechs: Things<Mech>, step: Step) {
-    all_kaiju.run_each { mut it => stomp.rear(mut it, all_mechs, step) }
+    stomp.rear(mut all_kaiju, all_mechs, step)
 }
 
 fn run_stomp_ring(mut all_mechs: Things<Mech>, all_kaiju: Things<Kaiju>, step: Step) {
@@ -223,7 +227,7 @@ fn show_shop(w: World, me: Who, step: Step) -> Rec {
 }
 
 impl Game for World {
-    fn rules() -> Vec<str> { ["mech.drive", "mech.glow", "kaiju.hunt", "stomp.rear", "stomp.ring", "blow.fly", "crawler.swarm", "door.swing", "mission.enlist", "mission.first_contact", "harbour.armour", "harbour.harbour", "harbour.nerves", "fire.burn", "fire.bounty", "briefing.on_air", "briefing.briefing", "the exhibits"] }
+    fn rules() -> Vec<str> { ["mech.drive", "mech.glow", "kaiju.hunt", "stomp.rear", "stomp.ring", "blow.fly", "crawler.swarm", "door.swing", "mission.enlist", "mission.first_contact", "harbour.armour", "harbour.harbour", "harbour.nerves", "fire.burn", "fire.bounty", "briefing.on_air", "briefing.briefing", "stand.stays", "the exhibits"] }
     fn run(mut w: Self, rule: u32, step: Step) {
         match rule {
             0 => run_mech_drive(mut w.mechs, step)
@@ -243,6 +247,7 @@ impl Game for World {
             14 => run_fire_bounty(mut w.pilots, w.crawlers, step)
             15 => run_briefing_on_air(mut w.desks, step)
             16 => run_briefing_briefing(mut w, step)
+            17 => run_stand_stays(mut w.exhibits, w.mechs, step)
             _ => for spot in w.exhibits.left_alone(step) { Place.home_in(mut w, spot) }
         }
     }

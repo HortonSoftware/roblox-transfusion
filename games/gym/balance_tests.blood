@@ -42,7 +42,6 @@ fn fight(seed: u64, how: |Mech, Kaiju, Step| -> Plan) -> f64 needs { std.test.As
     let s = Stage.open<World>(gym(), Net.good(), seed)
     let p = facing(mut s, 45.0)
     let dice = Dice { state: seed * 7919 + 13 }
-    s.set("MechSpot", "Reach", .Num(1000.0))
     s.set("Kaiju", ":Position", .Spot(Vector3.new(dice.roll(41).to_f64() - 20.0, 3.0, -65.0)))
     begins(mut s, "Kaiju", "Walking"); s.set("Kaiju", "MoodSince", .Num(s.now() - dice.roll(20).to_f64() / 10.0))
     for _ in 0..2400 {

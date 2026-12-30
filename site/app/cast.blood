@@ -104,59 +104,80 @@ priv fn Cast.kaiju_of(mut c: Cast, id: u64) -> u64 {
 pub fn Cast.walk(mut c: Cast, l: arena.Look, dt: f32) {
     for x in l.shapes {
         match x.sort {
-            .Mech => { let i = c.mech_of(x.id); c.mechs[i].1.see(mech_seen(x, l), dt) }
             .Kaiju => { let i = c.kaiju_of(x.id); let seen = kaiju_seen(x, l, c.kaiju[i].1.now, dt); c.kaiju[i].1.see(seen, dt) }
             .Crawler | .Pilot => c.goes(x, dt)
             _ => {}
         }
     }
+    // A mech looks at where the kaiju stands in this picture.
+    for x in l.shapes {
+        if !(x.sort is .Mech) { continue }
+        let seen = mech_seen(x, nearest_to(x, l) { y => if y.sort is .Kaiju && y.state != 4 { .Some(c.kaiju_stands(y)) } else { .None } })
+        let i = c.mech_of(x.id)
+        c.mechs[i].1.see(seen, dt)
+    }
 }
-priv fn mech_seen(x: arena.Shape, l: arena.Look) -> shapes.ScoutSeen {
+/// Where a kaiju stood in the last picture. The game lets it run through a mech, the picture does not.
+pub fn Cast.kaiju_stands(c: Cast, x: arena.Shape) -> shapes.At {
+    for (id, k) in c.kaiju { if id == x.id { return k.now.at } }
+    foot_of(x.at)
+}
+priv fn mech_seen(x: arena.Shape, prey: Option<shapes.At>) -> shapes.ScoutSeen {
     shapes.ScoutSeen {
         at: foot_of(x.at), faces: faces_of(x.facing), manned: x.with > 0, health: x.full.to_f32()
         boosted: x.a.to_f32(), swung: x.b.to_f32(), swing: x.swing, flared: x.c.to_f32(), hurt: x.d.to_f32()
-        prey: nearest_to(x, l) { y => y.sort is .Kaiju && y.state != 4 }
+        prey
     }
 }
 /// The game does not say when it was hurt, but its health does.
 priv fn kaiju_seen(x: arena.Shape, l: arena.Look, last: shapes.BeastSeen, dt: f32) -> shapes.BeastSeen {
     let temper: shapes.Temper = match x.state { 0 => .Walking, 1 => .Roaring, 2 => .Charging, 3 => .Stunned, _ => .Dead }
     let health = x.full.to_f32()
+    let (at, faces) = beside(x, l, last, dt)
     shapes.BeastSeen {
-        at: kaiju_stands(x, l), faces: faces_of(x.facing), temper, since: x.age.to_f32(), health, stomped: struck_ago(x.stomped)
+        at, faces, temper, since: x.age.to_f32(), health, stomped: struck_ago(x.stomped)
         hurt: if health < last.health { 0.0 } else { last.hurt + dt }
-        prey: nearest_to(x, l) { y => y.sort is .Mech && y.with > 0 }
+        prey: nearest_to(x, l) { y => if y.sort is .Mech && y.with > 0 { .Some(foot_of(y.at)) } else { .None } }
     }
 }
 /// Seconds since its fists met the floor. The game counts from when it rears up.
 priv fn struck_ago(began: f64) -> f32 { began.to_f32() - shapes.BEAST_REARS }
-/// The game lets a kaiju run through a mech. Here it stops where the two bodies touch. One that charges is held there until the game has it
-/// some studs behind the mech, and then it is through in a moment.
-fn kaiju_stands(x: arena.Shape, l: arena.Look) -> shapes.At {
-    let at = foot_of(x.at)
+/// Where a kaiju stands and looks. The game lets it run through a mech and stop on the mech's very spot; here it stops where the two bodies
+/// touch, on the side where the `last` picture had it, and it takes a moment to get round. One that charges is held there until the game has it
+/// some studs behind the mech, and then it is through at once.
+priv fn beside(x: arena.Shape, l: arena.Look, last: shapes.BeastSeen, dt: f32) -> (shapes.At, f32) {
+    let (at, faces) = (foot_of(x.at), faces_of(x.facing))
     for y in l.shapes {
         if !(y.sort is .Mech) || !y.here || x.state == 4 { continue }
         let way = shapes.at(x.at.x - y.at.x, 0.0, x.at.z - y.at.z)
-        let far = std.f32.sqrt(way.x * way.x + way.z * way.z)
-        if far < 0.01 || far > KAIJU_APART { continue }
+        let far = std.f32.hypot(way.x, way.z)
+        if far > KAIJU_APART { continue }
         let (past, aside) = (way.x * x.facing.x + way.z * x.facing.z, way.x * x.facing.z - way.z * x.facing.x)
         if x.state == 2 && std.f32.abs(aside) < 5.0 {
             let edge = std.f32.sqrt(KAIJU_APART * KAIJU_APART - aside * aside)
             let stands = mix(-edge, edge, std.f32.clamp((past - 6.0) / (edge - 6.0), 0.0, 1.0))
-            return at.add(shapes.at(x.facing.x, 0.0, x.facing.z).mul(stands - past))
+            return (at.add(shapes.at(x.facing.x, 0.0, x.facing.z).mul(stands - past)), faces)
         }
-        return at.add(way.mul((KAIJU_APART / far - 1.0) * std.f32.min(1.0, far / 4.0)))
+        // On which side it is: as in the last picture, and from there towards where the game has it, half round the mech in a third of a second.
+        let was = last.at.sub(foot_of(y.at))
+        let to = std.f32.atan2(way.x, way.z)
+        let side = std.f32.atan2(was.x, was.z)
+        let off = std.f32.rem_euclid(to - side + std.f32.PI, std.f32.TAU) - std.f32.PI
+        let new = std.f32.hypot(was.x, was.z) > 2.0 * KAIJU_APART
+        side += if new { off } else if far < 1.0 { 0.0 } else { std.f32.clamp(off, -9.0 * dt, 9.0 * dt) }
+        let (sin, cos) = std.f32.sin_cos(side)
+        // On the mech's own spot the game turns it round at every step. It looks at the mech.
+        return (foot_of(y.at).add(shapes.at(sin, 0.0, cos).mul(KAIJU_APART)), if far < 4.0 { side } else { faces })
     }
-    at
+    (at, faces)
 }
 priv const KAIJU_APART: f32 = 12.5
-/// The nearest one that is here and that it cares about: its head looks there.
-priv fn nearest_to(x: arena.Shape, l: arena.Look, cares: |arena.Shape| -> bool) -> Option<shapes.At> {
+/// Where the nearest one stands that is here and that it cares about: its head looks there.
+priv fn nearest_to(x: arena.Shape, l: arena.Look, cares: |arena.Shape| -> Option<shapes.At>) -> Option<shapes.At> {
     let (best, far): (Option<shapes.At>, f64) = (.None, 90.0)
     for y in l.shapes {
-        if !y.here || !cares(y) || y.at.distance(x.at) >= far { continue }
-        far = y.at.distance(x.at)
-        best = .Some(if y.sort is .Kaiju { kaiju_stands(y, l) } else { foot_of(y.at) })
+        if !y.here || y.at.distance(x.at) >= far { continue }
+        if cares(y) is .Some(stands) { far = y.at.distance(x.at); best = .Some(stands) }
     }
     best
 }

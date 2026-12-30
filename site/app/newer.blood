@@ -47,7 +47,7 @@ pub struct NewerState {
 /// The gym without its kaiju, and with a mission in it.
 priv fn newer_hall() -> str {
     let head = "Workspace :AuthorityMode=\"Server\"\n"
-    play.gym().replace(head, "$head  Mission Configuration #Mission Reward=100\n").replace("#Kaiju @0,3,-70 Health", "#Kaiju @0,3,-70 Here=false Health")
+    play.gym().replace(head, "$head  Mission Configuration #Mission Reward=100\n").replace("#Kaiju @0,3,-70", "#Kaiju @0,3,-70 Here=false")
 }
 /// Ada comes in, walks to the mech, gets in, and a fight is on.
 priv fn newer_begin() -> arena.Arena {
