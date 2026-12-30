@@ -55,7 +55,8 @@ test "a turn and its bend are the same" {
     // the short ways are the long ones, to the last bit
     assert t.undo(v) == t.back().of(v) && t.less(u).of(v) == t.with(u.back()).of(v)
     assert "${t.bend_to(u)}" == "${t.back().with(u).bend()}"
-    assert Turned.of_nod(0.3).of(v) == Turned.of_bend(Bend { nod: 0.3 }).of(v) && Turned.of_spin(2.0).of(v) == Turned.of_bend(Bend { spin: 2.0 }).of(v)
+    assert Turned.of_nod(0.3).of(v) == Turned.of_bend(Bend { nod: 0.3 }).of(v)
+    assert Turned.of_spin(2.0).of(v) == Turned.of_bend(Bend { spin: 2.0 }).of(v)
 }
 /// The shortest turn that brings the way `from` onto the way `to`.
 pub fn Turned.between(from: At, to: At) -> Turned {

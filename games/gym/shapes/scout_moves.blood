@@ -59,7 +59,7 @@ pub struct ScoutMoves {
     /// How much of it is awake, and how high the blood stands.
     priv awake: ScoutSpring = ScoutSpring {}
     priv level: ScoutSpring = ScoutSpring {}
-    /// What more than one limb asks for, worked out once in a picture.
+    /// What more than one limb asks for.
     priv felt: ScoutFelt = ScoutFelt {}
     priv hips: ScoutHips = ScoutHips {}
     priv stands: [ScoutStand; 2] = [ScoutStand {}; 2]
@@ -341,7 +341,8 @@ priv fn scout_fallen(t: f32, from: f32, to: f32) -> f32 {
     let after = t - to
     1.0 - 0.09 * std.f32.exp(-9.0 * after) * std.f32.abs(std.f32.sin(14.0 * after))
 }
-@derive(Copy)
+
+/// How it is in this picture, for whoever asks: nobody works it out for each limb again.
 priv struct ScoutFelt {
     /// How far it is down on its knee, and how far its body has slumped after that.
     kneel: f32 = 0.0
@@ -565,8 +566,9 @@ priv fn ScoutPose.bends(p: ScoutPose, rig: ScoutRig) -> Vec<Bend> {
     let out: Vec<Bend> = [Bend { shift: p.places[0].sub(rig.places[0]), ..turns[0].bend() }]
     for i in 1..turns.len() {
         let on = rig.on[i]
-        let shift = turns[on].undo(p.places[i].sub(p.places[on])).sub(rig.places[i].sub(rig.places[on]))
-        out.push(Bend { shift, ..turns[on].bend_to(turns[i]) })
+        let b = turns[on].bend_to(turns[i])
+        b.shift = turns[on].undo(p.places[i].sub(p.places[on])).sub(rig.places[i].sub(rig.places[on]))
+        out.push(b)
     }
     out
 }
