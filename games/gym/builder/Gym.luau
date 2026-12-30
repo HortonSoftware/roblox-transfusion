@@ -1,4 +1,4 @@
--- What the game looks for in the gym: `GYM` of games/gym/places_tests.blood, word for word. The check reads it.
+-- What the game looks for in the gym, and no more than that. The check reads it; the whole place stands in games/gym/place.txt.
 -- One instance a line, children two spaces deeper: `#Tag`, `@x,y,z` where it stands, `Name=value` an attribute, `:Name=value` a property.
 return [[
 StarterPlayer Credits=500
