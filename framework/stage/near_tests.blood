@@ -192,6 +192,12 @@ test "a thin leaf stops people alike, whichever of its sides was written as the 
     }
     assert (stood[0] - stood[1]).abs() < 0.01
 }
+test "who sets off before their save is open stays on the ground, and cannot get over a crate" {
+    let s = Stage.open<Lane>("$LANE\n  Crate Part @0,1.7,10 :Size=6,3.4,4", Net.good(), 1)
+    let ada = s.join("Ada")
+    assert !s.walk(ada, Vector3 { y: 3.0, z: 20.0 })
+    assert s.spot("Ada").y == 3.0 && s.spot("Ada").z < 8.0
+}
 test "whoever wanders about stays on the ground, also on the way to a thing high up" (seed: u64) {
     let s = Stage.open<Lane>("$LANE\n  Loft Model #Hatch @0,43,-20\n    Prompt ProximityPrompt Asks=\"Ring\"", Net.good(), seed)
     let _ = s.join("Ada")
