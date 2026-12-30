@@ -103,8 +103,15 @@ test "whoever runs along the ground falls as before" {
     assert b.vel == Vector3 { x: 10.0, y: -20.0 } && !b.stopped()
     b.stop()
     assert b.vel == Vector3 { y: -20.0 } && b.stopped()
+}
+test "whoever runs to something higher stays on the ground and looks straight ahead, and whoever flies goes up" {
+    let b = Body {}
+    b.run(Vector3 { x: 0.5, y: 2.0 }, 10.0)
+    assert b.vel == Vector3 { x: 10.0 } && b.facing == Vector3 { x: 1.0 }
     b.run(Vector3 { y: 2.0 }, 10.0)
-    assert b.vel == Vector3 { y: 10.0 }
+    assert b.vel == Vector3 {} && b.facing == Vector3 { x: 1.0 }
+    b.fly(Vector3 { y: 2.0 }, 10.0)
+    assert b.vel == Vector3 { y: 10.0 } && b.facing == Vector3 { y: 1.0 }
 }
 
 @derive(Copy, Cell) @Cell(class: "SpotLight") pub struct Lamp { brightness: f64 = 1.0, enabled: bool = true }

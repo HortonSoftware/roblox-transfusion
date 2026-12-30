@@ -7,15 +7,21 @@
 }
 /// Whether it stands inside the model of that one: a plate of its armour, a gun on its shoulder.
 pub fn Body.part_of(b: Body, model: Body) -> bool { b.of != 0 && b.of == model.id }
-/// Goes in a direction, whatever its length, at so many studs a second, and faces it. Whoever goes along the ground
-/// falls and jumps as before: up and down stay the engine's.
+/// Goes along the ground in a direction, whatever its length and however high it points, at so many studs a second, and
+/// faces it. It falls and jumps as before: up and down stay the engine's.
 pub fn Body.run(mut b: Body, dir: Vector3, speed: f64) {
-    let (d, falls) = (dir.unit(), b.vel.y)
+    let (d, falls) = ((Vector3 { x: dir.x, z: dir.z }).unit(), b.vel.y)
     b.vel = d.mul(speed)
-    if d.y == 0.0 { b.vel = Vector3 { x: b.vel.x, y: falls, z: b.vel.z } }
+    b.vel = Vector3 { x: b.vel.x, y: falls, z: b.vel.z }
     if d.magnitude() > 0.0 { b.facing = d }
 }
-/// Goes where it faces.
+/// Goes in a direction, up and down too, and faces it: for whatever flies.
+pub fn Body.fly(mut b: Body, dir: Vector3, speed: f64) {
+    let d = dir.unit()
+    b.vel = d.mul(speed)
+    if d.magnitude() > 0.0 { b.facing = d }
+}
+/// Goes along the ground where it faces.
 pub fn Body.ahead(mut b: Body, speed: f64) { let to = b.facing; b.run(to, speed) }
 pub fn Body.stop(mut b: Body) { b.vel = Vector3 { y: b.vel.y } }
 /// Whether it stands still, also because something stopped it.
