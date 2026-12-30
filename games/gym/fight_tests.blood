@@ -1,11 +1,12 @@
 //! The fight, played like a person: blows, the roar, the stomp and its ring.
 namespace play
 
-/// Ada in the mech of the gym, whole, and the kaiju so many studs before her.
+/// Ada in the mech of the gym, whole, and the kaiju so many studs before her, at the beginning of its walk.
 fn facing(mut s: Stage<World>, studs: f64) -> u64 needs { std.test.Asserts } {
     let p = piloting(mut s, "Ada", "Mech")
     s.set("Mech", "Health", .Num(100.0))
     s.set("Kaiju", ":Position", .Spot(s.spot("Mech").add(Vector3.new(0.0, 0.0, 0.0 - studs))))
+    begins(mut s, "Kaiju", "Walking")
     p
 }
 /// Typed into Properties: it begins with this now.
