@@ -66,40 +66,56 @@ priv fn other_side(name: str) -> str {
     if name.starts_with("Left") { "Right${name[4..name.len()]}" } else if name.starts_with("Right") { "Left${name[5..name.len()]}" } else { name.clone() }
 }
 
-/// What would flicker or stand wrongly: two blocks whose faces lie in one plane and look the same way, a limb that comes before the one it hangs
-/// on, a name that is there twice. Only blocks that are not turned are looked at. A test asks for this to be empty.
+/// What would flicker or stand wrongly: two pieces whose faces lie in one plane and look the same way, a limb that comes before the one it hangs
+/// on, a name that is there twice. Rods and balls are not looked at. A test asks for this to be empty.
 pub fn wrong(limbs: [Limb]) -> Vec<str> {
     let out: Vec<str> = []
-    let all: Vec<(str, Piece)> = []
+    let all: Vec<(str, Piece, Vec<Side>)> = []
     let known: Vec<str> = []
     for l in limbs {
         if known.contains(l.name) { out.push("${l.name} is there twice") }
         if l.on != "" && !known.contains(l.on) { out.push("${l.name} hangs on ${l.on}, which does not come before it") }
         known.push(l.name.clone())
-        for p in l.pieces { if p.form == .Block && p.turn == (At {}) { all.push((l.name.clone(), p)) } }
+        for p in l.pieces { if p.form == .Block || p.form == .Wedge { all.push((l.name.clone(), p, sides_of(p))) } }
     }
     for i in 0..all.len() {
         for j in i + 1..all.len() {
-            let side = shared_plane(all[i].1, all[j].1)
-            if side != "" { out.push("${all[i].0} at ${words(all[i].1.at)} and ${all[j].0} at ${words(all[j].1.at)} share the plane $side") }
+            // Too far apart to touch: most are.
+            let reach = all[i].1.size.add(all[j].1.size).length() * 0.5
+            if all[i].1.at.sub(all[j].1.at).length() > reach { continue }
+            if all[i].2.any({ a => all[j].2.any({ b => a.shares(b) }) }) {
+                out.push("${all[i].0} at ${words(all[i].1.at)} and ${all[j].0} at ${words(all[j].1.at)} share a plane")
+            }
         }
     }
     out
 }
 priv fn words(a: At) -> str { "${a.x} ${a.y} ${a.z}" }
-/// The first side on which two blocks lie in one plane, one before the other.
-priv fn shared_plane(a: Piece, b: Piece) -> str {
-    let (al, ah, bl, bh) = (ends(a, -0.5), ends(a, 0.5), ends(b, -0.5), ends(b, 0.5))
-    for s in 0u64..3 {
-        let (u, v) = ((s + 1) % 3, (s + 2) % 3)
-        let over = std.f32.min(ah[u], bh[u]) - std.f32.max(al[u], bl[u]) > 0.05 && std.f32.min(ah[v], bh[v]) - std.f32.max(al[v], bl[v]) > 0.05
-        if !over { continue }
-        if std.f32.abs(al[s] - bl[s]) < 0.02 { return "${["x", "y", "z"][s]} = ${al[s]}" }
-        if std.f32.abs(ah[s] - bh[s]) < 0.02 { return "${["x", "y", "z"][s]} = ${ah[s]}" }
+/// A flat side of a piece: where it looks, its middle, and from there to its edges.
+priv struct Side { looks: At, mid: At, u: At, v: At }
+priv fn sides_of(p: Piece) -> Vec<Side> {
+    let t = p.turn.mul(1.0 / DEGREE)
+    let turn = Turned.of_bend(Bend { nod: t.x, spin: t.y, lean: t.z })
+    let (x, y, z) = (turn.x.mul(p.size.x * 0.5), turn.y.mul(p.size.y * 0.5), turn.z.mul(p.size.z * 0.5))
+    let out: Vec<Side> = []
+    for k in [-1.0f32, 1.0] {
+        out.push(Side { looks: turn.x.mul(k), mid: p.at.add(x.mul(k)), u: y, v: z })
+        // A wedge has no top and no front, only its slope.
+        if p.form == .Block || k < 0.0 { out.push(Side { looks: turn.y.mul(k), mid: p.at.add(y.mul(k)), u: x, v: z }) }
+        if p.form == .Block || k > 0.0 { out.push(Side { looks: turn.z.mul(k), mid: p.at.add(z.mul(k)), u: x, v: y }) }
     }
-    ""
+    out
 }
-priv fn ends(p: Piece, k: f32) -> [f32; 3] { [p.at.x + p.size.x * k, p.at.y + p.size.y * k, p.at.z + p.size.z * k] }
+/// Whether two sides lie in one plane, look the same way, and one lies before the other.
+priv fn Side.shares(a: Side, b: Side) -> bool {
+    if a.looks.dot(b.looks) < 0.999_9 || std.f32.abs(a.looks.dot(b.mid.sub(a.mid))) > 0.02 { return false }
+    for way in [a.u, a.v] {
+        let half = way.length()
+        let (mid, reach) = (b.mid.sub(a.mid).dot(way) / half, (std.f32.abs(b.u.dot(way)) + std.f32.abs(b.v.dot(way))) / half)
+        if std.f32.min(mid + reach, half) - std.f32.max(mid - reach, -half) < 0.05 { return false }
+    }
+    true
+}
 
 test "a rod goes from one point to the other" {
     let r = rod(.Steel, at(0.0, 0.0, 0.0), at(0.0, 4.0, 0.0), 1.0)
@@ -112,5 +128,10 @@ test "the other side" {
 }
 test "faces in one plane are told of" {
     let one: Vec<Piece> = [between(.Shell, at(0.0, 0.0, 0.0), at(2.0, 2.0, 2.0)), between(.Red, at(0.5, 0.5, 0.5), at(1.5, 1.5, 2.0))]
-    assert std.text.join(wrong([Limb { name: "Hips", on: "", hinge: At {}, pieces: one }]), "; ") == "Hips at 1.0 1.0 1.0 and Hips at 1.0 1.0 1.25 share the plane z = 2.0"
+    assert std.text.join(wrong([Limb { name: "Hips", on: "", hinge: At {}, pieces: one }]), "; ") == "Hips at 1.0 1.0 1.0 and Hips at 1.0 1.0 1.25 share a plane"
+    // The same two, turned together, and a wedge with its back in the back of a block.
+    let turned: Vec<Piece> = [block(.Shell, at(2.0, 2.0, 2.0), at(0.0, 0.0, 0.0), at(0.0, 90.0, 0.0)), block(.Red, at(1.0, 1.0, 1.5), at(0.25, 0.0, 0.0), at(0.0, 90.0, 0.0))]
+    let wedged: Vec<Piece> = [block(.Shell, at(2.0, 2.0, 2.0), at(0.0, 0.0, 0.0)), wedge(.Red, at(1.0, 1.0, 1.0), at(0.0, 0.0, 0.5))]
+    let apart: Vec<Piece> = [block(.Shell, at(2.0, 2.0, 2.0), at(0.0, 0.0, 0.0)), wedge(.Red, at(1.0, 1.0, 1.0), at(0.0, 0.0, 0.55))]
+    for (pieces, n) in [(turned, 1u64), (wedged, 1), (apart, 0)] { assert wrong([Limb { name: "Hips", on: "", hinge: At {}, pieces: pieces.clone() }]).len() == n }
 }
