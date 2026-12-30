@@ -38,8 +38,8 @@ does not know the word yet. In Git Bash: `"$LOCALAPPDATA/Programs/roblox-transfu
 **The programs are built on our own computer with `blood run start.release.main -- v0.5.0` and attached to the release as files. GitHub
 builds nothing: no workflows.** In this order:
 
-1. Commit everything, and run every check once on that commit: `blood test`, `blood run -- quick framework`, `blood run -- test gym`,
-   `blood run -- test hello`, and `blood run start.checks.main`.
+1. Commit everything, and run every check once on that commit: `blood check --all-errors`, `blood test`, `blood run -- quick framework`,
+   `blood run -- test gym`, `blood run -- test hello`, and when `compiler/` has changed since the last release, `blood run start.checks.main`.
 2. `blood run start.release.main -- v0.5.0`. It refuses while something is not committed. It builds `transfusion`, the command and the
    compiler, packs them with their licenses into three zips in `.cache/release/v0.5.0`, and writes `programs.txt`: for the command and
    the compiler, where the zip will be, its sha256, and the number of the sources that it was made of.
