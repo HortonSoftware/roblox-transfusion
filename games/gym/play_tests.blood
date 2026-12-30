@@ -126,7 +126,10 @@ fn goes(mut s: Stage<World>, p: u64, way: [(f64, f64)]) needs { std.test.Asserts
     for (x, z) in way { if !s.walk(p, Vector3.new(x, 3.0, z)) { std.test.fail_msg("nobody gets to $x, $z: they stand at ${s.spot("Ada").x}, ${s.spot("Ada").z}") } }
 }
 test "a visitor comes in at the real pad and gets to everything in the hall, on foot and by the prompts" {
-    let s = Stage.open<World>(gym(), Net.good(), 1)
+    // With the mech's own solid part, which gate only counts: nobody walks through a mech.
+    let hall = gym().replace("\n      Seat Model @", "\n      Root Part @0,3,-20 :Size=6,6,6\n      Seat Model @")
+    assert hall != gym()
+    let s = Stage.open<World>(hall, Net.good(), 1)
     let p = s.join("Ada"); s.run(0.5)
     assert s.spot("Ada").distance(Vector3.new(15.0, 3.06, -8.0)) < 0.01
     goes(mut s, p, [(0.0, -12.0)])
@@ -140,8 +143,8 @@ test "a visitor comes in at the real pad and gets to everything in the hall, on 
     assert s.num("Kaiju", "Health") == 290.0
     s.push(p, Vector3 {}); s.press(p, "jump"); s.run(0.5)
     assert s.num("Mech", "Seat:Occupant") == 0.0
-    // From here on the way that is painted on the floor, past the desk and the columns.
-    goes(mut s, p, [(0.0, -10.0), (30.0, 4.0), (80.0, 4.0), (100.0, -20.0)])
+    // Round the mech, which the ring has thrown back, and from there the way that is painted on the floor, past the desk and the columns.
+    goes(mut s, p, [(8.0, -40.0), (8.0, -8.0), (30.0, 4.0), (80.0, 4.0), (100.0, -20.0)])
     assert s.use(p, "Door") == ""
     assert s.run_until(2.0) { s => s.text("Door", "Leaf") == "Open" }
     goes(mut s, p, [(100.0, -50.0)])
