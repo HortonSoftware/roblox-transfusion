@@ -6,13 +6,16 @@ pub struct Game { w: parts.Where, name: str, at: str, cache: str }
 /// The verb ends here with exit code 1, and these are its last words.
 priv struct Over { said: str }
 
+/// What Blood says of a test that it stops in its own machine, and what that means.
+const NO_VERDICT: str = "the VM stopped without a verdict (trap 7)"
+const TOO_LONG: str = "too long for Blood's own machine"
+
 /// The tests as Blood itself plays them, those with `words` in their name or all. Seconds after an edit.
 pub fn quick(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } {
     let first = sys.run(in_blood(g, words, "native")?)?
     if fetch.lacks_clang(first.out) { return without_clang(g, words)? }
     let r = clean(first)?
-    let said = r.out.replace("the VM stopped without a verdict (trap 7)", "too long for Blood's own machine")
-    sys.say(said)
+    sys.say(r.out.replace(NO_VERDICT, TOO_LONG))
     // A test that looks for the bad case by itself runs only in Blood's own machine.
     let left = only_by_steps(r.out)
     let calls: Vec<sys.Call> = []
@@ -34,8 +37,10 @@ priv fn without_clang(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.
     }
     sys.say("no Clang here: played in Blood's own machine")
     let r = clean(sys.run(in_blood(g, words, "vm")?)?)?
-    sys.say(r.out)
-    if r.out.contains("case timed out after") { sys.say("too long for Blood's own machine: `${sys.call()} test ${g.name} \"$words\"` plays it as Luau") }
+    let said = r.out.replace(NO_VERDICT, TOO_LONG)
+    sys.say(said)
+    let too_long = said.contains(TOO_LONG) || said.contains("case timed out after")
+    if too_long && g.name != "framework" { sys.say("`${sys.call()} test ${g.name} \"$words\"` plays it as Luau") }
     if r.ok { 0 } else { 1 }
 }
 /// Blood plays the tests with `words` in their name: `native`, as a program that it builds first, or `vm`, in its own machine, step by step.
