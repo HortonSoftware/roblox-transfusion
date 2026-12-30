@@ -196,7 +196,7 @@ pub fn thing_draw(s: ThingState, mut v: web.View<ThingMsg>) {
                 }
             }
             v.div { v =>
-                v.class(if thing_picked(s) == "leaf" { "name pale" } else { "name" })
+                v.class("name")
                 v.text(thing_name(s))
                 if thing_number(s) {
                     v.input { v =>

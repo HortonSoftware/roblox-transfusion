@@ -9,9 +9,9 @@
 /* until the picture has said where */ .x-thing .ring:not([transform]), .x-thing :is(.name,.studs):not([style]) { display:none }
 .x-thing .ring { stroke:var(--red); stroke-width:2.4 } .x-thing .ring .dark { stroke:var(--ground); stroke-width:5 } .x-thing .ring .dot { fill:var(--red); stroke:none }
 .x-thing .name, .x-thing .studs { position:absolute; left:0; top:0; font-size:14px; white-space:pre; pointer-events:none }
-.x-thing .name { color:var(--hot); -webkit-text-stroke:5px var(--ground); paint-order:stroke fill }
+.x-thing .name { color:#fff; -webkit-text-stroke:6px var(--ground); paint-order:stroke fill }
 .x-thing .name input { width:3.4ch; margin-left:1ch; padding:0; font:inherit; color:#fff; background:none; border:0; border-bottom:1px solid var(--hot); border-radius:0; pointer-events:auto; -webkit-text-stroke:inherit; paint-order:inherit; caret-color:var(--hot); outline-offset:4px }
-.x-thing .ring.pale { stroke:#fff } .x-thing .ring.pale .dot { fill:#fff } .x-thing .name.pale { color:#fff }
+.x-thing .ring.pale { stroke:#fff } .x-thing .ring.pale .dot { fill:#fff }
 .x-thing .studs { color:#8f8c86; transform:translate(-50%,-50%) rotate(-90deg) }
 .x-thing .fields { position:absolute; left:0; top:44px; z-index:1; pointer-events:none }
 .x-thing .fields, .x-thing .studs { -webkit-text-stroke:5px var(--ground); paint-order:stroke fill } .x-thing .fields mark { -webkit-text-stroke:0 }

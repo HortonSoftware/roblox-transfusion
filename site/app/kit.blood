@@ -219,9 +219,9 @@ pub fn Sheet.heard<M>(mut s: Sheet, ev: web.HostEvent, mut cmds: web.Cmds<M>) ->
         cmds.set_style_sel("${s.box} canvas", "visibility", if lost { "hidden" } else { "visible" })
         if !lost { due = .Some(0.0) }
     } else if s.port.apply(SHEET_PORT, ev) {
+        s.cut()
         // It has not come back, and somebody looks again.
         if s.gone && s.port.is_active() { s.gone = false; s.turned = true; s.turn += 1; s.wake(mut cmds); return .None }
-        s.cut()
         due = .Some(0.0)
     }
     if s.ink.w <= 8 { return .None }
@@ -229,8 +229,13 @@ pub fn Sheet.heard<M>(mut s: Sheet, ev: web.HostEvent, mut cmds: web.Cmds<M>) ->
     due
 }
 
-/// Cuts the picture to the box as it is now, and to `most`.
+/// Cuts the picture to the box as it is now, and to `most`. While nobody sees it, it gives its memory back: that is some 20 MB, and the next
+/// picture on the page can use them. The canvas shows its last picture all the same.
 pub fn Sheet.cut(mut s: Sheet) {
+    if !s.port.is_active() {
+        if s.ink.w > 8 { s.ink = press.Print.new(8, 8) }
+        return
+    }
     let (wide, high) = (s.port.size.width.to_f32(), s.port.size.height.to_f32())
     s.pitch = std.f32.max(PITCH, std.f32.sqrt(wide * high / s.most))
     let (w, h) = ((wide / s.pitch).to_u64() + 1, (high / s.pitch).to_u64() + 1)
