@@ -113,12 +113,14 @@ fn above(nodes: Vec<Node>, i: u64, fits: |Node| -> bool) -> Option<u64> {
 /// The box of a part with this size. It is that of the thing which the part is, or in which it stands.
 priv fn wall_in(nodes: Vec<Node>, kinds: Vec<Kind>, i: u64, size: Vector3) -> Wall {
     let turn = if nodes[i].get(":Orientation") is .Spot(by) { by } else { Vector3 {} }
-    let own = look_of(Vector3 { y: turn.y })
-    let half = half_along(size, turn, own)
     let of: Option<u64> = if has_body(kinds, nodes[i]) { .Some(i) } else { above(nodes, i, { n => has_body(kinds, n) }) }
-    let .Some(j) = of else { return Wall { at: nodes[i].at, half, facing: own } }
+    let .Some(j) = of else {
+        let facing = look_of(Vector3 { y: turn.y })
+        return Wall { at: nodes[i].at, half: half_along(size, turn, facing), facing }
+    }
     let (off, facing) = (nodes[i].at.sub(nodes[j].at), if nodes[j].get(":LookVector") is .Spot(to) { to } else { Vector3 { z: -1.0 } })
-    Wall { at: seen_from(facing, off), half, facing: seen_from(facing, own), of: FIRST_THING + j }
+    let own = look_of(Vector3 { y: turn.y })
+    Wall { at: seen_from(facing, off), half: half_along(size, turn, own), facing: seen_from(facing, own), of: FIRST_THING + j }
 }
 /// The things that one instance is, one for each of its tags.
 priv fn things_in(nodes: Vec<Node>, n: Node, kinds: Vec<Kind>, id: u64) -> Vec<Rec> {
