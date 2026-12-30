@@ -40,7 +40,7 @@ priv fn said_of(c: Change) -> str {
         else { "${c.f.name}: ${c.was} -> ${c.f.tag}, ${if n == 0 { "and nothing in it is different" } else { "$files changed" }}" }
 }
 priv fn need_repo_of_game(w: parts.Where) needs { std.sys.Env } fails { sys.Stop } {
-    if w.root == w.home { fail sys.Stop { why: "`take` and `drop` work in the repo of a game; `${sys.call()} begin ../harbour` makes one" } }
+    if w.root == w.home { fail sys.Stop { why: "`take` and `drop` work in the repo of a game; `${sys.call()} begin ../mygame` makes one" } }
 }
 /// Which version of what the words of the call mean. A word with `/` or `:` in it is an address, and any other a tag.
 priv fn wished(name: str, words: [str], was: Option<fetch.From>) -> fetch.From needs { sys.Here } fails { sys.Stop } {

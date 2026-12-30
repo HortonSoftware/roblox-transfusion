@@ -35,7 +35,7 @@ pub fn make(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop
 pub fn unfit(name: str) -> str {
     let small = std.bytes.of_str(name).all { b => std.text.is_ascii_lower(b) || std.text.is_ascii_digit(b) || b == '_' }
     if name.len() < 2 || name.len() > 24 || !small || !std.text.is_ascii_lower(name.byte(0)) {
-        return "NAME: a name in small letters, two to 24 of them, like `harbour` or `lava_run`"
+        return "NAME: a name in small letters, two to 24 of them, like `mygame` or `lava_run`"
     }
     if TAKEN.contains(" $name ") { "$name: that is a word of the framework; take another name" } else { "" }
 }
@@ -62,7 +62,7 @@ pub fn begin(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
     let folder = if words.len() > 1 { words[1].clone() } else { "" }
     let to = sys.full(folder)?
     let name = std.path.file_name(to) ?? ""
-    let why = if folder == "" { "${sys.call()} begin FOLDER, like ../harbour. The game is named like the folder" }
+    let why = if folder == "" { "${sys.call()} begin FOLDER, like ../mygame. The game is named like the folder" }
         else if unfit(name) != "" { "the game would be called `$name`, like the folder. ${unfit(name).replace("NAME: ", "It needs ")}" }
         else if sys.names(to).any({ f => f != ".git" }) { "$folder has something in it; `begin` wants a new folder, or an empty git repo" }
         else { "" }
