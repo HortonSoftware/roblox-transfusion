@@ -43,6 +43,8 @@ const POOL: str = """
 Workspace :AuthorityMode="Server"
   Spawn SpawnLocation @0,3,0
   Near Part #Float @0,3,-20
+    Mast AnimationConstraint
+    Flag Motor6D
   Next Part #Float @9,3,-20
   Far Part #Float @0,3,-900
   Boat Part #Boat @20,3,-20
@@ -119,6 +121,13 @@ test "in a picture a rule sees the hands of the step before it" {
     let ada = s.join("Ada")
     s.run(1.0); s.push(ada, Vector3 { x: 1.0 }); s.draw(ada, 0.1)
     assert s.joint(ada, "Near", "Mast").nod == 1.0
+}
+
+test "a joint that the place does not name in a thing is told with those that it names" {
+    let s = Stage.open<Pool>(POOL, Net.good(), 1)
+    assert s.no_joint("Near", "Mats") == "`Near` has no joint `Mats` in the place; it has: Mast, Flag" && s.no_joint("Near", "Mast") == ""
+    // The place says nothing of the joints here: the body may come from a builder, as that of a player comes from Roblox.
+    assert s.no_joint("Next", "Mats") == "" && s.no_joint("Ada", "Neck") == ""
 }
 
 test "people who play as they like look at a picture now and then" {

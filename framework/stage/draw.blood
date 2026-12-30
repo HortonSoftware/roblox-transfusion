@@ -36,12 +36,24 @@ priv fn Moving.on_its_way(m: Moving, before: Vec<Moving>, way: f64) -> Body {
 }
 /// How a joint of a thing was bent last on the device of this player: `s.joint(ada, "Crane", "Bucket").nod`.
 pub fn Stage.joint<G: Place + Game>(s: Stage<G>, p: u64, thing: str, name: str) -> Joint needs { std.test.Asserts } {
+    let why = s.no_joint(thing, name)
+    if why != "" { std.test.fail_msg(why); return Joint {} }
     let (rows, all) = (Vec.new<Rec>(), Vec.new<Bent>())
     Place.rows(s.devices[p].place, .At(thing.clone()), mut rows)
     for r in rows { all.append_move(Game.joints(s.devices[p].place, r.id)) }
     for b in all { if b.name == name { return Joint { nod: b.nod, spin: b.spin, lean: b.lean, shift: b.shift } } }
     std.test.fail_msg("no rule has set the joint `$name` of `$thing` here; set are: ${listing([b.name.clone() for b in all])}")
     Joint {}
+}
+/// Why no rule can bend this joint. Where the place names none in a thing it says nothing: such a body comes from elsewhere, as that of a player.
+fn Stage.no_joint<G>(s: Stage<G>, thing: str, name: str) -> str {
+    let there: Vec<str> = []
+    for i in 0..s.nodes.len() {
+        if s.nodes[i].class != "AnimationConstraint" && s.nodes[i].class != "Motor6D" { continue }
+        if above(s.nodes, i, { n => n.tags.len() > 0 }) is .Some(j) { if ends_on(s.nodes[j].path, thing) { there.push(s.nodes[i].name.clone()) } }
+    }
+    if there.is_empty() || there.contains(name) { return "" }
+    "`$thing` has no joint `$name` in the place; it has: ${listing(there)}"
 }
 /// Now and then every device draws a picture, so that people who play as they like find a mistake there too.
 fn Stage.glance<G: Place + Game>(mut s: Stage<G>) needs { std.test.Asserts } {
