@@ -16,7 +16,8 @@ namespace looks
 
 /// The head of a mech follows a kaiju that is so near.
 const SEES: f64 = 90.0
-/// The rules let a kaiju come nearer to a mech than this, and there its head would be inside the mech.
+/// So far a mech holds the body of a kaiju off, whatever either of them does. The rules let it walk to the mech's own spot, and there the two would
+/// stand in each other.
 const APART: f64 = 12.5
 
 pub fn scout(mech: Mech, kaiju: Things<Kaiju>, mut joints: Joints, mut look: ScoutLook, frame: Frame) {
@@ -48,15 +49,20 @@ pub fn beast(k: Kaiju, mechs: Things<Mech>, mut joints: Joints, mut look: BeastL
         stomped: since(k.stomp.stomped, frame) - stomp.STRIKES.to_f32()
         prey: if mechs.nearest(k.body.at, { m => m.seat.who.is_some() }) is .Some(m) { .Some(floor(m.body)) } else { .None }
     }, frame.dt.to_f32())
-    if !(k.mood.now is .Dead) { look.back = look.back.add(yields(k, mechs).sub(look.back).mul((frame.dt * 10.0).min(1.0))) }
+    if !(k.mood.now is .Dead) { look.back = held_off(k.body.at, mechs, look.back.mul((1.0 - frame.dt * 10.0).max(0.0))) }
     bend(mut joints, look.names, look.moves.bends(), from_inside(k.body, look.back))
 }
 
-/// How far the nearest mech keeps it away. A charge comes closer.
-fn yields(k: Kaiju, mechs: Things<Mech>) -> Vector3 {
-    let .Some(m) = mechs.nearest(k.body.at, { m => true }) else { return Vector3 {} }
-    let way = Vector3 { x: k.body.at.x - m.body.at.x, y: 0.0, z: k.body.at.z - m.body.at.z }
-    way.unit().mul((APART - way.magnitude()).max(0.0) * if k.mood.now is .Charging { 0.5 } else { 1.0 })
+/// How far from `at` it is drawn, if it was `back` from there before. A mech pushes it out of its circle at once, so one that is run through is
+/// run around.
+fn held_off(at: Vector3, mechs: Things<Mech>, back: Vector3) -> Vector3 {
+    let now = back
+    for m in mechs.all() {
+        let way = Vector3 { x: at.x + now.x - m.body.at.x, y: 0.0, z: at.z + now.z - m.body.at.z }
+        let far = way.magnitude()
+        if far > 0.01 && far < APART { now = now.add(way.mul(APART / far - 1.0)) }
+    }
+    now
 }
 /// A way over the floor as somebody sees it who stands there like this body: to its right, up, and to its back.
 fn from_inside(body: Body, way: Vector3) -> Vector3 {

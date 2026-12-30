@@ -108,10 +108,10 @@ end
 return function()
 	-- It stands where its board is, so that one can use the prompt there: left of the mech, turned to where one comes from.
 	local mechSpot = stand("MechSpot", V(-20, 3, -10), 90)
-	local boardAt, boardFaces = V(-27, 7.6, -8), V(0.6, 0, 0.8)
-	local mechBoard = board(mechSpot, "SCOUT 01", "", 17, 9.6, boardAt, boardFaces, true)
+	local boardAt, boardFaces = V(-29, 5.9, -9), V(0.6, 0, 0.8)
+	local mechBoard = board(mechSpot, "SCOUT 01", "", 12.6, 7.1, boardAt, boardFaces, true)
 	-- For who comes back from the kaiju.
-	Parts.kit(mechSpot):letters("Back", "STILL IN ONE PIECE?", Ink.white, 15, 3, boardAt, -boardFaces, Y)
+	Parts.kit(mechSpot):letters("Back", "STILL IN ONE PIECE?", Ink.white, 11, 2.2, boardAt, -boardFaces, Y)
 	Parts.make("ProximityPrompt", "PutBack", mechBoard,
 		{ ActionText = "Put back", MaxActivationDistance = 10, RequiresLineOfSight = false }):SetAttribute("Asks", "PutBack")
 	dock(mechSpot)
@@ -129,6 +129,6 @@ return function()
 
 	local briefingSpot = stand("BriefingSpot", DESK, 30)
 	local desk = buildDesk(briefingSpot, DESK, DESK_FACES)
-	board(briefingSpot, "BRIEFING", "A film, a question to everybody, and an answer.", 12.4, 6.6, desk * V(-7, 6.6, -5), DESK_FACES, true)
+	board(briefingSpot, "BRIEFING", "A film, a question to everybody, and an answer.", 10, 5.4, desk * V(-6, 5.4, -5), DESK_FACES, true)
 	Parts.make("Configuration", "Briefing", briefingSpot):AddTag("Scene")
 end
