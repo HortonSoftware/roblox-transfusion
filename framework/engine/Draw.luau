@@ -27,6 +27,7 @@ local function find(side: any, row: any)
 	local whole = if row.tag == "Player" then row.inst.Character else row.inst
 	if not whole then return end
 	row.joints, row.joints_at, row.found, row.animator, row.anew = {}, row.part, os.clock(), nil, true
+	row.wrote = {}
 	for _, d in whole:GetDescendants() do
 		if not (is_joint(d) or d:IsA("Animator")) or (side:thing_of(d) or row.id) ~= row.id then continue end
 		if is_joint(d) then row.joints[d.Name] = d else row.animator = d end
@@ -48,7 +49,10 @@ function Draw.step(draw: any, dt: number)
 	if draw.new then
 		-- From the joints as the builder left them. Only a step may write there.
 		draw.new = false
-		for _, row in side.order do for _, joint in row.joints or {} do joint.Transform = CFrame.identity end end
+		for _, row in side.order do
+			for _, joint in row.joints or {} do joint.Transform = CFrame.identity end
+			row.wrote = {}
+		end
 	end
 	if not side.world.drawn or not side.step then return end
 	if not again then
@@ -84,7 +88,8 @@ function Draw.rules(draw: any, dt: number)
 	for b in at do b.at, b.facing = at[b], facing[b] end
 end
 --- Writes what the rules bent, and nothing else. All of it where a rollback put back what stood there before (`again`), and where
---- an `Animator` writes too: there a joint that is not bent stays with the animation.
+--- an `Animator` writes too: there a joint that is not bent stays with the animation. An animation that plays has written there just
+--- before. Where none plays, what stands there is still what was written here last (`wrote`), and that goes back to rest.
 function Draw.bend(draw: any, again: boolean)
 	local side = draw.side
 	for _, kind in side.list do
@@ -100,7 +105,12 @@ function Draw.bend(draw: any, again: boolean)
 				local joint = row.joints[b.name]
 				if joint then
 					local to = CFrame.new(b.shift) * CFrame.fromEulerAnglesYXZ(b.nod, b.spin, b.lean)
-					if not row.animator or to ~= CFrame.identity then joint.Transform = to end
+					if not row.animator then joint.Transform = to
+					elseif to ~= CFrame.identity then joint.Transform = to; row.wrote[b.name] = joint.Transform
+					elseif row.wrote[b.name] then
+						if joint.Transform == row.wrote[b.name] then joint.Transform = to end
+						row.wrote[b.name] = nil
+					end
 					b.fresh = false
 				elseif os.clock() - row.found > ALL_HERE then
 					side:say(`{row.path} has no AnimationConstraint and no Motor6D "{b.name}" in it, so nothing bends there`)
