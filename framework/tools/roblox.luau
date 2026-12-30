@@ -50,17 +50,17 @@ end
 
 -- ------------------------------------------------------------ values
 
+--- The sums are Luau's own with its vectors, as in Roblox: each part is a small float.
 local Vector3, vector_of = {}, {}
-function Vector3.new(x, y, z) return setmetatable({ X = x or 0, Y = y or 0, Z = z or 0 }, vector_of) end
-function vector_of.__index(v, name) return if name == "Magnitude" then math.sqrt(v.X * v.X + v.Y * v.Y + v.Z * v.Z) else nil end
-function vector_of.__add(a, b) return Vector3.new(a.X + b.X, a.Y + b.Y, a.Z + b.Z) end
-function vector_of.__sub(a, b) return Vector3.new(a.X - b.X, a.Y - b.Y, a.Z - b.Z) end
-function vector_of.__unm(a) return Vector3.new(-a.X, -a.Y, -a.Z) end
-function vector_of.__mul(a, b)
-	if type(a) == "number" then a, b = b, a end
-	return if type(b) == "number" then Vector3.new(a.X * b, a.Y * b, a.Z * b) else Vector3.new(a.X * b.X, a.Y * b.Y, a.Z * b.Z)
-end
-function vector_of.__div(a, b) return Vector3.new(a.X / b, a.Y / b, a.Z / b) end
+local function plain(v) return if type(v) == "table" then vector.create(v.X, v.Y, v.Z) else v end
+local function dressed(v) return setmetatable({ X = v.x, Y = v.y, Z = v.z }, vector_of) end
+function Vector3.new(x, y, z) return dressed(vector.create(x or 0, y or 0, z or 0)) end
+function vector_of.__index(v, name) return if name == "Magnitude" then vector.magnitude(plain(v)) else nil end
+function vector_of.__add(a, b) return dressed(plain(a) + plain(b)) end
+function vector_of.__sub(a, b) return dressed(plain(a) - plain(b)) end
+function vector_of.__unm(a) return dressed(-plain(a)) end
+function vector_of.__mul(a, b) return dressed(plain(a) * plain(b)) end
+function vector_of.__div(a, b) return dressed(plain(a) / plain(b)) end
 function vector_of.__eq(a, b) return a.X == b.X and a.Y == b.Y and a.Z == b.Z end
 Vector3.zero, Vector3.yAxis = Vector3.new(0, 0, 0), Vector3.new(0, 1, 0)
 

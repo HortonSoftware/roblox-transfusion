@@ -7,7 +7,7 @@ priv fn scout_where(limbs: [Limb], bends: [Bend], seen: ScoutSeen) -> Vec<(Turne
     let names: Vec<str> = [l.name.clone() for l in limbs]
     for i in 0..limbs.len() {
         let on = scout_index(names, limbs[i].on)
-        let (turn, place, hinge) = if i == 0 { (turned_by(seen.faces), seen.at, At {}) } else { (out[on].0, out[on].1, limbs[on].hinge) }
+        let (turn, place, hinge) = if i == 0 { (Turned.of_spin(seen.faces), seen.at, At {}) } else { (out[on].0, out[on].1, limbs[on].hinge) }
         out.push((turn.with(Turned.of_bend(bends[i])), place.add(turn.of(limbs[i].hinge.add(bends[i].shift).sub(hinge)))))
     }
     out

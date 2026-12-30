@@ -94,8 +94,7 @@ priv fn print(w: parts.Where, name: str, dir: str) needs { sys.Here } fails { sy
         if line.starts_with("pub fn ") { roots.push(line.split("(")[0].replace("pub fn ", "border.")) }
     }
     roots.push("play.$name")
-    // in Roblox `Vector3` is the engine's own
-    let made = printer.to_luau(w.root, printer.Job { project: "$dir/copy", out: "$dir/printed", roots, native: ["Vector3=Vector3"] })?
+    let made = printer.to_luau(w.root, printer.Job { project: "$dir/copy", out: "$dir/printed", roots, native: [parts.VECTOR] })?
     if made.code != 0 { return sys.stop<()>(made.said)? }
 
     let held = 0u64
@@ -146,11 +145,8 @@ priv fn moved_map(map: str, by: Held) -> str {
 
 /// Loads the printed game in plain Luau, once, and asks it what the engine's side has to know.
 priv fn ask(w: parts.Where, name: str, dir: str) -> Told needs { sys.Here } fails { sys.Stop } {
-    let code = std.text.join(parts.in_one("$dir/printed")?, "\n")
     let asks = sys.read("${w.root}/framework/tools/ask.luau")?
-    // plain Luau has no `Vector3`, so this one copy gets one
-    let whole = "local Vector3 = { new = vector.create, zero = vector.zero }\n$code\nlocal NAME = \"$name\"\n$asks"
-    let _ = sys.write("$dir/plain/ask.luau", whole)?
+    let _ = sys.write("$dir/plain/ask.luau", "${parts.in_plain_luau("$dir/printed")?}\nlocal NAME = \"$name\"\n$asks")?
     // beside the file and by its name only: Luau opens no path with a letter past ASCII
     let r = sys.run(sys.Call { words: [tools.luau(), "-O2", "ask.luau"], at: "$dir/plain", env: [] })?
     let said = try { r.out.split_once("@@")?.after } catch { _ => "" }

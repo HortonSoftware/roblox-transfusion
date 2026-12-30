@@ -393,7 +393,7 @@ fn marks(text: str) -> Vec<Part> {
 }
 
 /// One module while it is put together.
-struct Room { name: str, uses: Vec<str> = [], generics: Vec<str> = [], runtime: bool = false }
+struct Room { name: str, uses: Vec<str> = [], generics: Vec<str> = [], runtime: bool = false, rounds: bool = false }
 
 fn Room.need(mut r: Room, module: str) { if module != r.name && !r.uses.contains(module) { r.uses.push(module.clone()) } }
 
@@ -977,7 +977,10 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
     for t in ["--!strict", "--!optimize 2", "-- Written by the Blood back end from $name.blood. Change that file, not this one.", ""] { head.push(Line { depth: 0, text: t.clone(), from: 0 }) }
     if r.runtime { head.push(Line { depth: 0, text: "local rt = require(\"./rt\")", from: 0 }) }
     for u in r.uses { if !modules.contains(u) { modules.push(u.clone()) }; head.push(Line { depth: 0, text: "local ${module_local(u)} = require(\"./$u\")", from: 0 }) }
-    if r.runtime || r.uses.len() > 0 { head.push(blank()) }
+    // Each part of a vector is a small float to Luau, and it puts a short function of the same file where that is called: a quarter
+    // of the time that a call and a buffer take.
+    if r.rounds { head.push(Line { depth: 0, text: "local function f32(x: number): number return (vector.one * x).x end", from: 0 }) }
+    if r.runtime || r.rounds || r.uses.len() > 0 { head.push(blank()) }
     for l in move body { head.push(move l) }
     let file = write_out(p, name, head)
     file.uses = r.uses.clone()
@@ -990,6 +993,7 @@ fn blank() -> Line { Line { depth: 0, text: "", from: 0 } }
 fn Shop.settled(mut s: Shop, p: tree.Program, text: str, me: str, types: [u32], same: [u32], place: [str], names: [str], mut r: Room) -> str {
     let out = ""
     if text.contains("rt.") { r.runtime = true }
+    if text.contains("f32(") { r.rounds = true }
     for part in marks(text) {
         match part {
             .Words { text: words } => out.push(words)

@@ -53,7 +53,8 @@ const HEARD: [str; 8] = ["Stage.tick", "Stage.open", "Stage.resume", "mistake_in
 priv fn print(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop, Over } {
     let (printed, tree) = ("${s.dir}/printed", "${s.dir}/program.tree")
     let roots = [r.clone() for r in ROOTS]
-    let r = printer.to_luau(g.w.root, printer.Job { project: "${s.dir}/copy", out: printed.clone(), roots, names: true, tree: tree.clone() })?
+    let job = printer.Job { project: "${s.dir}/copy", out: printed.clone(), roots, names: true, native: [parts.VECTOR], tree: tree.clone() }
+    let r = printer.to_luau(g.w.root, job)?
     if r.code != 0 {
         // Blood itself names the files that somebody edits, and not those of the copy
         let at = parts.workspace_of(s.w, g.name, s.dir)?
@@ -75,7 +76,7 @@ priv fn joined(g: Game, s: Side, printed: str) -> str needs { sys.Here } fails {
         if !(framework.any { l => begins(l, name) }) { fail Over { said: "play.luau listens to $name, and the framework has no such function" } }
     }
     let all: Vec<str> = ["--!nocheck", "--!optimize 2", "local ARGS = { ... }"]
-    all.append_move(parts.in_one(printed)?)
+    all.push(parts.in_plain_luau(printed)?)
     // what it says about itself at its top stays there
     let player = sys.read("${g.w.root}/framework/tools/play.luau")?
     all.push(player[(player.find("\nlocal ") ?? 0) + 1..player.len()].trim_end())

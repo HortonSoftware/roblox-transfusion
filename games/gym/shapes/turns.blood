@@ -4,8 +4,11 @@ namespace shapes
 pub fn At.add(a: At, b: At) -> At { At { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
 pub fn At.sub(a: At, b: At) -> At { At { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
 pub fn At.mul(a: At, by: f32) -> At { At { x: a.x * by, y: a.y * by, z: a.z * by } }
-pub fn At.dot(a: At, b: At) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
-pub fn At.cross(a: At, b: At) -> At { At { x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x } }
+// Whole vectors at a time: in Roblox a sum of two of them is one step, and each sum of two small numbers three.
+pub fn At.dot(a: At, b: At) -> f32 { let each = At { x: a.x * b.x, y: a.y * b.y, z: a.z * b.z }; each.x + each.y + each.z }
+pub fn At.cross(a: At, b: At) -> At {
+    At { x: a.y * b.z, y: a.z * b.x, z: a.x * b.y }.sub(At { x: a.z * b.y, y: a.x * b.z, z: a.y * b.x })
+}
 pub fn At.length(a: At) -> f32 { std.f32.sqrt(a.dot(a)) }
 
 /// A turn, as the ways in which a turned thing's own right, up and back point.
@@ -13,22 +16,33 @@ pub fn At.length(a: At) -> f32 { std.f32.sqrt(a.dot(a)) }
 
 /// The turn of a `Bend`: first over to the side, then nodding, then on the spot.
 pub fn Turned.of_bend(b: Bend) -> Turned {
-    let ((sn, cn), (ss, cs), (sl, cl)) = (std.f32.sin_cos(b.nod), std.f32.sin_cos(b.spin), std.f32.sin_cos(b.lean))
-    Turned {
-        x: at(cs * cl + ss * sn * sl, cn * sl, cs * sn * sl - ss * cl)
-        y: at(ss * sn * cl - cs * sl, cn * cl, ss * sl + cs * sn * cl)
-        z: at(ss * cn, -sn, cs * cn)
-    }
+    let (sn, cn) = (std.f32.sin(b.nod), std.f32.cos(b.nod))
+    let (ss, cs) = (std.f32.sin(b.spin), std.f32.cos(b.spin))
+    let (sl, cl) = (std.f32.sin(b.lean), std.f32.cos(b.lean))
+    // Its right and its up while it does not lean yet.
+    let (right, up) = (at(cs, 0.0, -ss), at(ss * sn, cn, cs * sn))
+    Turned { x: right.mul(cl).add(up.mul(sl)), y: up.mul(cl).sub(right.mul(sl)), z: at(ss * cn, -sn, cs * cn) }
 }
+pub fn Turned.of_nod(nod: f32) -> Turned { let (s, c) = (std.f32.sin(nod), std.f32.cos(nod)); Turned { y: at(0.0, c, s), z: at(0.0, -s, c) } }
+pub fn Turned.of_spin(spin: f32) -> Turned { let (s, c) = (std.f32.sin(spin), std.f32.cos(spin)); Turned { x: at(c, 0.0, -s), z: at(s, 0.0, c) } }
 /// What was at `v` before the turn.
 pub fn Turned.of(t: Turned, v: At) -> At { t.x.mul(v.x).add(t.y.mul(v.y)).add(t.z.mul(v.z)) }
 /// First `b`, then `a`.
 pub fn Turned.with(a: Turned, b: Turned) -> Turned { Turned { x: a.of(b.x), y: a.of(b.y), z: a.of(b.z) } }
 /// The turn back.
 pub fn Turned.back(t: Turned) -> Turned { Turned { x: at(t.x.x, t.y.x, t.z.x), y: at(t.x.y, t.y.y, t.z.y), z: at(t.x.z, t.y.z, t.z.z) } }
+/// What was at `v` when the turn had been made, before it: `t.back().of(v)`.
+pub fn Turned.undo(t: Turned, v: At) -> At { at(t.x.dot(v), t.y.dot(v), t.z.dot(v)) }
+/// First `b` back, then `a`: `a.with(b.back())`.
+pub fn Turned.less(a: Turned, b: Turned) -> Turned {
+    Turned { x: a.of(at(b.x.x, b.y.x, b.z.x)), y: a.of(at(b.x.y, b.y.y, b.z.y)), z: a.of(at(b.x.z, b.y.z, b.z.z)) }
+}
 /// The bend that makes this turn.
-pub fn Turned.bend(t: Turned) -> Bend {
-    Bend { nod: std.f32.asin(std.f32.clamp(-t.z.y, -1.0, 1.0)), spin: std.f32.atan2(t.z.x, t.z.z), lean: std.f32.atan2(t.x.y, t.y.y) }
+pub fn Turned.bend(t: Turned) -> Bend { bent(-t.z.y, t.z.x, t.z.z, t.x.y, t.y.y) }
+/// The bend that is missing from `on` to `to`: `on.back().with(to).bend()`.
+pub fn Turned.bend_to(on: Turned, to: Turned) -> Bend { bent(-on.y.dot(to.z), on.x.dot(to.z), on.z.dot(to.z), on.y.dot(to.x), on.y.dot(to.y)) }
+priv fn bent(nods: f32, aside: f32, ahead: f32, leans: f32, up: f32) -> Bend {
+    Bend { nod: std.f32.asin(std.f32.clamp(nods, -1.0, 1.0)), spin: std.f32.atan2(aside, ahead), lean: std.f32.atan2(leans, up) }
 }
 
 test "a turn and its bend are the same" {
@@ -36,7 +50,13 @@ test "a turn and its bend are the same" {
     let c = Turned.of_bend(b).bend()
     assert std.f32.abs(b.nod - c.nod) + std.f32.abs(b.spin - c.spin) + std.f32.abs(b.lean - c.lean) < 0.000_1
     let v = at(1.0, 2.0, 3.0)
-    assert Turned.of_bend(b).back().of(Turned.of_bend(b).of(v)).sub(v).length() < 0.000_1
+    let (t, u) = (Turned.of_bend(b), Turned.of_nod(0.3).with(Turned.of_spin(2.0)))
+    assert t.back().of(t.of(v)).sub(v).length() < 0.000_1
+    // the short ways are the long ones, to the last bit
+    assert t.undo(v) == t.back().of(v) && t.less(u).of(v) == t.with(u.back()).of(v)
+    assert "${t.bend_to(u)}" == "${t.back().with(u).bend()}"
+    assert Turned.of_nod(0.3).of(v) == Turned.of_bend(Bend { nod: 0.3 }).of(v)
+    assert Turned.of_spin(2.0).of(v) == Turned.of_bend(Bend { spin: 2.0 }).of(v)
 }
 /// The shortest turn that brings the way `from` onto the way `to`.
 pub fn Turned.between(from: At, to: At) -> Turned {
@@ -56,8 +76,7 @@ pub fn Turned.bone(was: At, is: At, right: At) -> Turned {
     let r0 = at(1.0, 0.0, 0.0).sub(a0.mul(a0.x))
     let r = r0.mul(1.0 / r0.length())
     let (c0, a1) = (r.cross(a0), is.mul(1.0 / std.f32.max(is.length(), 0.000_1)))
-    let to = Turned { x: right, y: a1, z: right.cross(a1) }
-    to.with(Turned { x: r, y: a0, z: c0 }.back())
+    Turned { x: right, y: a1, z: right.cross(a1) }.less(Turned { x: r, y: a0, z: c0 })
 }
 
 test "the shortest turn from one way to another" {
