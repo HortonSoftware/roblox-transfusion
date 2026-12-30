@@ -1,7 +1,7 @@
 /// The place as gate and Studio take it. What stands in ReplicatedStorage and StarterGui becomes one model file for each instance directly below the
-/// service: the one that somebody made, games/GAME/models/NAME.model.json, else that of a tool, lib/TOOL/models/NAME.model.json, else a plain one
-/// from the place's text. Of the Workspace there is only a plain one to try the game in, as a script for Studio's Edit mode; the real one is world
-/// units, and no code stands on the same path.
+/// service: the one that somebody made, games/GAME/models/NAME.model.json, else the first of a tool that fits, lib/TOOL/models/NAME.model.json, else
+/// a plain one from the place's text. Of the Workspace there is only a plain one to try the game in, as a script for Studio's Edit mode; the real one
+/// is world units, and no code stands on the same path.
 namespace world
 
 /// An instance of the place's text. Each of `vals` is a name and `{ value, tag }`; `:Name` is a property, `Name` an attribute.
@@ -37,18 +37,26 @@ pub fn files(
         for n in below(nodes, service.path) {
             let file = "${n.name}.model.json"
             map(mut made.tree, service.name, n.name, one("$$path", ".out/$file"))
-            let found = ["$h/models/$file" for h in homes if sys.is_there("${w.home}/$h/models/$file")]
-            if found.is_empty() {
-                say_once(mut made.plain, n.path)
-                made.files.insert(file, with_tabs(plain_model(nodes, n, "", 0)))
-                continue
+            let (taken, not): (bool, Vec<str>) = (false, [])
+            for h in homes {
+                let look = "$h/models/$file"
+                if !sys.is_there("${w.home}/$look") { continue }
+                // as it is, even with carriage returns
+                let text = try { std.sys.Fs.read_text("${w.home}/$look")? } catch { _ => return sys.stop<Made>("cannot read $look")? }
+                let wrong = wrong_in(roblox, nodes, n, text)
+                // the game's own has to fit, and a tool does not know what else the game has
+                if h.starts_with("lib/") {
+                    if !wrong.is_empty() { not.push("not $look${wrong[0]}"); continue }
+                    say_once(mut made.of_tools, look)
+                }
+                for why in wrong { say_once(mut made.wrong, "$look$why") }
+                made.files.insert(file.clone(), text)
+                taken = true
+                break
             }
-            let look = found[0].clone()
-            // as it is, even with carriage returns
-            let text = try { std.sys.Fs.read_text("${w.home}/$look")? } catch { _ => return sys.stop<Made>("cannot read $look")? }
-            for why in wrong_in(roblox, nodes, n, text) { say_once(mut made.wrong, "$look$why") }
-            if look.starts_with("lib/") { say_once(mut made.of_tools, look) }
-            made.files.insert(file, text)
+            if taken { continue }
+            say_once(mut made.plain, if not.is_empty() { n.path.clone() } else { "${n.path} (${std.text.join(not, "; ")})" })
+            made.files.insert(file, with_tabs(plain_model(nodes, n, "", 0)))
         }
     }
     let inside = [n.clone() for n in nodes if n.path.starts_with("Workspace.")]

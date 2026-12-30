@@ -129,6 +129,24 @@ test "a look that the game does not have comes from a tool" {
         assert own.of_tools.is_empty() && own.wrong == ["games/town/models/Hud.model.json: `Hud` has no TextLabel `Score` in it"]
     }
 }
+test "a look of a tool that does not fit is passed over for that of the next one, and for a plain one" {
+    provide { std.sys.MemFs } {
+        let (w, roblox) = (parts.Where { root: "root", home: "home" }, api.of_text(ROBLOX))
+        let _ = sys.write("root/framework/tools/plain.luau", "")?
+        let _ = sys.write("home/games/town/package.blood", parts.package("town", ["place", "doors", "menu"]))?
+        for t in ["doors", "menu"] { let _ = sys.write("home/lib/$t/package.blood", parts.package(t, ["place"]))? }
+        let _ = sys.write("home/lib/doors/models/Hud.model.json", "{\"className\":\"ScreenGui\"}")?
+        // nobody made one that fits: the build goes on, and says why the tool's is not the one
+        let plain = files(roblox, w, "town", screen(), .Null)?
+        assert plain.wrong.is_empty() && plain.of_tools.is_empty() && plain.files.lookup("Hud.model.json").is_some()
+        assert plain.plain == ["StarterGui.Hud (not lib/doors/models/Hud.model.json: `Hud` has no TextLabel `Score` in it)"]
+        let look = r#"{"className":"ScreenGui","children":[{"name":"Score","className":"TextLabel","attributes":{"Level":5}}]}"#
+        let _ = sys.write("home/lib/menu/models/Hud.model.json", look)?
+        let next = files(roblox, w, "town", screen(), .Null)?
+        assert next.wrong.is_empty() && next.plain.is_empty() && next.of_tools == ["lib/menu/models/Hud.model.json"]
+        assert next.files.lookup("Hud.model.json") == .Some(look)
+    }
+}
 test "a service that stands twice in the text has each of its instances named once" {
     provide { std.sys.MemFs } {
         let _ = sys.write("root/framework/tools/plain.luau", "")?
