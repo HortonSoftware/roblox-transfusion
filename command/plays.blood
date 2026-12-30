@@ -8,7 +8,9 @@ priv struct Over { said: str }
 
 /// The tests as Blood itself plays them, those with `words` in their name or all. Seconds after an edit.
 pub fn quick(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } {
-    let r = clean(sys.run(in_blood(g, words, "native")?)?)?
+    let first = sys.run(in_blood(g, words, "native")?)?
+    if fetch.lacks_clang(first.out) { return without_clang(g, words)? }
+    let r = clean(first)?
     let said = r.out.replace("the VM stopped without a verdict (trap 7)", "too long for Blood's own machine")
     sys.say(said)
     // A test that looks for the bad case by itself runs only in Blood's own machine.
@@ -22,6 +24,19 @@ pub fn quick(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } {
         sys.say("in Blood's own machine: ${if all[i].ok { "ok ${left[i]}" } else { "FAILED ${left[i]}\n${clean(all[i].clone())?.out}" }}")
     }
     if fine { 0 } else { 1 }
+}
+/// Blood builds a program only with Clang. Without it some tests are played step by step, and all tests of a game as Luau, which is quicker then.
+priv fn without_clang(g: Game, words: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+    if words == "" && g.name != "framework" {
+        sys.say("no Clang here: played as the Luau that Roblox gets")
+        tools.need_compiler(g.w.root)?
+        return as_luau(g, "")?
+    }
+    sys.say("no Clang here: played in Blood's own machine")
+    let r = clean(sys.run(in_blood(g, words, "vm")?)?)?
+    sys.say(r.out)
+    if r.out.contains("case timed out after") { sys.say("too long for Blood's own machine: `${sys.call()} test ${g.name} \"$words\"` plays it as Luau") }
+    if r.ok { 0 } else { 1 }
 }
 /// Blood plays the tests with `words` in their name: `native`, as a program that it builds first, or `vm`, in its own machine, step by step.
 priv fn in_blood(g: Game, words: str, engine: str) -> sys.Call needs { sys.Here } fails { sys.Stop } {
