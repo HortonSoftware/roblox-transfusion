@@ -42,7 +42,11 @@ function Do.me(player)
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 	return root and root.Position
 end
-function Do.put(player, at) player.Character:PivotTo(CFrame.new(at)) end
+--- Puts them somewhere, at rest: who has just jumped out of a machine that was thrown back would fly on from there.
+function Do.put(player, at)
+	player.Character:PivotTo(CFrame.new(at))
+	player.Character.PrimaryPart.AssemblyLinearVelocity = Vector3.zero
+end
 function Do.sits(player)
 	local seat = one("Mech"):FindFirstChildWhichIsA("Seat", true)
 	return seat.Occupant ~= nil and seat.Occupant.Parent == player.Character
