@@ -31,8 +31,12 @@ priv fn blood_parts() -> Vec<str> { ["std", "compiler", "pkg/core", "pkg/binfmt"
 
 /// Everything a build is made of, as one number: our sources, the version of Blood, and how it is built. Line ends do not count.
 pub fn sources_say(root: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    number_for(root, "[\"${tools.BLOOD_SHA}\",\"$BLOOD_SOURCES\",${std.json.encode(blood_parts())},${std.json.encode(programs())}]")?
+}
+/// `made_with`: the version of Blood, and how it is built.
+priv fn number_for(root: str, made_with: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
     let h = std.crypto.Sha256.new()
-    h.update("[\"${tools.BLOOD_SHA}\",\"$BLOOD_SOURCES\",${std.json.encode(blood_parts())},${std.json.encode(programs())}]")
+    h.update(made_with)
     for d in ["front", "luau", "tree", "runtime"] {
         for f in sys.names("$root/compiler/$d") {
             h.update("$d/$f\n")

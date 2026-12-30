@@ -7,6 +7,6 @@ test "the number of the sources is the one that finished builds are kept under, 
         let _ = sys.write("at/compiler/luau/b.blood", "two\r\nlines\r\n")?
         let _ = sys.write("at/compiler/tree/c.blood", "")?
         let _ = sys.write("at/compiler/runtime/rt.luau", "ä\n")?
-        assert sources_say("at")? == "2613db781b707b7b"
+        assert number_for("at", "with some Blood")? == "1eb4719c9b1e72b8"
     }
 }
