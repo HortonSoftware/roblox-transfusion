@@ -129,6 +129,12 @@ local function reason(on: any, prop: string, had: any, why: string?)
 	if on[prop] ~= want then on[prop] = want end
 	had.put = why
 end
+--- A button that says no is mostly seen through.
+local function fade(b: any, had: any, no: boolean)
+	if no == (had.solid ~= nil) then return end
+	local prop = if b:IsA("ImageButton") then "ImageTransparency" else "BackgroundTransparency"
+	if no then had.solid = b[prop]; b[prop] = 1 - (1 - had.solid) * 0.35 else b[prop], had.solid = had.solid, nil end
+end
 local function find_buttons(look: any)
 	look.scan = false
 	table.clear(look.order)
@@ -165,6 +171,7 @@ local function buttons(look: any, hand: any, step: any)
 		local says = if why == "" or gone then nil else why
 		if b:IsA("TextButton") then reason(b, "Text", had, says) end
 		b.Interactable = says == nil
+		fade(b, had, says ~= nil)
 		b:SetAttribute("Why", says)
 		return
 	end
