@@ -7,7 +7,7 @@ compiler turns it into Luau, and [gate](https://github.com/StephenSHorton/gate) 
 
 **[See what it does, and play the gym in your browser](https://hortonsoftware.github.io/roblox-transfusion/)**
 
-Unofficial: made by neither Roblox nor Anomaly. Early: played in Roblox Studio by one and by two players, never on a live server.
+Unofficial: made by neither Roblox nor Anomaly. Early: tried in Roblox Studio with one and two players, never on a live server.
 
 This is the heart of a whole game, a lamp that players switch and a count that is saved (`games/hello`):
 
@@ -25,7 +25,7 @@ pub fn switch(mut by: Person, mut lamp: Lamp, step: Step) fails { No } {
 }
 ```
 
-You write no networking, no saving and no code for sides. The player's own device answers at once, the server has the last word,
+You write no networking, no saving and no code for sides. What a player drives answers at once, the server has the last word,
 and the count is there again on the next server.
 
 ## What you need
@@ -41,7 +41,7 @@ winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passi
 
 The first command fetches Blood 0.0.25 and Luau, 127 MB, into `~/.cache/roblox-blood`. That is enough for `new`, `check`, `list` and
 `quick`. `test` and `build` turn Blood into Luau. The compiler for that is built on your computer when you first ask for it: once, in
-about a quarter of an hour, with 6 GB of memory and 2 GB of disk.
+about a quarter of an hour, with 6 GB of memory and 5 GB of free disk.
 
 To play a game in Roblox you also need Studio and [gate](https://github.com/StephenSHorton/gate).
 

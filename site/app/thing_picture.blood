@@ -7,7 +7,7 @@ priv struct ThingView { mid: press.V3, tall: f32, sees: f32, wide: f32, plate: (
 fn thing_view(at: u32) -> ThingView {
     match at {
         0 => ThingView { mid: press.v3(0.0, 6.9, -0.6), tall: 14.7, sees: 18.6, wide: 19.4, plate: (9.5, 9.0), right: 6.4 }
-        1 => ThingView { mid: press.v3(0.0, 8.4, 2.0), tall: 17.6, sees: 27.0, wide: 33.0, plate: (15.0, 21.0), right: 8.6 }
+        1 => ThingView { mid: press.v3(0.0, 8.4, 2.0), tall: 18.4, sees: 27.0, wide: 33.0, plate: (15.0, 21.0), right: 8.6 }
         2 => ThingView { mid: press.v3(0.0, 8.6, 0.0), tall: 14.2, sees: 30.0, wide: 34.0, plate: (20.0, 14.0), right: 9.0 }
         _ => ThingView { mid: press.v3(0.0, 1.0, 0.0), tall: 2.0, sees: 4.6, wide: 5.0, plate: (3.4, 3.4), right: 1.5 }
     }

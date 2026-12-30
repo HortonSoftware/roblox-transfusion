@@ -11,25 +11,26 @@ pub fn inside_rail(mut v: web.View<web.NoMsg>) {
 }
 
 /// What it is called, the exhibit that shows it, or nothing when none does, and what it is.
-const INSIDE: [(str, str, str); 18] = [
+const INSIDE: [(str, str, str); 19] = [
     ("things", "thing", "a model in Studio with a tag, and a struct with the same name."),
     ("asks", "shop", "what a player wants, as a function. it can say no, and the button shows why."),
     ("felt at once", "boost", "the device runs ahead, the server has the last word. one function for both."),
-    ("near you", "", "one word more, and a door close by opens at once, on a bad line too."),
+    ("near you", "", "one word more, and a door close by does not wait for the server."),
     ("screens", "lamp", "labels and buttons stand in the place. one function fills them in."),
     ("controls", "", "a key, a prompt or a button asks for a function by its name."),
     ("sounds", "", "a sound in the place, named like a field, plays when that happens."),
     ("bodies", "gym", "a rule can bend joints for the eye only. the network carries none of it."),
     ("scenes", "scenes", "a cutscene, a vote, an answer. one function, read like a page."),
     ("saves", "saves", "name what a player keeps. a data store that fails or lies is taken care of."),
+    ("mistakes", "", "a rule that stops at one thing goes on for the others, and is tried again."),
     ("tests", "wild", "made-up players play the game, without Studio, seconds after an edit."),
     ("why", "why", "a failed test tells how the wrong value came about."),
     ("refusals", "refused", "a mistake in the wiring stops the build, and it says what to write instead."),
-    ("new code", "fresh", "a running game can take new code. a test in Studio did it, the tool not yet."),
+    ("new code", "fresh", "a running game can take it. a test in Studio did, the sync tool not yet."),
     ("a compiler", "luau", "Blood's own reads and checks. ours writes the Luau, with your names in it."),
     ("tools", "", "a finished piece from another repo: take it, and it is yours to change."),
     ("a starter", "lamp", "one command makes a repo of your own, with a game of 37 lines that runs."),
-    ("a gym", "gym", "a mech, a kaiju, a door, a shop, a briefing. play it at the end of the page."),
+    ("a gym", "gym", "a mech, a kaiju, a shop, a briefing. play it at the end of the page."),
 ]
 
 pub fn inside_body(mut v: web.View<web.NoMsg>) {

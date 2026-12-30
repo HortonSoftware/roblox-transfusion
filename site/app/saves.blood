@@ -302,7 +302,7 @@ pub fn saves_draw(s: SavesState, mut v: web.View<SavesMsg>) {
         tabs(mut v, "saves", "What goes wrong", ["fails", "lies", "a server dies"], s.at, { i => SavesMsg.Tab(i) }, .Key)
         act(mut v, "start again", .Again)
     }
-    let clock = if s.calm { "the waits are left out." } else { "the clock runs ten times as fast." }
+    let clock = if s.calm { "the waits are left out." } else { "the waits run ten times as fast." }
     let (no, gone, dead) = (s.no.clone(), s.gone, s.dead > 0.0)
     panel(mut v, "saves", s.at) { v =>
         one_of(mut v, s.at, 3) { v, i => try_line(mut v, "${SAVES_TRY[i.to_u64()].0} ${clock}", SAVES_TRY[i.to_u64()].1) }

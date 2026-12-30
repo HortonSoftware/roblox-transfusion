@@ -9,7 +9,7 @@
 
 A finished build is kept in `~/.cache/roblox-blood/compiler`, under a number made of everything that goes into it. The last three
 stay. Any other checkout of this repo on the same computer with the same sources takes it from there at once. The very first build
-takes about a quarter of an hour, 6 GB of memory and 2 GB of disk; after a change of the sources it is well under a minute. While
+takes about a quarter of an hour, 6 GB of memory and 5 GB of free disk; after a change of the sources it is well under a minute. While
 the sources in a checkout do not build, nothing can be printed from it: try a change of the compiler in a copy when others are
 working in the same checkout.
 

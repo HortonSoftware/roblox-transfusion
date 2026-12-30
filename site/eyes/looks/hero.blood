@@ -77,19 +77,21 @@ priv fn runs_through(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.run("document.querySelector('$BAG').scrollIntoView({ block: 'center', behavior: 'instant' })")?
     eyes.rest(900)
     let still = red(mut p)?
+    // What the page says stands there for a second and a half, and a picture may take as long.
+    p.run("window.__said = ''; new MutationObserver(() => window.__said += document.querySelector('.x-hero .unseen').textContent).observe(document.querySelector('.x-hero .unseen'), { subtree: true, childList: true, characterData: true })")?
     let at = p.spot(BAG, 0.4, 0.55)?
     p.press(at)?
     eyes.rest(330)
     p.picture("wave", ".x-hero .name", 0.0)?
     p.let_go(at)?
-    // The sentence stands there for a second and a half, and a picture may take as long.
-    p.until("document.querySelector('.x-hero').innerText.includes('a pulse runs down the line.')")?
+    p.until("window.__said.includes('a pulse runs down the line.')")?
     eyes.rest(2600)
     let after = red(mut p)?
     if (after - still).abs() > 0.01 { p.wrong.push("after the wave the name is not as before: $still, then $after") }
     p.run("document.querySelector('$BAG').focus({ preventScroll: true })")?
+    p.run("window.__said = ''")?
     p.down(" ")?
-    p.until("document.querySelector('.x-hero').innerText.includes('a pulse runs down the line.')")?
+    p.until("window.__said.includes('a pulse runs down the line.')")?
     p.up(" ")?
     let brick = p.spot(".x-hero .bricks", 0.3, 0.7)?
     p.press(brick)?

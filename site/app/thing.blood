@@ -101,7 +101,7 @@ priv fn thing_bits() -> Vec<Vec<ThingBit>> {
         bit("seat", "Mech.Seat.Seat", true, "whoever sits in it drives it.", -0.62, 0.42, "mech.seat.who = by.who", boards)
         bit("lamp", "Mech.Lamp.Steel.Lamp", true, "on for a pilot, bright in a boost.", -1.15, 0.24, "mech.lamp.enabled", THING_GLOW)
         bit("motor", "Mech.Motor.Steel.Motor", true, "howls with speed.", -2.4, 0.36, "mech.motor.playback_speed", THING_GLOW)
-        bit("model", "Model", false, "a word on the model. this is the place as the tests write it.", f, 0.3, "Model=\"Scout\"", THING_PLACE)
+        bit("model", "Model", false, "a word on the model. this is a place as the tests write it.", f, 0.3, "Model=\"Scout\"", THING_PLACE)
         bit("health", "Health", false, wreck, -2.5, 0.4, "mech.health <= 0.0", THING_DRIVE)
         bit("boosted", "Boosted", false, "when it last boosted. for 0.3 seconds it goes ahead and nowhere else.", -1.2, 0.22, "mech.boosted.ago(step)", THING_DRIVE)
         bit("flared", "Flared", false, "when it last fired a flare. its pilot waits 30 seconds for the next.", f, 0.12, "mech.flared.mark(step)", THING_FLARE)
@@ -119,7 +119,7 @@ priv fn thing_bits() -> Vec<Vec<ThingBit>> {
         bit("spare", "Spare", false, "blows do not take its health below this.", -0.75, 0.24, "max(k.spare)", blow)
         bit("mood", "Mood", false, "what it does, and since when.", -0.95, 0.2, "k.mood.go(.Charging, step)", thing_cut(THING_HUNT, ["pub fn", ".Roaring if", ".Stunned if"]))
         bit("dazed", "Dazed", false, "for so many seconds it is stunned: 3 by a wall, 2 by a heavy blow into its roar.", -0.95, 0.2, "k.dazed", thing_cut(THING_HUNT, ["pub fn", "k.stun(3.0", ".Stunned if"]))
-        bit("stomp", "Stomped", false, "when it last struck the floor. how far the ring is follows from that.", -0.75, 0.24, "k.stomp.meets(m, step)", thing_cut(THING_RING, ["pub fn", "k.stomp.meets"]))
+        bit("stomp", "Stomped", false, "when its last stomp began. how far the ring is follows from that.", -0.75, 0.24, "k.stomp.meets(m, step)", thing_cut(THING_RING, ["pub fn", "k.stomp.meets"]))
         bit("throw", "Thrown", false, "when a heavy blow last threw it back. the mech has the same field.", -0.75, 0.24, "throw.is_on(step)", THING_FLY)
     ]
     let door: Vec<ThingBit> = [

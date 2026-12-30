@@ -8,7 +8,7 @@ pub fn yet_rail(mut v: web.View<web.NoMsg>) {
 
 const NOT_YET: [str; 8] = [
     "not tried on a phone.", "not tried on a live server.", "not tried with a real data store.", "not tried with more than two players."
-    "no game yet of more than 474 lines.", "no purchases with Robux.", "no teleports.", "not on a Mac."
+    "no game yet longer than the gym.", "no purchases with Robux.", "no teleports.", "not on a Mac."
 ]
 /// A number, and what it is.
 const NUMBERS: [(str, str); 8] = [
@@ -23,7 +23,7 @@ const NUMBERS: [(str, str); 8] = [
 ]
 /// A picture in public/roblox, what it shows, and the same for somebody who cannot see it.
 const SEEN: [(str, str, str); 6] = [
-    ("cockpit", "driving the mech.", "A player in the open chest of a white mech, a kaiju of black stone behind it, and three buttons: Flare, Boost, Punch"),
+    ("cockpit", "driving the mech.", "A player in the open chest of a white mech, a kaiju of black stone behind it, and white rings on the floor"),
     ("stomp", "the kaiju strikes the floor, and a ring runs out.", "A kaiju of black stone with one white horn bends to the floor, and the mech beside it loses red bricks"),
     ("hit", "a hit. the blood on its back is its health.", "The mech from close behind: red bricks fly out of the glass column on its back"),
     ("film", "the film of the briefing.", "The kaiju's face between the lamps of the hall, with a line of the film: That one is for practice. Tonight a bigger one comes"),
@@ -35,7 +35,7 @@ pub fn yet_body(mut v: web.View<web.NoMsg>) {
     v.p { v =>
         v.class("try")
         v.span { v => v.class("early"); v.text("early.") }
-        v.text(" played in Roblox Studio by one and by two players, never on a live server.")
+        v.text(" tried in Roblox Studio with one and two players, never on a live server.")
     }
     v.ul { v => v.class("nots"); for n in NOT_YET { v.li { v => v.text(n) } } }
     v.dl { v =>

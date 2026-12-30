@@ -171,7 +171,7 @@ pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
     panel(mut v, "why", s.tab) { v =>
         one_of(mut v, s.tab, 2) { v, i =>
             if i == 0 { try_line(mut v, "a test written to fail, for this page: a mech that stands still should keep its health.", "press a line below the picture.") }
-            else { try_line(mut v, "the kaiju hits for 30 instead of 25. both versions play the same tests. here they part.", "play both.") }
+            else { try_line(mut v, "the kaiju hits for 30, not 25. both versions play the same three tests. here they part.", "play both.") }
         }
         sheet_with(mut v, s.sheet, "scene", "The hall in the dark. A kaiju runs into a mech that stands still.") { v =>
             v.attr("data-seconds", s.seconds)
@@ -203,7 +203,7 @@ pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
             } else {
                 v.div { v => v.class("parts"); code(mut v, std.text.join(s.versions.lines, "\n"), .Shell, "") { n => s.versions.lines[n.to_u64()].starts_with("  before ") || s.versions.lines[n.to_u64()].starts_with("  after ") } }
                 v.div { v => v.class("next"); v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Play); v.text("play both") } }
-                v.p { v => v.class("result"); prose(mut v, "a number changed that no test feels, and it says `${s.versions.unfelt}`. what no test plays, it does not see.") }
+                v.p { v => v.class("result"); prose(mut v, "a change that these tests miss, and it says `${s.versions.unfelt}`. what no test plays, it does not see.") }
             }
         }
     }

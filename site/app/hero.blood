@@ -123,13 +123,16 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
                 v.class("warn"); v.span { v => v.class("hot"); v.text("unofficial.") }
                 v.text(" made by neither Roblox nor Anomaly, the makers of Blood.")
             }
-            v.p { v => v.class("warn"); v.text("early. played in Roblox Studio by one and by two players, never on a live server.") }
+            v.p { v => v.class("warn"); v.text("early. tried in Roblox Studio with one and two players, never on a live server.") }
         }
         v.div { v =>
             v.class("start")
             tabs(mut v, "start", "How to begin", ["agent", "terminal"], s.at, { i => HeroMsg.Tab(i) }, .Key)
             panel(mut v, "start", s.at) { v => one_of(mut v, s.at, 2) { v, i => hero_box(mut v, i) } }
-            v.p { v => v.class("needs"); v.text("it needs Windows, git and Blood, with Clang and Microsoft's C++ build tools.") }
+            v.p { v =>
+                v.class("needs"); v.text("it needs Windows, git, Blood, Clang, Microsoft's C++, and ")
+                v.a("https://github.com/StephenSHorton/gate") { v => v.text("gate") }; v.text(" for Studio.")
+            }
             v.p { v =>
                 v.class("keys")
                 v.a("#gym") { v => v.class("key stamp"); v.text("Play the gym") }

@@ -1,6 +1,6 @@
 # Writing a game here
 
-A game is a Roblox place and a few Blood files. **A thing is an instance with a tag; its struct says what it carries. A function says what it is by what it takes.** Nothing is registered anywhere, and you write no networking, no saving and no code for sides.
+A game is a Roblox place and a few Blood files. **A thing is an instance with a tag; its struct says what it carries. A function says what it is by what it takes.** Nothing is registered anywhere, and you write no networking, no saving and no code for sides. The examples are from `games/gym`, which only the framework's own repo has: in yours, write the name of your game where a command says `gym`.
 
 ## One thing
 
@@ -54,7 +54,7 @@ The build looks at every `pub fn` behind the line `namespace ..`. `blood run -- 
 | a plain `fn`, without `pub` | your own helper in this file |
 | `pub fn Kaiju.stun(mut k: Kaiju, seconds: f64, step: Step)` **above** the line `namespace` | a helper for every file: `k.stun(4.0, step)` |
 
-What stands behind `namespace mech` other files reach by its name: `mech.REACH`, `mech.power(by)`.
+What stands behind `namespace mech` other files reach by its name: `mech.REACH`, `mech.BOOST_FOR`.
 
 After the first one, take whatever you need, in any order: `mut mechs: Things<Mech>` is all of them, `mission: Mission` is the only one there is (its struct says `@Thing(one: true)`), `step: Step` is the time and what players hold (`step.push(who)`, `step.holds(who, Ask.Boost)`). `mut` when you change it.
 
@@ -235,13 +235,13 @@ A test plays like a person, by the names in the place.
 
 **Wild players.** `s.wild(30.0)` lets everybody do whatever the place and their screens offer. A new prompt, key or button takes part by itself. Nobody says what should come of it; the laws say what must not. `wild_tests.blood` has three of them on a bad line, and three with a cheat among them.
 
-**While you work:** `blood run -- quick gym "words"` plays the tests with these words in their name, two to seven seconds after an edit. It plays them as Blood itself. `test` plays the Luau that Roblox gets: it takes ten to twenty seconds for one, and it explains a failed line as above.
+**While you work:** `blood run -- quick gym "words"` plays the tests with these words in their name, three to thirteen seconds after an edit. It plays them as Blood itself. `test` plays the Luau that Roblox gets: it takes ten to twenty seconds for one, and it explains a failed line as above.
 
 **Before you hand in:** `blood run -- test gym` without words plays everything and ends with what no test has seen: an ask nobody got, a refusal nobody heard, a rule that never changed anything, a beat no scene came to. `blood run -- diff gym ../old` plays every test on the old version, a folder that `git worktree add --detach ../old` makes of the last commit, and on the new one, and says where they first go another way, and why. "exactly as before" is what a clean-up must say.
 
 ## A repo of its own, and tools of others
 
-`blood run -- begin ../harbour` makes a git repo for a game: `games/harbour`, and in `lib` what it is written with. Every command works there, and the name of its only game may be left out: `blood run -- quick "lamp"`. `blood run -- take` brings a newer framework.
+`blood run -- begin ../harbour` makes a git repo for a game: `games/harbour`, and in `lib` what it is written with. Every command works there, and the name of its only game may be left out: `blood run -- quick "lamp"`. `blood run -- take` brings a newer framework from a tag with a number, like `v0.5.0`.
 
 `blood run -- take doors ADDRESS v0.1.0` lays the tool `doors` into `lib/doors`, with the tools that it needs, from the git repo at that address; your own git fetches it, so a private repo will do. The game names it in its `package.blood`. Later `take doors` brings the newest version, and `drop doors` takes it out.
 
@@ -253,7 +253,7 @@ A repo gives a tool by having it in its own `lib`: a folder with a `package.bloo
 
 [gate](https://github.com/StephenSHorton/gate) delivers a game like any other of your places; its README says how to get it. Once for a new game, here `harbour`:
 
-1. **A place.** In Studio: Baseplate, then File, Save to Roblox. On Workspace set `AuthorityMode` to `Server` by hand, no tool may. The number of the place goes into `games/harbour/default.project.json`, at `servePlaceIds`.
+1. **A place.** In Studio: Baseplate, then File, Save to Roblox. On Workspace set `AuthorityMode` to `Server` by hand. The number of the place goes into `games/harbour/default.project.json`, at `servePlaceIds`, once the build in step 2 has written that file.
 2. **gate.** `blood run -- build harbour`, then `gate serve add games/harbour/default.project.json`.
 3. **A copy to try it in.** In `games/harbour`: `gate copy new --id harbour`, then `gate studio up harbour --wait`. It is a hidden Studio with the game in it, for you and your agents.
 4. **The things.** Build them in the copy and give them their tags and attributes. Or run `.out/plain.luau` there: it builds everything `places_tests.blood` names out of grey boxes, so that the game runs before anything looks good. `gate world add Workspace.Lamp` keeps a thing in git.

@@ -26,7 +26,7 @@ A game is a Roblox place and a few Blood files. How to write one: `GUIDE.md`. Fr
 
 A second game is a folder beside `games/gym` with a `package.blood` of its own. The names of a Blood workspace are one
 list, so two games with a `Door` each cannot be checked in one. The command therefore gives every game a workspace of its
-own in `.cache/games/`, with the framework and this one game in it; there is no `workspace.blood` at the top. The tools that
+own in `.cache/games/`, with the framework and this one game in it; the `workspace.blood` at the top is that of the commands. The tools that
 the game's `package.blood` names are in it too: folders in `lib/`, beside `games/`.
 
 ## A game in a repo of its own
@@ -52,7 +52,7 @@ not load in Roblox or does not fit the place.
   The build makes `placed_tests.blood` of it, with the text `PLACED` for the tests and for itself. The gym's tests play in it.
 - **The way back to Blood.** `.out/maps` says for every printed file from which line of Blood its lines came. It does not go to
   Studio; gate reads it to name that line when somebody has edited a script there.
-- **`gate test`** plays the tests like `blood run -- test`. The command writes what came of each into the file that
+- **`gate test`** (gate 1.14 or newer) plays the tests like `blood run -- test`. The command writes what came of each into the file that
   `GATE_TEST_REPORT` names.
 - **A place to try it in.** `.out/plain.luau`, run whole in Studio's Edit mode, builds grey boxes from the text in
   `places_tests.blood`.
@@ -66,7 +66,7 @@ not load in Roblox or does not fit the place.
 - **What a player keeps** stands in `PlayerGui.BloodKept`, which Roblox sends to that player and to nobody else. A group with
   `seen: "all"` stands on the `Player`.
 - **Switches.** An attribute on `ReplicatedStorage.Blood` goes before the number in `engine/Settings.luau`, while it runs.
-  Only `RealSaves` is read once, when the server starts: with it a test in Studio uses a real data store, of its own.
+  Only `StepsASecond` and `RealSaves` are read once, at the start: with `RealSaves` a test in Studio uses a real data store, of its own.
 - **New code in a running game.** A folder like `Blood.game`, put beside it, with an attribute `Files` that says how many
   files are in it. Both sides take it between two steps.
 - **A look inside, only in Studio.** `Blood.Try:Invoke("cost")` on the server, `Blood.TryHere` on a device; also `"stopped"`.

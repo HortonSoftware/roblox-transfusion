@@ -3,7 +3,7 @@
 namespace site
 
 pub fn luau_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "Luau you can read", ["Roblox gets typed Luau with your names and your comments in it.", "point at a line to see where it came from."])
+    words(mut v, "Luau you can read", ["you get typed Luau with your names and your comments in it.", "point at a line to see where it came from."])
     source(mut v, "games/gym/shop.blood", 18)
 }
 
@@ -108,7 +108,7 @@ priv fn luau_side(mut v: web.View<LuauMsg>, t: LuauTab, blood: bool, lit: u32) {
         v.p { v =>
             v.class("of")
             v.span { v => v.class(if blood { "stamp" } else { "tag" }); v.text(if blood { "Blood" } else { "Luau" }) }
-            v.span { v => v.class("file"); v.text(if blood { t.file.clone() } else { "what Roblox gets" }) }
+            v.span { v => v.class("file"); v.text(if blood { t.file.clone() } else { "what comes out" }) }
         }
         v.pre { v =>
             v.class("code has-lit")

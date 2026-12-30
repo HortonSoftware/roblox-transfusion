@@ -62,6 +62,7 @@ test "what Blood says of its tests is read without what it says about itself" {
     let r = clean(sys.Ran { ok: false, code: 1, out: said })?
     assert r.out == "failed it rains\nrefused it (never) snows: 3 rows require VM execution" && only_by_steps(r.out) == ["it (never) snows"]
     assert with_short_numbers("7.5000000000000000e+01 != -1.0000000000000001e-01, 1e3")? == "75 != -0.1, 1e3"
+    assert clean(sys.Ran { ok: false, code: 3, out: "\n" })?.out == "blood test ended without a word (3): play them again"
 }
 test "gate reads what came of each test where it asked for it" {
     provide { std.sys.MemFs, std.sys.Env.Empty } {

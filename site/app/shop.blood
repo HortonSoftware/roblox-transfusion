@@ -1,9 +1,9 @@
-/// Asks that say no. The visitor walks Ada about the shop of the gym and buys; every no comes out of one line of the function, and that
+/// Asks that say no. The visitor walks about the shop of the gym and buys; every no comes out of one line of the function, and that
 /// line lights up. What plays is the gym's own code in the stand-in for Roblox, with a server and a line between.
 namespace site
 
 pub fn shop_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "asks that say no", ["a player asks, and a function answers. it can say no, and the button shows why.", "the server runs the same function before anything changes."])
+    words(mut v, "asks that say no", ["a player asks, and a function answers. it can say no, and the button shows why.", "the server runs the same function, and its answer counts."])
     source(mut v, "games/gym/shop.blood", 18)
 }
 
@@ -121,7 +121,7 @@ pub fn shop_on(mut s: ShopState, move msg: ShopMsg, ev: web.Event, mut cmds: web
         .Buy(i) => {
             s.item = i
             if s.at == 1 {
-                // The ask goes to the server from wherever she stands. What the function says there is what the button would have said.
+                // The ask goes to the server from wherever they stand. What the function says there is what the button would have said.
                 s.cheated = s.why[i.to_u64()].clone()
                 s.a.forge(0, "Buy${GOODS[i.to_u64()]}")
                 if s.cheated == "" { s.bought = 0.0 }
@@ -146,7 +146,7 @@ pub fn shop_notify(mut s: ShopState, kind: u32, req_id: u32, payload: str, mut c
     let eye = s.sheet.fit(press.Eye { at: press.v3(-64.0, 30.0, 14.0), look: press.v3(-92.0, 1.0, -21.0), fov: 40.0, clear: 60.0, dark: 190.0 }, 46.0)
     s.sheet.ink.begin(eye)
     s.sheet.ink.hall_floor()
-    // The ring turns red as soon as she stands in it.
+    // The ring turns red as soon as they stand in it.
     s.sheet.ink.ring(TERMINAL, 12.0, 0.3, if on_floor(l.at).sub(TERMINAL).length() < 12.0 { .Red } else { .Paper })
     s.cast.hall(mut s.sheet.ink, l)
     s.cast.put(mut s.sheet.ink, l)

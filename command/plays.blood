@@ -31,8 +31,9 @@ priv fn in_blood(g: Game, words: str, engine: str) -> sys.Call needs { sys.Here 
     if g.name == "framework" { call.push("framework/stage") }
     sys.Call { words: call, at: parts.workspace_of(g.w, g.name, g.cache)?, env: parts.env_for(g.cache)? }
 }
-/// What Blood said, without what it says about itself.
+/// What Blood said, without what it says about itself. When a computer is very busy it now and then ends without a word.
 priv fn clean(r: sys.Ran) -> sys.Ran fails { sys.Stop } {
+    if !r.ok && r.out.trim() == "" { return sys.Ran { ok: false, code: r.code, out: "blood test ended without a word (${r.code}): play them again" } }
     let lines = with_short_numbers(r.out)?.trim().split("\n")
     if lines.len() > 1 && lines[0].starts_with("query-v2") { let _ = lines.try_remove(0) }
     sys.Ran { ok: r.ok, code: r.code, out: std.text.join([without_depth(l) for l in lines], "\n") }
