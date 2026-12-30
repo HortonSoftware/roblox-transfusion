@@ -101,7 +101,10 @@ priv fn hero_box(mut v: web.View<HeroMsg>, at: u32) {
                 v.span { v => v.text("Set up "); hero_address(mut v, ["https://github.com/", "HortonSoftware/", "roblox-transfusion"]) }
                 v.span { v => v.text("and read its guide.") }
             } else {
-                v.span { v => v.text("irm "); hero_address(mut v, ["https://hortonsoftware.github.io/", "roblox-transfusion/", "install.ps1"]); v.text(" | iex") }
+                v.span { v =>
+                    v.text("irm "); hero_address(mut v, ["https://hortonsoftware.github.io/", "roblox-transfusion/", "install.ps1"]); v.text(" ")
+                    v.span { v => v.class("pipe"); v.text("| iex") }
+                }
                 v.span { v => v.text("transfusion begin harbour") }
             }
         }
