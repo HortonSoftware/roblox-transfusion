@@ -121,6 +121,44 @@ test "who loses the mission reads so, and is paid a quarter" {
     assert s.reads(p, "Result") == "Lost" && s.reads(p, "Radio") == "We lost them all." && s.num("Ada", "Credits") == 25.0
 }
 
+/// Goes there point by point, each as x and z, around what stands in the hall.
+fn goes(mut s: Stage<World>, p: u64, way: [(f64, f64)]) needs { std.test.Asserts } {
+    for (x, z) in way { if !s.walk(p, Vector3.new(x, 3.0, z)) { std.test.fail_msg("nobody gets to $x, $z: they stand at ${s.spot("Ada").x}, ${s.spot("Ada").z}") } }
+}
+test "a visitor comes in at the real pad and gets to everything in the hall, on foot and by the prompts" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let p = s.join("Ada"); s.run(0.5)
+    assert s.spot("Ada").distance(Vector3.new(15.0, 3.06, -8.0)) < 0.01
+    goes(mut s, p, [(0.0, -12.0)])
+    assert s.use(p, "Mech") == ""
+    s.run(0.5)
+    // Out of the dock and into the ring, where the kaiju comes to meet them.
+    s.push(p, Vector3 { z: -1.0 })
+    assert s.run_until(5.0) { s => s.spot("Kaiju").distance(s.spot("Mech")) < 10.0 }
+    assert s.spot("Mech").z < -46.0
+    s.press(p, "Punch"); s.run(0.3)
+    assert s.num("Kaiju", "Health") == 290.0
+    s.push(p, Vector3 {}); s.press(p, "jump"); s.run(0.5)
+    assert s.num("Mech", "Seat:Occupant") == 0.0
+    // From here on the way that is painted on the floor, past the desk and the columns.
+    goes(mut s, p, [(0.0, -10.0), (30.0, 4.0), (80.0, 4.0), (100.0, -20.0)])
+    assert s.use(p, "Door") == ""
+    assert s.run_until(2.0) { s => s.text("Door", "Leaf") == "Open" }
+    goes(mut s, p, [(100.0, -50.0)])
+    assert s.run_until(6.0) { s => s.text("Door", "Leaf") == "Closed" }
+    // Out of the bay again, by the prompt from inside.
+    goes(mut s, p, [(100.0, -40.0)])
+    assert s.use(p, "Door") == ""
+    goes(mut s, p, [(100.0, -20.0), (80.0, 4.0), (-80.0, 4.0), (-100.0, -20.0)])
+    assert s.reads(p, "Credits") == "500" && s.click(p, "Power fists") == ""
+    s.run(0.5)
+    assert s.reads(p, "Credits") == "350"
+    goes(mut s, p, [(-80.0, 4.0), (30.0, 4.0), (36.0, -17.5)])
+    assert s.use(p, "Desk") == ""
+    s.run(0.5)
+    assert s.sees(p) == "Hall" && s.reads(p, "Radio") == "Pilots, this is your hangar."
+}
+
 test "an exhibit puts back what was left behind" {
     let s = Stage.open<World>(gym(), Net.good(), 1)
     let p = piloting(mut s, "Ada", "Mech")

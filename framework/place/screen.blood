@@ -61,8 +61,9 @@ pub fn seen_on(nodes: Vec<Node>, kinds: Vec<Kind>, screens: Vec<Rec>) -> Vec<See
                 for r in 0..rows.len() { for c in 0..rows[r].len() { see(s.tag, r.to_u32() + 1, k.keys[j].card[c], rows[r][c], mut out) } }
             } else { see(s.tag, 0, k.keys[j], s.vals[j], mut out) }
         }
+        let under = "${s.path}."
         for n in nodes {
-            if !n.path.starts_with("${s.path}.") { continue }
+            if !n.path.starts_with(under) { continue }
             if n.get("Asks") is .Text(ask) { out.push(Seen { screen: s.tag.clone(), card: 0, name: n.name.clone(), text: "", ask: ask.clone() }) }
         }
     }

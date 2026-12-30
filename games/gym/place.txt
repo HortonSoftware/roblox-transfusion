@@ -1,0 +1,327 @@
+-- what stands in the place, written by gate world tree
+Workspace :AuthorityMode="Server"
+  Baseplate Part :CanCollide=false
+    -- 1 more
+  SpawnLocation SpawnLocation :CanCollide=false :Enabled=false
+    -- 1 more
+  BriefingSpot Model #Exhibit @38,3,-22 :ModelStreamingMode="Atomic" Reach=30 Wait=5
+    Desk Model #Desk @38,3,-22 :Orientation=0,-36.87,0 :ModelStreamingMode="Atomic"
+      Top Part @37.94,3.3,-21.92 :Orientation=14,-36.87,0 :CanCollide=false :Size=3.8,0.35,2.2
+        Prompt ProximityPrompt :ActionText="Begin" :RequiresLineOfSight=false Asks="Begin"
+      Map Part @45.76,6.6,-22.18 :Orientation=0,143.13,0 :Size=13,6.6,0.4
+        Shows SurfaceGui
+          BridgeName TextLabel :Text="BRIDGE"
+          DocksName TextLabel :Text="DOCKS"
+          -- 11 more
+      AirBox Part @45.73,11.15,-22.14 :Orientation=0,143.13,0 :CanCollide=false :Size=5.6,1.7,0.5
+        Face SurfaceGui
+          Air TextLabel :Text=""
+      -- 10 more
+    Board Part @36.08,5.4,-29.44 :Orientation=0,143.13,0 :Size=10,5.4,0.4
+      Face SurfaceGui
+        Title TextLabel :Text="BRIEFING"
+        Sign TextLabel :Text="A film, a question to everybody, and an answer."
+        -- 2 more
+    BoardLamp Part @35,9.2,-28 :Orientation=0,143.13,0 :CanCollide=false :Size=7,0.25,0.4
+      Light SpotLight :Angle=120 :Face="Bottom" :Range=11.4
+    Briefing Configuration #Scene
+    -- 15 more
+  DoorSpot Model #Exhibit @100,3,-30 :ModelStreamingMode="Atomic" Reach=30 Wait=5
+    Board Part @79,8,-29.05 :Orientation=0,180,0 :CanCollide=false :Size=12.4,6.6,0.4
+      Face SurfaceGui
+        Title TextLabel :Text="HANGAR DOOR"
+        Sign TextLabel :Text="Opens at the prompt, and closes by itself."
+        -- 2 more
+    BoardLamp Part @79,12.4,-27.25 :Orientation=0,180,0 :CanCollide=false :Size=8.68,0.25,0.4
+      Light SpotLight :Angle=120 :Face="Bottom" :Range=12.6
+    Door Model #Door @100,3,-30 :ModelStreamingMode="Persistent" Stay=3
+      Root Part @100,3,-30 :CanCollide=false :Size=22,6,1
+        Hinge HingeConstraint :ActuatorType="Servo" :AngularResponsiveness=60 :AngularSpeed=4 :ServoMaxTorque=400000
+        -- 1 more
+      Name Part @100,20,-29.21 :Orientation=0,180,0 :CanCollide=false :Size=16,3.6,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="BAY 02"
+      Two Part @100,13.5,-65.96 :Orientation=0,180,0 :CanCollide=false :Size=14,9,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="02"
+      BayLamp Part @86,13,-65.8 :CanCollide=false :Size=1,10,0.4
+        Light PointLight :Range=36
+      Prompt ProximityPrompt :ActionText="Open" :MaxActivationDistance=12 :RequiresLineOfSight=false Asks="Open"
+      -- 323 more
+    -- 7 more
+  Hall Folder
+    Ground Folder
+      Floor Part @0,-2,-40 :Size=300,4,190
+      -- 61 more
+    Paint Folder
+      ToShop Part @-15.5,0.04,4 :Orientation=90,180,0 :CanCollide=false :Size=11,3.6,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="SUPPLY"
+      ToDoor Part @37.5,0.04,4 :Orientation=90,180,0 :CanCollide=false :Size=8,3.6,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="DOOR"
+      DockNumber Part @0,0.04,-10.6 :Orientation=90,180,0 :CanCollide=false :Size=5.4,3.6,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="01"
+      Mat Part @0,0.015,-71 :Orientation=90,180,0 :CanCollide=false :Size=50,50,0.03
+        Rings SurfaceGui
+          Studs8 TextLabel :Text="8"
+          Studs16 TextLabel :Text="16"
+          Studs24 TextLabel :Text="24"
+          -- 9 more
+      -- 254 more
+    Walls Folder
+      NorthHigh Part @0,33.5,-140 :Size=112,21,10
+      SouthHigh Part @0,33.5,60 :Size=112,21,10
+      WallWest Part @-152,11.5,-40 :Size=4,23,190
+      Pier Part @-149.3,11.5,54 :Size=1.4,23,2
+      Panel Part @-149.75,4.5,39.167 :Size=0.5,9,28.467
+      PanelCap Part @-149.65,9.25,39.167 :Size=0.7,0.5,28.467
+      WallEast Part @152,11.5,-40 :Size=4,23,190
+      -- 93 more
+    Columns Folder
+      Girder Part @-53,21.25,-40 :Size=5,3.5,190
+      CraneRail Part @-48.4,22.2,-40 :Size=2,1.6,190
+      EndColumn Part @-52,22,54.15 :Size=4,44,1.7
+      FlangeIn Part @-50.3,22.7,23.333 :Size=0.6,42.6,3.6
+      FlangeOut Part @-53.7,22.7,23.333 :Size=0.6,42.6,3.6
+      Web Part @-52,22.7,23.333 :Size=2.8,42.6,0.8
+      Foot Part @-52,0.7,23.333 :Size=6,1.4,5.6
+      Guard Part @-52,3,23.333 :Size=4.6,3.2,4.2
+      Bracket Part @-48.7,20.7,23.333 :Size=2.6,1.4,1.8
+      Number Part @-49.95,17.2,23.333 :Orientation=0,-90,0 :CanCollide=false :Size=2.6,2.2,0.1
+        Letters SurfaceGui
+          Text TextLabel :Text="W1"
+      Number Part @-49.95,17.2,-8.333 :Orientation=0,-90,0 :CanCollide=false :Size=2.6,2.2,0.1
+        Letters SurfaceGui
+          Text TextLabel :Text="W2"
+      Number Part @-49.95,17.2,-40 :Orientation=0,-90,0 :CanCollide=false :Size=2.6,2.2,0.1
+        Letters SurfaceGui
+          Text TextLabel :Text="W3"
+      Number Part @-49.95,17.2,-71.667 :Orientation=0,-90,0 :CanCollide=false :Size=2.6,2.2,0.1
+        Letters SurfaceGui
+          Text TextLabel :Text="W4"
+      Number Part @-49.95,17.2,-103.333 :Orientation=0,-90,0 :CanCollide=false :Size=2.6,2.2,0.1
+        Letters SurfaceGui
+          Text TextLabel :Text="W5"
+      Number Part @49.95,17.2,23.333 :Orientation=0,90,0 :CanCollide=false :Size=2.6,2.2,0.1
+        Letters SurfaceGui
+          Text TextLabel :Text="E1"
+      Number Part @49.95,17.2,-8.333 :Orientation=0,90,0 :CanCollide=false :Size=2.6,2.2,0.1
+        Letters SurfaceGui
+          Text TextLabel :Text="E2"
+      Number Part @49.95,17.2,-40 :Orientation=0,90,0 :CanCollide=false :Size=2.6,2.2,0.1
+        Letters SurfaceGui
+          Text TextLabel :Text="E3"
+      Number Part @49.95,17.2,-71.667 :Orientation=0,90,0 :CanCollide=false :Size=2.6,2.2,0.1
+        Letters SurfaceGui
+          Text TextLabel :Text="E4"
+      Number Part @49.95,17.2,-103.333 :Orientation=0,90,0 :CanCollide=false :Size=2.6,2.2,0.1
+        Letters SurfaceGui
+          Text TextLabel :Text="E5"
+      -- 149 more
+    Roof Folder
+      Deck Part @0,45,-40 :Size=112,2,210
+      AisleRoof Part @-104.75,24,-40 :Size=98.5,2,190
+      -- 67 more
+    Lamps Folder
+      LampE1 Part @25,31.1,23.333 :Orientation=0,90,90 :CanCollide=false :Size=0.2,3.8,3.8
+        Light PointLight :Range=60
+        -- 3 more
+      LampW3 Part @-25,31.1,-40 :Orientation=0,90,90 :CanCollide=false :Size=0.2,3.8,3.8
+        Light PointLight :Range=60
+        -- 3 more
+      LampE5 Part @25,31.1,-103.333 :Orientation=0,90,90 :CanCollide=false :Size=0.2,3.8,3.8
+        Light PointLight :Range=60
+        -- 3 more
+      WayLampW Part @-100,18.7,4 :Orientation=0,90,90 :CanCollide=false :Size=0.2,3,3
+        Light PointLight :Range=46
+      WayLampE Part @100,18.7,4 :Orientation=0,90,90 :CanCollide=false :Size=0.2,3,3
+        Light PointLight :Range=46
+      KeyMech Part @13,31,-8.333 :Orientation=-53.95,48.09,0 :CanCollide=false :Size=2,2,3
+        Light SpotLight :Angle=48 :Range=60
+      KeyKaiju Part @-16,32,-40 :Orientation=-36.33,-28.07,0 :CanCollide=false :Size=2,2,3
+        Light SpotLight :Angle=56 :Range=60
+      Air Part @0,14,-40 :CanCollide=false :Size=80,24,120
+        Motes ParticleEmitter
+      -- 92 more
+    Crane Folder
+      Load Part @-20,26.2,-41.67 :Orientation=0,180,0 :CanCollide=false :Size=12,2,0.06
+        Letters SurfaceGui
+          Text TextLabel :Text="40 T"
+      -- 12 more
+    Catwalk Folder
+      Deck Part @-47.2,12.8,8.5 :Size=5.2,0.4,33.667
+      RailTop Part @-49.6,16.25,-40 :Size=0.3,0.3,130.667
+      RailMid Part @-49.6,14.6,-40 :Size=0.2,0.2,130.667
+      RailEnd Part @-47.2,16.25,-105.183 :Size=4.5,0.3,0.3
+      Step Part @-47.2,11.85,26.008 :Size=4.6,0.3,1.35
+      Handrail Part @-49.65,9.75,33.308 :Orientation=0,-90,-38.66 :Size=20.81,0.3,0.3
+      -- 65 more
+    NorthGate Folder
+      Name Part @0,36,-132.56 :Orientation=0,180,0 :CanCollide=false :Size=34,3.4,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="HANGAR 07"
+      Seven Part @-19,17.4,-133.34 :Orientation=0,180,0 :CanCollide=false :Size=30,24,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="07"
+      GateLamp Part @-15,33.75,-132.9 :CanCollide=false :Size=4,0.5,0.4
+        Light SpotLight :Angle=150 :Face="Bottom" :Range=50
+      GateLamp Part @15,33.75,-132.9 :CanCollide=false :Size=4,0.5,0.4
+        Light SpotLight :Angle=150 :Face="Bottom" :Range=50
+      -- 72 more
+    Pen Folder
+      Foot Part @-34,0.8,-46 :Size=4.8,1.6,4.8
+      Mast Part @-34,7.8,-46 :Size=1.8,12.4,1.8
+      Ring Part @-34,15.25,-96 :CanCollide=false :Size=1.6,0.5,1.6
+        Light PointLight :Range=34
+      Ring Part @34,15.25,-46 :CanCollide=false :Size=1.6,0.5,1.6
+        Light PointLight :Range=48
+      Ring Part @34,15.25,-96 :CanCollide=false :Size=1.6,0.5,1.6
+        Light PointLight :Range=34
+      -- 33 more
+    Props Folder
+      Crate1 Part @-40,2.5,38 :Orientation=0,8,0 :Size=5,5,5
+      Band1 Part @-40,2.5,38 :Orientation=0,8,0 :Size=5.12,0.5,5.12
+      Crate2 Part @-34.399,2.5,37.617 :Orientation=0,8,0 :Size=5,5,5
+      Band2 Part @-34.399,2.5,37.617 :Orientation=0,8,0 :Size=5.12,0.5,5.12
+      Crate3 Part @-37.397,7,37.836 :Orientation=0,8,0 :Size=4,4,4
+      Band3 Part @-37.397,7,37.836 :Orientation=0,8,0 :Size=4.12,0.5,4.12
+      Drum Part @44,1.7,30 :Orientation=0,90,90 :Size=3.4,2.4,2.4
+      Container Part @128,4,-98 :Size=8,8,20
+      Word Part @123.7,4,-98 :Orientation=0,90,0 :CanCollide=false :Size=17,4.4,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="TEETH"
+      Word Part @111.7,4,-100 :Orientation=0,90,0 :CanCollide=false :Size=17,4.4,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="SPARE LEGS"
+      Word Part @117.7,12,-99 :Orientation=0,90,0 :CanCollide=false :Size=17,4.4,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="SPARE ARMS"
+      Word Part @-123.7,4,30 :Orientation=0,-90,0 :CanCollide=false :Size=17,4.4,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="PLATES"
+      Sledge Part @71,0.5,22 :Size=14,1,8
+      -- 148 more
+    Weights Folder
+      Rack Part @-84,0.5,24 :Size=34,1,3.4
+      Grip Part @-69.9,4.4,24 :Orientation=0,-90,0 :Size=3.8,1.3,1.3
+      Disc Part @-69.9,4.4,21.2 :Orientation=0,90,0 :Size=1.8,4.2,4.2
+      Tons Part @-69.9,5.828,20.26 :CanCollide=false :Size=2.1,1.092,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="10 T"
+      Tons Part @-75.8,6.1,20.26 :CanCollide=false :Size=2.5,1.3,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="20 T"
+      Tons Part @-82.5,6.372,20.26 :CanCollide=false :Size=2.9,1.508,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="40 T"
+      Tons Part @-90,6.644,20.26 :CanCollide=false :Size=3.3,1.716,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="60 T"
+      Tons Part @-109.494,4.763,11.649 :Orientation=0,-38,65 :CanCollide=false :Size=3.7,1.924,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="80 T"
+      Word Part @-84,14.3,23.76 :CanCollide=false :Size=28,2.8,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="LIFT WITH YOUR LEGS"
+      -- 36 more
+    Bag Folder
+      Bag Part @90,10.5,23.333 :Orientation=0,90,90 :Size=12.2,6,6
+      -- 10 more
+    Blood Folder
+      Glass Part @-100,7,-108 :Size=24,9.6,9.6
+      Cap Part @-112,7,-108 :Size=1.2,10.4,10.4
+      Cradle Part @-108,1.7,-108 :Size=2,3.4,9.2
+      -- 18 more
+    SouthEnd Folder
+      Frame Part @0,9,54.5 :Size=34,18,1
+      Crew Part @0,20.6,54.96 :CanCollide=false :Size=40,4,0.08
+        Letters SurfaceGui
+          Text TextLabel :Text="FIRST CONTACT CREW"
+      ShieldLamp Part @11,28.15,53.05 :CanCollide=false :Size=1,0.3,3.1
+        Light SpotLight :Angle=140 :Face="Top" :Range=30
+      Locker Part @-27,3.75,53.8 :Size=2.9,7.5,2.4
+      -- 80 more
+  MechSpot Model #Exhibit @-20,3,-10 :ModelStreamingMode="Atomic" Reach=90 Wait=5
+    Board Part @-28.88,5.9,-8.84 :Orientation=0,-143.13,0 :Size=12.6,7.1,0.4
+      Face SurfaceGui
+        Title TextLabel :Text="SCOUT 01"
+        Sign TextLabel :Text=""
+        -- 2 more
+      PutBack ProximityPrompt :ActionText="Put back" :RequiresLineOfSight=false Asks="PutBack"
+    BoardLamp Part @-27.8,10.55,-7.4 :Orientation=0,-143.13,0 :CanCollide=false :Size=8.82,0.25,0.4
+      Light SpotLight :Angle=120 :Face="Bottom" :Range=13.1
+    Back Part @-29.024,5.9,-9.032 :Orientation=0,36.87,0 :CanCollide=false :Size=11,2.2,0.08
+      Letters SurfaceGui
+        Text TextLabel :Text="STILL IN ONE PIECE?"
+    Dock Folder
+      Post Part @-12.8,10.5,-25 :Size=1.2,21,1.2
+      Platform Part @-10.9,8.2,-20 :Size=2.6,0.4,11.2
+      GlassFoot Part @-16,0.8,-20 :Orientation=0,90,90 :Size=1.6,4.4,4.4
+      Glass Part @-16,8.3,-20 :Orientation=0,90,90 :Size=13.4,3.6,3.6
+      GlassHead Part @-16,15.6,-20 :Orientation=0,90,90 :Size=1.2,4.2,4.2
+      -- 61 more
+    Mech Model #Mech @0,3,-20 :ModelStreamingMode="Persistent" Model="Scout"
+      Seat Model @0,10.138,-19.375
+        Seat Seat @0,8,-19.6 :CanCollide=false :Size=1.9,0.4,1.9
+          -- 1 more
+        -- 15 more
+      Motor Model @0.083,9.375,-17.634
+        Steel Part @0,7.25,-16.7 :Orientation=0,0,90 :CanCollide=false :Size=4.226,2.326,2.326
+          Motor AudioPlayer :Looping=true
+          -- 7 more
+        -- 75 more
+      Blood Model @0,11.321,-16.7
+        Rubber Part @0,11.3,-16.7 :CanCollide=false :Size=1.326,3.926,1.326
+          Glow PointLight
+          -- 2 more
+        -- 20 more
+      Lamp Model @-2.472,12.45,-20.361
+        Steel Part @-2.72,12.45,-20.475 :Orientation=0,90,0 :CanCollide=false :Size=0.676,1.746,1.746
+          Lamp SpotLight :Angle=50 :Enabled=false :Face="Right" :Range=60
+          -- 3 more
+        -- 4 more
+      Prompt ProximityPrompt :ActionText="Get in" :MaxActivationDistance=12 :RequiresLineOfSight=false Asks="Board"
+      -- 493 more
+    Kaiju Model #Kaiju @0,3,-70 :Orientation=0,180,0 :ModelStreamingMode="Persistent" Full=300 Health=300
+      ChestLight Model @-0.016,8.982,-69.06
+        Crack Part @-0.15,7.6,-65.3 :Orientation=-16,180,0 :CanCollide=false :Size=1.326,5.626,0.626
+          Heart PointLight :Range=18
+          -- 2 more
+        -- 26 more
+      JawLight Model @0,7.6,-61.1
+        Throat Part @0,7.6,-61.1 :Orientation=-9,180,0 :CanCollide=false :Size=2,0.2,3.4
+          Throat PointLight :Range=12
+          -- 2 more
+      -- 501 more
+    -- 9 more
+  ShopSpot Model #Exhibit @-100,3,-30 :ModelStreamingMode="Atomic" Reach=30 Wait=5
+    Board Part @-115.4,7.6,-36.8 :Orientation=0,180,0 :CanCollide=false :Size=11.4,6.6,0.4
+      Face SurfaceGui
+        Title TextLabel :Text="SUPPLY"
+        Sign TextLabel :Text="Power fists hit twice as hard. With Coolant you boost every 2 seconds."
+        -- 2 more
+    BoardLamp Part @-115.4,12,-35 :Orientation=0,180,0 :CanCollide=false :Size=7.98,0.25,0.4
+      Light SpotLight :Angle=120 :Face="Bottom" :Range=12.6
+    Terminal Model #Terminal @-100,3,-30 :ModelStreamingMode="Atomic"
+      Glass Part @-100,7.6,-30.45 :Orientation=0,180,0 :CanCollide=false :Size=9,5,0.1
+        Shows SurfaceGui
+          Name TextLabel :Text="SUPPLY"
+          First TextLabel :Text="FISTS"
+          Second TextLabel :Text="COOLANT"
+          -- 2 more
+      RackLamp Part @-85.8,13.5,-34.15 :CanCollide=false :Size=10.4,0.2,0.5
+        Light SpotLight :Angle=130 :Face="Bottom" :Range=26
+      -- 72 more
+    -- 7 more
+  Shots Folder
+    Hall Part @-38,27,44 :Orientation=-13.54,-25.08,0 :CanCollide=false :Size=1,1,1
+    Eye Part @-1,5,-46 :Orientation=18.83,-7.13,0 :CanCollide=false :Size=1,1,1
+  Spawn SpawnLocation @15,0.03,-8 :Orientation=0,25.82,0 :CanCollide=false :Duration=0 :Size=11,0.06,11
+    -- 4 more
+  WallNorth Part @0,3,-140 :Size=400,40,10
+  WallSouth Part @0,3,60 :Size=400,40,10
+Lighting
+  -- 3 more
+StarterPlayer Credits=500

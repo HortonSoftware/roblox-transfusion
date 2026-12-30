@@ -9,6 +9,8 @@ pub struct Node {
     tags: Vec<str> = []
     at: Vector3 = Vector3 {}
     vals: Vec<(str, Val)> = []
+    /// Which line of the text it is, from 1.
+    line: u64 = 0
 }
 
 pub fn Node.get(n: Node, key: str) -> Val { for (k, v) in n.vals { if k == key { return v.clone() } }; .Unset }
@@ -66,8 +68,9 @@ pub fn look_of(turn: Vector3) -> Vector3 {
 /// Reads a place's text.
 pub fn nodes_of(text: str) -> Vec<Node> {
     let out: Vec<Node> = []
-    let above: Vec<str> = []
+    let (above, at): (Vec<str>, u64) = ([], 0)
     for line in text.split("\n") {
+        at += 1
         let bare = line.trim()
         if bare == "" || bare.starts_with("--") { continue }
         let depth = 0u64
@@ -82,6 +85,7 @@ pub fn nodes_of(text: str) -> Vec<Node> {
             path: path.clone()
             name: name.clone()
             class: if has_class { w[1].clone() } else { name.clone() }
+            line: at
         }
         for i in (if has_class { 2u64 } else { 1u64 })..w.len() {
             let one = w[i]
@@ -239,11 +243,21 @@ priv fn below(nodes: Vec<Node>, path: str) -> Option<view Node> from { nodes } {
     .None
 }
 
-/// What is called `name` somewhere inside `n`.
-priv fn inside(nodes: Vec<Node>, n: Node, name: str) -> Option<view Node> from { nodes } {
-    let above = "${n.path}."
-    for c in nodes { if c.name == name && c.path.starts_with(above) { return .Some(c) } }
-    .None
+/// What the engine takes for the child `name` of a thing: it has this class, and stands inside `n` but not inside another thing that is in it. When
+/// none has the class, it is the first with the name, so that somebody hears what is wrong with that one.
+priv fn inside(nodes: Vec<Node>, n: Node, name: str, class: str) -> Option<view Node> from { nodes } {
+    let (above, other, named): (str, str, Option<u64>) = ("${n.path}.", "", .None)
+    for i in 0..nodes.len() {
+        let c = nodes[i]
+        if c.name != name && c.tags.len() == 0 { continue }
+        if !c.path.starts_with(above) || (other != "" && c.path.starts_with(other)) { continue }
+        if c.name == name {
+            if class == "" || c.class == class { return .Some(nodes[i]) }
+            if named.is_none() { named = .Some(i) }
+        }
+        if c.tags.len() > 0 { other = "${c.path}." }
+    }
+    match named { .Some(i) => .Some(nodes[i]), .None => .None }
 }
 
 /// The values of a thing in the order of its keys, as the place has them.
@@ -251,9 +265,9 @@ pub fn vals_of(nodes: Vec<Node>, n: Node, keys: Vec<Key>) -> Vec<Val> {
     let out: Vec<Val> = []
     for k in keys {
         if k.name == ":Position" { out.push(.Spot(n.at)); continue }
-        if k.long { if inside(nodes, n, k.name) is .Some(child) { out.push(child.get(":Value")); continue } }
+        if k.long { if inside(nodes, n, k.name, "StringValue") is .Some(child) { out.push(child.get(":Value")); continue } }
         match try k.name.find(":") {
-            .Ok(i) if i > 0 => match inside(nodes, n, k.name[0..i]) {
+            .Ok(i) if i > 0 => match inside(nodes, n, k.name[0..i], k.class) {
                 .Some(child) => out.push(child.get(k.name[i..k.name.len()]))
                 .None => out.push(.Unset)
             }
@@ -311,26 +325,24 @@ fn thing_misfits(nodes: Vec<Node>, n: Node, k: Kind, mut out: Vec<str>) {
     for key in k.keys {
         if key.class == "" || k.tag == "Player" { continue }
         let (child, class) = (key.name[0..key.name.find(":") ?? 0].clone(), key.class.clone())
-        match inside(nodes, n, child) {
+        let why = match inside(nodes, n, child, class) {
             // `Instance`: gate wrote it down before the build had made it
-            .Some(c) => if c.class != class && c.class != "Instance" { out.push("${c.path} is a ${c.class}; ${k.tag} wants a $class there") }
-            .None => {
-                let lacks = "${n.path}: ${k.tag} needs a $class called `$child`; add the line `$child $class` under it"
-                if !key.optional && !out.contains(lacks) { out.push(lacks) }
-            }
+            .Some(c) => if c.class == class || c.class == "Instance" { "" } else { "${c.path} is a ${c.class}; ${k.tag} wants a $class there" }
+            .None => if key.optional { "" } else { "${n.path}: ${k.tag} needs a $class called `$child`; add the line `$child $class` under it" }
         }
+        if why != "" && !out.contains(why) { out.push(why) }
     }
     // A list on a screen: the card that was laid out by hand has to hold what the code fills in.
     for key in k.keys {
         if key.card.len() == 0 { continue }
         let list = key.name[0..key.name.find(":") ?? 0].clone()
-        let .Some(frame) = inside(nodes, n, list) else { out.push("${n.path}: ${k.tag} needs a frame called `$list` with one card in it"); continue }
+        let .Some(frame) = inside(nodes, n, list, "") else { out.push("${n.path}: ${k.tag} needs a frame called `$list` with one card in it"); continue }
         let above = "${frame.path}."
         let .Some(card) = first(nodes, { c => c.path.starts_with(above) }) else { out.push("${frame.path}: lay out one card in it; the code copies it for each row"); continue }
         for part in key.card {
             if part.class == "" { continue }
             let child = part.name[0..part.name.find(":") ?? 0].clone()
-            if inside(nodes, card, child) is .None { out.push("${card.path}: the code fills in `$child`; add the line `$child ${part.class}` under it") }
+            if inside(nodes, card, child, part.class) is .None { out.push("${card.path}: the code fills in `$child`; add the line `$child ${part.class}` under it") }
         }
     }
 }

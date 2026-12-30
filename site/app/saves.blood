@@ -98,7 +98,7 @@ pub fn saves_new(_init: str) -> SavesState { saves_begin(0) }
 
 /// One of the three stories from its beginning: 200 credits lie in the store.
 priv fn saves_begin(at: u32) -> SavesState {
-    let a = arena.open_as(.Gym, gym_with([("SpawnLocation @15,3,-8", "SpawnLocation @-100,3,-22")]), 1, 7, SAVES_HZ)
+    let a = arena.open_as(.Gym, gym_with([("SpawnLocation @15,0.03,-8", "SpawnLocation @-100,0.03,-22")]), 1, 7, SAVES_HZ)
     a.stage.shelve("You", Saved { version: 2, vals: [("Credits", Val.Num(200.0))] })
     let s = SavesState {
         sheet: Sheet.new(".x-saves .line"), at, a, owed: 0.0, leg: .Rest, way: 0.0, errand: (0, 0), want: .Take, flown: 0, quiet: 9.0, sent: 0, wrote: 0, dead: 0.0, gone: false, way_of: 0

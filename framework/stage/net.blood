@@ -16,13 +16,47 @@ pub fn Net.arrives(n: Net, at: u32, mut dice: Dice) -> u32 {
 }
 
 /// A box that stops what moves, from the place's parts that have a size. One that belongs to a thing, `of`, goes, turns and is
-/// put away with it, as the leaf of a door does: then `at` is how far to the right, up and to the front of the thing it is.
+/// put away with it, as the leaf of a door does: then `at` is how far to the right, up and to the front of the thing it is, and `facing` says in the
+/// same way where it looks to, for a board may stand askew in what it belongs to.
 @derive(Copy) pub struct Wall { at: Vector3, half: Vector3, of: u64 = 0, facing: Vector3 = Vector3 { z: -1.0 } }
 fn right_of(facing: Vector3) -> Vector3 { Vector3 { x: 0.0 - facing.z, y: 0.0, z: facing.x } }
+/// How far a way goes to the right, up and to the front of something that looks to `facing`.
+fn seen_from(facing: Vector3, way: Vector3) -> Vector3 { Vector3.new(way.dot(right_of(facing)), way.y.to_f64(), way.dot(facing)) }
 pub fn Wall.has(w: Wall, p: Vector3) -> bool {
     let way = p.sub(w.at)
     let (side, front) = (way.dot(right_of(w.facing)).abs(), way.dot(w.facing).abs())
     side <= w.half.x.to_f64() && way.y.abs() <= w.half.y && front <= w.half.z.to_f64()
+}
+/// Where the side of the box looks to that somebody meets who goes from here to there; none when they come by. They meet it also when they would be
+/// through already, because the box is thinner than their step is long.
+fn Wall.met(w: Wall, from: Vector3, to: Vector3) -> Option<Vector3> {
+    let (off, way, far) = (from.sub(w.at), to.sub(from), w.half.x + w.half.z)
+    // Most walls are nowhere near.
+    if off.x.abs() - way.x.abs() > far || off.z.abs() - way.z.abs() > far { return .None }
+    let (enter, leave, side) = (0.0f64, 1.0f64, Vector3 {})
+    for (dir, half) in [(right_of(w.facing), w.half.x.to_f64()), (Vector3 { y: 1.0 }, w.half.y.to_f64()), (w.facing, w.half.z.to_f64())] {
+        let (at, by) = (off.dot(dir), way.dot(dir))
+        if by == 0.0 { if at.abs() > half { return .None }; continue }
+        let front = if by > 0.0 { 0.0 - half } else { half }
+        let comes = (front - at) / by
+        if comes >= enter { enter = comes; side = dir.mul(if by > 0.0 { -1.0 } else { 1.0 }) }
+        leave = std.num.min(leave, (0.0 - front - at) / by)
+    }
+    if enter < leave || w.has(to) { .Some(side) } else { .None }
+}
+/// How much of the push against a wall goes off the speed along it, as with Roblox's plastic.
+const RUBS: f64 = 0.3
+/// What a wall whose side looks there leaves of a speed: who comes at a slant goes on along it, and who comes nearly straight stands.
+priv fn along(side: Vector3, vel: Vector3) -> Vector3 {
+    let against = 0.0 - vel.dot(side)
+    let rest = vel.add(side.mul(against))
+    rest.unit().mul((rest.magnitude() - against * RUBS).max(0.0))
+}
+/// The side of the first wall that this one meets on such a way. Nothing is stopped by itself, and whoever a leaf has come upon can walk out of it.
+priv fn first_met(walls: Vec<Wall>, leaves: Vec<Wall>, id: u64, from: Vector3, to: Vector3) -> Option<Vector3> {
+    for w in walls { if w.of == 0 { if w.met(from, to) is .Some(side) { return .Some(side) } } }
+    for w in leaves { if w.of != id && !w.has(from) { if w.met(from, to) is .Some(side) { return .Some(side) } } }
+    .None
 }
 /// Half of a box each way, from its sides and how it is turned (`:Orientation`), as it lies in a frame that looks to `facing`. It is the same box
 /// for quarter turns, and the smallest one around it for others.
@@ -43,27 +77,22 @@ fn half_along(size: Vector3, turn: Vector3, facing: Vector3) -> Vector3 {
 }
 /// The box of a thing where that stands now. Here a person is only a point, so a thin leaf is a stud thicker on both sides.
 fn Wall.on(w: Wall, b: Body) -> Wall {
-    let at = b.at.add(right_of(b.facing).mul(w.at.x.to_f64())).add(b.facing.mul(w.at.z.to_f64()))
-    Wall { at: at.add(Vector3 { y: w.at.y }), half: w.half.add(Vector3 { z: 1.0 }), of: w.of, facing: b.facing }
+    Wall { at: b.at.add(way_of(b.facing, w.at)), half: w.half.add(Vector3 { z: 1.0 }), of: w.of, facing: way_of(b.facing, w.facing) }
 }
-/// All boxes as they stand in this step.
-fn stand_now(walls: Vec<Wall>, all: Vec<Moving>) -> Vec<Wall> {
-    let out: Vec<Wall> = []
-    for w in walls {
-        if w.of == 0 { out.push(w); continue }
-        for m in all { if m.id == w.of { out.push(w.on(m.body)) } }
-    }
-    out
+priv fn way_of(facing: Vector3, seen: Vector3) -> Vector3 {
+    right_of(facing).mul(seen.x.to_f64()).add(facing.mul(seen.z.to_f64())).add(Vector3 { y: seen.y })
 }
 
-/// Moves bodies for one step as the engine would: a wall stops them, a player on foot goes where they
+/// Moves bodies for one step as the engine would: a wall stops them or leads them along it, a player on foot goes where they
 /// push, a rider sits where the seat is and gets out of it with a jump or when they are gone. `me`: on whose device this
 /// is, which knows of nobody else whether they jump; none on the server. `speeds`: how fast a player walks, by their id.
 pub fn physics(mut all: Vec<Moving>, walls: Vec<Wall>, hands: Hands, dt: f64, me: Who, speeds: Vec<(u64, f64)>) {
     for m in mut all {
         if m.mine { m.riders.retain { who => (me.is_some() && who != me) || hands.all.any { h => h.who == who && !h.new.contains("Jump") } } }
     }
-    let boxes = stand_now(walls, all)
+    // Those that belong to things, as they stand in this step.
+    let leaves: Vec<Wall> = []
+    for w in walls { if w.of != 0 { for m in all { if m.id == w.of { leaves.push(w.on(m.body)) } } } }
     for m in mut all {
         if !m.mine { continue }
         if m.id < FIRST_THING {
@@ -73,11 +102,11 @@ pub fn physics(mut all: Vec<Moving>, walls: Vec<Wall>, hands: Hands, dt: f64, me
         }
         let v = m.body.vel
         if v.x == 0.0 && v.y == 0.0 && v.z == 0.0 { continue }
-        let to = m.body.at.add(v.mul(dt))
-        let free = true
-        // Nothing is stopped by itself, and whoever a leaf has come upon can walk out of it.
-        for w in boxes { if w.of != m.id && w.has(to) && (w.of == 0 || !w.has(m.body.at)) { free = false } }
-        if free { m.body.at = to } else { m.body.vel = Vector3 {} }
+        let (at, to) = (m.body.at, m.body.at.add(v.mul(dt)))
+        let .Some(side) = first_met(walls, leaves, m.id, at, to) else { m.body.at = to; continue }
+        let rest = along(side, v)
+        let next = at.add(rest.mul(dt))
+        if first_met(walls, leaves, m.id, at, next) is .None { m.body.at = next; m.body.vel = rest } else { m.body.vel = Vector3 {} }
     }
     for i in 0..all.len() {
         if all[i].riders.is_empty() { continue }

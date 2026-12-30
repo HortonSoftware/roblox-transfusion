@@ -82,7 +82,8 @@ pub fn Stage.open<G: Place + Game>(text: str, net: Net, seed: u64) -> Stage<G> {
     let keys: Vec<(str, str)> = []
     for a in nodes {
         if a.class == "InputAction" {
-            for b in nodes { if b.path == "${a.path}.Key" { keys.push((a.name.clone(), word(b.get(":KeyCode")))) } }
+            let at = "${a.path}.Key"
+            for b in nodes { if b.path == at { keys.push((a.name.clone(), word(b.get(":KeyCode")))) } }
         }
     }
     let past = Past { home: [r.same() for r in last] }
@@ -103,8 +104,9 @@ priv fn model_of(nodes: Vec<Node>, kinds: Vec<Kind>, i: u64) -> u64 {
 fn above(nodes: Vec<Node>, i: u64, fits: |Node| -> bool) -> Option<u64> {
     let (best, letters): (Option<u64>, u64) = (.None, 0)
     for j in 0..nodes.len() {
+        if !fits(nodes[j]) { continue }
         let path = nodes[j].path.clone()
-        if path.len() > letters && nodes[i].path.starts_with("$path.") && fits(nodes[j]) { best = .Some(j); letters = path.len() }
+        if path.len() > letters && nodes[i].path.starts_with("$path.") { best = .Some(j); letters = path.len() }
     }
     best
 }
@@ -119,7 +121,8 @@ priv fn wall_in(nodes: Vec<Node>, kinds: Vec<Kind>, i: u64, size: Vector3) -> Wa
     // without a place of its own it stands as its thing does, as in the grey place
     if j != i && nodes[i].at.magnitude() == 0.0 { return Wall { at: Vector3 {}, half: size.mul(0.5), of: FIRST_THING + j } }
     let (off, facing) = (nodes[i].at.sub(nodes[j].at), if nodes[j].get(":LookVector") is .Spot(to) { to } else { Vector3 { z: -1.0 } })
-    Wall { at: Vector3.new(off.dot(right_of(facing)), off.y.to_f64(), off.dot(facing)), half: half_along(size, turn, facing), of: FIRST_THING + j }
+    let own = look_of(Vector3 { y: turn.y })
+    Wall { at: seen_from(facing, off), half: half_along(size, turn, own), facing: seen_from(facing, own), of: FIRST_THING + j }
 }
 /// The things that one instance is, one for each of its tags.
 priv fn things_in(nodes: Vec<Node>, n: Node, kinds: Vec<Kind>, id: u64) -> Vec<Rec> {
@@ -129,6 +132,7 @@ priv fn things_in(nodes: Vec<Node>, n: Node, kinds: Vec<Kind>, id: u64) -> Vec<R
 priv fn built<G: Place + Game>(nodes: Vec<Node>, kinds: Vec<Kind>) -> G {
     let server = Place.empty<G>()
     for i in 0..nodes.len() {
+        if nodes[i].tags.len() == 0 { continue }
         for r in things_in(nodes, nodes[i], kinds, FIRST_THING + i) {
             let one = r.same()
             one.of = model_of(nodes, kinds, i)

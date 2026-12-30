@@ -205,8 +205,35 @@ priv fn game_of(repo: str, m: bands.Module) -> Map<str, str> needs { std.sys.Fs 
         let from = text.find(e.from) ?? sys.stop<u64>(gone)?
         files.insert(e.file.clone(), "${text[0..from]}${e.to}${text[from + e.from.len()..]}")
     }
-    for page in ["places", "placed"] { if sys.is_there("$at/${page}_tests.blood") { files.insert("$page.blood", sys.read("$at/${page}_tests.blood")?) } }
+    if sys.is_there("$at/places_tests.blood") { files.insert("places.blood", sys.read("$at/places_tests.blood")?) }
+    if sys.is_there("$at/placed_tests.blood") { files.insert("placed.blood", without_look(sys.read("$at/placed_tests.blood")?)) }
     files
+}
+const LOOK: str = " Part MeshPart UnionOperation Model Folder SurfaceGui "
+/// The place that gate wrote, `PLACED`, as the page plays it: cut down to the things and what the code has a hold of in them, where one comes in, the outer
+/// walls and the cameras. The folder `Hall` and the parts of the things are only their look, and the page draws that from its own shapes. The text goes
+/// to every visitor, and there each step asks every wall.
+fn without_look(placed: str) -> str {
+    let out: Vec<str> = []
+    // The lines around this one that stay: how deep each one stood, how deep it stands now, and whether it is a thing or in one.
+    let (around, hall): (Vec<(u64, u64, bool)>, Option<u64>) = ([], .None)
+    let inside = false
+    for line in placed.split("\n") {
+        if line.starts_with("pub const PLACED") || line == "\"\"\"" { inside = !inside; out.push(line.clone()); continue }
+        if !inside { out.push(line.clone()); continue }
+        let bare = line.trim()
+        if bare == "" || bare.starts_with("--") { continue }
+        let deep = (line.len() - line.trim_start().len()) / 2
+        if hall is .Some(d) { if deep > d { continue }; hall = .None }
+        if bare == "Hall Folder" { hall = .Some(deep); continue }
+        while around.len() > 0 && around[around.len() - 1].0 >= deep { let _ = around.try_remove(around.len() - 1) }
+        let (now, held) = if around.is_empty() { (0u64, false) } else { (around[around.len() - 1].1 + 1, around[around.len() - 1].2) }
+        let thing = bare.contains(" #")
+        if held && !thing && LOOK.contains(" ${bare.split(" ").get(1) ?? ""} ") { continue }
+        around.push((deep, now, held || thing))
+        out.push("${std.text.repeat("  ", now)}$bare")
+    }
+    std.text.join(out, "\n")
 }
 /// The .blood files of a folder and what is in them, without the tests.
 priv fn files_of(dir: str) -> Map<str, str> needs { std.sys.Fs } fails { sys.Stop } {

@@ -70,4 +70,14 @@ for _, n in code.nodes(by_hand) do
 		if #out > 0 then grown[n.path] = out end
 	end
 end
-print("@@" .. json({ kinds = kinds, nodes = code.nodes(by_hand), misfits = code.misfit(text), grown = if next(grown) then grown else nil }))
+-- What does not fit begins with the path of an instance. Of one that gate wrote, the line in place.txt stands before it.
+local misfits, placed = code.misfit(text), if by_gate then code.nodes(by_gate.PLACED) else {}
+for i, why in misfits do
+	local at, letters = nil, 0
+	for _, n in placed do
+		local size = #n.path
+		if size > letters and string.sub(why, 1, size) == n.path and string.find(why, "^[: ]", size + 1) then at, letters = n.line, size end
+	end
+	if at then misfits[i] = `place.txt:{at}: {why}` end
+end
+print("@@" .. json({ kinds = kinds, nodes = code.nodes(by_hand), misfits = misfits, grown = if next(grown) then grown else nil }))
