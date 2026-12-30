@@ -1,0 +1,86 @@
+//! Shadows: how much of the strong light reaches a place.
+namespace press
+
+/// What the strong light sees, told coarsely. Most places lie nearer to the light than all that is around them in its picture, or behind all of
+/// it, and then nobody has to look closer. The light's picture is cut into tiles of `TILE` by `TILE` cells. For each of them `high` says how
+/// near to the light the nearest cell is in it, in the tile to its right and in the two below, and `low` how near the farthest is: what a
+/// place asks always lies in such a square.
+struct Hills { wide: u64, high: Vec<f32>, low: Vec<f32> }
+priv const TILE: u64 = 4
+priv const TILE_BITS: u32 = 2
+
+fn Hills.new(side: u64) -> Hills {
+    // Groups of four tiles reach a little over the end, and the last row has one below it.
+    let wide = side / TILE + 4
+    let n = wide * (side / TILE + 1)
+    Hills { wide, high: Vec.filled<f32>(n, LOWEST), low: Vec.filled<f32>(n, LOWEST) }
+}
+
+/// Looks over everything that the light sees now.
+@overflow(wrap)
+fn Hills.survey(mut h: Hills, l: Layer) {
+    blank(mut h.high, LOWEST)
+    blank(mut h.low, LOWEST)
+    if l.seen[0] >= l.seen[1] { return }
+    let (c0, c1, r0, r1) = (l.seen[0] / TILE, (l.seen[1] + TILE - 1) / TILE, l.seen[2] / TILE, (l.seen[3] + TILE - 1) / TILE)
+    for r in r0..r1 {
+        for c in c0..c1 {
+            let (at, to) = (l.row(r * TILE) + c * TILE, r * h.wide + c)
+            let (a, b) = (std.simd.f32x4.load_slice(l.near, at), std.simd.f32x4.load_slice(l.near, at + l.wide))
+            let (d, e) = (std.simd.f32x4.load_slice(l.near, at + 2 * l.wide), std.simd.f32x4.load_slice(l.near, at + 3 * l.wide))
+            h.high[to] = std.simd.f32x4.reduce_max(larger(larger(a, b), larger(d, e)))
+            h.low[to] = std.simd.f32x4.reduce_min(smaller(smaller(a, b), smaller(d, e)))
+        }
+    }
+    // Four tiles together. What is read lies to the right and below, where nothing has been put together yet.
+    for r in r0 - std.num.min(r0, 1)..r1 {
+        let c = c0 - std.num.min(c0, 1)
+        while c < c1 {
+            let at = r * h.wide + c
+            let under = at + h.wide
+            let high = larger(larger(load(h.high, at), load(h.high, at + 1)), larger(load(h.high, under), load(h.high, under + 1)))
+            let low = smaller(smaller(load(h.low, at), load(h.low, at + 1)), smaller(load(h.low, under), load(h.low, under + 1)))
+            store(high, mut h.high, at)
+            store(low, mut h.low, at)
+            c += 4
+        }
+    }
+}
+/// The numbers of four tiles.
+@inline(always)
+priv fn told(some: [f32], tiles: [u32; 4]) -> simd<f32, 4> {
+    std.simd.f32x4.from_array([some[tiles[0].to_u64()], some[tiles[1].to_u64()], some[tiles[2].to_u64()], some[tiles[3].to_u64()]])
+}
+
+/// How much of the strong light reaches four places so far along their looks: 1 all, 0 none. An edge is as soft as three cells of what the
+/// light sees are wide. `lift` studs they count nearer to the light than they are. Outside of what was touched nothing stands in its way.
+@inline(always) @overflow(wrap)
+fn Looks.free(k: Looks, sunny: Layer, hills: Hills, far: simd<f32, 4>, x: simd<f32, 4>, lift: simd<f32, 4>) -> simd<f32, 4> {
+    let (u, v) = (f4(k.at.x - 1.5) + far * (f4(k.m0.x) + x * f4(k.m1.x)), f4(k.at.y - 1.5) + far * (f4(k.m0.y) + x * f4(k.m1.y)))
+    let inside = (u > f4(k.touched[0])) & (u < f4(k.touched[1])) & (v > f4(k.touched[2])) & (v < f4(k.touched[3]))
+    if !any(inside) { return f4(1.0) }
+    // Half a cell less, and rounded: the cell in which it lies.
+    let (cu, cv) = (whole_of(u - f4(0.5)), whole_of(v - f4(0.5)))
+    let here = f4(k.at.z) + far * (f4(k.m0.z) + x * f4(k.m1.z)) + lift
+    let tile = (cv >> u4(TILE_BITS)) * u4(hills.wide.to_u32()) + (cu >> u4(TILE_BITS))
+    let tiles = std.simd.u32x4.to_array(std.simd.u32x4.select(inside, tile, u4(0)))
+    let some = inside & (told(hills.high, tiles) > here)
+    if !any(some) { return f4(1.0) }
+    let whole = some & (told(hills.low, tiles) > here)
+    let (out, edge) = (pick(whole, f4(0.0), f4(1.0)), std.simd.boolx4.bitmask(some) & ~std.simd.boolx4.bitmask(whole))
+    if edge == 0 { return out }
+    let (tu, tv) = (std.simd.f32x4.to_array(u - number_of(cu)), std.simd.f32x4.to_array(v - number_of(cv)))
+    let from = std.simd.u32x4.to_array(cv * u4(sunny.wide.to_u32()) + cu + u4(sunny.row(0).to_u32()))
+    let (high, left) = (std.simd.f32x4.to_array(here), std.simd.f32x4.to_array(out))
+    for i in 0u64..4 {
+        if edge >> i.to_u32() & 1 == 0 { continue }
+        let (at, wide, high, none) = (from[i].to_u64(), sunny.wide, f4(high[i]), f4(0.0))
+        let (a, b) = (std.simd.f32x4.load_slice(sunny.near, at), std.simd.f32x4.load_slice(sunny.near, at + wide))
+        let (c, d) = (std.simd.f32x4.load_slice(sunny.near, at + 2 * wide), std.simd.f32x4.load_slice(sunny.near, at + 3 * wide))
+        let across = std.simd.f32x4.from_array([1.0 - tu[i], 1.0, 1.0, tu[i]])
+        let ends = pick(a > high, across, none) * f4(1.0 - tv[i]) + pick(d > high, across, none) * f4(tv[i])
+        let sum = ends + pick(b > high, across, none) + pick(c > high, across, none)
+        left[i] = 1.0 - std.simd.f32x4.reduce_add(sum) * (1.0 / 9.0)
+    }
+    std.simd.f32x4.from_array(left)
+}

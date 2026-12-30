@@ -42,16 +42,29 @@ priv fn means(from: [f32], mut to: [f32], lines: u64, next: u64, n: u64, step: u
     }
 }
 
-/// The places over one row of cells, between the two rows of places that lie next to it.
+/// Less light than this is none: what is left where `means` has added and taken away again.
+priv const LEAST: f32 = 0.000_01
+/// The places over one row of cells, between the two rows of places that lie next to it. Gives from which cell up to which there is any light
+/// over four cells that begin there: over most of a row there is none.
 @overflow(wrap)
-fn Soft.line(s: Soft, y: u64, mut to: [f32]) {
+fn Soft.line(s: Soft, y: u64, mut to: [f32]) -> (u64, u64) {
+    if !s.over(y) { return (0, 0) }
     let v = (y.to_f32() + 0.5) / s.by.to_f32()
     let row = v.to_u64()
     let (a, b, t) = (row * s.w * 4, (row + 1) * s.w * 4, f4(v - row.to_f32()))
+    let (first, last) = (s.w, 0u64)
     for c in 0..s.w {
-        let from = load(s.at, a + c * 4)
-        store(from + (load(s.at, b + c * 4) - from) * t, mut to, c * 4)
+        let from = std.simd.f32x4.load_slice(s.at, a + c * 4)
+        let here = from + (std.simd.f32x4.load_slice(s.at, b + c * 4) - from) * t
+        std.simd.f32x4.store_slice(here, mut to, c * 4)
+        if lane(here, 0) + lane(here, 1) > LEAST {
+            first = std.num.min(first, c)
+            last = c + 1
+        }
     }
+    if first >= last { return (0, 0) }
+    // Four cells ask the places over them and one more.
+    ((first - std.num.min(first, 4 / s.by)) * s.by, last * s.by)
 }
 
 /// More light in the air around a cell, from something that is so `near`. A place of the air holds white light, red light, and how near
@@ -164,10 +177,10 @@ fn Print.mirror(mut p: Print) {
         let flat = 1.0 + look.y / look.length()
         let shiny = f4(0.28 + 0.7 * flat * flat * flat)
         let line = p.line_of.view_of_mut()
-        p.pool.line(y, mut line)
+        let (from, to) = p.pool.line(y, mut line)
         let row = p.cells.row(y)
-        let x: u64 = 0
-        while x < p.w {
+        let x = from / 4 * 4
+        while x < std.num.min(to, p.w) {
             let bare = (load_u(p.cells.what, row + x) & u4(BARE)) != u4(0)
             let c = x / 2 * 4
             let white = std.simd.f32x4.from_array([line[c], line[c + 4], line[c + 4], line[c + 8]])
