@@ -244,7 +244,9 @@ priv fn entries(dir: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs } fails { 
 /// The islands of one module as WebAssembly.
 priv fn compile(p: Page, module: str) needs { sys.Here } fails { sys.Stop } {
     let to = sys.win("${p.at}/$module.wasm")
-    let opt = if p.dev { "1" } else { "z" }
+    // As small as "s" makes them and not "z": that is a few kB less, but it calls the smallest functions instead of putting them where they are
+    // used, and a picture of the press takes a third longer.
+    let opt = if p.dev { "1" } else { "s" }
     blood(p, module, ["build", "site.root", "-o", to, "--emit", "cdylib", "--target", "wasm32-unknown-unknown", "--opt", opt])?
 }
 /// The first picture of every band of one module. The program for it runs once and only here, so it is not optimised: a third of the time, and the

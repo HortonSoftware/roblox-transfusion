@@ -207,7 +207,7 @@ pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
     }
 }
 
-pub fn why_init(mut s: WhyState, mut cmds: web.Cmds<WhyMsg>) { s.sheet.still = true; s.sheet.begin(mut cmds) }
+pub fn why_init(mut s: WhyState, mut cmds: web.Cmds<WhyMsg>) { s.sheet.still = true; s.sheet.film = true; s.sheet.begin(mut cmds) }
 
 /// To a line of the story: the eye glides there, and the time with it.
 priv fn why_go(mut s: WhyState, link: u32, mut cmds: web.Cmds<WhyMsg>) {
