@@ -25,7 +25,9 @@ impl Game for Lane {
     }
     fn ask(mut w: Self, hand: Hand, ask: str, _step: Step) {
         if ask == "Bring" { w.hatches.wake(1) { mut h => h.rung += 1 } }
-        let _ = try w.hatches.about(hand) { mut h => if ask == "Open" { turn(mut h)? } else if ask == "Take" { h.body.here = false } else { h.rung += 1 } }
+        let _ = try w.hatches.about(hand) { mut h =>
+            if ask == "Open" { turn(mut h)? } else if ask == "Take" { h.body.here = false } else { h.rung += 1 }
+        }
     }
     fn why(w: Self, hand: Hand, ask: str, _step: Step) -> str {
         if ask == "Bring" { return "" }

@@ -223,7 +223,9 @@ test "weave: the build says which asks the code can give to a button, wherever i
 test "weave: a tool has no `Ask`, and says in quotes what its buttons ask for" {
     provide { std.sys.MemFs } {
         let show = "pub fn show(mut panel: Panel, me: Keys) {"
-        for does in ["panel.open.ask = \"DoorsOpen\"", "let wish = \"DoorsOpen\"\n    panel.open.ask = wish"] {
+        // one of a row has its number behind the name
+        let one_of_a_row = "panel.open.ask = \"DoorsOpen$${me.tried}\""
+        for does in ["panel.open.ask = \"DoorsOpen\"", "let wish = \"DoorsOpen\"\n    panel.open.ask = wish", one_of_a_row] {
             let _ = takes(DOORS.replace(show, "$show\n    $does\n"), HAS_KEYS, "")?
             assert for_buttons()? == "[\"DoorsOpen\"]"
         }
