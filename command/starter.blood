@@ -69,7 +69,7 @@ pub fn begin(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
         std.sys.Stdio.eprintln(why)
         return 2
     }
-    let named = words.len() == 5 && words[4].len() == 40
+    let named = words.len() > 4 && words[4].len() >= 40
     let f = if !named { version_here()? } else {
         fetch.From { name: "framework", address: words[2].clone(), tag: words[3].clone(), commit: words[4].clone() }
     }
