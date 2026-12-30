@@ -37,7 +37,7 @@ test "a kaiju that stands too near to a mech is drawn further back" {
     s.set("Kaiju", ":Position", .Spot(s.spot("Mech").add(Vector3.new(0.0, 0.0, -7.0)))); s.run(0.5); s.draw(ada, 1.0)
     // it looks at the mech, and z is behind it
     let back = s.joint(ada, "Kaiju", "Hips").shift.z - far
-    assert back > 4.0 && back < 7.0
+    assert back > 8.5 && back < 11.5
 }
 
 test "a kaiju that runs through a mech is drawn around it" {
@@ -49,6 +49,20 @@ test "a kaiju that runs through a mech is drawn around it" {
         s.set("Kaiju", ":Position", .Spot(s.spot("Mech").add(Vector3.new(1.0, 0.0, z.to_f64())))); s.run(0.1); s.draw(ada, 0.1)
         // it looks to +Z, so its right is -X
         let by = s.joint(ada, "Kaiju", "Hips").shift.sub(was)
-        assert (Vector3 { x: 1.0 - by.x, y: 0.0, z: z - by.z }).magnitude() > 12.0
+        assert (Vector3 { x: 1.0 - by.x, y: 0.0, z: z - by.z }).magnitude() > 16.0
     }
+}
+
+/// Which way the kaiju is drawn on this device: 1 is to +Z, and -1 to -Z.
+fn faces_z(s: Stage<World>, p: u64) -> f32 needs { std.test.Asserts } {
+    let .Spot(to) = s.get_on(p, "Kaiju", ":LookVector") else { return 0.0 }
+    -std.f32.cos(std.f32.atan2(-to.x, -to.z) + s.joint(p, "Kaiju", "Hips").spin.to_f32())
+}
+
+test "a kaiju on a mech's own spot looks at the mech, though the game turns it round in every step" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ada = facing(mut s, 4.0)
+    begins(mut s, "Kaiju", "Walking"); s.draw(ada, 1.0)
+    // it came from -Z
+    for _ in 0..30 { s.draw(ada, 0.02); assert faces_z(s, ada) > 0.9 }
 }

@@ -1,29 +1,46 @@
 //! How the bodies of the mech and the kaiju move. The game says what happens, the moves in `shapes` make bends of that as they do on the page, and
 //! the joints that the builder made take them. Only for the eye: no other rule knows of it.
 
-/// What a device remembers of a mech from one picture to the next. `names` are its joints, in the order of the bends.
-pub struct ScoutLook { names: Vec<str>, moves: shapes.ScoutMoves }
-pub fn ScoutLook.new() -> ScoutLook { ScoutLook { names: [l.name.clone() for l in shapes.scout()], moves: shapes.ScoutMoves.new() } }
+/// What a device remembers of a mech from one picture to the next. `names` are its joints, in the order of the bends; `prey` is where it saw a
+/// kaiju last.
+pub struct ScoutLook { names: Vec<str>, moves: shapes.ScoutMoves, prey: Option<shapes.At> }
+pub fn ScoutLook.new() -> ScoutLook {
+    ScoutLook { names: [l.name.clone() for l in shapes.scout()], moves: shapes.ScoutMoves.new(), prey: .None }
+}
 
-/// The same of a kaiju. The game does not say when it was hit; its health does, when it falls. `back` is how far it is drawn from where it is.
-pub struct BeastLook { names: Vec<str>, moves: shapes.BeastMoves, health: f64, hurt: Moment, back: Vector3 }
+/// The same of a kaiju. The game does not say when it was hit; its health does, when it falls. It is drawn `at` this place, turned to `faces`, and
+/// all of it hangs on its `hips`.
+pub struct BeastLook { names: Vec<str>, moves: shapes.BeastMoves, hips: shapes.At, health: f64, hurt: Moment, at: Vector3, faces: Option<f32> }
 pub fn BeastLook.new() -> BeastLook {
-    let names = [l.name.clone() for l in shapes.beast()]
-    BeastLook { names, moves: shapes.BeastMoves.new(), health: 0.0, hurt: Moment {}, back: Vector3 {} }
+    let limbs = shapes.beast()
+    let (names, hips) = ([l.name.clone() for l in limbs], limbs[0].hinge)
+    BeastLook { names, moves: shapes.BeastMoves.new(), hips, health: 0.0, hurt: Moment {}, at: Vector3 {}, faces: .None }
 }
 
 namespace looks
 
 /// The head of a mech follows a kaiju that is so near.
 const SEES: f64 = 90.0
-/// So far a mech holds the body of a kaiju off, whatever either of them does. The rules let it walk to the mech's own spot, and there the two would
-/// stand in each other.
-const APART: f64 = 12.5
+/// Nearer than this the middles of the two are never drawn, for the jaws of a kaiju reach 12 studs ahead of its own. The rules let it walk to the
+/// mech's very spot, and through the mech in a charge.
+const APART: f64 = 17.0
+/// How fast it runs around a mech that is in its way, and how fast it turns: radians a second.
+const AROUND: f64 = 5.0
+const TURNS: f64 = 6.0
 
 pub fn scout(mech: Mech, kaiju: Things<Kaiju>, mut joints: Joints, mut look: ScoutLook, frame: Frame) {
+    let at = mech.body.at
+    match kaiju.nearest(at, { k => k.body.near(at, SEES) }) {
+        .Some(k) => {
+            let way = flat(k.body.at.sub(at))
+            // One on its own spot is still where it came from.
+            if way.magnitude() > 1.0 { look.prey = .Some(floor(at.add(way.mul((APART / way.magnitude()).max(1.0))))) }
+        }
+        .None => look.prey = .None
+    }
     look.moves.see(shapes.ScoutSeen {
-        at: floor(mech.body)
-        faces: turned(mech.body)
+        at: floor(at)
+        faces: turned(mech.body.facing)
         manned: mech.seat.who.is_some()
         health: (mech.health / 100.0).to_f32()
         boosted: since(mech.boosted, frame)
@@ -31,56 +48,78 @@ pub fn scout(mech: Mech, kaiju: Things<Kaiju>, mut joints: Joints, mut look: Sco
         hurt: since(mech.hurt, frame)
         flared: since(mech.flared, frame)
         swing: mech.swing
-        prey: if kaiju.nearest(mech.body.at, { k => k.body.near(mech.body.at, SEES) }) is .Some(k) { .Some(floor(k.body)) } else { .None }
+        prey: look.prey
     }, frame.dt.to_f32())
-    bend(mut joints, look.names, look.moves.bends(), Vector3 {})
+    bend(mut joints, look.names, look.moves.bends())
 }
 
 pub fn beast(k: Kaiju, mechs: Things<Mech>, mut joints: Joints, mut look: BeastLook, frame: Frame) {
     if k.health < look.health { look.hurt.mark(frame.step) }
     look.health = k.health
+    let (is, faces) = (turned(k.body.facing), stands(mut look, k, mechs, frame.dt))
     look.moves.see(shapes.BeastSeen {
-        at: floor(k.body)
-        faces: turned(k.body)
+        at: floor(look.at)
+        faces
         temper: match k.mood.now { .Walking => .Walking, .Roaring => .Roaring, .Charging => .Charging, .Stunned => .Stunned, .Dead => .Dead }
         since: k.mood.age(frame.step).to_f32()
         hurt: since(look.hurt, frame)
         health: (k.health / k.full).to_f32()
         stomped: since(k.stomp.stomped, frame) - stomp.STRIKES.to_f32()
-        prey: if mechs.nearest(k.body.at, { m => m.seat.who.is_some() }) is .Some(m) { .Some(floor(m.body)) } else { .None }
+        prey: if mechs.nearest(k.body.at, { m => m.seat.who.is_some() }) is .Some(m) { .Some(floor(m.body.at)) } else { .None }
     }, frame.dt.to_f32())
-    if !(k.mood.now is .Dead) { look.back = held_off(k.body.at, mechs, look.back.mul((1.0 - frame.dt * 10.0).max(0.0))) }
-    bend(mut joints, look.names, look.moves.bends(), from_inside(k.body, look.back))
+    // Its hips hang on a body that stands where the game has it, and is turned as the game has it.
+    let bends = look.moves.bends()
+    let (off, hips) = (look.at.sub(k.body.at), look.hips.add(bends[0].shift))
+    let shift = on_the_spot(-is).of(shapes.at(off.x, 0.0, off.z)).add(on_the_spot(faces - is).of(hips)).sub(look.hips)
+    bends[0] = shapes.Bend { spin: bends[0].spin + faces - is, shift, ..bends[0] }
+    bend(mut joints, look.names, bends)
 }
 
-/// How far from `at` it is drawn, if it was `back` from there before. A mech pushes it out of its circle at once, so one that is run through is
-/// run around.
-fn held_off(at: Vector3, mechs: Things<Mech>, back: Vector3) -> Vector3 {
-    let now = back
-    for m in mechs.all() {
-        let way = Vector3 { x: at.x + now.x - m.body.at.x, y: 0.0, z: at.z + now.z - m.body.at.z }
-        let far = way.magnitude()
-        if far > 0.01 && far < APART { now = now.add(way.mul(APART / far - 1.0)) }
+/// Says where a kaiju is drawn, as `look.at`, and which way it looks there.
+fn stands(mut look: BeastLook, k: Kaiju, mechs: Things<Mech>, dt: f64) -> f32 {
+    let (body, was) = (k.body, look.at)
+    let faces = look.faces ?? turned(body.facing)
+    if k.mood.is(.Dead) && look.faces.is_some() { return faces }
+    let (to, charges) = (turned(body.facing), k.mood.is(.Charging))
+    look.at = body.at
+    if mechs.nearest(body.at, { m => true }) is .Some(m) {
+        let way = flat(body.at.sub(m.body.at))
+        let (far, round) = (way.magnitude(), turned(was.sub(m.body.at)))
+        // In a charge it runs around to where it leaves the mech behind, else it stays on the side on which it is.
+        let there = if charges && far < APART { way.add(body.facing.mul(APART)) } else { way }
+        if far > 1.0 { round = towards(round, turned(there), AROUND + 8.0 * (far - APART).max(0.0), dt) }
+        let on = m.body.at.add(ahead(round).mul(far.max(APART)))
+        look.at = Vector3 { x: on.x, y: body.at.y, z: on.z }
+        // On the mech's own spot the game turns it round in every step.
+        if far < APART { to = round + std.f32.PI }
     }
-    now
+    let ran = flat(look.at.sub(was))
+    if charges && ran.magnitude() > 0.1 { to = turned(ran) }
+    if !k.mood.is(.Stunned) { faces = towards(faces, to, TURNS, dt) }
+    look.faces = .Some(faces)
+    faces
 }
-/// A way over the floor as somebody sees it who stands there like this body: to its right, up, and to its back.
-fn from_inside(body: Body, way: Vector3) -> Vector3 {
-    let to = body.facing
-    Vector3 { x: way.z * to.x - way.x * to.z, y: 0.0, z: 0.0 - way.x * to.x - way.z * to.z }
+/// From one turn to another the short way round, by at most so many radians a second.
+fn towards(from: f32, to: f32, speed: f64, dt: f64) -> f32 {
+    let most = (speed * dt).to_f32()
+    from + std.f32.clamp(std.f32.rem_euclid(to - from + std.f32.PI, std.f32.TAU) - std.f32.PI, -most, most)
 }
+fn on_the_spot(turn: f32) -> shapes.Turned { shapes.Turned.of_bend(shapes.Bend { spin: turn }) }
 
 /// A body's middle is three studs above the floor that it stands on.
-fn floor(body: Body) -> shapes.At { shapes.at(body.at.x, body.at.y - 3.0, body.at.z) }
-/// How many radians it is turned to its left from -Z.
-fn turned(body: Body) -> f32 { std.f32.atan2(-body.facing.x, -body.facing.z) }
+fn floor(at: Vector3) -> shapes.At { shapes.at(at.x, at.y - 3.0, at.z) }
+/// How many radians that is to the left of -Z.
+fn turned(way: Vector3) -> f32 { std.f32.atan2(-way.x, -way.z) }
+/// The way there, one stud long.
+fn ahead(turn: f32) -> Vector3 { Vector3 { x: -std.f32.sin(turn), y: 0.0, z: -std.f32.cos(turn) } }
+fn flat(way: Vector3) -> Vector3 { Vector3 { x: way.x, y: 0.0, z: way.z } }
 fn since(m: Moment, frame: Frame) -> f32 { m.ago(frame.step).to_f32() }
 
-/// One bend for each joint, in the order of their names. The whole body hangs on the first one, and goes where that is shifted `by`.
-fn bend(mut joints: Joints, names: [str], bends: [shapes.Bend], by: Vector3) {
+/// One bend for each joint, in the order of their names.
+fn bend(mut joints: Joints, names: [str], bends: [shapes.Bend]) {
     for i in 0..names.len() {
         let (b, to) = (bends[i], bends[i].shift)
-        let shift = if i == 0 { Vector3 { x: to.x + by.x, y: to.y + by.y, z: to.z + by.z } } else { Vector3 { x: to.x, y: to.y, z: to.z } }
+        let shift = Vector3 { x: to.x, y: to.y, z: to.z }
         joints.set(names[i], Joint { nod: b.nod.to_f64(), spin: b.spin.to_f64(), lean: b.lean.to_f64(), shift })
     }
 }

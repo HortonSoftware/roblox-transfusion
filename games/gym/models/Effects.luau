@@ -112,6 +112,10 @@ local function limb(body: Instance, name: string): BasePart?
 	local it = body:FindFirstChild(name)
 	return it and it:FindFirstChildWhichIsA("BasePart")
 end
+-- Where one sees that limb, or its body when it is not there. A mech holds a kaiju off, so that one is not drawn where the rules have it.
+local function seen(body: Model, name: string): Vector3
+	return (limb(body, name) or body.PrimaryPart :: BasePart).Position
+end
 
 -- Waits until so many seconds after the moment `name` of a thing. The rules count in the same time, so what one sees is where they have it.
 local function wait_for(thing: Instance, name: string, seconds: number)
@@ -168,9 +172,9 @@ end
 
 -- What is thrown back slides, and the floor under it smokes.
 function Effects.thrown(thing: Model)
-	local root = thing.PrimaryPart :: BasePart
+	local floor = thing:GetPivot().Y - 2.6
 	for _ = 1, 6 do
-		burst(spot(CFrame.new(root.Position - V(0, 2.6, 0))), { Dust = 5, Sparks = 4 })
+		burst(spot(CFrame.new(seen(thing, "Hips") * V(1, 0, 1) + V(0, floor, 0))), { Dust = 5, Sparks = 4 })
 		task.wait(0.07)
 	end
 end
@@ -190,7 +194,7 @@ function Effects.roaring(kaiju: Model)
 	if not jaw then return end
 	local mouth = Instance.new("Attachment")
 	mouth.Parent = jaw
-	mouth.WorldCFrame = CFrame.lookAlong(jaw.Position, (kaiju.PrimaryPart :: BasePart).CFrame.LookVector)
+	mouth.WorldCFrame = CFrame.lookAlong(jaw.Position, (jaw.Position - seen(kaiju, "Hips")) * V(1, 0, 1))
 	Debris:AddItem(mouth, 2.5)
 	local breath = emitter("Breath", mouth)
 	flash(jaw, COLD, 5, 36, 1.2)
@@ -236,24 +240,27 @@ local function cracks(middle: Vector3)
 	end
 end
 function Effects.stomped(kaiju: Model)
-	local middle = (kaiju.PrimaryPart :: BasePart).Position - V(0, 2.8, 0)
+	local from = (kaiju.PrimaryPart :: BasePart).Position - V(0, 2.8, 0)
 	wait_for(kaiju, "Stomped", STRIKES)
-	ring(middle)
-	cracks(middle - V(0, 0.12, 0))
-	local at = spot(CFrame.new(middle + V(0, 0.8, 0)))
-	burst(at, { Around = 90, Splinters = 50, Dust = 16 })
+	-- The ring runs from where the rules have it. All else comes from under its fists.
+	ring(from)
+	burst(spot(CFrame.new(from + V(0, 0.8, 0))), { Around = 90 })
+	local fists = (seen(kaiju, "LeftHand") + seen(kaiju, "RightHand")) / 2 * V(1, 0, 1) + V(0, from.Y, 0)
+	cracks(fists - V(0, 0.12, 0))
+	local at = spot(CFrame.new(fists + V(0, 0.8, 0)))
+	burst(at, { Splinters = 50, Dust = 16 })
 	flash(at, COLD, 8, 50, 0.6)
-	shake(middle, 1.5)
+	shake(fists, 1.5)
 end
 
 function Effects.stunned(kaiju: Model)
-	local at = spot(kaiju:GetPivot() * CFrame.new(0, 6, -8))
+	local at = spot(CFrame.new(seen(kaiju, "Head")))
 	burst(at, { Splinters = 40, Dust = 20 })
 	shake(at.WorldPosition, 1)
 end
 function Effects.dead(kaiju: Model)
 	wait_for(kaiju, "MoodSince", FALLS)
-	local at = spot(kaiju:GetPivot() * CFrame.new(0, -2, 0))
+	local at = spot(CFrame.new(seen(kaiju, "Hips") * V(1, 0, 1) + V(0, kaiju:GetPivot().Y - 2, 0)))
 	burst(at, { Dust = 50, Splinters = 40 })
 	shake(at.WorldPosition, 1.3)
 end
