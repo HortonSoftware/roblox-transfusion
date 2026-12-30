@@ -166,7 +166,8 @@ test "an exhibit puts back what was left behind" {
     let s = Stage.open<World>(gym(), Net.good(), 1)
     let p = piloting(mut s, "Ada", "Mech")
     s.press(p, "punch"); s.run(0.2)
-    s.push(p, Vector3.new(1.0, 0.0, 0.0)); s.run(3.0)
+    // Out of the dock and along the painted way: straight to the side the desk and its map are in the way of a mech.
+    goes(mut s, p, [(0.0, 4.0), (60.0, 4.0)])
     assert s.spot("Mech").x > 40.0
     s.leave(p); s.run(7.0)
     assert s.spot("Mech") == Vector3.new(0.0, 3.0, -20.0)
@@ -211,7 +212,7 @@ test "a stand leaves a mech alone for as long as somebody sits in it, however fa
     let s = Stage.open<World>(gym(), Net.good(), 1)
     let ada = piloting(mut s, "Ada", "Mech")
     s.set("Kaiju", "Health", .Num(50.0))
-    s.push(ada, Vector3.new(1.0, 0.0, 0.0)); s.run(5.0); s.push(ada, Vector3 {}); s.run(6.0)
+    goes(mut s, ada, [(0.0, 4.0), (110.0, 4.0)]); s.run(6.0)
     assert s.num("Mech", "Seat:Occupant") != 0.0 && s.spot("Mech").x > 100.0 && s.num("Kaiju", "Health") == 50.0
     let ben = s.join("Ben"); s.run(0.5)
     let _ = s.walk(ben, Vector3.new(-18.0, 3.0, -6.0))
