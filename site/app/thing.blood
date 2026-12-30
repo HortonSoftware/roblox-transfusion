@@ -98,9 +98,9 @@ priv fn thing_bits() -> Vec<Vec<ThingBit>> {
     let wreck = "a number on the model. at 0 the mech is a wreck and throws its pilot out."
     let mech: Vec<ThingBit> = [
         bit("body", "Mech", true, "the model itself. rules walk it, stop it and ask how far it is.", f, 0.3, "mech.body.run", THING_DRIVE)
-        bit("seat", "Mech.Seat", true, "whoever sits in it drives it.", -0.62, 0.42, "mech.seat.who = by.who", boards)
-        bit("lamp", "Mech.HeadLamp.Lamp", true, "on for a pilot, bright in a boost.", -1.15, 0.24, "mech.lamp.enabled", THING_GLOW)
-        bit("motor", "Mech.Engine.Motor", true, "howls with speed.", -2.4, 0.36, "mech.motor.playback_speed", THING_GLOW)
+        bit("seat", "Mech.Seat.Seat", true, "whoever sits in it drives it.", -0.62, 0.42, "mech.seat.who = by.who", boards)
+        bit("lamp", "Mech.Lamp.Steel.Lamp", true, "on for a pilot, bright in a boost.", -1.15, 0.24, "mech.lamp.enabled", THING_GLOW)
+        bit("motor", "Mech.Motor.Steel.Motor", true, "howls with speed.", -2.4, 0.36, "mech.motor.playback_speed", THING_GLOW)
         bit("model", "Model", false, "a word on the model. this is the place as the tests write it.", f, 0.3, "Model=\"Scout\"", THING_PLACE)
         bit("health", "Health", false, wreck, -2.5, 0.4, "mech.health <= 0.0", THING_DRIVE)
         bit("boosted", "Boosted", false, "when it last boosted. for 0.3 seconds it goes ahead and nowhere else.", -1.2, 0.22, "mech.boosted.ago(step)", THING_DRIVE)

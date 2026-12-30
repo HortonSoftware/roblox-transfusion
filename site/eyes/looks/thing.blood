@@ -5,7 +5,7 @@ namespace look.thing
 priv struct Tab { name: str, fields: Vec<str> }
 priv fn tabs() -> Vec<Tab> {
     let mech: Vec<str> = [
-        "Mech", "Mech.Seat", "Mech.HeadLamp.Lamp", "Mech.Engine.Motor", "Model  \"Scout\"", "Health", "Boosted", "Flared", "Lit", "Thrown", "Swung"
+        "Mech", "Mech.Seat.Seat", "Mech.Lamp.Steel.Lamp", "Mech.Motor.Steel.Motor", "Model  \"Scout\"", "Health", "Boosted", "Flared", "Lit", "Thrown", "Swung"
         "Swing  2", "Hurt", "Ringed"
     ]
     [
@@ -21,7 +21,7 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.until("document.querySelector('.x-thing .plate canvas').width > 100 && document.querySelector('.x-thing .ring').hasAttribute('transform')")?
     // The ring is open once the wire has arrived; on a phone there is no wire.
     p.until("document.querySelector('.x-thing .ring').getAttribute('transform').endsWith('scale(1.00)')")?
-    p.equal(p.text(".x-thing .name")?, "Mech.HeadLamp.Lamp", "the name beside the first ring")
+    p.equal(p.text(".x-thing .name")?, "Mech.Lamp.Steel.Lamp", "the name beside the first ring")
     p.picture("", "#thing")?
     let high = height(mut p)?
     let all = tabs()

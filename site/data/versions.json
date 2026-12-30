@@ -1,0 +1,19 @@
+{
+"about": "What `blood run -- diff gym OLD` says when a charge takes 30 health instead of 25, for three tests of the gym; two dots stand for what is left out. unfelt: the same when it roars at 50 studs instead of 60.",
+"lines": [
+  "8 of 10 plays go exactly as before (1700 changes compared)",
+  "",
+  "2 differ first in Mech.Health. Most quickly \"a mech that stands still keeps its health\", after 4.45 s:",
+  "  before  Mech.Health = 75 since 4.5 s (was 100): kaiju.hunt",
+  "            Kaiju.Position = (0, 3, -28) since 4.45 s (was (0, 3, -31.5)): the engine moved it",
+  "            Kaiju.Mood = \"Charging\" since 4.1 s (was \"Roaring\"): kaiju.hunt",
+  "              Kaiju.Mood = \"Roaring\" since 3.05 s (was \"Walking\"): kaiju.hunt",
+  "                Mech.Seat:Occupant = Ada since 1.65 s (was nobody): Ada asked for Board",
+  "            Kaiju.AssemblyLinearVelocity = (0, 0, 70) since 4.1 s (was (0, 0, 0)): kaiju.hunt",
+  "  ..",
+  "  after   Mech.Health = 70 since 4.5 s (was 100): kaiju.hunt",
+  "  ..",
+  "  also \"the kaiju walks, roars, charges, and a wall stuns it\", after 4.55 s"
+],
+"unfelt": "10 of 10 plays go exactly as before (1700 changes compared)"
+}

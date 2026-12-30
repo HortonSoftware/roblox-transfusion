@@ -18,6 +18,13 @@ pub enum WhyMsg { Tab(u32), Key, Link(u32), Because, Play }
 priv struct WhyLine { deep: u32, at: f64, text: str }
 @derive(std.Json)
 priv struct WhyStory { lines: Vec<WhyLine> }
+/// What `diff` says of two versions, and what it says when no test feels the change: from the data.
+@derive(std.Json)
+priv struct WhyVersions { lines: Vec<str>, unfelt: str }
+
+/// When it happens in the replay, in seconds: she sits, it roars, it charges, it hurts. And where on the way it stands when it charges.
+@derive(Copy)
+priv struct WhyWhen { sits: f32, roars: f32, charges: f32, hurts: f32, stood: f32 }
 
 /// What one sees of a line: from where, and from which second to which one it plays.
 @derive(Copy)
@@ -27,7 +34,9 @@ pub struct WhyState {
     lines: Vec<WhyLine>
     /// Every step of the test as the server has it, twenty a second, and when what happened: she sits, it roars, it charges, it hurts.
     film: Vec<arena.Look>
+    when: WhyWhen
     seconds: str
+    versions: WhyVersions
     pub tab: u32
     pub link: u32
     /// The second that is printed now, and what is said about it.
@@ -51,21 +60,6 @@ pub struct WhyState {
 }
 
 const WHY_TEST: str = "a mech that stands still keeps its health\nthis did not hold\ngames/gym/story_tests.blood:7: assert s.num(\"Mech\", \"Health\") == 100.0"
-const WHY_DIFF: str = """
-8 of 10 plays go exactly as before (1746 changes compared)
-
-2 differ first in Mech.Health. Most quickly "the kaiju walks, roars, charges, and a wall stuns it", after 4.60 s:
-  before  Mech.Health = 75 since 4.65 s (was 100): kaiju.hunt
-            Kaiju.Position = (0, 3, 38.5) since 4.6 s (was (0, 3, 35)): the engine moved it
-            Kaiju.Mood = "Charging" since 4.1 s (was "Roaring"): kaiju.hunt
-              Kaiju.Mood = "Roaring" since 3.05 s (was "Walking"): kaiju.hunt
-                Mech.Seat:Occupant = Ada since 2.45 s (was nobody): Ada asked for Board
-            Kaiju.AssemblyLinearVelocity = (0, 0, 70) since 4.1 s (was (0, 0, 0)): kaiju.hunt
-  ..
-  after   Mech.Health = 70 since 4.65 s (was 100): kaiju.hunt
-  ..
-  also "a mech that stands still keeps its health", after 4.60 s
-"""
 
 /// The line of Blood that did it: which file and line, whether it is `hunt` or `board`, what of it is lit and what is stamped.
 priv struct WhyDid { file: str, line: u32, board: bool, part: str, stamp: str }
@@ -81,24 +75,24 @@ priv fn why_did(link: u32) -> WhyDid {
 }
 
 priv fn why_eye(at: press.V3, look: press.V3, fov: f32, clear: f32, dark: f32) -> press.Eye { press.Eye { at, look, fov, clear, dark } }
-priv fn why_shot(link: u32) -> WhyShot {
+priv fn why_shot(w: WhyWhen, link: u32) -> WhyShot {
     match link {
         // The blow, from the side.
-        0 => WhyShot { eye: why_eye(press.v3(29.0, 7.5, -16.5), press.v3(0.0, 8.8, -26.5), 44.0, 46.0, 105.0), from: 4.25, to: 4.72 }
+        0 => WhyShot { eye: why_eye(press.v3(29.0, 7.5, -16.5), press.v3(0.0, 8.8, -26.5), 44.0, 46.0, 105.0), from: w.hurts - 0.4, to: w.hurts + 0.07 }
         // Where it was, step by step, from its side.
-        1 => WhyShot { eye: why_eye(press.v3(50.0, 19.0, -22.0), press.v3(0.0, 5.6, -36.0), 34.0, 62.0, 150.0), from: 4.12, to: 4.6 }
+        1 => WhyShot { eye: why_eye(press.v3(50.0, 19.0, -22.0), press.v3(0.0, 5.6, -36.0), 34.0, 62.0, 150.0), from: w.charges + 0.02, to: w.hurts - 0.05 }
         // In its way.
-        2 => WhyShot { eye: why_eye(press.v3(7.5, 4.0, -28.5), press.v3(0.6, 9.4, -51.0), 47.0, 44.0, 100.0), from: 3.8, to: 4.22 }
-        3 => WhyShot { eye: why_eye(press.v3(13.0, 3.4, -31.0), press.v3(0.0, 11.0, -61.0), 41.0, 44.0, 100.0), from: 2.95, to: 3.6 }
-        4 => WhyShot { eye: why_eye(press.v3(18.0, 6.5, 5.0), press.v3(-1.0, 8.4, -22.0), 38.0, 60.0, 130.0), from: 1.85, to: 2.85 }
+        2 => WhyShot { eye: why_eye(press.v3(14.0, 3.6, w.stood + 29.5), press.v3(0.6, 12.0, w.stood + 9.4), 47.0, 44.0, 100.0), from: w.charges - 0.3, to: w.charges + 0.12 }
+        3 => WhyShot { eye: why_eye(press.v3(13.0, 3.4, w.stood + 29.5), press.v3(0.0, 11.0, w.stood - 0.5), 41.0, 44.0, 100.0), from: w.roars - 0.1, to: w.roars + 0.55 }
+        4 => WhyShot { eye: why_eye(press.v3(18.0, 6.5, 5.0), press.v3(-1.0, 8.4, -22.0), 38.0, 60.0, 130.0), from: w.sits - 0.6, to: w.sits + 0.4 }
         // From its side: the way it runs.
-        _ => WhyShot { eye: why_eye(press.v3(50.0, 20.0, -32.0), press.v3(0.0, 4.4, -35.0), 36.0, 62.0, 150.0), from: 3.95, to: 4.42 }
+        _ => WhyShot { eye: why_eye(press.v3(50.0, 20.0, -32.0), press.v3(0.0, 4.4, -35.0), 36.0, 62.0, 150.0), from: w.charges - 0.15, to: w.hurts - 0.23 }
     }
 }
 /// Over the mech and its shoulder: what Ada sees.
 priv fn why_over() -> press.Eye { why_eye(press.v3(12.0, 11.0, 7.0), press.v3(-1.5, 7.5, -36.0), 38.0, 46.0, 105.0) }
 
-/// The test, step by step: she comes in, walks to the mech, gets in, and four seconds pass.
+/// The test, step by step: she comes in, walks to the mech, gets in, and does nothing until the kaiju has hit it.
 priv fn why_film() -> Vec<arena.Look> {
     let stage = Stage.open<World>(play.gym(), Net.good(), 2)
     let device = stage.join("Ada")
@@ -111,22 +105,30 @@ priv fn why_film() -> Vec<arena.Look> {
     a.stage.devices[device].goal = .Some(Vector3.new(0.0, 3.0, -14.0))
     while film.len() < 120 && a.stage.devices[device].goal is .Some(_) { a.step(); film.push(a.look(9)) }
     let _ = a.use(0, mech)
-    for _ in 0u32..56 { a.step(); film.push(a.look(9)) }
+    let (left, whole) = (100u32, true)
+    while left > 0 {
+        a.step()
+        film.push(a.look(9))
+        left -= 1
+        for x in film[film.len() - 1].shapes { if whole && x.sort is .Mech && x.full < 1.0 { whole = false; left = 4 } }
+    }
     film
 }
 
 pub fn why_new(_init: str) -> WhyState {
     let story = std.json.decode<WhyStory>(DATA_STORY) catch { _ => WhyStory { lines: [] } }
     let film = why_film()
-    // When what happened, for the look: it has to be what the printed story says.
-    let (sits, roars, charges, hurts) = (0.0f64, 0.0f64, 0.0f64, 0.0f64)
+    let versions = std.json.decode<WhyVersions>(DATA_VERSIONS) catch { _ => WhyVersions { lines: [], unfelt: "" } }
+    // The look holds these against what the printed story says.
+    let (sits, roars, charges, hurts, stood) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f32)
     for l in film { for x in l.shapes {
         if x.sort is .Mech { if sits == 0.0 && x.with > 0 { sits = l.now }; if hurts == 0.0 && x.full < 1.0 { hurts = l.now } }
-        if x.sort is .Kaiju { if roars == 0.0 && x.state == 1 { roars = l.now }; if charges == 0.0 && x.state == 2 { charges = l.now } }
+        if x.sort is .Kaiju { if roars == 0.0 && x.state == 1 { roars = l.now }; if charges == 0.0 && x.state == 2 { charges = l.now; stood = x.at.z } }
     } }
-    let shot = why_shot(0)
+    let when = WhyWhen { sits: sits.to_f32(), roars: roars.to_f32(), charges: charges.to_f32(), hurts: hurts.to_f32(), stood }
+    let shot = why_shot(when, 0)
     let s = WhyState {
-        lines: move story.lines, film: move film, seconds: "${why_two(sits)} ${why_two(roars)} ${why_two(charges)} ${why_two(hurts)}"
+        lines: move story.lines, film: move film, when, seconds: "${why_two(sits)} ${why_two(roars)} ${why_two(charges)} ${why_two(hurts)}", versions: move versions
         tab: 0, link: 0, t: shot.to, mood: 2, hurt: true, sits: true, was: shot.eye, to: shot.eye, was_t: shot.to, was_wide: why_wide(0), to_wide: why_wide(0), gone: 1.0, playing: false, shake: 0.0
         sheet: Sheet.new(".x-why .scene"), cast: Cast.new()
     }
@@ -199,9 +201,9 @@ pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
                     if k == 0 { why_code(mut v, WHY_HUNT, if did.board { "" } else { did.part }, did.stamp) } else { why_code(mut v, WHY_BOARD, "mech.seat.who = by.who", "by.who") }
                 }
             } else {
-                v.div { v => v.class("parts"); code(mut v, WHY_DIFF.trim_end(), .Shell, "") { n => n == 3 || n == 10 } }
+                v.div { v => v.class("parts"); code(mut v, std.text.join(s.versions.lines, "\n"), .Shell, "") { n => s.versions.lines[n.to_u64()].starts_with("  before ") || s.versions.lines[n.to_u64()].starts_with("  after ") } }
                 v.div { v => v.class("next"); v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Play); v.text("play both") } }
-                v.p { v => v.class("result"); prose(mut v, "a number changed that no test feels, and it says `10 of 10 plays go exactly as before (1746 changes compared)`. what no test plays, it does not see.") }
+                v.p { v => v.class("result"); prose(mut v, "a number changed that no test feels, and it says `${s.versions.unfelt}`. what no test plays, it does not see.") }
             }
         }
     }
@@ -215,11 +217,11 @@ priv fn why_go(mut s: WhyState, link: u32, mut cmds: web.Cmds<WhyMsg>) {
     s.playing = false
     s.was = s.eye_now()
     s.was_wide = s.wide_now()
-    s.to = why_shot(link).eye
+    s.to = why_shot(s.when, link).eye
     s.to_wide = why_wide(link)
     s.was_t = s.t
     s.gone = 0.0
-    if s.sheet.calm() { s.gone = 1.0; s.t = why_shot(link).to; s.lives() }
+    if s.sheet.calm() { s.gone = 1.0; s.t = why_shot(s.when, link).to; s.lives() }
     s.said()
     s.sheet.wake(mut cmds)
 }
@@ -284,15 +286,17 @@ pub fn why_notify(mut s: WhyState, kind: u32, req_id: u32, payload: str, mut cmd
     let changed = false
     if s.gone < 1.0 {
         s.gone = std.f32.min(1.0, s.gone + dt / 0.75)
-        let to = if s.playing { 2.3 } else { why_shot(s.link).from }
+        let to = if s.playing { s.when.sits - 0.15 } else { why_shot(s.when, s.link).from }
         s.t = mix(s.was_t, to, smooth(s.gone))
     } else if s.playing {
         s.t += dt
         // The lines of the story light up as their time comes.
-        let link = if s.t >= 4.65 { 0u32 } else if s.t >= 4.6 { 1 } else if s.t >= 4.1 { 2 } else if s.t >= 3.05 { 3 } else { 4 }
+        let w = s.when
+        let link = if s.t >= w.hurts { 0u32 } else if s.t >= w.hurts - 0.05 { 1 } else if s.t >= w.charges { 2 } else if s.t >= w.roars { 3 } else { 4 }
         if link != s.link { s.link = link; changed = true }
-        if s.t >= 4.72 { s.t = 4.72; s.playing = false }
-    } else { s.t = std.f32.min(why_shot(s.link).to, s.t + dt) }
+        let end = why_shot(w, 0).to
+        if s.t >= end { s.t = end; s.playing = false }
+    } else { s.t = std.f32.min(why_shot(s.when, s.link).to, s.t + dt) }
     let whole = !s.hurt
     if s.said() { changed = true }
     if whole && s.hurt && s.gone >= 1.0 { s.shake = 1.0 }
@@ -317,14 +321,15 @@ pub fn why_notify(mut s: WhyState, kind: u32, req_id: u32, payload: str, mut cmd
         match x.sort {
             .Mech => s.sheet.pin(".mech", at.add(press.v3(0.0, 17.0, 0.0)), mut cmds)
             .Kaiju => {
-                // Over its horns, also while it rears.
+                // Over its horns, also while it rears; when it charges the head is further on, and here it always runs to the south.
                 let high = 19.4 + if x.state == 1 { 3.0 * smooth(x.age.to_f32() / 0.35) } else { 0.0 }
+                let on: f32 = if x.state == 2 { 8.0 } else { 0.0 }
                 let stands = s.cast.kaiju_stands(x)
-                s.sheet.pin(".kaiju", press.v3(stands.x, stands.y + high, stands.z), mut cmds)
+                s.sheet.pin(".kaiju", press.v3(stands.x, stands.y + high, stands.z + on), mut cmds)
                 // Where it was two, four, six steps ago, and so on: only its outline.
                 if !s.playing && s.link == 1 && s.gone >= 1.0 {
                     let past = s.t - 0.1
-                    while past > 4.1 {
+                    while past > s.when.charges {
                         for y in s.film_at(past).shapes { if y.sort is .Kaiju { s.cast.outline(mut s.sheet.ink, y, .Paper) } }
                         past -= 0.1
                     }
@@ -350,7 +355,7 @@ pub fn why_notify(mut s: WhyState, kind: u32, req_id: u32, payload: str, mut cmd
     let h = (s.t * 100.0 + 0.5).to_u32()
     cmds.set_style_sel(".x-why .clock", "counter-reset", "s ${h / 100} h ${h % 100}")
     s.sheet.show(mut cmds)
-    let more = s.gone < 1.0 || s.playing || s.t < why_shot(s.link).to || s.shake > 0.0
+    let more = s.gone < 1.0 || s.playing || s.t < why_shot(s.when, s.link).to || s.shake > 0.0
     if more && !s.sheet.calm() { s.sheet.wake(mut cmds) }
     changed
 }
