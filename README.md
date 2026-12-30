@@ -38,8 +38,9 @@ transfusion begin harbour
 ```
 
 The first line puts one program, `transfusion`, into your user's own folder and on your PATH
-([what it does](site/public/install.ps1)). The second makes `harbour`: a git repo with a small game that works and all that it is written
-with. In it:
+([what it does](site/public/install.ps1)). With [Rokit](https://github.com/rojo-rbx/rokit),
+`rokit add --global HortonSoftware/roblox-transfusion transfusion` brings it too. The second line makes `harbour`: a git repo with a small
+game that works and all that it is written with. In it:
 
 | | |
 |---|---|
