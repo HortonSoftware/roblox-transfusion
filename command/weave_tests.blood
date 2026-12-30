@@ -267,13 +267,35 @@ test "weave: what a tool wants and a game lacks is said with the line to write" 
 }
 test "weave: a tool cannot look at what others keep either" {
     provide { std.sys.MemFs } {
-        let nosy = DOORS.replace("mut keys: Keys, mut door: Door", "mut keys: Keys, all: Every<Keys>, mut door: Door")
+        let head = DOORS.replace("mut keys: Keys, mut door: Door", "mut keys: Keys, all: Every<Keys>, mut door: Door")
+        let nosy = first_in_open(head, "for a in all.rows { if a.part.tried > 3 { return } }")
         let said = refused_with(nosy, HAS_KEYS, "")?
-        assert said.starts_with("lib/doors/doors.blood:13: `doors.open` runs on a player's device, and what others keep does not come there: `Every<doors.Keys>` has it")
+        assert said.starts_with("lib/doors/doors.blood:13: `doors.open` runs on a player's device, and what others keep does not come there: `part` in `Every<doors.Keys>` is as")
         // what all may see
         assert refused_with(nosy, HAS_KEYS.replace("saved: 1", "saved: 1, seen: \"all\""), "")? == ""
+        // where they stand is no secret
+        for does in [
+            "if all.rows.any({ a => a.body.here && a.body.near(by.at, 4.0) }) { return }"
+            "for a in all.rows { if a.body.here { return } }    // and not a.part"
+            "let near = all.rows.count { a => a.body.near(by.at, 4.0) }"
+            "if all.rows.is_empty() || doors.all().len() < all.rows.len() { return }"
+        ] { assert refused_with(first_in_open(head, does), HAS_KEYS, "")? == "" }
+        // and whoever gets one of them, or all, may look at more
+        for does in [
+            "if all.rows.any({ a => a.body.here && a.part.tried > 3 }) { return }"
+            "for a in all.rows { let one = a; if a.body.here { return } }"
+            "if all.rows.any({ a => knows(a) }) { return }"
+            "if all.rows.any(knows) { return }"
+            "let one = all.rows[0]"
+            "let others = all"
+            "let a = all.rows.find { a => a.body.here }"
+            "for a in all.rows { fail because(\"$$a in here\") }"
+            "fail because(\"$$all.rows.len()\")"
+        ] { assert refused_with(first_in_open(head, does), HAS_KEYS, "")?.contains("`part` in `Every<doors.Keys>` is as on their first day") }
     }
 }
+/// The tool with one more line at the beginning of its `open`.
+fn first_in_open(tool: str, line: str) -> str { tool.replace("    if door.is_open() {", "    $line\n    if door.is_open() {") }
 test "weave: one name for two things is refused where the game can give another" {
     provide { std.sys.MemFs } {
         let has = "$HAS_KEYS\n@derive(Thing)"

@@ -8,7 +8,7 @@ struct Look { whose: str, at: u64, says: str, by_dot: bool }
 /// A function that reads it of somebody it is given, `fn Person.worth(p: Person)`, and which of its parameters that is.
 struct ReadsKept { f: Func, i: u64, method: bool }
 
-fn check_kept(g: Game, mut wrong: Wrong) {
+fn check_kept(g: Game, mut wrong: Wrong) fails { sys.Stop } {
     let k = g.kinds
     let player = k.find(k.player) ?? return
     let kept: Vec<str> = [f.name.clone() for f in player.fields if k.is_private(f.ty)]
@@ -19,11 +19,30 @@ fn check_kept(g: Game, mut wrong: Wrong) {
     }
     for f in g.fns {
         if !f.runs_on_device(k) { continue }
+        let .Some(page) = page_of(g.pages, f.file) else { continue }
         for p in f.params {
-            let of_others = if every(p.ty) is .Some(part) { k.is_kept(part) } else { f.draws() && k.is_kept(p.ty) }
-            if of_others { wrong.add(f.place(), not_there(f, "`${p.ty}` has it", k)) }
+            if every(p.ty) is .Some(part) {
+                if !k.is_kept(part) || sees_only_bodies(page.text[f.from..f.to].clone(), p.name)? { continue }
+                wrong.add(f.place(), not_there(f, "`part` in `${p.ty}` is", k))
+            } else if f.draws() && k.is_kept(p.ty) { wrong.add(f.place(), not_there(f, "`${p.ty}` has it", k)) }
         }
     }
+}
+/// Whether a body sees of all who have a part only where they stand: `all.rows.any({ p => p.body.near(at, 4.0) })`. Whatever else it does with
+/// `all`, or with a `p`, may read what they keep.
+fn sees_only_bodies(body: str, all: str) -> bool fails { sys.Stop } {
+    let t = without_notes(body)
+    let ways = uses(t, all, r"\.rows\.(?:(?:any|all|count)[( ]\{\s*(\w+) =>|(?:len|is_empty)\(\))")?
+    ways.append_move(pattern.of("\\bfor (\\w+) in $all\\.rows(?![.\\[])")?.all(t))
+    if ways.len() != uses(t, all, "")?.len() { return false }
+    for w in ways { let p = w.all[1]; if p != "" && uses(t, p, r"(?:\.body\b| =>| in )")?.len() != uses(t, p, "")?.len() { return false } }
+    true
+}
+/// Where a name stands for itself, and not for a field or a method of something, `doors.all()`. `more`: a pattern for what comes behind it; in a text
+/// nothing does, `"$p.body"` has all of `p` in it.
+fn uses(t: str, name: str, more: str) -> Vec<pattern.Found> fails { sys.Stop } {
+    let before = if more == "" { "[^.\\w]" } else { "[^.\\w$$]" }
+    pattern.of("(?:$before|\\.\\.)$name\\b$more")?.all(t)
 }
 fn not_there(f: Func, says: str, k: Kinds) -> Vec<str> {
     [

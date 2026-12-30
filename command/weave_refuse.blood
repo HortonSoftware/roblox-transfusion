@@ -8,7 +8,7 @@ fn Wrong.add(mut w: Wrong, place: str, words: Vec<str>) {
     if !w.lines.contains(line) { w.lines.push(line) }
 }
 
-fn refusals(g: Game) -> Vec<str> {
+fn refusals(g: Game) -> Vec<str> fails { sys.Stop } {
     let wrong = Wrong { lines: [] }
     check_tools(g, mut wrong)
     check_kinds(g, mut wrong)
@@ -31,7 +31,7 @@ fn refusals(g: Game) -> Vec<str> {
     check_asks(g, mut wrong)
     check_classes(g, mut wrong)
     check_scene_asks(g, mut wrong)
-    check_kept(g, mut wrong)
+    check_kept(g, mut wrong)?
     wrong.lines
 }
 
