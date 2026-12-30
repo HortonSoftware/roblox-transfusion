@@ -532,6 +532,9 @@ local function play()
 		-- With two players the other one does not vote, and the time runs out.
 		hears("The docks, then. There is room to fight.", 16)
 		must(until_true(function() return air.Text == "" end, 7), "it does not end")
+		-- The film took the prompt out of sight while it was grey.
+		local prompt = desk:FindFirstChildWhichIsA("ProximityPrompt", true)
+		must(until_true(function() return prompt.ObjectText == "" end, 2), `its prompt still says "{prompt.ObjectText}"`)
 	end, 45)
 	check("the second mission: a film, a vote, two chapters, the reward", function()
 		if #Players:GetPlayers() > 1 then return "left out, it is played by one" end
