@@ -62,7 +62,8 @@ pub fn begin(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
     let folder = if words.len() > 1 { words[1].clone() } else { "" }
     let to = sys.full(folder)?
     let name = std.path.file_name(to) ?? ""
-    let why = if folder == "" || unfit(name) != "" { "${sys.call()} begin FOLDER, like ../harbour. The game is named like the folder. ${unfit(name)}" }
+    let why = if folder == "" { "${sys.call()} begin FOLDER, like ../harbour. The game is named like the folder" }
+        else if unfit(name) != "" { "the game would be called `$name`, like the folder. ${unfit(name).replace("NAME: ", "It needs ")}" }
         else if sys.names(to).any({ f => f != ".git" }) { "$folder has something in it; `begin` wants a new folder, or an empty git repo" }
         else { "" }
     if why != "" {
