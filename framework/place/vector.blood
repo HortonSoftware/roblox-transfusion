@@ -4,7 +4,7 @@
 pub fn Vector3.new(x: f64, y: f64, z: f64) -> Vector3 { Vector3 { x: x.to_f32(), y: y.to_f32(), z: z.to_f32() } }
 pub fn Vector3.add(a: Vector3, b: Vector3) -> Vector3 { Vector3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
 pub fn Vector3.sub(a: Vector3, b: Vector3) -> Vector3 { Vector3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
-pub fn Vector3.mul(a: Vector3, k: f64) -> Vector3 { let f = k.to_f32(); Vector3 { x: a.x * f, y: a.y * f, z: a.z * f } }
+pub fn Vector3.mul(a: Vector3, k: f64) -> Vector3 { Vector3 { x: a.x * k.to_f32(), y: a.y * k.to_f32(), z: a.z * k.to_f32() } }
 pub fn Vector3.dot(a: Vector3, b: Vector3) -> f64 { (a.x * b.x + a.y * b.y + a.z * b.z).to_f64() }
 pub fn Vector3.magnitude(a: Vector3) -> f64 { (a.x * a.x + a.y * a.y + a.z * a.z).sqrt().to_f64() }
 /// The same direction with length 1; zero stays zero.

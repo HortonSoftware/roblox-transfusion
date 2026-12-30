@@ -220,6 +220,7 @@ fn write_game(g: Game) -> str {
     let shows = ["            $i => out.push(show_${screens[i].ns}(w, me, step))\n" for i in 0..screens.len()]
     let laws = ["        ${in_a_block(on_world(f, k, "law", "step, mut out"))}\n" for f in g.of(.Law)]
     let upgrades = ["${f.ns}.upgrade(from, mut old)" for f in g.of(.Upgrade)]
+    let buttons = if g.buttons.is_empty() { "" } else { "    fn buttons() -> Vec<str> { [${commas(["\"$b\"" for b in g.buttons])}] }\n" }
     let grows: Vec<str> = []
     for f in g.of(.Grow) {
         let kind = f.params[0].ty.clone()
@@ -252,7 +253,7 @@ fn write_game(g: Game) -> str {
         }
         fn screen_kinds() -> Vec<Kind> { [${commas(["screen_kind<${f.params[0].ty}>()" for f in screens])}] }
         fn asks() -> Vec<str> { [name_of(a) for a in all_of<Ask>()] }
-        fn about(ask: str) -> str {
+    $buttons    fn about(ask: str) -> str {
     ${lines(write_abouts(g))}
             ""
         }

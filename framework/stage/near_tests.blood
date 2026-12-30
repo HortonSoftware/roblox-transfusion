@@ -3,7 +3,9 @@
 @derive(Thing) @Thing(tag: "Player") pub struct Walker { @Thing(at: ":UserId") who: Who, body: Body }
 /// While it is open it lies under the floor.
 @derive(Thing) @Thing(near: 12) pub struct Hatch { body: Body, shut: Home, prompt: Prompt, open: bool, locked: bool, rung: u32 }
-@derive(Place) pub struct Lane { walkers: Things<Walker>, hatches: Things<Hatch> }
+/// It hangs on a hatch, and nobody moves it.
+@derive(Thing) @Thing(near: 12) pub struct Knocker { body: Body }
+@derive(Place) pub struct Lane { walkers: Things<Walker>, hatches: Things<Hatch>, knockers: Things<Knocker> }
 
 const LANE: str = """
 Workspace :AuthorityMode="Server"
@@ -57,6 +59,21 @@ test "who is near a thing has it open at once, and who is far sees it when the s
     let before = s.devices[ada].corrected
     assert s.walk(ada, Vector3 { y: 3.0, z: -26.0 })
     assert s.devices[ada].corrected == before && s.get_on(ben, "Front", "Open") == .Flag(true)
+}
+
+test "what hangs on a thing goes with it at once too, and the device was right about it" {
+    let s = Stage.open<Lane>("$LANE\n    Knocker Model #Knocker @0,5,-19", Net { delay: 5 }, 1)
+    let ada = s.join("Ada")
+    s.run(1.0)
+    assert s.walk(ada, Vector3 { y: 3.0, z: -16.0 })
+    s.run(1.0)
+    let before = s.devices[ada].corrected
+    assert s.use(ada, "Front", "Open") == ""
+    s.run(0.05)
+    let below = Vector3 { y: -4.0, z: -19.0 }
+    assert s.get_on(ada, "Knocker", ":Position") == .Spot(below)
+    s.run(1.0)
+    assert s.spot("Knocker") == below && s.devices[ada].corrected == before
 }
 
 test "what a device guessed wrong of a thing near it is put right" {
@@ -117,6 +134,12 @@ test "the leaf of a thing that stands across lies as the thing does" {
     let other = LANE.replace("#Hatch @0,3,-20", "#Hatch @0,3,-20 :Orientation=0,90,0")
     let across = Stage.open<Lane>(other, Net { delay: 5 }, 1).walls[0]
     assert across.half.x < 0.3 && across.half.z.to_f64().round() == 20.0
+}
+test "whoever wanders about stays on the ground, also on the way to a thing high up" (seed: u64) {
+    let s = Stage.open<Lane>("$LANE\n  Loft Model #Hatch @0,43,-20\n    Prompt ProximityPrompt Asks=\"Ring\"", Net.good(), seed)
+    let _ = s.join("Ada")
+    s.wild(20.0); s.run(1.0)
+    assert s.spot("Ada").y == 3.0
 }
 test "the box of a leaf turns with it, and a leaf that is put away stops nobody" {
     // It hangs at its left side: shut it reaches to the right, and open to the back.

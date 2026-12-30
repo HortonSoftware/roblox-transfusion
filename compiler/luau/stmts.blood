@@ -335,6 +335,7 @@ fn Page.renew(mut o: Page, p: tree.Program, mut s: Shop, base: u32, name: str, v
     let d = p.defs[o.frame.def.to_u64()]
     o.pin(p, mut s, base)
     let new = o.value(p, mut s, value)
+    if s.types.at(d.exprs[value.to_u64()].ty) is .Float { bits: 32 } { new = new.unchecked() }
     // Its other parts are read when the new one is there: a call may change them too.
     if new.text.contains("(") || disturbs(d, value, base) { new = o.set_down(new) }
     let (at, part, text) = (base, name.clone(), new.text.clone())

@@ -94,6 +94,11 @@ test "a failure keeps those of its lines that begin with a number" {
     let (none, _) = sentence_and_callers(["played.luau:812: trap: assertion_failed", "played.luau:900"])
     assert none == "this did not hold"
 }
+test "what plays the tests is no caller" {
+    let luau: Vec<str> = ["local modules = {}", "do -- door", "local own = {}", "return own", "end end", "do -- wild_played", "local own = {}", "return own", "end end", "xpcall(run_test)"]
+    assert module_at(luau, 4) == ("door", 2) && module_at(luau, 7) == ("wild_played", 6)
+    assert module_at(luau, 1) == ("", 0) && module_at(luau, 10) == ("", 0)
+}
 test "a line of a failure that tells where something stopped is no caller" {
     let err: Vec<str> = [
         "./played.luau:812: two stopped", "mech.move: ./played.luau:55: trap: divide_by_zero", "./played.luau:66: trap: unwrap"

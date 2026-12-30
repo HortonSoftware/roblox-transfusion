@@ -199,6 +199,7 @@ struct Game {
     story: Told
     placed: Vec<Placed>    // the scenes in its places
     prompts: Vec<str>      // what the prompts there ask for
+    buttons: Vec<str>      // and what the code gives to the buttons of screens
     order: Order
     classes: Vec<Class>
     calls: Vec<Func>       // what a tool has for the code of a game to call
@@ -236,6 +237,7 @@ fn read_game(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs
         story: read_scenes(pages, all, kinds)?
         placed
         prompts
+        buttons: buttons_in(pages)?
         order: order_of(order, all)
         classes: classes_of(pages, kinds, classes)
         strangers: children(kinds, classes, true)

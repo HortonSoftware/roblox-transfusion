@@ -64,6 +64,7 @@ fn shop_for(program: tree.Program, a: [str], move types: tree.Types, move slots:
         }
         i += 1
     }
+    shop.more_vectors(program)
     shop.survey(program)
     shop
 }

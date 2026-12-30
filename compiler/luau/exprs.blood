@@ -503,7 +503,7 @@ fn Page.binary(mut o: Page, p: tree.Program, mut s: Shop, op: tree.BinOp, lhs: u
             _ => atom("math.fmod(${pair[0].text}, ${pair[1].text})")
         }
         // Worked out as a double and then cut to a small float gives what a small float gives.
-        return if row is .Float { bits: 32 } { atom("rt.f32(${whole.text})") } else { whole }
+        return if row is .Float { bits: 32 } { whole.rounded() } else { whole }
     }
     let word = if signed { "i$bits" } else { "u$bits" }
     let check = traps && s.checked
@@ -569,7 +569,7 @@ fn fits(t: Text, word: str, check: bool, grows: bool) -> Text {
     Text { text: "rt.$word(${t.text})", tight: ATOM, bare: if grows { t.text.clone() } else { "" }, loose: t.tight }
 }
 
-/// A checked sum without its check, for a place where a later check catches the same mistakes.
+/// A checked sum without its check, for a place where a later check catches the same mistakes; a small float that is still to be rounded there.
 fn Text.unchecked(t: Text) -> Text { if t.bare.len() > 0 { Text { text: t.bare.clone(), tight: t.loose } } else { t.clone() } }
 
 fn is_positive(t: Text) -> bool { if (try std.num.parse_u64(t.text)).ok() is .Some(n) { n > 0 } else { false } }
@@ -669,6 +669,14 @@ pub fn one_more(t: Text) -> str {
 
 /// A struct literal, with every field in one table constructor.
 fn Page.record(mut o: Page, p: tree.Program, mut s: Shop, e: u32, def: u32, fields: Vec<tree.Init>, base: Option<u32>) -> Text {
+    if base.is_none() && s.sum_of(p, p.defs[o.frame.def.to_u64()], def, fields) is .Some(sum) {
+        let both = o.values(p, mut s, [sum.a, sum.b])
+        return match sum.op {
+            .Add => infix(both[0], "+", both[1], ADD)
+            .Sub => infix(both[0], "-", both[1], ADD)
+            _ => infix(both[0].unchecked(), "*", both[1].unchecked(), TIMES)
+        }
+    }
     let given = o.kept(p, mut s, [f.value for f in fields])
     let .Struct { fields: wanted, .. } = p.defs[def.to_u64()].item else { s.gap("a literal of ${p.defs[def.to_u64()].name}"); return atom("nil") }
     let whole = o.ty_of(p, mut s, e)
@@ -710,6 +718,8 @@ fn Page.record(mut o: Page, p: tree.Program, mut s: Shop, e: u32, def: u32, fiel
     let plain: Vec<str> = []
     for w in wanted {
         let at = for i in 0..fields.len() { if fields[i].name == w.name { break Option<u64>.Some(i) } } else { Option<u64>.None }
+        // A value of the engine rounds its small floats by itself.
+        if at is .Some(i) && native.is_some() && s.types.at(w.ty) is .Float { bits: 32 } { given[i] = given[i].unchecked() }
         let text = if at is .Some(i) { if acts { continue }; o.told(p, mut s, fields[i].value, given[i].text) }
         else if from is .Some(b) {
             let part = "${b.at_least(ATOM)}.${if native is .Some { pascal(w.name) } else { field_name(w.name) }}"
@@ -724,6 +734,35 @@ fn Page.record(mut o: Page, p: tree.Program, mut s: Shop, e: u32, def: u32, fiel
     }
     if native is .Some(name) { return atom("$name.new(${std.text.join(plain, ", ")})") }
     Text { text: o.boxed(rows), tight: ATOM, record: true }
+}
+
+/// Two whole vectors of the engine with a sign between them, or one of them and a number.
+struct Sum { a: u32, op: tree.BinOp, b: u32 }
+/// `Vector3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }` is one `a + b` to the engine, which rounds each part as Blood does.
+/// So are `a - b` and `a * k`.
+fn Shop.sum_of(s: Shop, p: tree.Program, d: tree.Def, made: u32, fields: [tree.Init]) -> Option<Sum> {
+    if !s.is_native_vector(p, made) { return .None }
+    let (ops, left, right): (Vec<tree.BinOp>, Vec<u32>, Vec<u32>) = ([], [], [])
+    for f in fields { if d.exprs[f.value.to_u64()].node is .Binary { op, lhs, rhs, .. } { ops.push(op); left.push(lhs); right.push(rhs) } }
+    if ops.len() != 3 || ops[1] != ops[0] || ops[2] != ops[0] { return .None }
+    let (.Some(a), .Some(b)) = (s.whole_of(p, d, fields, left), s.whole_of(p, d, fields, right)) else { return .None }
+    let fits = match ops[0] { .Add | .Sub => a.1 && b.1, .Mul => a.1 || b.1, _ => false }
+    if fits { .Some(Sum { a: a.0, op: ops[0], b: b.0 }) } else { .None }
+}
+/// The vector whose parts `three` are, each the one that the field beside it is called; else the one number that all three are, and `false`.
+fn Shop.whole_of(s: Shop, p: tree.Program, d: tree.Def, fields: [tree.Init], three: [u32]) -> Option<(u32, bool)> {
+    let from: Vec<u32> = []
+    for i in 0..three.len() {
+        let .Field { base, name } = d.exprs[three[i].to_u64()].node else { continue }
+        if name == fields[i].name && s.engine(d, base) is .Some(def) && is_vector(p, def) { from.push(base) }
+    }
+    let parts = from.len() == 3
+    let all = if parts { [e for e in from] } else { [uncast(d, e) for e in three] }
+    if same_place(d, all[0], all[1]) && same_place(d, all[0], all[2]) { .Some((if parts { all[0] } else { three[0] }, parts)) } else { .None }
+}
+/// `x` for `x.to_f32()`, and everything else as it is.
+fn uncast(d: tree.Def, e: u32) -> u32 {
+    if d.exprs[e.to_u64()].node is .Call { callee: .Builtin { row: "cast", .. }, args, .. } && args.len() == 1 { args[0].value } else { e }
 }
 
 /// Whether the parts of a literal stand in the order of the declaration, with gaps or without.

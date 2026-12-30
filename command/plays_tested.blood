@@ -195,11 +195,8 @@ priv fn sentence_and_callers(err: Vec<str>) -> (str, Vec<u64>) {
 /// framework.
 priv fn blame(g: Game, s: Side, line: u64) -> str needs { sys.Here } fails { sys.Stop } {
     let luau = sys.read("${s.dir}/played.luau")?.split("\n")
-    // `do -- door` stands in front of the first line of door.luau
-    let first = line - 1
-    while first > 0 && !(luau[first - 1].starts_with("do -- ") && is_word(luau[first - 1][6..luau[first - 1].len()])) { first -= 1 }
-    if first == 0 { return "" }
-    let module = luau[first - 1][6..luau[first - 1].len()].clone()
+    let (module, first) = module_at(luau, line)
+    if module == "" { return "" }
     let from = tools.blood_line("${s.dir}/printed/$module.map", (line - first).to_u32())? ?? ""
     let two = from.replace("_played.", "_tests.").split(":")
     if two.len() == 2 && (two[0].starts_with("game/") || two[0].starts_with("lib/")) {
@@ -208,6 +205,18 @@ priv fn blame(g: Game, s: Side, line: u64) -> str needs { sys.Here } fails { sys
         if sys.is_there("${s.w.home}/$file") { return "$file:$n: ${(sys.read("${s.w.home}/$file")?.split("\n").get(n - 1) ?? "").trim()}" }
     }
     "$module: ${luau[line - 1].trim()}"
+}
+/// Which module a line of played.luau belongs to, and how many lines stand before it. None for what plays the tests: that stands around the modules.
+priv fn module_at(luau: [str], line: u64) -> (str, u64) {
+    let first = line - 1
+    while first > 0 {
+        let row = luau[first - 1]
+        // `do -- door` stands in front of the first line of door.luau, and this behind the last
+        if row == "end end" { return ("", 0) }
+        if row.starts_with("do -- ") && is_word(row[6..row.len()]) { return (row[6..row.len()].clone(), first) }
+        first -= 1
+    }
+    ("", 0)
 }
 /// The values that a line of a test speaks of: `s.num("MechA", "Health")`, `s.spot("MechA")`.
 priv fn spoken_of(code: str) -> Vec<Ask> fails { sys.Stop } {

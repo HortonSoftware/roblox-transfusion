@@ -280,7 +280,7 @@ pub fn swap(name: str) -> Option<Swap> {
         "std.f64.signum" => value("rt.signum($0)")
         "std.f64.hypot" => value("rt.hypot($0, $1)")
         "std.f64.lerp" => value("rt.lerp($0, $1, $2)")
-        "std.f32.lerp" => value("rt.f32(rt.lerp($0, $1, $2))")
+        "std.f32.lerp" => value("f32(rt.lerp($0, $1, $2))")
         "std.f64.cbrt" => value("rt.cbrt($0)")
         "std.f64.expm1" => value("rt.expm1($0)")
         "std.f64.log1p" => value("rt.log1p($0)")
@@ -288,15 +288,15 @@ pub fn swap(name: str) -> Option<Swap> {
         "std.f64.copysign" | "std.f32.copysign" => value("rt.copysign($0, $1)")
         "std.f64.minimum" => value("rt.minimum($0, $1)")
         "std.f64.maximum" => value("rt.maximum($0, $1)")
-        "std.f32.sin" => value("rt.f32(math.sin($0))")
-        "std.f32.cos" => value("rt.f32(math.cos($0))")
+        "std.f32.sin" => value("f32(math.sin($0))")
+        "std.f32.cos" => value("f32(math.cos($0))")
         "std.f32.sin_cos" => value("rt.sin_cos32($0)")
-        "std.f32.sinh" => value("rt.f32(math.sinh($0))")
-        "std.f32.cosh" => value("rt.f32(math.cosh($0))")
-        "std.f32.tanh" => value("rt.f32(math.tanh($0))")
-        "std.f32.cbrt" => value("rt.f32(rt.cbrt($0))")
-        "std.f32.expm1" => value("rt.f32(rt.expm1($0))")
-        "std.f32.log1p" => value("rt.f32(rt.log1p($0))")
+        "std.f32.sinh" => value("f32(math.sinh($0))")
+        "std.f32.cosh" => value("f32(math.cosh($0))")
+        "std.f32.tanh" => value("f32(math.tanh($0))")
+        "std.f32.cbrt" => value("f32(rt.cbrt($0))")
+        "std.f32.expm1" => value("f32(rt.expm1($0))")
+        "std.f32.log1p" => value("f32(rt.log1p($0))")
         "std.f64.pow" => value("math.pow($0, $1)")
         "std.f64.exp" => value("math.exp($0)")
         "std.f64.ln" => value("math.log($0)")
@@ -460,7 +460,7 @@ pub fn stored(text: str) -> Vec<u64> {
 pub fn builtin(name: str) -> Option<Swap> {
     match name {
         "f64_sqrt" => value("math.sqrt($0)")
-        "f32_sqrt" => value("rt.f32(math.sqrt($0))")
+        "f32_sqrt" => value("f32(math.sqrt($0))")
         "f64_abs" | "f32_abs" => value("math.abs($0)")
         "f64_floor" | "f32_floor" => value("math.floor($0)")
         "f64_ceil" | "f32_ceil" => value("math.ceil($0)")
@@ -514,6 +514,7 @@ pub struct Text {
     /// Whether it is a call, and so may stand as a statement.
     call: bool = false
     /// For a checked sum that can only grow: the sum without its check, and how tightly that holds.
+    /// For a small float: the number before it is rounded.
     bare: str = ""
     loose: u8 = ATOM
     /// Whether it is a struct written out, whose type is worth a word on the local it goes to.
@@ -521,6 +522,8 @@ pub struct Text {
 }
 
 pub fn Text.atom(text: str) -> Text { Text { text: text.clone(), tight: ATOM } }
+/// The nearest small float. `f32` stands at the head of each file that has a use for it.
+fn Text.rounded(t: Text) -> Text { Text { text: "f32(${t.text})", tight: ATOM, bare: t.text.clone(), loose: t.tight } }
 
 /// The text of something that a part is read from. Luau takes no part of a bare table.
 pub fn Text.base(t: Text) -> str { if t.text.starts_with("{") { "(${t.text})" } else { t.at_least(ATOM) } }

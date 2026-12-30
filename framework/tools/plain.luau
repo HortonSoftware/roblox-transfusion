@@ -16,10 +16,11 @@ local function part(class, name, size, at, parent)
 	p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
 	return p
 end
-local function weld(root, p)
+local function weld(root, p, stops)
 	local w = Instance.new("Weld")
 	w.Part0, w.Part1, w.C0, w.Parent = root, p, root.CFrame:ToObjectSpace(p.CFrame), p
-	p.Massless, p.CanCollide, p.CanTouch, p.CanQuery, p.Anchored = true, false, false, false, false
+	p.Massless, p.Anchored = true, false
+	if not stops then p.CanCollide, p.CanTouch, p.CanQuery = false, false, false end
 end
 local function plain(v)
 	if type(v.value) == "table" then return Vector3.new(table.unpack(v.value.vector)) end
@@ -98,6 +99,11 @@ local function build(given)
 				a.CFrame, b.CFrame = CFrame.new(0.6, 0, 0) * CFrame.Angles(0, 0, math.pi / 2), CFrame.new(-3.15, 0, 0) * CFrame.Angles(0, 0, math.pi / 2)
 				a.Parent, b.Parent, inst.Attachment0, inst.Attachment1 = r, leaf, a, b
 				inst.ActuatorType, inst.ServoMaxTorque, inst.AngularSpeed, inst.Parent = Enum.ActuatorType.Servo, 1e9, 4, r
+			elseif inst:IsA("BasePart") and sized then
+				-- the text says how big it is, as with the leaf of a door: it goes with its thing and stops people
+				if at == Vector3.zero then inst.CFrame = r.CFrame end
+				inst.Parent = above
+				weld(r, inst, true)
 			elseif inst:IsA("BasePart") then
 				-- a part of a thing: a plate hangs on it, a board stands beside it
 				inst.Parent = above

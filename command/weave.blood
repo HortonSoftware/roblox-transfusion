@@ -37,7 +37,7 @@ pub fn prove(root: str, game: str, tools: Vec<str>) -> Open needs { sys.Here } f
 /// Reads a game, and writes what joins it. When something in it is wrong, that is the failure, and nothing is written.
 fn weave(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs } fails { sys.Stop } {
     let g = read_game(root, folder, tools)?
-    let wrong = refusals(g)
+    let wrong = refusals(g)?
     if !wrong.is_empty() { sys.stop<()>(std.text.join(wrong, "\n"))? }
     // only a sound game may change the order
     if g.order.now != g.order.before { let _ = sys.write("$folder/order.txt", write_order(g.order))? }

@@ -407,8 +407,17 @@ pub fn misfits<G: Place + Game>(text: str) -> Vec<str> {
             out.push("${n.path} is ${listing(n.tags)} at once; one instance is one thing: $how")
         }
     }
-    // `StarterPlayer Credits=500`: what somebody starts with who has never been here.
-    for n in nodes { if n.class == "StarterPlayer" { for k in kinds { if k.tag == "Player" { thing_misfits(nodes, n, k, mut out) } } } }
+    // `StarterPlayer Credits=500`: what somebody starts with who has never been here. It goes into their save.
+    for n in nodes {
+        if n.class != "StarterPlayer" { continue }
+        let .Some(k) = first(kinds, { k => k.tag == "Player" }) else { continue }
+        thing_misfits(nodes, n, k, mut out)
+        for key in k.keys {
+            if key.saved > 0 || n.get(key.name) is .Unset { continue }
+            let how = "put the field into a group with `@Cell(saved: 1)`, or say in its struct how it begins"
+            out.push("${n.path}: nobody gets `${key.name}`, because only what is saved can begin here; $how")
+        }
+    }
     for i in 0..nodes.len() {
         if nodes[i].tags.len() == 0 { continue }
         for j in 0..i {
@@ -451,7 +460,8 @@ pub fn misfits<G: Place + Game>(text: str) -> Vec<str> {
         // What is about a thing that this place does not have, nobody misses here.
         let about = Game.about<G>(ask)
         if about != "" && about != "Player" && !nodes.any({ n => n.tags.contains(about) }) { continue }
-        let there = nodes.any { n => (n.class == "InputAction" && n.name == ask) || n.get("Asks") == .Text(ask.clone()) || (n.name != "" && ask.starts_with(n.name) && n.class == "TextButton") }
+        let by_code = Game.buttons<G>().any { b => ask.starts_with(b) }
+        let there = by_code || nodes.any({ n => (n.class == "InputAction" && n.name == ask) || n.get("Asks") == .Text(ask.clone()) })
         if !there { out.push("nothing in the place asks for `$ask`: add an InputAction with this name, or `Asks=\"$ask\"` on a prompt or a button") }
     }
     out
