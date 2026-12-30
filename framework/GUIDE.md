@@ -263,7 +263,7 @@ After every change: `blood run -- build harbour`, then `gate push --copy harbour
 
 No test needs Studio. From gate 1.14 on, `gate test` in the game's folder plays them all, like `blood run -- test`, and with `--json` it says what came of each. And when somebody has edited a script in Studio, gate names the line of Blood that it was made from: write the edit there.
 
-What a screen, a key or a sound looks like stands in `games/harbour/models/`: `Hud.model.json`, `Inputs.model.json`, `Cues.model.json`. While a file is missing, the build takes that of a tool, or makes a plain one from the text of the place.
+What a screen, a key or a sound looks like stands in `games/harbour/models/`: `Hud.model.json`, `Inputs.model.json`, `Cues.model.json`. While a file is missing, the build takes that of a tool when it fits, or makes a plain one from the text of the place.
 
 In Studio saves stay in the memory of the server, so a test never touches a player's data. To try the real way there, give `ReplicatedStorage.Blood` the attribute `RealSaves`, ticked, before you press Play: they go to a data store for tests, `PlayersInStudio`, and never to that of your players. Studio needs "Enable Studio Access to API Services" for it (File, Experience Settings, Security). That opens the data stores to everything in Studio, so Roblox advises to do it in a game for tests and not in the live one.
 
