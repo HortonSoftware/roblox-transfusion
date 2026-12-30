@@ -119,7 +119,8 @@ return function(parent: Instance, at: Vector3)
 		AngularResponsiveness = 60,
 		TargetAngle = 0,
 	})
-	Parts.make("ProximityPrompt", "Prompt", model,
+	-- On the root and not on the model: there it would float in the middle of the bay, high behind the door.
+	Parts.make("ProximityPrompt", "Prompt", root,
 		{ ActionText = "Open", MaxActivationDistance = 12, RequiresLineOfSight = false }):SetAttribute("Asks", "Open")
 	model:SetAttribute("Stay", 3)
 	model:AddTag("Door")
