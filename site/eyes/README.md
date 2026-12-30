@@ -121,7 +121,8 @@ Break a copy of the finished page and play the look there, with `--in`. It has t
   a block; a helper of your own is easier as a function, too.
 - **The first `blood run` takes about a minute**, one after an edit less, and one without an edit starts at once.
 - **The number of pictures a second says little.** Without a window and beside other work a page draws 40 where it draws 60 for a visitor.
-  `b.script_ms()`, the script for one picture, is what a look can judge.
+  `b.script_ms()`, the script for one picture, is what a look can judge. It counts the frames of the browser: an exhibit that is a `film` (see
+  `site/app/kit.blood`) draws every second one, so what it really draws costs twice that.
 - **Beside much other work the page is slow, and your clicks come late.** What has to happen within half a second belongs into one piece of
   JavaScript that the page runs by itself: in `lamp.blood` it gives the second press, the one that comes too soon.
 
