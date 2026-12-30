@@ -3,11 +3,13 @@ local CollectionService = game:GetService("CollectionService")
 local Lighting = game:GetService("Lighting")
 local WANTED = require(script.Parent.Gym)
 
-local PARTS, MECH_PARTS, KAIJU_PARTS, LIGHTS, SHADOWS = 1200, 70, 80, 14, 2
+local PARTS, BODY_PARTS, LIGHTS, SHADOWS = 2000, 320, 24, 4
 local NEAR = 0.06 -- studs; what is closer than this touches
 local FLUSH = 0.012 -- two faces closer than this flicker
 local LARGE = 1 -- square studs of two such faces that are worth a word
-local FIELDS = { "Seat", "Lamp", "Motor", "Hinge", "Sign", "Prompt" } -- the game finds these by name anywhere in a thing
+local BODIES = { "Mech", "Kaiju" } -- what is made of limbs; its pieces go into each other
+-- The game finds these by name and class anywhere in a thing.
+local FIELDS = { Seat = "Seat", Lamp = "SpotLight", Motor = "AudioPlayer", Hinge = "HingeConstraint", Sign = "TextLabel", Prompt = "ProximityPrompt" }
 -- Nothing solid may stand here: { what for, from, to }.
 local FREE = {
 	{ "the way of the mech", Vector3.new(-6, 0.1, -43), Vector3.new(6, 14, -8) },
@@ -15,7 +17,7 @@ local FREE = {
 	{ "the place of the kaiju", Vector3.new(-12, 0.1, -92), Vector3.new(12, 16, -48) },
 	{ "the place in front of the terminal", Vector3.new(-106, 0.1, -28), Vector3.new(-94, 8, -10) },
 	{ "the place in front of the desk", Vector3.new(34, 0.1, -20.5), Vector3.new(38, 8, -17) },
-	{ "the place where one comes in", Vector3.new(13, 0.5, -1), Vector3.new(27, 10, 13) },
+	{ "the place where one comes in", Vector3.new(8, 0.5, -15), Vector3.new(22, 10, -1) },
 }
 
 -- ---------------------------------------------------------------- what the game asks for
@@ -46,6 +48,14 @@ local function same(is: any, want: any): boolean
 	return is == want
 end
 
+-- What belongs to a thing may stand anywhere inside it. A limb of its body may have the same name, so the class counts.
+local function inside(parent: Instance, name: string, class: string?): Instance?
+	if #CollectionService:GetTags(parent) == 0 then return parent:FindFirstChild(name) end
+	for _, it in parent:GetDescendants() do
+		if it.Name == name and (not class or it.ClassName == class) then return it end
+	end
+	return nil
+end
 local function wanted(problems)
 	local above: { any } = {}
 	for line in string.gmatch(WANTED, "[^\n]+") do
@@ -60,8 +70,7 @@ local function wanted(problems)
 			it = game:GetService(name)
 		else
 			local parent = above[depth]
-			-- What belongs to a thing may stand anywhere inside it: the lamp in the part that is its head.
-			it = parent and (parent:FindFirstChild(name) or #CollectionService:GetTags(parent) > 0 and parent:FindFirstChild(name, true)) or nil
+			it = parent and inside(parent, name, class)
 			if parent and not it then table.insert(problems, `{parent:GetFullName()} lacks {name} ({class})`) end
 		end
 		above[depth + 1] = it
@@ -83,6 +92,8 @@ local function wanted(problems)
 				local key, text = string.match(word, "^([^=]+)=(.*)$")
 				local want = value(text :: string)
 				local ok, is = pcall(function()
+					-- A model has no Orientation of its own: how it is turned is how its PrimaryPart is turned.
+					if key == ":Orientation" and it:IsA("Model") then return it.PrimaryPart.Orientation end
 					return if string.sub(key :: string, 1, 1) == ":" then it[string.sub(key :: string, 2)] else it:GetAttribute(key)
 				end)
 				if not ok or not same(is, want) then table.insert(problems, `{path}: {key} is {if ok then tostring(is) else "not there"}, not {text}`) end
@@ -93,6 +104,28 @@ end
 
 -- ---------------------------------------------------------------- how it hangs together
 
+-- How high the lowest point of a part is.
+local function lowest(part: BasePart): number
+	local up, half = part.CFrame:VectorToObjectSpace(Vector3.yAxis):Abs(), part.Size / 2
+	if part:FindFirstChildOfClass("SpecialMesh") or part:IsA("Part") and part.Shape == Enum.PartType.Ball then
+		return part.Position.Y - (up * half).Magnitude
+	elseif part:IsA("Part") and part.Shape == Enum.PartType.Cylinder then
+		return part.Position.Y - up.X * half.X - math.sqrt(math.max(0, 1 - up.X ^ 2)) * half.Y
+	end
+	return part.Position.Y - up:Dot(half)
+end
+-- A body stands on the floor; a corner of a stone may be pressed into it.
+local function body(problems, model: Model, all: { Instance })
+	local parts, low = 0, math.huge
+	for _, it in all do
+		if not it:IsA("BasePart") then continue end
+		parts += 1
+		if it.Transparency < 1 then low = math.min(low, lowest(it)) end
+	end
+	if parts > BODY_PARTS then table.insert(problems, `{model:GetFullName()} has {parts} parts, and {BODY_PARTS} are the limit`) end
+	if low < -0.5 or low > 0.1 then table.insert(problems, `{model:GetFullName()} stands with its lowest piece at y = {math.round(low * 100) / 100}`) end
+end
+
 local function things(problems)
 	for _, tag in { "Mech", "Kaiju", "Door", "Terminal", "Desk", "Exhibit" } do
 		for _, model in CollectionService:GetTagged(tag) do
@@ -101,40 +134,46 @@ local function things(problems)
 				table.insert(problems, `{path}: its PrimaryPart has to be a part called Root`)
 				continue
 			end
-			if math.abs(root.Position.Y - 3) > 0.001 or root.Size.Y ~= 6 then table.insert(problems, `{path}.Root: its middle is at y = {root.Position.Y} and it is {root.Size.Y} tall; it has to be 3 and 6`) end
+			if math.abs(root.Position.Y - 3) > 0.001 or root.Size.Y ~= 6 then
+				table.insert(problems, `{path}.Root: its middle is at y = {root.Position.Y} and it is {root.Size.Y} tall; it has to be 3 and 6`)
+			end
 			if tag == "Exhibit" then continue end
-			for _, field in FIELDS do
+			local all = model:GetDescendants()
+			for field, class in FIELDS do
 				local n = 0
-				for _, it in model:GetDescendants() do
-					if it.Name == field then n += 1 end
+				for _, it in all do
+					if it.Name == field and it:IsA(class) then n += 1 end
 				end
 				if n > 1 then table.insert(problems, `{path}: {n} things in it are called {field}; the game takes the first one`) end
 			end
-			local parts = 0
-			for _, it in model:GetDescendants() do
-				if it:IsA("BasePart") then parts += 1 end
-			end
-			if tag == "Mech" and parts >= MECH_PARTS or tag == "Kaiju" and parts >= KAIJU_PARTS then table.insert(problems, `{path} has {parts} parts, which is too many`) end
+			if table.find(BODIES, tag) then body(problems, model, all) end
 		end
 	end
 end
 
 local function loose(problems, parts)
-	local held = {}
+	local on: { [Instance]: BasePart } = {}
 	for _, part in parts do
 		for _, it in part:GetChildren() do
-			if it:IsA("WeldConstraint") and it.Part0 and it.Part1 then held[it.Part1] = it.Part0 end
-			if it:IsA("HingeConstraint") and it.Attachment0 and it.Attachment1 then held[it.Attachment1.Parent] = it.Attachment0.Parent end
+			if it:IsA("WeldConstraint") and it.Part0 and it.Part1 then on[it.Part1] = it.Part0 end
+			if (it:IsA("HingeConstraint") or it:IsA("AnimationConstraint")) and it.Attachment0 and it.Attachment1 then
+				on[it.Attachment1.Parent :: Instance] = it.Attachment0.Parent :: BasePart
+			end
 		end
+	end
+	local function stands(part: BasePart?): boolean
+		for _ = 1, 20 do
+			local model = part and part:FindFirstAncestorOfClass("Model")
+			if not part or part.Anchored or model and model.PrimaryPart == part then return part ~= nil end
+			part = on[part]
+		end
+		return false
 	end
 	for _, part in parts do
 		if part.Anchored then continue end
-		local model = part:FindFirstAncestorOfClass("Model")
-		if model and model.PrimaryPart == part then continue end
-		if not held[part] then table.insert(problems, `{part:GetFullName()} is loose: it is neither anchored nor welded`)
-		elseif held[part] ~= model.PrimaryPart and not held[held[part]] then table.insert(problems, `{part:GetFullName()} hangs on {held[part].Name}, which hangs on nothing`) end
-		if held[part] and part.Name ~= "Leaf" and (part.CanCollide or part.CanTouch or part.CanQuery or not part.Massless) then
-			table.insert(problems, `{part:GetFullName()} is welded and still touches or weighs something`)
+		if not stands(part) then table.insert(problems, `{part:GetFullName()} is loose: nothing that it hangs on stands fast`) end
+		if on[part] and part.Name ~= "Leaf" and (part.CanCollide or part.CanTouch or part.CanQuery or not part.Massless) then
+			table.insert(problems, `{part:GetFullName()} hangs on something and still touches or weighs something`)
 		end
 	end
 end
@@ -152,7 +191,8 @@ local function shape(part: BasePart): Shape
 		math.abs(x.Z) * h.X + math.abs(y.Z) * h.Y + math.abs(z.Z) * h.Z
 	)
 	local round = part:FindFirstChildOfClass("SpecialMesh") ~= nil or part:IsA("Part") and part.Shape ~= Enum.PartType.Block
-	return { part = part, at = cf.Position, axes = { x, y, z }, half = { h.X, h.Y, h.Z }, low = cf.Position - reach, high = cf.Position + reach, round = round }
+	return { part = part, at = cf.Position, axes = { x, y, z }, half = { h.X, h.Y, h.Z }, low = cf.Position - reach, high = cf.Position + reach,
+		round = round }
 end
 local function boxesMeet(p: Shape, q: Shape, by: number): boolean
 	return p.low.X - by <= q.high.X and q.low.X - by <= p.high.X
@@ -196,7 +236,21 @@ local function pairsOf(shapes: { Shape }, by: number, f: (number, number) -> ())
 	end
 end
 
-local function standing(problems, shapes: { Shape })
+local function in_body(part: Instance): boolean
+	local model = part:FindFirstAncestorOfClass("Model")
+	while model do
+		for _, tag in BODIES do
+			if model:HasTag(tag) then return true end
+		end
+		model = model:FindFirstAncestorOfClass("Model")
+	end
+	return false
+end
+local function standing(problems, all: { Shape })
+	local shapes = {}
+	for _, one in all do
+		if not in_body(one.part) then table.insert(shapes, one) end
+	end
 	local next, queue, held = {}, {}, {}
 	for i, one in shapes do
 		next[i] = {}
@@ -222,7 +276,9 @@ local function standing(problems, shapes: { Shape })
 	for i, one in shapes do
 		local name = one.part:GetFullName()
 		if not held[i] then table.insert(problems, `{name} floats: nothing joins it to the floor`) end
-		if one.low.Y < -0.02 and not string.find(name, "%.Ground%.") and not string.find(name, "%.Wall[NS]o[ru]th$") then table.insert(problems, `{name} is sunk into the floor by {math.round(-one.low.Y * 100) / 100}`) end
+		if one.low.Y < -0.02 and not string.find(name, "%.Ground%.") and not string.find(name, "%.Wall[NS]o[ru]th$") then
+			table.insert(problems, `{name} is sunk into the floor by {math.round(-one.low.Y * 100) / 100}`)
+		end
 	end
 end
 
@@ -236,7 +292,8 @@ local function faces(s: Shape): { any }
 		for sign = -1, 1, 2 do
 			-- A wedge has no top and no front.
 			if wedge and (i == 2 and sign == 1 or i == 3 and sign == -1) then continue end
-			table.insert(out, { at = s.at + s.axes[i] * (s.half[i] * sign), out = s.axes[i] * sign, u = s.axes[j], a = s.half[j], v = s.axes[k], b = s.half[k] })
+			table.insert(out,
+				{ at = s.at + s.axes[i] * (s.half[i] * sign), out = s.axes[i] * sign, u = s.axes[j], a = s.half[j], v = s.axes[k], b = s.half[k] })
 		end
 	end
 	return out
@@ -249,7 +306,9 @@ local function flicker(problems, shapes: { Shape })
 		for _, s in shapes do
 			if s.part.Transparency > 0 or s.round then continue end
 			local d = p - s.at
-			if math.abs(d:Dot(s.axes[1])) < s.half[1] and math.abs(d:Dot(s.axes[2])) < s.half[2] and math.abs(d:Dot(s.axes[3])) < s.half[3] then return true end
+			if math.abs(d:Dot(s.axes[1])) < s.half[1] and math.abs(d:Dot(s.axes[2])) < s.half[2] and math.abs(d:Dot(s.axes[3])) < s.half[3] then
+				return true
+			end
 		end
 		return false
 	end
@@ -266,7 +325,8 @@ local function flicker(problems, shapes: { Shape })
 				local v0, v1 = math.max(-f.b, d:Dot(f.v) - rv), math.min(f.b, d:Dot(f.v) + rv)
 				local across, along = u1 - u0, v1 - v0
 				if across > 0 and along > 0 and across * along >= LARGE and not covered(f.at + f.u * ((u0 + u1) / 2) + f.v * ((v0 + v1) / 2) + f.out * 0.02) then
-					table.insert(problems, `{shapes[i].part:GetFullName()} and {shapes[j].part.Name} have a face in one plane and flicker ({math.round(across * along * 10) / 10} square studs)`)
+					local one, two, size = shapes[i].part:GetFullName(), shapes[j].part.Name, math.round(across * along * 10) / 10
+					table.insert(problems, `{one} and {two} have a face in one plane and flicker ({size} square studs)`)
 				end
 			end
 		end
@@ -276,9 +336,12 @@ end
 local function free(problems, parts)
 	for _, room in FREE do
 		local size = room[3] - room[2]
-		local box = { at = (room[2] + room[3]) / 2, axes = { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis }, half = { size.X / 2, size.Y / 2, size.Z / 2 }, low = room[2], high = room[3] }
+		local box = { at = (room[2] + room[3]) / 2, axes = { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis },
+			half = { size.X / 2, size.Y / 2, size.Z / 2 }, low = room[2], high = room[3] }
 		for _, part in parts do
-			if part.CanCollide and part.Anchored and part.Name ~= "Root" and meet(shape(part), box :: any, -0.01) then table.insert(problems, `{part:GetFullName()} stands in {room[1]}`) end
+			if part.CanCollide and part.Anchored and part.Name ~= "Root" and meet(shape(part), box :: any, -0.01) then
+				table.insert(problems, `{part:GetFullName()} stands in {room[1]}`)
+			end
 		end
 	end
 end
@@ -303,7 +366,9 @@ return function(roots: { Instance }): { string }
 		for _, it in root:GetDescendants() do take(it) end
 	end
 	if #parts >= PARTS then table.insert(problems, `{#parts} parts, and {PARTS} are the limit`) end
-	if lights > LIGHTS or shadows > SHADOWS then table.insert(problems, `{lights} lights, {shadows} of them with shadows; {LIGHTS} and {SHADOWS} are the limit`) end
+	if lights > LIGHTS or shadows > SHADOWS then
+		table.insert(problems, `{lights} lights, {shadows} of them with shadows; {LIGHTS} and {SHADOWS} are the limit`)
+	end
 	loose(problems, parts)
 	standing(problems, seen)
 	flicker(problems, seen)

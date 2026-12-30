@@ -43,6 +43,15 @@ pub struct World {
     terminals: Things<Terminal>
     scenes: Things<Scene>
     exhibits: Things<Exhibit>
+    drawn: Drawn = Drawn {}
+}
+
+/// What only a device has, to draw with: how the joints of its things are bent, and what a rule remembers of each.
+pub struct Drawn {
+    mechs: Memory<Joints> = Memory {}
+    kaiju: Memory<Joints> = Memory {}
+    looks_scout_look_mechs: Memory<ScoutLook> = Memory {}
+    looks_beast_look_kaiju: Memory<BeastLook> = Memory {}
 }
 
 /// Roblox's `AudioPlayer`: the child with the name of the field. It holds what this game touches of it.
@@ -173,12 +182,28 @@ fn run_mission_enlist(mut the_mission: Mission, all_mechs: Things<Mech>, step: S
     mission.enlist(mut the_mission, all_mechs, step)
 }
 
+fn run_stand_stays(mut all_exhibits: Things<Exhibit>, all_mechs: Things<Mech>, step: Step) {
+    all_exhibits.run_each { mut it => stand.stays(mut it, all_mechs, step) }
+}
+
 fn run_stomp_rear(mut all_kaiju: Things<Kaiju>, all_mechs: Things<Mech>, step: Step) {
-    all_kaiju.run_each { mut it => stomp.rear(mut it, all_mechs, step) }
+    stomp.rear(mut all_kaiju, all_mechs, step)
 }
 
 fn run_stomp_ring(mut all_mechs: Things<Mech>, all_kaiju: Things<Kaiju>, step: Step) {
     all_mechs.run_each { mut it => stomp.ring(mut it, all_kaiju, step) }
+}
+
+fn draw_looks_scout(all_mechs: Things<Mech>, all_kaiju: Things<Kaiju>, mut drawn: Drawn, frame: Frame, mut pass: DrawPass) {
+    drawn.mechs.keep(all_mechs, [], { => Joints.new() })
+    drawn.looks_scout_look_mechs.keep(all_mechs, pass.without, { => ScoutLook.new() })
+    all_mechs.draw_each(frame, mut pass) { i, it => looks.scout(it, all_kaiju, mut drawn.mechs.its[i], mut drawn.looks_scout_look_mechs.its[i], frame) }
+}
+
+fn draw_looks_beast(all_kaiju: Things<Kaiju>, all_mechs: Things<Mech>, mut drawn: Drawn, frame: Frame, mut pass: DrawPass) {
+    drawn.kaiju.keep(all_kaiju, [], { => Joints.new() })
+    drawn.looks_beast_look_kaiju.keep(all_kaiju, pass.without, { => BeastLook.new() })
+    all_kaiju.draw_each(frame, mut pass) { i, it => looks.beast(it, all_mechs, mut drawn.kaiju.its[i], mut drawn.looks_beast_look_kaiju.its[i], frame) }
 }
 
 fn law_mech_one_seat(all_pilots: Things<Pilot>, all_mechs: Things<Mech>, _: Step, mut out: Vec<str>) {
@@ -198,7 +223,7 @@ fn show_shop(w: World, me: Who, step: Step) -> Rec {
 }
 
 impl Game for World {
-    fn rules() -> Vec<str> { ["mech.drive", "mech.glow", "kaiju.hunt", "stomp.rear", "stomp.ring", "blow.fly", "crawler.swarm", "door.swing", "mission.enlist", "mission.first_contact", "harbour.armour", "harbour.harbour", "harbour.nerves", "fire.burn", "fire.bounty", "briefing.on_air", "briefing.briefing", "the exhibits"] }
+    fn rules() -> Vec<str> { ["mech.drive", "mech.glow", "kaiju.hunt", "stomp.rear", "stomp.ring", "blow.fly", "crawler.swarm", "door.swing", "mission.enlist", "mission.first_contact", "harbour.armour", "harbour.harbour", "harbour.nerves", "fire.burn", "fire.bounty", "briefing.on_air", "briefing.briefing", "stand.stays", "the exhibits"] }
     fn run(mut w: Self, rule: u32, step: Step) {
         match rule {
             0 => run_mech_drive(mut w.mechs, step)
@@ -218,6 +243,7 @@ impl Game for World {
             14 => run_fire_bounty(mut w.pilots, w.crawlers, step)
             15 => run_briefing_on_air(mut w.desks, step)
             16 => run_briefing_briefing(mut w, step)
+            17 => run_stand_stays(mut w.exhibits, w.mechs, step)
             _ => for spot in w.exhibits.left_alone(step) { Place.home_in(mut w, spot) }
         }
     }
@@ -272,7 +298,18 @@ impl Game for World {
     }
     fn upgrade(from: u32, mut old: Saved) { pilot.upgrade(from, mut old) }
     fn grow(model: Rec, mut out: Vec<Rec>) { if model.tag == "Nest" { grown(crawler.grow(thing_of<Nest>(model)), mut out) } }
-    fn draws() -> Vec<str> { [] }
-    fn draw(mut _w: Self, _rule: u32, _frame: Frame) {}
-    fn joints(_w: Self, _id: u64) -> Vec<Bent> { [] }
+    fn draws() -> Vec<str> { ["looks.scout", "looks.beast"] }
+    fn draw(mut w: Self, rule: u32, frame: Frame, mut pass: DrawPass) {
+        match rule {
+            0 => draw_looks_scout(w.mechs, w.kaiju, mut w.drawn, frame, mut pass)
+            1 => draw_looks_beast(w.kaiju, w.mechs, mut w.drawn, frame, mut pass)
+            _ => {}
+        }
+    }
+    fn joints(w: Self, id: u64) -> Vec<Bent> {
+        let out: Vec<Bent> = []
+        joints_of(w.drawn.mechs, id, mut out)
+        joints_of(w.drawn.kaiju, id, mut out)
+        out
+    }
 }

@@ -17,6 +17,9 @@ struct Only { n: u64 = 5 }
 @derive(Copy, Show)
 @repr(transparent)
 struct Shell { row: Row = Row {} }
+@derive(Copy, Show)
+@repr(transparent)
+struct Late { by: Option<u64> = .None }
 
 fn v3(x: f32, y: f32, z: f32) -> Vector3 { Vector3 { x, y, z } }
 fn twice(x: f64) -> f64 { x * 2.0 }
@@ -47,5 +50,14 @@ pub fn b5_the_rest_from_a_choice() -> str {
 pub fn b6_the_rest_changes_a_part() -> str { let r = Row {}; let b = Row { a: r.a, ..{ r.a = 50; Row { a: 1, b: r.a, c: 3 } } }; "$b" }
 pub fn c1_a_shell_and_its_default() -> str { let o = Only {}; let q = Only { ..o }; "${o.n} ${q.n} $o" }
 pub fn c2_a_shell_around_a_row() -> str { let Shell { row } = Shell { row: Row { a: 1 } }; "${row.a} ${row.c}" }
+pub fn c3_a_shell_and_the_rest_from_a_call() -> str { let c = Count {}; let s = Shell { row: Row { a: c.more() }, ..Shell { row: c.row() } }; "$s ${c.n}" }
+fn late(n: u64) -> u64 fails { Late } { if n == 0 { fail Late {} }; if n == 1 { fail Late { by: .Some(6) } }; n }
+fn late_or_row(n: u64) -> u64 fails { Late, Row } { if n == 3 { fail Row { b: n } }; late(n)? }
+pub fn c4_a_shell_is_thrown() -> str { let out = ""; for n in 0u64..3 { out.push(try { "${late(n)?} " } catch { Late { by } => "late ${by ?? 0} " }) }; out }
+pub fn c5_a_shell_or_a_row_is_thrown() -> str {
+    let out = ""
+    for n in 0u64..4 { out.push(try { "${late_or_row(n)?} " } catch { Late { by } => "late ${by ?? 0} ", Row { a, b, .. } => "row $a $b " }) }
+    out
+}
 
-test "all" { assert "${a1_one_left_out()}; ${a2_in_another_order()}; ${a3_the_rest_kept()}; ${a4_a_default_that_is_something()}; ${a5_one_inside_another()}; ${a6_taken_apart()}; ${a7_looked_into()}; ${b1_each_in_its_turn()}; ${b2_the_rest_comes_last()}; ${b3_a_part_changes_the_rest()}; ${b4_a_row_and_the_rest_from_a_call()}; ${b5_the_rest_from_a_choice()}; ${b6_the_rest_changes_a_part()}; ${c1_a_shell_and_its_default()}; ${c2_a_shell_around_a_row()}" == "Vector3 { x: -3.0, y: 0.0, z: 1.0 }; Vector3 { x: 6.0, y: 4.0, z: 2.0 }; Vector3 { x: 1.0, y: 6.0, z: 3.0 }; Size { wide: 1.0, high: 2.0, deep: 3.0 }; Pose { at: Vector3 { x: 0.0, y: 0.0, z: 2.0 }, turn: 3.0 }; 1.0 3.0; two 3.0; Vector3 { x: 2.0, y: 0.0, z: 1.0 }; Vector3 { x: 20.0, y: 1.0, z: 22.0 }; Vector3 { x: 1.0, y: 1.0, z: 1.0 }; Row { a: 20, b: 1, c: 22 }; Row { a: 100, b: 1, c: 9 }; Row { a: 7, b: 50, c: 3 }; 5 5 Only { n: 5 }; 1 9" }
+test "all" { assert "${a1_one_left_out()}; ${a2_in_another_order()}; ${a3_the_rest_kept()}; ${a4_a_default_that_is_something()}; ${a5_one_inside_another()}; ${a6_taken_apart()}; ${a7_looked_into()}; ${b1_each_in_its_turn()}; ${b2_the_rest_comes_last()}; ${b3_a_part_changes_the_rest()}; ${b4_a_row_and_the_rest_from_a_call()}; ${b5_the_rest_from_a_choice()}; ${b6_the_rest_changes_a_part()}; ${c1_a_shell_and_its_default()}; ${c2_a_shell_around_a_row()}; ${c3_a_shell_and_the_rest_from_a_call()}; ${c4_a_shell_is_thrown()}; ${c5_a_shell_or_a_row_is_thrown()}" == "Vector3 { x: -3.0, y: 0.0, z: 1.0 }; Vector3 { x: 6.0, y: 4.0, z: 2.0 }; Vector3 { x: 1.0, y: 6.0, z: 3.0 }; Size { wide: 1.0, high: 2.0, deep: 3.0 }; Pose { at: Vector3 { x: 0.0, y: 0.0, z: 2.0 }, turn: 3.0 }; 1.0 3.0; two 3.0; Vector3 { x: 2.0, y: 0.0, z: 1.0 }; Vector3 { x: 20.0, y: 1.0, z: 22.0 }; Vector3 { x: 1.0, y: 1.0, z: 1.0 }; Row { a: 20, b: 1, c: 22 }; Row { a: 100, b: 1, c: 9 }; Row { a: 7, b: 50, c: 3 }; 5 5 Only { n: 5 }; 1 9; Shell { row: Row { a: 1, b: 8, c: 9 } } 2; late 0 late 6 2 ; late 0 late 6 2 row 7 3 " }

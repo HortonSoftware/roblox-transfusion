@@ -24,7 +24,7 @@ priv fn number_of(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop }
     let h = std.crypto.Sha256.new()
     h.update(sys.read("${tools.bin(g.w.root)}/built.txt")?)
     let dirs: Vec<str> = ["${s.dir}/copy/place", "${s.dir}/copy/stage", "${g.w.root}/framework/tools", "${g.w.root}/command"]
-    for (copy, _) in edited(g, s) { dirs.push(copy.clone()) }
+    for (copy, _) in edited(g, s)? { dirs.push(copy.clone()) }
     for dir in dirs {
         for f in sys.names(dir) {
             if !f.ends_with(".blood") && !f.ends_with(".luau") { continue }
@@ -36,9 +36,9 @@ priv fn number_of(g: Game, s: Side) -> str needs { sys.Here } fails { sys.Stop }
 }
 
 /// The folders of the copy with the code of the game and its tools, and where somebody edits each of them: `games/gym`, `lib/doors`.
-priv fn edited(g: Game, s: Side) -> Vec<(str, str)> needs { sys.Here } {
+priv fn edited(g: Game, s: Side) -> Vec<(str, str)> needs { sys.Here } fails { sys.Stop } {
     let out = [("${s.dir}/copy/game", g.at.clone())]
-    for t in sys.names("${s.dir}/copy/lib") { out.push(("${s.dir}/copy/lib/$t", "lib/$t")) }
+    for t in s.w.tools(g.name)? { out.push(("${s.dir}/copy/lib/${t.name}", t.at.clone())) }
     out
 }
 
@@ -121,7 +121,7 @@ priv fn lost_in(said: str) -> Option<Lost> {
 priv fn home_of(g: Game, s: Side, fn_name: str) -> Option<str> needs { sys.Here } fails { sys.Stop } {
     let dot = fn_name.find(".") ?? return .None
     let (ns, name): (str, str) = (fn_name[0..dot].clone(), fn_name[dot + 1..fn_name.len()].clone())
-    for (copy, folder) in edited(g, s) {
+    for (copy, folder) in edited(g, s)? {
         for f in sys.names(copy) {
             if !f.ends_with(".blood") || f == "all_played.blood" { continue }
             let lines = sys.read("$copy/$f")?.split("\n")

@@ -168,15 +168,14 @@ fn understand(move fns: Vec<Func>, k: Kinds, placed: Vec<Placed>) -> Vec<Func> {
 /// A kind of thing that a function takes, and whether it changes it.
 struct Need { kind: str, changes: bool }
 fn needs_of(f: Func, k: Kinds) -> Vec<Need> {
-    // a table counts at which one a rule that draws is; the only one of a kind it only sees
-    let out: Vec<Need> = [Need { kind: h.clone(), changes: f.role is .Some(.Rule) || (f.role is .Some(.Draw) && !k.lone(h)) } for h in f.having]
+    let out: Vec<Need> = [Need { kind: h.clone(), changes: f.role is .Some(.Rule) } for h in f.having]
     if f.role is .Some(.Ask) && f.params[0].ty != k.player { out.push(Need { kind: k.player.clone(), changes: f.changes_part(k) }) }
     for p in f.params {
         let kind = p.kind()
         if !k.is_kind(kind) || out.any({ n => n.kind == kind }) { continue }
         let changes = false
         for i in 0..f.params.len() { if f.params[i].kind() == kind && (f.params[i].changes || f.about == .Some(i)) { changes = true } }
-        out.push(Need { kind, changes: changes && !(f.role is .Some(.Law)) })
+        out.push(Need { kind, changes: changes && !(f.role is .Some(.Law) | .Some(.Draw)) })
     }
     out
 }
@@ -217,7 +216,10 @@ fn read_game(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs
     if sys.is_there("$folder/place.txt") { pages.push(page("place.txt", sys.read("$folder/place.txt")?)) }
     let placed = scenes_placed(pages)
     let prompts = prompts_in(pages)
-    for t in tools { pages.append_move(pages_of(t, "lib/${std.path.file_name(t) ?? t}/")?) }
+    for t in tools {
+        let name = std.path.file_name(t) ?? t.clone()
+        pages.append_move(pages_of(t, if t == "$folder/$name" { "$name/" } else { "lib/$name/" })?)
+    }
     pages.retain { p => p.is_code() }
     let types: Vec<Type> = []
     let heads: Vec<Func> = []

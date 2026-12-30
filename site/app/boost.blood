@@ -63,8 +63,8 @@ const BOOST_HZ: f32 = 20.0
 
 /// The gym without its kaiju, with the mech on no stand, so that it may drive as far as it likes.
 priv fn boost_place() -> str {
-    play.gym().replace("Spawn SpawnLocation @20,3,6", "Spawn SpawnLocation @2,3,-15").replace("MechSpot Model #Exhibit @-20,3,-10 Reach=90 Wait=5", "MechSpot Model")
-        .replace("    Kaiju Model #Kaiju @0,3,-70 Health=300 Full=300\n", "")
+    let stand = ("MechSpot Model #Exhibit @-20,3,-10 Reach=90 Wait=5", "MechSpot Model")
+    gym_with([("SpawnLocation @15,3,-8", "SpawnLocation @2,3,-15"), stand, ("    Kaiju Model #Kaiju @0,3,-70 :Orientation=0,180,0 Health=300 Full=300\n", "")])
 }
 /// She sits in the mech and drives to the right, on the line of this tab.
 priv fn boost_ride(at: u32) -> arena.Arena {

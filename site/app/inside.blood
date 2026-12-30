@@ -11,7 +11,7 @@ pub fn inside_rail(mut v: web.View<web.NoMsg>) {
 }
 
 /// What it is called, the exhibit that shows it, or nothing when none does, and what it is.
-const INSIDE: [(str, str, str); 17] = [
+const INSIDE: [(str, str, str); 18] = [
     ("things", "thing", "a model in Studio with a tag, and a struct with the same name."),
     ("asks", "shop", "what a player wants, as a function. it can say no, and the button shows why."),
     ("felt at once", "boost", "the device runs ahead, the server has the last word. one function for both."),
@@ -19,6 +19,7 @@ const INSIDE: [(str, str, str); 17] = [
     ("screens", "lamp", "labels and buttons stand in the place. one function fills them in."),
     ("controls", "", "a key, a prompt or a button asks for a function by its name."),
     ("sounds", "", "a sound in the place, named like a field, plays when that happens."),
+    ("bodies", "gym", "a rule can bend joints for the eye only. the network carries none of it."),
     ("scenes", "scenes", "a cutscene, a vote, an answer. one function, read like a page."),
     ("saves", "saves", "name what a player keeps. a data store that fails or lies is taken care of."),
     ("tests", "wild", "made-up players play the game, without Studio, seconds after an edit."),

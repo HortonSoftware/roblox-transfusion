@@ -25,9 +25,13 @@ function Parts.make(class: string, name: string, parent: Instance, props: { [str
 	return it
 end
 
-function Parts.weld(part: BasePart, to: BasePart)
+-- Hangs on something, weighs nothing and touches nothing.
+function Parts.free(part: BasePart)
 	part.Anchored, part.Massless = false, true
 	part.CanCollide, part.CanQuery, part.CanTouch = false, false, false
+end
+function Parts.weld(part: BasePart, to: BasePart)
+	Parts.free(part)
 	Parts.make("WeldConstraint", "Weld", part, { Part0 = to, Part1 = part })
 end
 
@@ -92,7 +96,8 @@ function Parts.bar(kit: any, name: string, look: any, a: Vector3, b: Vector3, hi
 end
 
 -- A plate on a surface: its middle lies at `at`, its front looks along `normal`, and what is written on it stands upright along `up`.
-function Parts.plate(kit: any, name: string, look: any, wide: number, high: number, thick: number, at: Vector3, normal: Vector3, up: Vector3, more: any?): any
+function Parts.plate(kit: any, name: string, look: any, wide: number, high: number, thick: number, at: Vector3, normal: Vector3, up: Vector3,
+	more: any?): any
 	local back = -normal
 	local frame = CFrame.fromMatrix(at + normal * (thick / 2), up:Cross(back), up, back)
 	return kit:put("Part", name, look, Vector3.new(wide, high, thick), frame, more)
@@ -125,14 +130,15 @@ function Parts.label(gui: Instance, name: string, text: string, color: Color3, s
 	return label
 end
 -- Letters painted on a wall or a floor.
-function Parts.letters(kit: any, name: string, text: string, color: Color3, wide: number, high: number, at: Vector3, normal: Vector3, up: Vector3): any
+function Parts.letters(kit: any, name: string, text: string, color: Color3, wide: number, high: number, at: Vector3, normal: Vector3,
+	up: Vector3): any
 	local plate = kit:plate(name, Looks.Look.unseen, wide, high, 0.08, at, normal, up, { CanCollide = false, CanQuery = false })
 	Parts.label(Parts.face(plate, "Letters", 1), "Text", text, color, UDim2.fromScale(1, 1), UDim2.fromScale(0, 0), { TextTransparency = 0.12 })
 	return plate
 end
 
 -- Slanted warning stripes on the front of a part. They are square tiles in a row; two periods in the diagonal of each make them join.
-local a, b = Color3.fromRGB(222, 116, 34), Color3.fromRGB(24, 25, 27)
+local a, b = Ink.white, Ink.black
 local key = ColorSequenceKeypoint.new
 local BANDS = ColorSequence.new({
 	key(0, a), key(0.249, a), key(0.25, b), key(0.499, b), key(0.5, a), key(0.749, a), key(0.75, b), key(1, b),

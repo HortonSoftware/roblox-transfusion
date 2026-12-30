@@ -80,7 +80,7 @@ Workspace :AuthorityMode="Server"
 const GYM: str = """
 StarterPlayer Credits=500
 Workspace :AuthorityMode="Server"
-  Spawn SpawnLocation @20,3,6
+  Spawn SpawnLocation @15,3,-8
   WallNorth Part @0,3,-140 :Size=400,40,10
   WallSouth Part @0,3,60 :Size=400,40,10
   MechSpot Model #Exhibit @-20,3,-10 Reach=90 Wait=5
@@ -93,7 +93,7 @@ Workspace :AuthorityMode="Server"
       Prompt ProximityPrompt :ActionText="Get in" Asks="Board"
       Lamp SpotLight
       Motor AudioPlayer
-    Kaiju Model #Kaiju @0,3,-70 Health=300 Full=300
+    Kaiju Model #Kaiju @0,3,-70 :Orientation=0,180,0 Health=300 Full=300
   DoorSpot Model #Exhibit @100,3,-30 Reach=30 Wait=5
     Board Part
       Face SurfaceGui
@@ -116,7 +116,7 @@ Workspace :AuthorityMode="Server"
     Briefing Configuration #Scene
   Shots Folder
     Hall Part @-38,27,44
-    Eye Part @8,9,-52
+    Eye Part @-1,5,-46
 """
 
 const SHARED: str = """

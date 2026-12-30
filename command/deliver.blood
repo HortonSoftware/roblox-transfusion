@@ -3,7 +3,7 @@
 /// place.
 namespace deliver
 
-/// Studio takes no script with more letters than this.
+/// Studio takes no script with more letters than this. A printed one that has more goes there without its comments.
 const LETTERS: u64 = 199_999
 
 /// What the printed game says of itself: its kinds of things, the instances of its place, what of them does not fit, and what its nests grow.
@@ -163,9 +163,14 @@ priv fn take(printed: str, name: str, mut files: Map<str, str>) needs { std.sys.
     let path = "Blood/game/$name.luau"
     if files.contains(path) { return }
     let text = sys.read("$printed/$name.luau")?
-    files.insert(path, text.clone())
+    files.insert(path, if letters(text) > LETTERS { without_comments(text) } else { text.clone() })
     let needs = text.split("require(\"./")
     for n in needs[1..needs.len()] { take(printed, n.split("\"")[0], mut files)? }
+}
+
+/// Each line keeps its number: a rule that stops in Studio says at which.
+priv fn without_comments(text: str) -> str {
+    std.text.join([if l.trim().starts_with("--") && !l.starts_with("--!") { "" } else { l.clone() } for l in text.split("\n")], "\n")
 }
 
 /// The named checks of a game, for a copy of the place in Studio: games/GAME/checks.luau with a script for each side, the plain Workspace, and for

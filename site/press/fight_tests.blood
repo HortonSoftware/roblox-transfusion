@@ -46,6 +46,29 @@ test "the two never stand in each other, though the game lets them" {
     }) { f, _ => assert v3_of(f.now.mech.at).sub(v3_of(f.now.kaiju.at)).length() > APART - 0.1 }
 }
 
+/// How far north the kaiju reaches: the corner of all its stones that is furthest there.
+priv fn reaches(b: Body) -> f32 {
+    let most = 1000.0f32
+    for i in 0..b.blocks.len() {
+        for q in b.blocks[i] {
+            for n in 0u32..8 {
+                let half = v3(q.size.x * (if n & 1 == 0 { 0.5 } else { -0.5 }), q.size.y * (if n & 2 == 0 { 0.5 } else { -0.5 }), q.size.z * (if n & 4 == 0 { 0.5 } else { -0.5 }))
+                most = std.f32.min(most, b.poses[i].of(q.at.add(q.turn.of(half))).z)
+            }
+        }
+    }
+    most
+}
+test "a charge ends with the kaiju's head at the wall and not in it" {
+    let f = Fight.new()
+    // After a second it has run into the wall, where the game stops its body: four studs before it.
+    played(mut f, 0.0, 3.0, { t =>
+        let (temper, since): (shapes.Temper, f32) = if t < 1.0 { (.Charging, t) } else { (.Stunned, t - 1.0) }
+        let kaiju = shapes.BeastSeen { at: shapes.at(2.0, 0.0, std.f32.max(NORTH + 4.0, NORTH + 74.0 - 70.0 * t)), temper, since }
+        FightSeen { mech: shapes.ScoutSeen { at: shapes.at(40.0, 0.0, -90.0), manned: true }, kaiju }
+    }) { f, t => assert reaches(f.beast) > (if t < 1.02 { NORTH - 1.0 } else { NORTH }); if t > 1.0 && t < 1.1 { assert reaches(f.beast) < NORTH + 5.0 } }
+}
+
 test "the eye stays in the hall and never loses the kaiju" {
     for (x, z) in [(0.0f32, 45.0f32), (88.0, -120.0), (-110.0, 40.0), (0.0, -125.0)] {
         for wide in [1.9f32, 0.55] {

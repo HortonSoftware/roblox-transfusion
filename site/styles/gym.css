@@ -46,8 +46,10 @@
 /* the thumbs have the rest on the picture */
 @media (max-width:640px), (pointer:coarse) { #gym .keys button { min-height:40px } #gym .keys .key, #gym .does-0, #gym .does-1, #gym .does-3 { display:none } }
 @media (max-height:480px) { #gym { --high:max(300px,100svh) } }
-/* nobody can play without the program, or without a picture */
-#gym .stage:has(> canvas[data-bw-gpu=none]) { height:260px }
+/* nobody can play without the program, or without a picture. Then the line of blood ends at the title */
+#gym .stage:has(> canvas[data-bw-gpu=none]) { height:200px }
+#gym .stage:has(> canvas[data-bw-gpu=none])::after { right:50%; bottom:50%; translate:50% 0; width:max-content; max-width:92%; text-align:center }
+#gym .stage:has(> canvas[data-bw-gpu=none]) > :not(canvas), #gym .stage:has(> canvas[data-bw-gpu=none]) ~ .foot .hud { display:none }
 @media (scripting:none) { #gym .stage { height:260px } #gym .say > * { display:none } #gym .say::before { content:"the gym needs JavaScript."; color:var(--try) } }
 
 /* a stick under the left thumb and three keys under the right one; between them the page still scrolls */

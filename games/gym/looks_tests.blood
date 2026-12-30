@@ -1,0 +1,83 @@
+//! How the bodies move on a device. Whether it looks right one sees; these say that they move, and by what.
+namespace play
+
+/// How far this joint gets from where it is now, in one second of pictures.
+fn most(mut s: Stage<World>, p: u64, thing: str, joint: str) -> f64 needs { std.test.Asserts } {
+    let (from, far) = (s.joint(p, thing, joint).nod, 0.0f64)
+    for _ in 0..20 { s.draw(p, 0.05); far = far.max((s.joint(p, thing, joint).nod - from).abs()) }
+    far
+}
+
+test "a mech lifts its head for its pilot, and bends its legs as it walks" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ben = s.join("Ben")
+    s.run(0.5); s.draw(ben, 1.0)
+    let asleep = s.joint(ben, "Mech", "Head").nod
+    let ada = piloting(mut s, "Ada", "Mech")
+    s.draw(ada, 1.5)
+    assert s.joint(ada, "Mech", "Head").nod > asleep + 0.2
+    s.push(ada, Vector3.new(0.0, 0.0, 1.0))
+    assert most(mut s, ada, "Mech", "LeftThigh") > 0.2
+}
+
+test "a kaiju that has enough rears up before it strikes the floor" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ada = facing(mut s, 50.0)
+    begins(mut s, "Kaiju", "Walking"); s.draw(ada, 0.5)
+    let walks = most(mut s, ada, "Kaiju", "Chest")
+    begins(mut s, "Kaiju", "Walking"); s.set("Kaiju", "Blows", .Num(6.0))
+    assert most(mut s, ada, "Kaiju", "Chest") > walks + 0.2
+}
+
+test "a kaiju that stands too near to a mech is drawn further back" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ada = facing(mut s, 30.0)
+    begins(mut s, "Kaiju", "Walking"); s.run(0.5); holds_still(mut s, 9.0); s.draw(ada, 1.0)
+    let far = s.joint(ada, "Kaiju", "Hips").shift.z
+    s.set("Kaiju", ":Position", .Spot(s.spot("Mech").add(Vector3.new(0.0, 0.0, -7.0)))); s.run(0.5); s.draw(ada, 1.0)
+    // it looks at the mech, and z is behind it
+    let back = s.joint(ada, "Kaiju", "Hips").shift.z - far
+    assert back > 8.5 && back < 11.5
+}
+
+test "a kaiju that runs through a mech is drawn around it" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ada = facing(mut s, 30.0)
+    begins(mut s, "Kaiju", "Walking"); s.run(0.5); holds_still(mut s, 9.0); s.draw(ada, 1.0)
+    let was = s.joint(ada, "Kaiju", "Hips").shift
+    for z in [-14.0f32, -10.0, -6.0, -2.0, 2.0, 6.0, 10.0] {
+        s.set("Kaiju", ":Position", .Spot(s.spot("Mech").add(Vector3.new(1.0, 0.0, z.to_f64())))); s.run(0.1); s.draw(ada, 0.1)
+        // it looks to +Z, so its right is -X
+        let by = s.joint(ada, "Kaiju", "Hips").shift.sub(was)
+        assert (Vector3 { x: 1.0 - by.x, y: 0.0, z: z - by.z }).magnitude() > 16.0
+    }
+}
+
+/// Which way the kaiju is drawn on this device: 1 is to +Z, and -1 to -Z.
+fn faces_z(s: Stage<World>, p: u64) -> f32 needs { std.test.Asserts } {
+    let .Spot(to) = s.get_on(p, "Kaiju", ":LookVector") else { return 0.0 }
+    -std.f32.cos(std.f32.atan2(-to.x, -to.z) + s.joint(p, "Kaiju", "Hips").spin.to_f32())
+}
+
+test "a kaiju on a mech's own spot looks at the mech, though the game turns it round in every step" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ada = facing(mut s, 4.0)
+    begins(mut s, "Kaiju", "Walking"); s.draw(ada, 1.0)
+    // it came from -Z
+    for _ in 0..30 { s.draw(ada, 0.02); assert faces_z(s, ada) > 0.9 }
+}
+
+/// How far behind its body the kaiju is drawn, half a second after it was stunned for so long.
+fn hangs(mut s: Stage<World>, p: u64, seconds: f64) -> f32 needs { std.test.Asserts } {
+    holds_still(mut s, seconds); s.draw(p, 0.5)
+    s.joint(p, "Kaiju", "Hips").shift.z
+}
+
+test "a kaiju that a wall has stunned is drawn back from the wall, and one that blows have stunned is not" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ada = facing(mut s, 60.0)
+    s.draw(ada, 0.2)
+    let by_blows = hangs(mut s, ada, blow.STUNS)
+    let back = hangs(mut s, ada, 3.0) - by_blows
+    assert back > 9.0 && back < 10.0
+}

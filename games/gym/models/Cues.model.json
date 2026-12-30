@@ -5,19 +5,111 @@
       "name": "Mech",
       "className": "Folder",
       "children": [
-        { "name": "Swung", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
-        { "name": "Boosted", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
-        { "name": "Flared", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
-        { "name": "Hurt", "className": "AudioPlayer", "properties": { "Volume": 0.6 } }
+        {
+          "name": "Swung",
+          "className": "Folder",
+          "children": [
+            { "name": "Swung", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Effect",
+              "className": "ModuleScript",
+              "properties": { "Source": "return require(game:GetService(\"ReplicatedStorage\").Effects).swung\n" }
+            }
+          ]
+        },
+        {
+          "name": "Boosted",
+          "className": "Folder",
+          "children": [
+            { "name": "Boosted", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Effect",
+              "className": "ModuleScript",
+              "properties": { "Source": "return require(game:GetService(\"ReplicatedStorage\").Effects).boosted\n" }
+            }
+          ]
+        },
+        {
+          "name": "Flared",
+          "className": "Folder",
+          "children": [
+            { "name": "Flared", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Effect",
+              "className": "ModuleScript",
+              "properties": { "Source": "return require(game:GetService(\"ReplicatedStorage\").Effects).flared\n" }
+            }
+          ]
+        },
+        {
+          "name": "Hurt",
+          "className": "Folder",
+          "children": [
+            { "name": "Hurt", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Effect",
+              "className": "ModuleScript",
+              "properties": { "Source": "return require(game:GetService(\"ReplicatedStorage\").Effects).hurt\n" }
+            }
+          ]
+        },
+        {
+          "name": "Thrown",
+          "className": "ModuleScript",
+          "properties": { "Source": "return require(game:GetService(\"ReplicatedStorage\").Effects).thrown\n" }
+        }
       ]
     },
     {
       "name": "Kaiju",
       "className": "Folder",
       "children": [
-        { "name": "Roaring", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
-        { "name": "Stomped", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
-        { "name": "Dead", "className": "AudioPlayer", "properties": { "Volume": 0.6 } }
+        {
+          "name": "Roaring",
+          "className": "Folder",
+          "children": [
+            { "name": "Roaring", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Effect",
+              "className": "ModuleScript",
+              "properties": { "Source": "return require(game:GetService(\"ReplicatedStorage\").Effects).roaring\n" }
+            }
+          ]
+        },
+        {
+          "name": "Stomped",
+          "className": "Folder",
+          "children": [
+            { "name": "Stomped", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Effect",
+              "className": "ModuleScript",
+              "properties": { "Source": "return require(game:GetService(\"ReplicatedStorage\").Effects).stomped\n" }
+            }
+          ]
+        },
+        {
+          "name": "Dead",
+          "className": "Folder",
+          "children": [
+            { "name": "Dead", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Effect",
+              "className": "ModuleScript",
+              "properties": { "Source": "return require(game:GetService(\"ReplicatedStorage\").Effects).dead\n" }
+            }
+          ]
+        },
+        {
+          "name": "Stunned",
+          "className": "ModuleScript",
+          "properties": { "Source": "return require(game:GetService(\"ReplicatedStorage\").Effects).stunned\n" }
+        },
+        {
+          "name": "Thrown",
+          "className": "ModuleScript",
+          "properties": { "Source": "return require(game:GetService(\"ReplicatedStorage\").Effects).thrown\n" }
+        }
       ]
     },
     {
@@ -38,9 +130,9 @@
             "Acceleration": [0, -14, 0],
             "Rotation": [0, 360],
             "RotSpeed": [-90, 90],
-            "LightEmission": 0.5,
-            "LightInfluence": 0.4,
-            "Color": { "keypoints": [{ "time": 0, "color": [0.51, 0.941, 1] }, { "time": 1, "color": [0.094, 0.275, 0.329] }] },
+            "LightEmission": 0.1,
+            "LightInfluence": 0.8,
+            "Color": { "keypoints": [{ "time": 0, "color": [0.78, 0.77, 0.74] }, { "time": 1, "color": [0.2, 0.2, 0.21] }] },
             "Size": {
               "keypoints": [
                 { "time": 0, "value": 0.5, "envelope": 0 },

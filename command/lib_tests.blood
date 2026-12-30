@@ -18,5 +18,8 @@ test "lib: a game takes the tools that its package.blood names" {
         lay("lib/words", "Dep { name: \"place\" }")?
         lay("games/town", "Dep { name: \"place\" }, Dep { name: \"stage\" }, Dep { name: \"words\" }, Dep { name: \"doors\" }, $others")?
         assert said() == "words doors" && folders_of("home", "home/games/town")? == ["home/lib/words", "home/lib/doors"]
+        // what stands in the game's own folder is the game's own
+        lay("games/town/words", "")?
+        assert [t.at.clone() for t in tools_of("home", "home/games/town")?] == ["games/town/words", "lib/doors"]
     }
 }

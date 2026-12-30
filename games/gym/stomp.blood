@@ -30,13 +30,18 @@ const HURTS: f64 = 20.0
 const THROWS: f64 = 70.0
 
 /// Out of its walk it strikes when it has enough and stands on its feet. A charge lets it forget the blows.
-pub fn rear(mut k: Kaiju, mechs: Things<Mech>, step: Step) {
-    if k.mood.is(.Charging) || k.mood.is(.Dead) { k.stomp.blows = 0 }
-    if !k.mood.is(.Walking) || k.throw.is_on(step) || k.stomp.stomped.ago(step) < PATIENCE { return }
-    let close = mechs.any { m => m.seat.who.is_some() && m.body.near(k.body.at, CLOSE) }
-    if k.stomp.blows >= BLOWS || (close && k.mood.age(step) > PATIENCE) {
-        k.stomp = Stomp { stomped: Moment { at: step.now }, crater: k.body.at, blows: 0 }
-        k.body.stop()
+/// Never while the ring of another still runs: a mech remembers only the last one that met it.
+pub fn rear(mut kaiju: Things<Kaiju>, mechs: Things<Mech>, step: Step) {
+    let free = kaiju.none { k => k.stomp.radius(step) < FAR }
+    kaiju.each { mut k =>
+        if k.mood.is(.Charging) || k.mood.is(.Dead) { k.stomp.blows = 0 }
+        let close = mechs.any { m => m.seat.who.is_some() && m.body.near(k.body.at, CLOSE) }
+        let enough = k.stomp.blows >= BLOWS || (close && k.mood.age(step) > PATIENCE)
+        if free && enough && k.mood.is(.Walking) && !k.throw.is_on(step) && k.stomp.stomped.ago(step) >= PATIENCE {
+            k.stomp = Stomp { stomped: Moment { at: step.now }, crater: k.body.at, blows: 0 }
+            k.body.stop()
+            free = false
+        }
     }
 }
 
@@ -48,6 +53,6 @@ pub fn ring(mut m: Mech, kaiju: Things<Kaiju>, step: Step) {
         if m.boosted.ago(step) < mech.BOOST_FOR { continue }
         m.hurt.mark(step)
         m.health = (m.health - HURTS).max(0.0)
-        m.throw.away(k.stomp.crater, m.body.at, THROWS, step)
+        m.throw.away(k.stomp.crater, m.body, THROWS, step)
     }
 }

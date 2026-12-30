@@ -4,7 +4,7 @@ namespace shots
 fn stage_names() -> Vec<str> {
     [
         "stage-wait", "stage-lamp", "stage-fight", "stage-hit", "stage-heavy", "stage-stomp", "stage-boost", "stage-down"
-        "stage-hurt", "stage-film", "stage-roar", "stage-foot", "stage-blow", "stage-charge"
+        "stage-hurt", "stage-film", "stage-roar", "stage-foot", "stage-blow", "stage-charge", "stage-wall"
     ]
 }
 
@@ -50,7 +50,7 @@ priv fn stage_strip(cols: u64, rows: u64, name: str, at: [f32; 8]) -> Vec<u8> {
 priv fn stage_ends(name: str) -> f32 {
     match name {
         "stage-lamp" | "stage-down" => 3.0, "stage-hit" | "stage-hurt" => 1.27, "stage-heavy" => 1.37, "stage-stomp" => 1.98
-        "stage-boost" => 1.13, "stage-roar" => 1.8, "stage-film" => 7.0, _ => 1.0
+        "stage-boost" => 1.13, "stage-roar" | "stage-wall" => 1.8, "stage-film" => 7.0, _ => 1.0
     }
 }
 
@@ -92,6 +92,13 @@ priv fn stage_scene(name: str, t: f32) -> press.FightSeen {
             let temper: shapes.Temper = if t < 1.0 { .Roaring } else if t < 2.5 { .Charging } else { .Walking }
             let kaiju = shapes.BeastSeen { at, temper, since: if begun { t - 1.0 } else { t }, ..near }
             press.FightSeen { mech: if t < 1.67 { close } else { shapes.ScoutSeen { hurt: t - 1.67, health: 0.75, ..close } }, kaiju }
+        }
+        "stage-wall" => {
+            // The mech has gone out of the way, and the wall is where the charge ends.
+            let kaiju = shapes.BeastSeen {
+                at: shapes.at(2.0, 0.0, -61.0 - 70.0 * std.f32.min(t, 1.0)), faces: 0.0, temper: if begun { .Stunned } else { .Charging }, since: if begun { since } else { t }, ..near
+            }
+            press.FightSeen { mech: shapes.ScoutSeen { at: shapes.at(17.0, 0.0, -108.0), faces: 0.6, ..mech }, kaiju }
         }
         "stage-down" => press.FightSeen {
             mech: close

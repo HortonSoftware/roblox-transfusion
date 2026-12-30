@@ -71,6 +71,11 @@ priv fn runs_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
 }
 /// Whoever gets in takes the line off, and whoever leaves puts it on again.
 priv fn gets_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    let tail = "parseFloat(document.querySelector('.x-drip .sheath.tail').style.strokeDasharray)"
+    // On a slow computer the film of the fight has begun by now, and it takes the line off too.
+    p.run("document.querySelector('#gym .floor').focus()")?
+    p.key("Escape")?
+    p.until("$tail > 200", 4000)?
     p.says("#gym", "all of it is in")?
     let miss: f64 = p.eval("""
         (() => {
@@ -80,8 +85,6 @@ priv fn gets_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
         })()
         """)?
     if miss > 3.0 { p.wrong.push("the line ends ${std.text.fmt_f64_fixed(miss, 0)} px beside the arm") }
-    let tail = "parseFloat(document.querySelector('.x-drip .sheath.tail').style.strokeDasharray)"
-    if !p.eval<bool>("$tail > 200")? { p.wrong.push("the line does not reach the mech") }
     p.click("#gym .get")?
     p.until("$tail < 5", 4000)?
     p.run("document.querySelector('#gym .floor').focus()")?

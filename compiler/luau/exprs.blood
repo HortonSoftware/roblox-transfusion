@@ -636,7 +636,7 @@ fn Page.field(mut o: Page, p: tree.Program, mut s: Shop, base: u32, name: str) -
         .List { .. } | .Str if name == "len" => Text { text: "#${t.at_least(ATOM)}", tight: UNARY }
         .Tuple { .. } => atom("${t.base()}[${one_more(lit_text(.Str { value: name.clone() }).bare())}]")
         .Named { def, .. } => {
-            if stands_for(p, def) is .Some { return t }
+            if s.stands_for(p, def) is .Some { return t }
             if s.natives.get_view(def) is .Some { return atom("${t.base()}.${pascal(name)}") }
             // A map has its keys and its values as two lists on both sides, and in the same order.
             let known = p.defs[def.to_u64()].name == "std.Map" && (name == "keys" || name == "values")
@@ -670,18 +670,24 @@ pub fn one_more(t: Text) -> str {
 /// A struct literal, with every field in one table constructor.
 fn Page.record(mut o: Page, p: tree.Program, mut s: Shop, e: u32, def: u32, fields: Vec<tree.Init>, base: Option<u32>) -> Text {
     let given = o.kept(p, mut s, [f.value for f in fields])
-    let .Struct { fields: wanted, transparent, .. } = p.defs[def.to_u64()].item else { s.gap("a literal of ${p.defs[def.to_u64()].name}"); return atom("nil") }
-    if transparent && given.len() == 1 { return given[0].clone() }
-    if is_closed(p.defs[def.to_u64()].name) { s.gap("a `${p.defs[def.to_u64()].name}` put together by hand"); return atom("nil") }
-    // The runtime knows these two by who they are.
-    match p.defs[def.to_u64()].name { "std.tasks.Cancelled" => return atom("rt.CANCELLED"), "std.tasks.Timeout" => return atom("rt.TIMEOUT"), _ => {} }
+    let .Struct { fields: wanted, .. } = p.defs[def.to_u64()].item else { s.gap("a literal of ${p.defs[def.to_u64()].name}"); return atom("nil") }
     let whole = o.ty_of(p, mut s, e)
     let args: Vec<u32> = if s.types.get(whole) is .Named { args: rows, .. } { rows } else { [] }
     // A struct that is nothing but its one field is that field, wherever it comes from.
-    if transparent && wanted.len() == 1 {
-        if base is .Some(b) { return o.kept(p, mut s, [b])[0].clone() }
+    if s.stands_for(p, def) is .Some {
+        if base is .Some(b) {
+            if given.is_empty() { return o.kept(p, mut s, [b])[0].clone() }
+            // When the field is written down, nothing is left of the base but what it does.
+            let before = o.lines.len()
+            o.run(p, mut s, b, .Drop)
+            if o.lines.len() > before { o.spill(mut given, before) }
+        }
+        if given.len() == 1 { return given[0].clone() }
         if wanted[0].default is .Some(d) { return o.default_of(p, mut s, def, args, d) }
     }
+    if is_closed(p.defs[def.to_u64()].name) { s.gap("a `${p.defs[def.to_u64()].name}` put together by hand"); return atom("nil") }
+    // The runtime knows these two by who they are.
+    match p.defs[def.to_u64()].name { "std.tasks.Cancelled" => return atom("rt.CANCELLED"), "std.tasks.Timeout" => return atom("rt.TIMEOUT"), _ => {} }
     // Blood looks at `..base` when the parts that are written down have been worked out.
     let before = o.lines.len()
     let from: Option<Text> = if base is .Some(b) { .Some(o.path_of(p, mut s, b, NOWHERE)) } else { .None }

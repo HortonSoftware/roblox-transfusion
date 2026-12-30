@@ -5,17 +5,20 @@ fn lanterns(ids: Vec<u64>) -> Things<Lantern> {
 
 test "a memory stays with its thing, whatever comes and goes around it" {
     let m = Memory<str> {}
-    m.keep(lanterns([2, 5, 9]), { => "new" })
+    m.keep(lanterns([2, 5, 9]), [], { => "new" })
     m.its[1] = "old"
-    m.keep(lanterns([1, 5, 7, 9]), { => "new" })
+    m.keep(lanterns([1, 5, 7, 9]), [], { => "new" })
     assert m.ids == [1, 5, 7, 9] && m.its == ["new", "old", "new", "new"]
-    let left = lanterns([5, 7])
-    m.keep(left, { => "new" })
+    m.keep(lanterns([5, 7]), [], { => "new" })
     assert m.ids == [5, 7] && m.its == ["old", "new"]
-    // where the rule was left out it begins anew
-    left.without = [5]
-    m.keep(left, { => "new" })
+    m.keep(lanterns([5, 7]), [5], { => "new" })
     assert m.its == ["new", "new"]
+}
+
+test "a rule that draws is at no thing any more when it is through with a kind" {
+    let (pass, drawn) = (DrawPass { without: [5] }, Vec.new<u64>())
+    lanterns([2, 5, 9]).draw_each(Frame { step: at(1.0), dt: 0.1, me: Who.none(), eye: Vector3 {} }, mut pass) { i, _ => drawn.push(i) }
+    assert drawn == [0, 2] && pass.at == 0
 }
 
 test "of the joints only those are written that are bent another way" {

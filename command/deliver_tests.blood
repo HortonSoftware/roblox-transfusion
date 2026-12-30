@@ -144,6 +144,9 @@ test "letters are counted as Studio counts them" {
     assert letters("lamp") == 4 && letters("Grüße") == 5 && letters("日本") == 2 && letters("🙂") == 2
     assert first_letters("Grüße", 3) == "Gr"
 }
+test "what is too long for Studio goes there without its comments, and every line keeps its number" {
+    assert without_comments("--!strict\n--- One.\nlocal a = 1 -- here\n\t-- why\n\treturn a\n") == "--!strict\n\nlocal a = 1 -- here\n\n\treturn a\n"
+}
 test "a plant is a name and two texts" {
     assert plant_of(r#"-- plant Off: "a\tb" => "\"c\"""#)? is .Some(p) && p.name == "Off" && p.old == "a\tb" && p.now == "\"c\""
     for other in ["local x = 1", r#"-- plant a tree: "a" => "b""#, r#"-- plant Off: "a" => "b" and so on"#] {

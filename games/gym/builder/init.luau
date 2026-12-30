@@ -16,7 +16,7 @@ local L = Looks.Look
 local MADE = { "Spawn", "WallNorth", "WallSouth", "Hall", "MechSpot", "DoorSpot", "ShopSpot", "BriefingSpot", "Shots" }
 
 -- Where one comes in, and what one looks at then: the mech on the left, the kaiju to the right of it.
-local SPAWN, SEES = Vector3.new(20, 0, 6), Vector3.new(0, 0, -39)
+local SPAWN, SEES = Vector3.new(15, 0, -8), Vector3.new(0, 0, -39)
 
 -- What stops the kaiju: the two walls the game knows by name. Their upper half stands above the floor.
 local function wall(name: string, z: number)
@@ -25,18 +25,19 @@ end
 -- The pad is only seen: a solid edge, however low, would stop a mech that drives over it.
 local function spawn()
 	local at = CFrame.lookAt(SPAWN, SEES)
-	local pad = Parts.kit(workspace):put("SpawnLocation", "Spawn", L.tread, Vector3.new(11, 0.06, 11), at * CFrame.new(0, 0.03, 0), { CanCollide = false, CanTouch = true, Neutral = true, Duration = 0, CastShadow = false })
+	local pad = Parts.kit(workspace):put("SpawnLocation", "Spawn", L.tread, Vector3.new(11, 0.06, 11), at * CFrame.new(0, 0.03, 0),
+		{ CanCollide = false, CanTouch = true, Neutral = true, Duration = 0, CastShadow = false })
 	local kit = Parts.kit(pad, at)
 	for s = -1, 1, 2 do
-		kit:box("PadSide", L.paintOrange, 5.2 * s - 0.2, 5.2 * s + 0.2, 0.06, 0.1, -5.4, 5.4, { CanCollide = false, CanQuery = false })
-		kit:box("PadEnd", L.paintOrange, -5, 5, 0.06, 0.1, 5.2 * s - 0.2, 5.2 * s + 0.2, { CanCollide = false, CanQuery = false })
+		kit:box("PadSide", L.paint, 5.2 * s - 0.2, 5.2 * s + 0.2, 0.06, 0.1, -5.4, 5.4, { CanCollide = false, CanQuery = false })
+		kit:box("PadEnd", L.paint, -5, 5, 0.06, 0.1, 5.2 * s - 0.2, 5.2 * s + 0.2, { CanCollide = false, CanQuery = false })
 	end
 end
 
 -- What the film of the briefing looks from, and at.
 local SHOTS = {
 	{ "Hall", Vector3.new(-38, 27, 44), Vector3.new(6, 2, -50) },
-	{ "Eye", Vector3.new(8, 9, -52), Vector3.new(1, 10.8, -61.5) },
+	{ "Eye", Vector3.new(-1, 5, -46), Vector3.new(1, 10.5, -62) },
 }
 local function shots()
 	local kit = Parts.kit(Parts.make("Folder", "Shots", workspace))
