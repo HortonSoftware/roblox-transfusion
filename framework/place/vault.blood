@@ -73,7 +73,7 @@ pub fn locker_of(table: Vec<(str, Val)>) -> Option<Locker> {
 /// What a server knows of one save. `asked`: not answered yet. `held`: what the store surely holds. `open`: that, brought
 /// up to this code's version. `gave`: what of it was handed out for the player. `last`: how it was when the player left.
 /// `back`: they came again before it was written.
-struct Lock {
+priv struct Lock {
     user: u64, visit: str, stay: Stay = .Coming, words: str = "Loading your save"
     asked: Option<Errand> = .None, again_at: f64 = 0.0, write_at: f64 = 0.0
     held: Saved = Saved { version: 0, vals: [] }, open: Saved = Saved { version: 0, vals: [] }, gave: Vec<Val> = [], last: Option<Saved> = .None, back: bool = false

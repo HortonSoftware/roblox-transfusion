@@ -201,7 +201,8 @@ priv fn not_ahead(k: Kind) -> Option<str> {
     let ahead = k.near > 0.0 || k.keys.any { key => key.class == "Seat" }
     for key in k.keys {
         if key.long && (ahead || (k.tag == "Player" && key.saved == 0)) {
-            return .Some("${k.tag}.${key.name} can have more than $LETTERS letters, and a player's own device works it out ahead, which goes with short texts only; give it to another thing")
+            let or_save = if k.tag == "Player" { ", or save it, `@Cell(saved: 1)`" } else { "" }
+            return .Some("${k.tag}.${key.name} can have more than $LETTERS letters, and a player's own device works it out ahead, which goes with short texts only; give it to another thing$or_save")
         }
     }
     .None
