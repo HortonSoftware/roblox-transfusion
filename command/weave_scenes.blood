@@ -220,12 +220,25 @@ fn prompts_in(pages: Vec<Page>) -> Vec<str> {
     }
     out
 }
-/// What the code gives to the buttons of screens: `Buy` in `c.buy.asks(Ask.Buy(item))`. A tool has no `Ask` and writes `c.buy.ask = "ShopsBuyPower"`.
-fn buttons_in(pages: Vec<Page>) -> Vec<str> fails { sys.Stop } {
-    let (gives, names) = (pattern.of(r"\bask(?:s\(|: | = )[^\n;]*")?, pattern.of(r#"(?:\bAsk\.|")(\w+)"#)?)
+/// What the code can give to a button: `Buy` for `c.buy.asks(Ask.Buy(item))`. The way to the button can be long, so every ask counts that the code
+/// names, but for what it only looks at, `step.holds(who, Ask.Boost)`. A tool has no `Ask` and says it in quotes, `c.buy.ask = "ShopsBuyPower"`.
+/// `verbs`: with what the asks begin that there are.
+fn buttons_in(pages: Vec<Page>, verbs: Vec<str>) -> Vec<str> fails { sys.Stop } {
+    let (looks, as_type) = (pattern.of(r"\.(?:holds|held|pressed|key)\(")?, pattern.of(r"\bAsk\b(?!\.)")?)
+    let named = r#"\bAsk\.(\w+)|\bask(?: = |: )"(\w+)"#
+    // behind `-> Ask` it may also be a short `.Buy(item)`
+    let (long, short) = (pattern.of(named)?, pattern.of("$named|[^\\w)\\]]\\.(\\w+)")?)
+    // `Asks="ShopsBuyPower"` is a line for the place
+    let quoted = pattern.of(r#"(?:^|[^=\\])"(\w+)["$$]"#)?
     let out: Vec<str> = []
     for p in pages {
-        for line in gives.all(without_notes(p.text)) { for n in names.all(line.all[0]) { if !out.contains(n.all[1]) { out.push(n.all[1].clone()) } } }
+        let all = without_notes(p.text)
+        let t = all.clone()
+        for l in looks.all(all) { t = t.replace(all[l.at..closes(all, l.to - 1)], "") }
+        let found = if tool_of(p.name).is_some() { quoted.all(t) } else if as_type.find(t, 0).is_some() { short.all(t) } else { long.all(t) }
+        for f in found {
+            for name in f.all.view_of()[1..f.all.len()] { if verbs.any({ v => name.starts_with(v) }) && !out.contains(name) { out.push(name.clone()) } }
+        }
     }
     out
 }

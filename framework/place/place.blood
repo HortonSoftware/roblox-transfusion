@@ -31,7 +31,7 @@ pub trait Game {
     fn screen_kinds() -> Vec<Kind>;
     /// Every ask there is.
     fn asks() -> Vec<str>;
-    /// With what those begin that the code gives to a button of a screen, `Buy` for `c.buy.asks(Ask.Buy(item))`.
+    /// With what those begin that the code can give to a button of a screen, `Buy` for `c.buy.asks(Ask.Buy(item))`.
     fn buttons() -> Vec<str> { [] }
     /// The tag of the thing that an ask is about; empty when it is about none but the player.
     fn about(ask: str) -> str;

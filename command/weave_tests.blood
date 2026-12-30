@@ -183,23 +183,53 @@ test "weave: the list says what of an ask by a prompt is felt at once" {
         assert said.contains("changes gate; felt at once\n") && said.contains("changes lamp; after the server\n")
     }
 }
-test "weave: the build says which asks the code gives to a button, and no others that it speaks of" {
-    provide { std.sys.MemFs } {
-        folder("""
-        pub fn show(mut hud: Hud, me: Person, step: Step) {
-            hud.red.asks(if me.kept.coins > 3 { Ask.Paint(.Red) } else { Ask.Switch(.Red) })
-            hud.on = step.holds(me.who, Ask.Dim)    // hud.red.asks(Ask.Beam)
-        }
-        @derive(Screen) pub struct Hud { red: Button, on: bool }
+/// What the build says that the code can give to a button, `["Paint"]`, when the `show` of a screen does this; "" for nothing.
+fn given_when(does: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    folder("""
+    pub fn paint(by: Person, colour: Colour) fails { No } {}
+    pub fn dim(by: Person) fails { No } {}
+    @derive(Screen) pub struct Hud { red: Button, on: bool, says: str }
+    pub fn show(mut hud: Hud, me: Person, step: Step) {
+        $does
+    }
 
-        """)?
-        let _ = weave("root", "game", [])?
-        assert sys.read("game/build.blood")?.contains("    fn buttons() -> Vec<str> { [\"Paint\", \"Switch\"] }\n")
-        // a tool has no `Ask`
-        let _ = takes(DOORS.replace("panel.tried.text =", "panel.open.ask = \"DoorsOpen\"; panel.tried.text ="), HAS_KEYS, "")?
-        assert sys.read("game/build.blood")?.contains("    fn buttons() -> Vec<str> { [\"DoorsOpen\"] }\n")
-        let _ = takes(DOORS, HAS_KEYS, "")?
-        assert !sys.read("game/build.blood")?.contains("fn buttons")
+    """)?
+    let _ = weave("root", "game", [])?
+    for_buttons()?
+}
+fn for_buttons() -> str needs { std.sys.Fs } fails { sys.Stop } {
+    let line = [l.trim() for l in sys.read("game/build.blood")?.split("\n") if l.contains("fn buttons()")]
+    if line.is_empty() { "" } else { line[0].replace("fn buttons() -> Vec<str> { ", "").replace(" }", "") }
+}
+test "weave: the build says which asks the code can give to a button, wherever it names them" {
+    provide { std.sys.MemFs } {
+        for does in [
+            "hud.red.asks(Ask.Paint(.Red))"
+            "let wish = Ask.Paint(.Red)\n    hud.red.asks(wish)"
+            "hud.red.asks(\n        if hud.on { Ask.Paint(.Red) }\n        else { Ask.Paint(.Green) }\n    )"
+            "hud.red.asks(wish(me))\n}\nfn wish(p: Person) -> Ask {\n    if p.kept.coins > 3 { .Paint(.Red) } else { .Paint(.Green) }"
+            "hud.red.ask = \"Paint\""
+            "if step.holds(me.who, Ask.Dim) { hud.red.asks(Ask.Paint(.Red)) } else { hud.says = \"Dim it first\" }"
+        ] { assert given_when(does)? == "[\"Paint\"]" }
+        // what a player holds, a note, a text and the names of another list are no asks of a button
+        for does in [
+            "hud.on = step.holds(me.who, Ask.Dim)    // hud.red.asks(Ask.Dim)"
+            "hud.on = step.holds(who_of(me), Ask.Dim) || step.hands.pressed(me.who, Ask.Dim)"
+            "hud.red.ask = \"\"; hud.says = \"Dim the lamp first\""
+            "hud.on = me.mood is .Dim"
+        ] { assert given_when(does)? == "" }
+    }
+}
+test "weave: a tool has no `Ask`, and says in quotes what its buttons ask for" {
+    provide { std.sys.MemFs } {
+        let show = "pub fn show(mut panel: Panel, me: Keys) {"
+        for does in ["panel.open.ask = \"DoorsOpen\"", "let wish = \"DoorsOpen\"\n    panel.open.ask = wish"] {
+            let _ = takes(DOORS.replace(show, "$show\n    $does\n"), HAS_KEYS, "")?
+            assert for_buttons()? == "[\"DoorsOpen\"]"
+        }
+        // a line that it brings for the place makes no ask, and stands in the place or does not
+        let _ = takes("$DOORS\npub fn place() -> str { \"  Open TextButton Asks=\\\"DoorsOpen\\\"\" }\n", HAS_KEYS, "")?
+        assert for_buttons()? == ""
     }
 }
 /// A tool as it stands in `lib`, by itself in its file.
