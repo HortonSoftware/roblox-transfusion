@@ -233,9 +233,12 @@ local function lamps(hall)
 		for s = -1, 1, 2 do
 			local lamp = hanging(kit, "Lamp" .. (if s < 0 then "W" else "E") .. i, 25 * s, line(i), TRUSS, 31, 4.4)
 			shaft(lamp, V(25 * s, 12, line(i)), 16, 0.9)
-			-- Three of the ten light the room, the others only look lit.
-			if (i == 1 and s > 0) or (i == 3 and s < 0) or (i == 5 and s > 0) then
+			-- Three of the ten light the room, the others only look lit. The one beside the ring is weaker: white armour that fights
+			-- close under it would be one white spot without edges.
+			if (i == 1 and s > 0) or (i == 5 and s > 0) then
 				Parts.light("PointLight", "Light", lamp, Ink.light, 1.6, 60)
+			elseif i == 3 and s < 0 then
+				Parts.light("PointLight", "Light", lamp, Ink.light, 0.6, 60)
 			end
 			hanging(kit, "Low" .. (if s < 0 then "W" else "E") .. i, 78 * s, line(i) + BAY / 2, LOW, 18.6, 3)
 		end
@@ -253,7 +256,7 @@ local function lamps(hall)
 		Parts.light("SpotLight", "Light", can, color, bright, 60, { Face = Enum.NormalId.Front, Angle = angle, Shadows = true })
 	end
 	aimed("KeyMech", V(13, 31, line(2)), V(0, 7, -20), Ink.light, 2.6, 48, 20)
-	aimed("KeyKaiju", V(-16, 32, line(3)), V(0, 7, -70), Ink.coldLight, 2, 56, 30)
+	aimed("KeyKaiju", V(-16, 32, line(3)), V(0, 7, -70), Ink.coldLight, 1.5, 64, 30)
 	-- Dust hangs in the air over the floor of the nave.
 	local air = kit:box("Air", L.unseen, -40, 40, 2, 26, -100, 20, FLAT)
 	local key = NumberSequenceKeypoint.new
