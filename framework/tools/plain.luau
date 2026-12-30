@@ -38,6 +38,7 @@ end
 local function bends(joint, above)
 	local model = if above:IsA("BasePart") and #above:GetTags() == 0 then above:FindFirstAncestorOfClass("Model") else nil
 	local r = if model or above:IsA("Model") then (model or above).PrimaryPart else above
+	if not (r and r:IsA("BasePart")) then joint.Parent = above; return end -- in no thing
 	local limb = if model then above else part("Part", "Limb", Vector3.one, r.CFrame, above)
 	local foot, top = Vector3.new(0, -2, 0), Vector3.new(0, r.Size.Y / 2, 0)
 	limb.Size, limb.CFrame, limb.Transparency = Vector3.new(1, 4, 1), r.CFrame * CFrame.new(top - foot), 0
