@@ -32,10 +32,13 @@ function Look.new(side: any, ask: (string) -> ()): any
 	end)
 	Prompts.PromptHidden:Connect(function(p) if look.prompts[p] then look.prompts[p].hidden = true end end)
 	look:learn()
-	-- So that the first roar is heard when it happens and not when it has been loaded.
+	-- So that the first roar is heard when it happens and not when it has been loaded. The modules are required here, for one may do something
+	-- all the time.
 	task.spawn(function()
 		local all = ReplicatedStorage:WaitForChild("Cues", 20)
-		if all then pcall(ContentProvider.PreloadAsync, ContentProvider, { all }) end
+		if not all then return end
+		for _, it in all:GetDescendants() do if it:IsA("ModuleScript") then task.spawn(pcall, require, it) end end
+		pcall(ContentProvider.PreloadAsync, ContentProvider, { all })
 	end)
 	return look
 end
@@ -213,7 +216,8 @@ local function speakers(look: any): any
 	return out
 end
 --- Plays a cue at a thing: `AudioPlayer` and `ParticleEmitter` as they are, a `ModuleScript` is a function of the thing and
---- the text beside the moment, and a `Folder` is all that is in it.
+--- the text beside the moment, and a `Folder` is all that is in it. An `AudioEmitter` in an `AudioPlayer` says how far it carries,
+--- and the attribute `Varies` of the `AudioPlayer` how much higher or lower it may be each time: 0.1 is a tenth.
 local function play(look: any, cue: any, row: any, text: string)
 	if cue:IsA("Folder") then for _, c in cue:GetChildren() do play(look, c, row, text) end return end
 	if cue:IsA("ModuleScript") then
@@ -239,11 +243,12 @@ local function play(look: any, cue: any, row: any, text: string)
 	local function over() spot:Destroy() end
 	local one = cue:Clone()
 	if one:IsA("AudioPlayer") then
-		local out, wire = speakers(look), Instance.new("Wire")
+		local out, wire = speakers(look), one:FindFirstChildOfClass("Wire") or Instance.new("Wire")
 		local to = out
-		if at then to = Instance.new("AudioEmitter"); to.Parent = spot end
+		if at then to = one:FindFirstChildOfClass("AudioEmitter") or Instance.new("AudioEmitter"); to.Parent = spot end
 		one.Parent = spot
 		wire.SourceInstance, wire.TargetInstance, wire.Parent = one, to, one
+		one.PlaybackSpeed *= 1 + (one:GetAttribute("Varies") or 0) * (2 * math.random() - 1)
 		one.Ended:Connect(over)
 		one:Play()
 		task.delay(LONGEST, over)
