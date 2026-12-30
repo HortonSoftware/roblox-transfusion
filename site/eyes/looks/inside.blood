@@ -3,7 +3,7 @@ namespace look.inside
 
 pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     let ids: Vec<str> = p.eval("[...document.querySelectorAll('.x-inside dt a')].map(a => a.getAttribute('href').slice(1))")?
-    p.equal(ids.len(), 13, "how many names lead somewhere")
+    p.equal(ids.len(), 14, "how many names lead somewhere")
     let whole: bool = p.eval("document.querySelectorAll('.band').length > 12")?
     if whole {
         for id in ids { p.equal(p.eval<bool>("!!document.getElementById(${eyes.js(id)})")?, true, "there is #$id") }
