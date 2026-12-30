@@ -75,9 +75,11 @@ pub fn remove(path: str) needs { std.sys.Fs } fails { Stop } {
     try { std.sys.Fs.remove_tree(path)? } catch { _ => stop<()>("cannot take $path away")? }
 }
 
-/// What every checkout on this computer can use is kept once, here: Blood and Luau, finished builds of the compiler, and what was fetched.
+/// What every checkout on this computer can use is kept once, here: Blood and Luau, finished builds of the compiler, and what was fetched. Without
+/// `..` and `//` in it, as Windows tells a program its own path: fetch.is_this holds the two against each other.
 pub fn shared() -> str needs { std.sys.Env } {
-    slash(std.sys.Env.var("ROBLOX_BLOOD_SHARED") ?? "${std.sys.Env.var("USERPROFILE") ?? "."}/.cache/roblox-blood")
+    let at = std.sys.Env.var("ROBLOX_BLOOD_SHARED") ?? "${std.sys.Env.var("USERPROFILE") ?? "."}/.cache/roblox-blood"
+    slash(std.path.normalize_in(.Windows, at))
 }
 
 /// How the command is called here, for every line that tells somebody to call it: `transfusion` says so to what it starts, else Blood does it.

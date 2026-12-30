@@ -12,6 +12,13 @@ test "a file is written once, with its folders, and read without carriage return
 }
 test "a text is cut between letters" { assert beginning("aäb", 2) == "a" && beginning("aäb", 3) == "aä" && beginning("ab", 9) == "ab" }
 test "paths" { assert win("C:/a/../b/c.txt") == "C:\\b\\c.txt" && slash("C:\\b\\c") == "C:/b/c" }
+test "the shared folder is written as Windows writes the path of a program in it" {
+    for (home, at) in [(r"C:\a", "C:/a"), (r"C:\a\", "C:/a"), (r"C:\b\..\a", "C:/a"), (r"\\pc\a", "//pc/a")] {
+        provide { std.sys.Env.Empty } {
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("USERPROFILE", home)?) } { assert shared() == "$at/.cache/roblox-blood" }
+        }
+    }
+}
 test "a program runs in its folder, with what its environment is given and without what it is not" {
     provide { std.sys.Host } {
         let r = run(Call { words: ["cmd.exe", "/c", "echo %ONE%-%TWO%-%ALLUSERSPROFILE%&cd&exit 3"], at: "C:/Windows", env: [var("ONE", "1"), without("AllUsersProfile"), var("TWO", "2 b")] })?
