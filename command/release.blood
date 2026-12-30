@@ -27,6 +27,7 @@ priv fn make(tag: str) needs { sys.Here } fails { sys.Stop } {
     if w.root != w.home { fail sys.Stop { why: "a release is made in a clone of the framework" } }
     let root = w.root
     if fetch.git(["status", "--porcelain"], root)? != "" { fail sys.Stop { why: "commit everything first: a release is made of what is in git" } }
+    let numbers = [fetch.number_of(root)?, compiler.sources_say(root)?]
     let at = "$root/.cache/release/$tag"
     sys.remove(at)?
     sys.folder("$at/making")?
@@ -41,14 +42,14 @@ priv fn make(tag: str) needs { sys.Here } fails { sys.Stop } {
     let compiler_zip = packed(root, at, "roblox-transfusion-compiler", ["${tools.bin(root)}/$f" for f in compiler.FILES])?
     sys.remove("$at/making")?
     let from = "https://github.com/HortonSoftware/roblox-transfusion/releases/download/$tag"
-    let rows: Vec<str> = [
-        "command ${fetch.number_of(root)?} $from/$command"
-        "compiler ${compiler.sources_say(root)?} $from/$compiler_zip"
-    ]
+    if [fetch.number_of(root)?, compiler.sources_say(root)?] != numbers {
+        fail sys.Stop { why: "the sources changed while the programs were made; run it again" }
+    }
+    let rows: Vec<str> = ["command ${numbers[0]} $from/$command", "compiler ${numbers[1]} $from/$compiler_zip"]
     let _ = sys.write("$root/programs.txt", "$HEAD\n${std.text.join(rows, "\n")}\n")?
     let zips = std.text.join([".cache/release/$tag/$f" for f in sys.names(at)], " ")
     sys.say("programs.txt names the programs of $tag. Commit it and nothing after it, push main, and then:")
-    sys.say("gh release create $tag $zips --target COMMIT")
+    sys.say("gh release create $tag $zips --target COMMIT --title $tag --notes \"what is new\"")
 }
 /// Packs these files with the licences of what is in them, ours and Blood's. Answers the end of its row: `NAME.zip SHA256`.
 priv fn packed(root: str, at: str, name: str, files: Vec<str>) -> str needs { sys.Here } fails { sys.Stop } {
