@@ -508,10 +508,10 @@ fn Shop.declare(mut s: Shop, p: tree.Program, def: u32, mut r: Room) -> Vec<str>
     for l in d.docs.lines() { out.push(if l.len() > 0 { "--- $l" } else { "---" }) }
     let head = "export type ${flat(d.label)}"
     match d.item {
-        .Struct { fields, transparent, .. } => {
+        .Struct { fields, .. } => {
             r.generics = s.letters([f.ty for f in fields])
             let more = if r.generics.len() > 0 { "<${std.text.join(r.generics, ", ")}>" } else { "" }
-            if transparent && fields.len() == 1 { out.push("$head$more = ${s.type_text(p, fields[0].ty, mut r)}") } else {
+            if s.stands_for(p, def) is .Some { out.push("$head$more = ${s.type_text(p, fields[0].ty, mut r)}") } else {
                 out.push("$head$more = {")
                 if s.mixed.contains(def) { out.push("\ttag: ${quoted(s.word(p, def, .None))},") }
                 for f in fields { out.push("\t${field_name(f.name)}: ${s.type_text(p, f.ty, mut r)},") }

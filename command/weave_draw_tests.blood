@@ -23,12 +23,13 @@ test "weave: a rule with a frame draws each thing with its joints and its memory
         folder("$CHAIN$BREATH")?
         let g = weave("root", "game", [])?
         let code = sys.read("game/build.blood")?
-        assert code.contains("fn draw_lamp_hang(mut all_lamps: Things<Lamp>, mut drawn: Drawn, frame: Frame) {")
-        assert code.contains("    drawn.lamp_hang_chain_lamps.keep(all_lamps, { => lamp.Chain {} })\n")
+        assert code.contains("fn draw_lamp_hang(all_lamps: Things<Lamp>, mut drawn: Drawn, frame: Frame, mut pass: DrawPass) {")
+        // where the rule stopped its own memory begins anew, and not the joints, which are the same ones for every rule
+        assert code.contains("    drawn.lamps.keep(all_lamps, [], { => Joints.new() })\n")
+        assert code.contains("    drawn.lamp_hang_chain_lamps.keep(all_lamps, pass.without, { => lamp.Chain {} })\n")
         assert code.contains("lamp.hang(it, mut drawn.lamps.its[i], mut drawn.lamp_hang_chain_lamps.its[i], frame)")
-        assert code.contains("    drawn.lamp_breathe_its_persons.keep(all_persons, { => lamp.Breath.new() })\n")
+        assert code.contains("    drawn.lamp_breathe_its_persons.keep(all_persons, pass.without, { => lamp.Breath.new() })\n")
         assert code.contains("lamp.breathe(it.body, all_persons, mut drawn.lamp_breathe_its_lamps.its[i], mut drawn.lamps.its[i],")
-        // the joints of a thing are the same ones for every rule
         assert code.contains("    lamps: Memory<Joints> = Memory {}\n    persons: Memory<Joints> = Memory {}\n    lamp_hang_chain_lamps: ")
         assert code.contains("    fn draws() -> Vec<str> { [\"lamp.hang\", \"lamp.breathe\"] }")
         assert !sys.read("game/order.txt")?.contains("lamp.hang")

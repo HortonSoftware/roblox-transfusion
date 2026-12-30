@@ -80,7 +80,7 @@ pub fn Page.fit(mut o: Page, p: tree.Program, mut s: Shop, pat: u32, path: Text,
                 let inner = o.pat_ty(p, mut s, part.pat)
                 // An engine's value has its own names for its parts. A struct that is nothing but its one field has none.
                 let at = if s.natives.contains(def) { Text.atom("${path.at_least(ATOM)}.${pascal(part.name)}") }
-                    else if stands_for(p, def) is .Some && !o.catching { path.clone() }
+                    else if s.stands_for(p, def) is .Some { path.clone() }
                     else { Text.atom("${path.at_least(ATOM)}.${field_name(part.name)}") }
                 o.fit(p, mut s, part.pat, at, inner, root, mut f)
             }

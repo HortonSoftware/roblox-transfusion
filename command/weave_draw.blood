@@ -132,13 +132,15 @@ fn write_draw(f: Func, g: Game) -> str {
             takes.push("${k.handed(kind)}_at: Placed")
             runs.push("    let $all = Things.only(${k.handed(kind)}.clone(), ${k.handed(kind)}_at)")
         }
-        runs.push("    drawn.${k.field(kind)}.keep($all, { => Joints.new() })")
-        for p in f.params { if p.is_memory(k) { runs.push("    drawn.${memory_of(f, p, kind, k)}.keep($all, { => ${begun(p.ty, g)} })") } }
+        // The joints are there for every rule. What this one remembers begins anew where it stopped, so that no broken one stays.
+        runs.push("    drawn.${k.field(kind)}.keep($all, [], { => Joints.new() })")
+        for p in f.params {
+            if p.is_memory(k) { runs.push("    drawn.${memory_of(f, p, kind, k)}.keep($all, pass.without, { => ${begun(p.ty, g)} })") }
+        }
         let gets = commas([drawn_with(f, i, kind, k) for i in 0..f.params.len()])
-        let call = "if $all.draws(i, frame) { $all.nth(i) { it => ${f.full()}($gets) } }"
-        runs.append_move(["    for i in 0..$all.all().len() {", "        $call", "    }"])
+        runs.push("    $all.draw_each(frame, mut pass) { i, it => ${f.full()}($gets) }")
     }
-    takes.append_move(["mut drawn: Drawn", "frame: Frame"])
+    takes.append_move(["mut drawn: Drawn", "frame: Frame", "mut pass: DrawPass"])
     """
 
     fn draw_${f.ns}_${f.name}(${commas(takes)}) {
@@ -158,7 +160,7 @@ fn drawn_with(f: Func, i: u64, kind: str, k: Kinds) -> str {
 }
 const NOTHING_DRAWN: str = """
     fn draws() -> Vec<str> { [] }
-    fn draw(mut _w: Self, _rule: u32, _frame: Frame) {}
+    fn draw(mut _w: Self, _rule: u32, _frame: Frame, mut _pass: DrawPass) {}
     fn joints(_w: Self, _id: u64) -> Vec<Bent> { [] }
 
 """
@@ -172,7 +174,7 @@ fn write_drawing(g: Game) -> str {
     for i in 0..all.len() {
         let kinds = drawn_by(all[i], k)
         let ats = std.text.join(["w.${k.field(kind)}_at, " for kind in kinds if k.lone(kind)], "")
-        draws.push("            $i => ${in_a_block(on_world(all[i], k, "draw", "${ats}mut w.drawn, frame"))}")
+        draws.push("            $i => ${in_a_block(on_world(all[i], k, "draw", "${ats}mut w.drawn, frame, mut pass"))}")
         for kind in kinds {
             let line = "        joints_of(w.drawn.${k.field(kind)}, id, mut out)"
             if !joints.contains(line) { joints.push(line) }
@@ -180,7 +182,7 @@ fn write_drawing(g: Game) -> str {
     }
     """
         fn draws() -> Vec<str> { [${commas(["\"${f.full()}\"" for f in all])}] }
-        fn draw(mut w: Self, rule: u32, frame: Frame) {
+        fn draw(mut w: Self, rule: u32, frame: Frame, mut pass: DrawPass) {
             match rule {
     ${lines(draws)}
                 _ => {}

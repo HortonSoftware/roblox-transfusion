@@ -303,10 +303,10 @@ impl Game for World {
     fn upgrade(from: u32, mut old: Saved) { pilot.upgrade(from, mut old) }
     fn grow(model: Rec, mut out: Vec<Rec>) { if model.tag == "Nest" { grown(crawler.grow(thing_of<Nest>(model)), mut out) } }
     fn draws() -> Vec<str> { ["looks.scout", "looks.beast"] }
-    fn draw(mut w: Self, rule: u32, frame: Frame) {
+    fn draw(mut w: Self, rule: u32, frame: Frame, mut pass: DrawPass) {
         match rule {
-            0 => draw_looks_scout(mut w.mechs, w.kaiju, mut w.drawn, frame)
-            1 => draw_looks_beast(mut w.kaiju, w.mechs, mut w.drawn, frame)
+            0 => draw_looks_scout(mut w.mechs, w.kaiju, mut w.drawn, frame, mut pass)
+            1 => draw_looks_beast(mut w.kaiju, w.mechs, mut w.drawn, frame, mut pass)
             _ => {}
         }
     }

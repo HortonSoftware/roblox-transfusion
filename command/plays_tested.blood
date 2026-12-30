@@ -181,12 +181,12 @@ priv fn explain(g: Game, s: Side, p: Play, seeds: bool) -> str needs { sys.Here 
 priv fn sentence_and_callers(err: Vec<str>) -> (str, Vec<u64>) {
     let (said, at): (Vec<str>, Vec<u64>) = ([], [])
     for i in 0..err.len() {
-        let two = try err[i].split_once("played.luau:")
-        let behind = if two is .Ok(t) { t.after.clone() } else { "" }
+        let behind = (err[i].strip_prefix("./") ?? err[i].clone()).strip_prefix("played.luau:") ?? ""
         let number = behind[0..std.text.skip_bytes(behind, 0, std.text.is_ascii_digit)].clone()
-        if number != "" { at.push(std.num.parse_u64(number) ?? 0) }
+        // a later line with words behind its number is a piece of the sentence: it tells what stopped there
+        if number != "" && (i == 0 || !behind.starts_with("$number: ")) { at.push(std.num.parse_u64(number) ?? 0) }
+        else if i > 0 && err[i] != "" && !err[i].starts_with("[C]") { said.push(err[i].clone()) }
         if i == 0 { said.push(behind.strip_prefix("$number: ") ?? err[0].clone()) }
-        else if number == "" && err[i] != "" && !err[i].starts_with("[C]") { said.push(err[i].clone()) }
     }
     if said.len() > 0 && (said[0] == "trap: assertion_failed" || said[0] == "assertion failed!") { said[0] = "this did not hold" }
     (std.text.join(said, "\n"), at)
