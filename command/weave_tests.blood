@@ -180,6 +180,25 @@ test "weave: the list says what of an ask by a prompt is felt at once" {
         assert said.contains("changes gate; felt at once\n") && said.contains("changes lamp; after the server\n")
     }
 }
+test "weave: the build says which asks the code gives to a button, and no others that it speaks of" {
+    provide { std.sys.MemFs } {
+        folder("""
+        pub fn show(mut hud: Hud, me: Person, step: Step) {
+            hud.red.asks(if me.kept.coins > 3 { Ask.Paint(.Red) } else { Ask.Switch(.Red) })
+            hud.on = step.holds(me.who, Ask.Dim)    // hud.red.asks(Ask.Beam)
+        }
+        @derive(Screen) pub struct Hud { red: Button, on: bool }
+
+        """)?
+        let _ = weave("root", "game", [])?
+        assert sys.read("game/build.blood")?.contains("    fn buttons() -> Vec<str> { [\"Paint\", \"Switch\"] }\n")
+        // a tool has no `Ask`
+        let _ = takes(DOORS.replace("panel.tried.text =", "panel.open.ask = \"DoorsOpen\"; panel.tried.text ="), HAS_KEYS, "")?
+        assert sys.read("game/build.blood")?.contains("    fn buttons() -> Vec<str> { [\"DoorsOpen\"] }\n")
+        let _ = takes(DOORS, HAS_KEYS, "")?
+        assert !sys.read("game/build.blood")?.contains("fn buttons")
+    }
+}
 /// A tool as it stands in `lib`, by itself in its file.
 const DOORS: str = """
 namespace doors

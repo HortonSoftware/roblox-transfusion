@@ -260,6 +260,7 @@ impl Game for World {
     }
     fn screen_kinds() -> Vec<Kind> { [screen_kind<Hud>(), screen_kind<Shop>()] }
     fn asks() -> Vec<str> { [name_of(a) for a in all_of<Ask>()] }
+    fn buttons() -> Vec<str> { ["Buy"] }
     fn about(ask: str) -> str {
         if ask == "Begin" { return "Desk" }
         if ask == "Open" { return "Door" }

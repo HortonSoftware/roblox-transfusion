@@ -128,6 +128,10 @@ test "a place that does not fit the code is told which line to change or add" {
     assert told.contains("add the line `Hinge HingeConstraint` under it")
     assert told.contains("Workspace.Hangar.MechB is Mech, Door at once; one instance is one thing")
     assert told.contains("Workspace.Hangar.MechA is there twice") && told.contains("add the line `Buy TextButton` under it")
+    // What the code of a screen gives to its buttons nobody misses in the place, and what only the place can ask for they do.
+    assert !told.contains("nothing in the place asks for")
+    let fewer = town().replace("\n    ToDocks TextButton Asks=\"StandDocks\"", "\n    StandDocks TextButton")
+    assert misfits<World>(fewer) == ["nothing in the place asks for `StandDocks`: add an InputAction with this name, or `Asks=\"StandDocks\"` on a prompt or a button"]
     assert told.contains("Drive.Boost.Key: `E` is also the key of the prompt Workspace.Hangar.MechA.Prompt; one press would do both")
     assert listing(misfits<World>(town().replace("Flared AudioPlayer", "Flare AudioPlayer"))).starts_with("ReplicatedStorage.Cues.Mech.Flare: nothing ever plays it; a Mech has Boosted, Flared, ")
 }

@@ -220,3 +220,12 @@ fn prompts_in(pages: Vec<Page>) -> Vec<str> {
     }
     out
 }
+/// What the code gives to the buttons of screens: `Buy` in `c.buy.asks(Ask.Buy(item))`. A tool has no `Ask` and writes `c.buy.ask = "ShopsBuyPower"`.
+fn buttons_in(pages: Vec<Page>) -> Vec<str> fails { sys.Stop } {
+    let (gives, names) = (pattern.of(r"\bask(?:s\(|: | = )[^\n;]*")?, pattern.of(r#"(?:\bAsk\.|")(\w+)"#)?)
+    let out: Vec<str> = []
+    for p in pages {
+        for line in gives.all(without_notes(p.text)) { for n in names.all(line.all[0]) { if !out.contains(n.all[1]) { out.push(n.all[1].clone()) } } }
+    }
+    out
+}
