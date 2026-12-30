@@ -20,7 +20,7 @@ pub fn hunt(mut k: Kaiju, mut mechs: Things<Mech>, step: Step) {
     if k.stomp.is_on(step) { k.body.stop(); return }
     let age = k.mood.age(step)
     let to = match mechs.nearest(k.body.at, { m => m.seat.who.is_some() }) {
-        .Some(m) => Vector3 { x: m.body.at.x - k.body.at.x, z: m.body.at.z - k.body.at.z }, .None => Vector3 {}
+        .Some(m) => m.body.at.sub(k.body.at), .None => Vector3 {}
     }
     // Everybody has got out: there is nobody to charge at.
     if k.mood.is(.Roaring) && to.magnitude() == 0.0 { k.mood.go(.Walking, step) }
