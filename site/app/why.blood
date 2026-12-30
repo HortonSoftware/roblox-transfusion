@@ -319,7 +319,7 @@ pub fn why_notify(mut s: WhyState, kind: u32, req_id: u32, payload: str, mut cmd
             .Kaiju => {
                 // Over its horns, also while it rears.
                 let high = 19.4 + if x.state == 1 { 3.0 * smooth(x.age.to_f32() / 0.35) } else { 0.0 }
-                let stands = kaiju_stands(x, l)
+                let stands = s.cast.kaiju_stands(x)
                 s.sheet.pin(".kaiju", press.v3(stands.x, stands.y + high, stands.z), mut cmds)
                 // Where it was two, four, six steps ago, and so on: only its outline.
                 if !s.playing && s.link == 1 && s.gone >= 1.0 {
