@@ -151,11 +151,15 @@ test "the leaf of a thing that stands across lies as the thing does" {
     let across = Stage.open<Lane>(other, Net { delay: 5 }, 1).walls[0]
     assert across.half.x < 0.3 && across.half.z.to_f64().round() == 20.0
 }
-test "whoever wanders about stays on the ground, also on the way to a thing high up" (seed: u64) {
-    let s = Stage.open<Lane>("$LANE\n  Loft Model #Hatch @0,43,-20\n    Prompt ProximityPrompt Asks=\"Ring\"", Net.good(), seed)
-    let _ = s.join("Ada")
-    s.wild(20.0); s.run(1.0)
-    assert s.spot("Ada").y == 3.0
+test "whoever wanders about stays on the ground on the way to a thing over them, and goes up to one on another floor" (seed: u64) {
+    let shelf = Stage.open<Lane>("$LANE\n  Shelf Model #Hatch @0,13,-20\n    Prompt ProximityPrompt Asks=\"Ring\"", Net.good(), seed)
+    let _ = shelf.join("Ada")
+    shelf.wild(20.0); shelf.run(1.0)
+    assert shelf.spot("Ada").y == 3.0
+    let loft = Stage.open<Lane>("$LANE\n  Loft Model #Hatch @0,23,-20\n    Prompt ProximityPrompt Asks=\"Ring\"", Net.good(), seed)
+    for name in ["Ada", "Ben", "Cat"] { let _ = loft.join(name) }
+    loft.wild(60.0)
+    assert loft.num("Loft", "Rung") > 0.0
 }
 test "the box of a leaf turns with it, and a leaf that is put away stops nobody" {
     // It hangs at its left side: shut it reaches to the right, and open to the back.
