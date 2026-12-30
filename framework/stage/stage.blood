@@ -318,6 +318,8 @@ priv fn carry<G: Place>(mut place: G, which: Which, before: Vec<Rec>, inside: Ve
     let now: Vec<Rec> = []
     Place.rows(place, which, mut now)
     for (child, model) in inside {
+        // the rows of a device leave out what is put away, and where that is they do not say
+        if !(now.any { r => r.id == model }) || !(before.any { r => r.id == model }) { continue }
         let way = spot_in(now, model).sub(spot_in(before, model))
         if way.magnitude() == 0.0 || spot_in(now, child) != spot_in(before, child) { continue }
         for r in now {
