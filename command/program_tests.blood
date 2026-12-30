@@ -1,0 +1,10 @@
+namespace program
+
+test "outside of every repo there is only `begin`, and everything else says so" {
+    provide { std.sys.Host } {
+        provide { std.sys.MemFs } {
+            let calls: Vec<Vec<str>> = [[], ["quick"], ["begin"], ["begin", "my", "harbour"]]
+            for words in calls { assert run(words) == 2 }
+        }
+    }
+}

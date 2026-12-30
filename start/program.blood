@@ -1,0 +1,4 @@
+namespace start.program
+
+/// `transfusion WHAT GAME`: the program that people fetch first.
+pub fn main() -> u8 { provide { std.sys.Host } { program.run(std.os.args()) } }

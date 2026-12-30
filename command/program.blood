@@ -1,0 +1,32 @@
+/// `transfusion`: the small program that people fetch first. It begins a game with the newest version of the framework, and in a repo it hands every
+/// word to the command of the version that belongs there. It is out on many computers and older than what it starts, so it knows nothing of Blood or
+/// of a certain version, and uses fetch.blood and sys.blood alone.
+namespace program
+
+const ADDRESS: str = "https://github.com/HortonSoftware/roblox-transfusion"
+const USAGE: str = """
+    transfusion begin FOLDER   a git repo of its own for a new game, named like the folder: `transfusion begin harbour`
+    In such a repo, and in a clone of the framework, `transfusion` alone says what else there is.
+    """
+
+pub fn run(words: [str]) -> u8 needs { sys.Here } {
+    let ours = std.sys.EnvPatch.new().set("TRANSFUSION_CALL", "transfusion") catch { _ => std.sys.EnvPatch.new() }
+    try { provide { std.sys.Env.Overlay(ours) } { go(words)? } } catch {
+        sys.Stop { why } => {
+            std.sys.Stdio.eprintln(why)
+            1
+        }
+    }
+}
+priv fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
+    if sys.upwards(["lib/from.txt", "framework/place/package.blood"])? is .Some(home) {
+        if sys.is_there("$home/lib/from.txt") { return fetch.start(fetch.who_does(home, words)?, words, ".")? }
+        return fetch.start_in(home, words, ".")?
+    }
+    if words.len() != 2 || words[0] != "begin" {
+        std.sys.Stdio.eprintln(USAGE)
+        return 2
+    }
+    let f = fetch.version("framework", ADDRESS, "")?
+    fetch.start(f, ["begin", words[1].clone(), f.address.clone(), f.tag.clone(), f.commit.clone()], ".")?
+}

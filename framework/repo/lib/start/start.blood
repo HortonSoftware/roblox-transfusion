@@ -1,5 +1,5 @@
-/// `blood run -- check`, `quick`, `build` and all the others: what does it comes from the framework's repo, in the version that lib/from.txt names.
-/// `blood run -- take` writes this file, and the two beside it.
+/// `blood run -- check`, `quick`, `build` and all the others, for whoever has Blood and Clang; `transfusion check` does the same without them. What
+/// does it comes from the framework's repo, in the version that lib/from.txt names. `take` writes this file, and the two beside it.
 namespace start
 
 pub fn main() -> u8 { provide { std.sys.Host } { fetch.run(std.os.args()) } }
