@@ -41,14 +41,18 @@ local function bends(joint, above)
 	local r = if model or above:IsA("Model") then (model or above).PrimaryPart else above
 	if not (r and r:IsA("BasePart")) then joint.Parent = above; return end -- in no thing
 	local limb = if model then above else part("Part", "Limb", Vector3.one, r.CFrame, above)
-	local foot, top = Vector3.new(0, -2, 0), Vector3.new(0, r.Size.Y / 2, 0)
-	limb.Size, limb.CFrame, limb.Transparency = Vector3.new(1, 4, 1), r.CFrame * CFrame.new(top - foot), 0
+	-- one with a size stays where the text has it, and hangs on the joint alone
+	local held = limb:FindFirstChildOfClass("Weld")
+	if held then held:Destroy()
+	else limb.Size, limb.CFrame, limb.Transparency = Vector3.new(1, 4, 1), r.CFrame * CFrame.new(0, r.Size.Y / 2 + 2, 0), 0 end
+	local foot = CFrame.new(0, -limb.Size.Y / 2, 0)
+	local top = r.CFrame:ToObjectSpace(limb.CFrame * foot)
 	limb.Anchored, limb.Massless, limb.CanCollide, limb.CanTouch, limb.CanQuery = false, true, false, false, false
 	if joint:IsA("Motor6D") then
-		joint.Part0, joint.Part1, joint.C0, joint.C1 = r, limb, CFrame.new(top), CFrame.new(foot)
+		joint.Part0, joint.Part1, joint.C0, joint.C1 = r, limb, top, foot
 	else
 		local a, b = Instance.new("Attachment"), Instance.new("Attachment")
-		a.Position, b.Position, a.Parent, b.Parent = top, foot, r, limb
+		a.CFrame, b.CFrame, a.Parent, b.Parent = top, foot, r, limb
 		joint.Attachment0, joint.Attachment1, joint.IsKinematic = a, b, true
 	end
 	joint.Parent = limb
@@ -88,7 +92,13 @@ local function build(given)
 		elseif inst:IsA("Light") then inst.Brightness = 6; if not inst:IsA("SurfaceLight") then inst.Range = 24 end
 		elseif inst:IsA("SurfaceGui") then inst.SizingMode, inst.PixelsPerStud = Enum.SurfaceGuiSizingMode.PixelsPerStud, 40
 		elseif inst:IsA("TextLabel") then inst.Size, inst.TextScaled, inst.Text = UDim2.fromScale(1, 1), true, "" end
+		local thing = if above:IsA("Model") then above else above:FindFirstAncestorWhichIsA("Model")
 		if inst:IsA("AnimationConstraint") or inst:IsA("Motor6D") then bends(inst, above)
+		elseif sized and thing ~= workspace and inst:IsA("BasePart") and not inst:IsA("Seat") then
+			-- the text says how big it is, as with the leaf of a door and the handle on it: it goes with its thing and stops people
+			if at == Vector3.zero then inst.CFrame = thing.PrimaryPart.CFrame end
+			inst.Parent = above
+			weld(thing.PrimaryPart, inst, true)
 		elseif above:IsA("Model") and above ~= workspace then
 			local r = above.PrimaryPart
 			if inst:IsA("Seat") then inst.Size, inst.CFrame = Vector3.new(2, 1, 2), r.CFrame * CFrame.new(0, 3.5, 0); inst.Parent = above; weld(r, inst)
@@ -99,11 +109,6 @@ local function build(given)
 				a.CFrame, b.CFrame = CFrame.new(0.6, 0, 0) * CFrame.Angles(0, 0, math.pi / 2), CFrame.new(-3.15, 0, 0) * CFrame.Angles(0, 0, math.pi / 2)
 				a.Parent, b.Parent, inst.Attachment0, inst.Attachment1 = r, leaf, a, b
 				inst.ActuatorType, inst.ServoMaxTorque, inst.AngularSpeed, inst.Parent = Enum.ActuatorType.Servo, 1e9, 4, r
-			elseif inst:IsA("BasePart") and sized then
-				-- the text says how big it is, as with the leaf of a door: it goes with its thing and stops people
-				if at == Vector3.zero then inst.CFrame = r.CFrame end
-				inst.Parent = above
-				weld(r, inst, true)
 			elseif inst:IsA("BasePart") then
 				-- a part of a thing: a plate hangs on it, a board stands beside it
 				inst.Parent = above

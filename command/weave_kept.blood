@@ -166,7 +166,7 @@ fn found(t: str, f: Func, what: str) -> Vec<u64> {
         at = t.find_from(what, at + 1) ?? break
         if at >= f.to { break }
         let line = std.text.rskip_bytes(t, at, { c => c != '\n' })
-        if !t[line..at].contains("//") { out.push(at) }
+        if note_at(t[line..at].clone()) == at - line { out.push(at) }
     }
     out
 }

@@ -116,6 +116,9 @@ test "weave: what a player keeps is read on their own device only, and on the se
         let ask = "pub fn dim(by: Person, mut persons: Things<Person>) fails { No }"
         let said = refused("$ask {\n    if persons.any { p => p.kept.coins > 3 } { fail because(\"No\") }\n}\n")?
         assert said.starts_with("lamp.blood:17: `lamp.dim` runs on a player's device, and what others keep does not come there: `p.kept` is as")
+        // also behind a text with `//` in it, which begins no note
+        let behind = refused("$ask {\n    let icon = \"rbxassetid://7\"; if persons.any { p => p.kept.coins > 3 } { fail because(icon) }\n}\n")?
+        assert behind.starts_with("lamp.blood:17: `lamp.dim` runs on a player's device")
         // their own, and whoever a block may change
         assert refused("$ask {\n    persons.each { mut p => p.kept.coins += by.kept.coins }\n}\n")? == ""
         // the helper that looks for it runs where its caller runs
@@ -180,23 +183,58 @@ test "weave: the list says what of an ask by a prompt is felt at once" {
         assert said.contains("changes gate; felt at once\n") && said.contains("changes lamp; after the server\n")
     }
 }
-test "weave: the build says which asks the code gives to a button, and no others that it speaks of" {
-    provide { std.sys.MemFs } {
-        folder("""
-        pub fn show(mut hud: Hud, me: Person, step: Step) {
-            hud.red.asks(if me.kept.coins > 3 { Ask.Paint(.Red) } else { Ask.Switch(.Red) })
-            hud.on = step.holds(me.who, Ask.Dim)    // hud.red.asks(Ask.Beam)
-        }
-        @derive(Screen) pub struct Hud { red: Button, on: bool }
+/// What the build says that the code can give to a button, `["Paint"]`, when the `show` of a screen does this; "" for nothing.
+fn given_when(does: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    folder("""
+    pub fn paint(by: Person, colour: Colour) fails { No } {}
+    pub fn dim(by: Person) fails { No } {}
+    @derive(Screen) pub struct Hud { red: Button, on: bool, says: str }
+    pub fn show(mut hud: Hud, me: Person, step: Step) {
+        $does
+    }
 
-        """)?
-        let _ = weave("root", "game", [])?
-        assert sys.read("game/build.blood")?.contains("    fn buttons() -> Vec<str> { [\"Paint\", \"Switch\"] }\n")
-        // a tool has no `Ask`
-        let _ = takes(DOORS.replace("panel.tried.text =", "panel.open.ask = \"DoorsOpen\"; panel.tried.text ="), HAS_KEYS, "")?
-        assert sys.read("game/build.blood")?.contains("    fn buttons() -> Vec<str> { [\"DoorsOpen\"] }\n")
-        let _ = takes(DOORS, HAS_KEYS, "")?
-        assert !sys.read("game/build.blood")?.contains("fn buttons")
+    """)?
+    let _ = weave("root", "game", [])?
+    for_buttons()?
+}
+fn for_buttons() -> str needs { std.sys.Fs } fails { sys.Stop } {
+    let line = [l.trim() for l in sys.read("game/build.blood")?.split("\n") if l.contains("fn buttons()")]
+    if line.is_empty() { "" } else { line[0].replace("fn buttons() -> Vec<str> { ", "").replace(" }", "") }
+}
+test "weave: the build says which asks the code can give to a button, wherever it names them" {
+    provide { std.sys.MemFs } {
+        for does in [
+            "hud.red.asks(Ask.Paint(.Red))"
+            "let wish = Ask.Paint(.Red)\n    hud.red.asks(wish)"
+            "hud.red.asks(\n        if hud.on { Ask.Paint(.Red) }\n        else { Ask.Paint(.Green) }\n    )"
+            "hud.red.asks(wish(me))\n}\nfn wish(p: Person) -> Ask {\n    if p.kept.coins > 3 { .Paint(.Red) } else { .Paint(.Green) }"
+            "let row: Vec<(str, Ask)> = [(\"Red\", .Paint(.Red))]\n    for (_, wish) in row { hud.red.asks(wish) }"
+            "hud.red.ask = \"Paint\""
+            "if step.holds(me.who, Ask.Dim) { hud.red.asks(Ask.Paint(.Red)) } else { hud.says = \"Dim it first\" }"
+        ] { assert given_when(does)? == "[\"Paint\"]" }
+        // what a player holds, a note, a text and the names of another list are no asks of a button
+        for does in [
+            "hud.on = step.holds(me.who, Ask.Dim)    // hud.red.asks(Ask.Dim)"
+            "hud.on = step.holds(who_of(me), Ask.Dim) || step.hands.pressed(me.who, Ask.Dim)"
+            "hud.red.ask = \"\"; hud.says = \"Dim the lamp first\""
+            "hud.says = \"Ask the guard\"; hud.on = me.mood is .Dim"
+        ] { assert given_when(does)? == "" }
+        let _ = sys.write("game/wishes.blood", "fn give(mut to: Button, wish: Ask) { to.asks(wish) }\n")?
+        assert given_when("give(mut hud.red, .Paint(.Red))")? == "[\"Paint\"]"
+    }
+}
+test "weave: a tool has no `Ask`, and says in quotes what its buttons ask for" {
+    provide { std.sys.MemFs } {
+        let show = "pub fn show(mut panel: Panel, me: Keys) {"
+        // one of a row has its number behind the name
+        let one_of_a_row = "panel.open.ask = \"DoorsOpen$${me.tried}\""
+        for does in ["panel.open.ask = \"DoorsOpen\"", "let wish = \"DoorsOpen\"\n    panel.open.ask = wish", one_of_a_row] {
+            let _ = takes(DOORS.replace(show, "$show\n    $does\n"), HAS_KEYS, "")?
+            assert for_buttons()? == "[\"DoorsOpen\"]"
+        }
+        // a line that it brings for the place makes no ask, and stands in the place or does not
+        let _ = takes("$DOORS\npub fn place() -> str { \"  Open TextButton Asks=\\\"DoorsOpen\\\"\" }\n", HAS_KEYS, "")?
+        assert for_buttons()? == ""
     }
 }
 /// A tool as it stands in `lib`, by itself in its file.
@@ -302,6 +340,7 @@ test "weave: a tool cannot look at what others keep either" {
         // and whoever gets one of them, or all, may look at more
         for does in [
             "if all.rows.any({ a => a.body.here && a.part.tried > 3 }) { return }"
+            "let icon = \"rbxassetid://7\"; if icon != \"\" && all.rows.any({ a => a.part.tried > 3 }) { return }"
             "for a in all.rows { let one = a; if a.body.here { return } }"
             "if all.rows.any({ a => knows(a) }) { return }"
             "if all.rows.any(knows) { return }"
@@ -337,6 +376,7 @@ test "weave: one name for two things is refused where the game can give another"
 test "weave: brackets, commas and names" {
     assert closes("f(a, \")\", [b]) // )", 1) == 13 && closes("{ // }", 0) == 6
     assert split("a: Set<X, Y>, b: (c, d), ") == ["a: Set<X, Y>", "b: (c, d)"] && split("\"Stay, all\", 4.0") == ["\"Stay, all\"", "4.0"]
+    assert without_notes("a \"b://c\" d // e \"f\"\ng // h") == "a \"b://c\" d \ng "
     assert snake("LandingSite2Go") == "landing_site2_go" && pascal("go_home") == "GoHome"
     assert names_in_arm(".Closed | .Open if age > 1.0 => {}") == ["Closed", "Open"] && names_in_arm(".Some(x) => x").is_empty()
 }

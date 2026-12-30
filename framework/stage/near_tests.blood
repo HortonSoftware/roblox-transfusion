@@ -24,9 +24,13 @@ impl Game for Lane {
         w.hatches.run_each { mut h => h.body.at = h.shut.at.add(Vector3 { y: if h.open { -9.0 } else { 0.0 } }) }
     }
     fn ask(mut w: Self, hand: Hand, ask: str, _step: Step) {
-        let _ = try w.hatches.about(hand) { mut h => if ask == "Open" { turn(mut h)? } else { h.rung += 1 } }
+        if ask == "Bring" { w.hatches.wake(1) { mut h => h.rung += 1 } }
+        let _ = try w.hatches.about(hand) { mut h =>
+            if ask == "Open" { turn(mut h)? } else if ask == "Take" { h.body.here = false } else { h.rung += 1 }
+        }
     }
     fn why(w: Self, hand: Hand, ask: str, _step: Step) -> str {
+        if ask == "Bring" { return "" }
         let hatches = w.hatches.again()
         refusal(try hatches.about(hand) { mut h => if ask == "Open" { turn(mut h)? } })
     }
@@ -74,6 +78,20 @@ test "what hangs on a thing goes with it at once too, and the device was right a
     assert s.get_on(ada, "Knocker", ":Position") == .Spot(below)
     s.run(1.0)
     assert s.spot("Knocker") == below && s.devices[ada].corrected == before
+}
+
+test "what hangs on a thing stays where it is while that is put away, and when it comes back" {
+    let more = "      Rope ProximityPrompt Asks=\"Take\"\n    Knocker Model #Knocker @0,5,-19\nReplicatedStorage\n  Bring InputAction"
+    let s = Stage.open<Lane>("$LANE\n$more", Net { delay: 5 }, 1)
+    let ada = s.join("Ada")
+    s.run(1.0)
+    assert s.walk(ada, Vector3 { y: 3.0, z: -16.0 })
+    s.run(1.0)
+    for there in [false, true] {
+        if there { s.press(ada, "Bring") } else { assert s.use(ada, "Front", "Take") == "" }
+        for _ in 0u32..20u32 { s.run(0.05); assert s.get_on(ada, "Knocker", ":Position") == .Spot(Vector3 { y: 5.0, z: -19.0 }) }
+        assert s.get("Front", "Here") == .Flag(there) && s.get_on(ada, "Front", "Here") == .Flag(there)
+    }
 }
 
 test "what a device guessed wrong of a thing near it is put right" {
@@ -135,11 +153,22 @@ test "the leaf of a thing that stands across lies as the thing does" {
     let across = Stage.open<Lane>(other, Net { delay: 5 }, 1).walls[0]
     assert across.half.x < 0.3 && across.half.z.to_f64().round() == 20.0
 }
-test "whoever wanders about stays on the ground, also on the way to a thing high up" (seed: u64) {
-    let s = Stage.open<Lane>("$LANE\n  Loft Model #Hatch @0,43,-20\n    Prompt ProximityPrompt Asks=\"Ring\"", Net.good(), seed)
-    let _ = s.join("Ada")
-    s.wild(20.0); s.run(1.0)
-    assert s.spot("Ada").y == 3.0
+test "a leaf that names no place of its own stands where its thing does, and as that does" {
+    let bare = LANE.replace("Leaf Part @0,3,-20 ", "Leaf Part ")
+    for place in [bare, bare.replace("#Hatch @0,3,-20", "#Hatch @0,3,-20 :Orientation=0,90,0")] {
+        let leaf = Stage.open<Lane>(place, Net { delay: 5 }, 1).walls[0]
+        assert leaf.at == Vector3 {} && leaf.half.x == 20.0 && leaf.half.y == 4.0 && leaf.half.z == 0.2
+    }
+}
+test "whoever wanders about stays on the ground on the way to a thing over them, and goes up to one on another floor" (seed: u64) {
+    let shelf = Stage.open<Lane>("$LANE\n  Shelf Model #Hatch @0,13,-20\n    Prompt ProximityPrompt Asks=\"Ring\"", Net.good(), seed)
+    let _ = shelf.join("Ada")
+    shelf.wild(20.0); shelf.run(1.0)
+    assert shelf.spot("Ada").y == 3.0
+    let loft = Stage.open<Lane>("$LANE\n  Loft Model #Hatch @0,23,-20\n    Prompt ProximityPrompt Asks=\"Ring\"", Net.good(), seed)
+    for name in ["Ada", "Ben", "Cat"] { let _ = loft.join(name) }
+    loft.wild(60.0)
+    assert loft.num("Loft", "Rung") > 0.0
 }
 test "the box of a leaf turns with it, and a leaf that is put away stops nobody" {
     // It hangs at its left side: shut it reaches to the right, and open to the back.

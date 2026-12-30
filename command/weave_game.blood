@@ -199,7 +199,7 @@ struct Game {
     story: Told
     placed: Vec<Placed>    // the scenes in its places
     prompts: Vec<str>      // what the prompts there ask for
-    buttons: Vec<str>      // and what the code gives to the buttons of screens
+    buttons: Vec<str>      // and what the code can give to a button
     order: Order
     classes: Vec<Class>
     calls: Vec<Func>       // what a tool has for the code of a game to call
@@ -233,11 +233,14 @@ fn read_game(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs
     let all = understand(move heads, kinds, placed)
     let order = if sys.is_there("$folder/order.txt") { sys.read("$folder/order.txt")? } else { "" }
     let classes = api.read(root)?
+    let story = read_scenes(pages, all, kinds)?
+    let verbs = [f.verb.clone() for f in those(all, .Ask)]
+    verbs.append_move([c.verb.clone() for c in story.choices])
     Game {
-        story: read_scenes(pages, all, kinds)?
+        story
         placed
         prompts
-        buttons: buttons_in(pages)?
+        buttons: buttons_in(pages, verbs)?
         order: order_of(order, all)
         classes: classes_of(pages, kinds, classes)
         strangers: children(kinds, classes, true)
