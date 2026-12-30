@@ -1,11 +1,11 @@
-/// Tests that play. Three made-up players and a kaiju, from high above, for half a minute: the framework's own `wild`, in the town that the
+/// Tests that play. Three pretend players and a kaiju, from high above, for half a minute: the framework's own `wild`, in the town that the
 /// game's test plays in, on the same bad line, step by step. The page only watches, and writes down what it sees change.
 namespace site
 
 pub fn wild_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "tests that play", [
-        "a test lets players in, walks them, presses their buttons and reads their screens. the server, the network and the data store are in it. Roblox is not."
-        "the stand-in has walls and speeds, no real physics. how a game looks, sounds and feels you see only in Roblox."
+    words(mut v, "tests that play your game", [
+        "a test plays your game with pretend players. they join, walk and press buttons, and the test reads what is on their screens. it runs on your PC, without Roblox, with a server, a network and a data store of its own."
+        "in these tests a small simulation of Roblox runs your game. it has walls and speeds, but no real physics. how a game looks, sounds and feels you see only in Roblox."
     ])
     source(mut v, "games/gym/wild_tests.blood", 3)
 }
@@ -62,12 +62,12 @@ const WILD_FIRST: u32 = 192
 const WILD_SEED: u64 = 7
 
 priv fn wild_steps(at: u32) -> u32 { if at == 0 { 600 } else { 400 } }
-priv fn wild_names(at: u32) -> [str; 3] { if at == 0 { ["Ada", "Ben", "Cat"] } else { ["Ada", "Ben", "Eve"] } }
+const WILD_NAMES: [str; 3] = ["Player1", "Player2", "Player3"]
 /// As the tests open it: the bad line and these dice for one of them, the good line and others for the other one.
 priv fn wild_town(at: u32, seed: u64) -> arena.Arena {
     let stage = if at == 0 { Stage.open<World>(play.town(), Net.bad(), seed + 1) } else { Stage.open<World>(play.town(), Net.good(), seed + 11) }
     let players: Vec<arena.Player> = []
-    for name in wild_names(at) { players.push(arena.Player { name: name.clone(), device: stage.join(name), by_itself: false }) }
+    for name in WILD_NAMES { players.push(arena.Player { name: name.clone(), device: stage.join(name), by_itself: false }) }
     arena.Arena { stage, hall: .Town, players: move players, keeps: 99.0 }
 }
 
@@ -195,28 +195,27 @@ priv fn WildState.sees(mut s: WildState) {
 }
 
 pub fn wild_draw(s: WildState, mut v: web.View<WildMsg>) {
-    tabs(mut v, "wild", "Tests that play", ["three players", "a cheat among them"], s.at, { i => WildMsg.Tab(i) }, .Key)
+    tabs(mut v, "wild", "Tests that play your game", ["three players", "one of them cheats"], s.at, { i => WildMsg.Tab(i) }, .Key)
     panel(mut v, "wild", s.at) { v => wild_panel(s, mut v) }
 }
 priv fn wild_panel(s: WildState, mut v: web.View<WildMsg>) {
     one_of(mut v, s.at, 2) { v, i =>
-        if i == 0 { try_line(mut v, "three made-up players press whatever they find, for half a minute. after every step the law is checked: nobody sits in two mechs.", "press play.") }
-        else { try_line(mut v, "whoever came in last has a changed device. it asks for anything, from anywhere, and steers as it likes. the same law is checked.", "press play.") }
+        if i == 0 { try_line(mut v, "three pretend players press whatever they find for half a minute, in the demo game: big robots (mechs) and a giant monster (a kaiju). 20 times a second the test checks that nobody sits in two mechs. the check is `one_seat`, the last function below.", "press play.") }
+        else { try_line(mut v, "the player in red has a hacked client: always the one who joined last. it sends the server any request, also from far away, and steers as it likes. the test checks again that nobody sits in two mechs.", "press play.") }
     }
     sheet_with(mut v, s.sheet, "town", "The town from high above, with three players, their mechs and a kaiju") { v =>
-        let names = wild_names(s.at)
         let cheat = if s.at == 0 { "" } else { s.a.stage.devices[s.a.stage.devices.len() - 1].name.clone() }
-        for i in 0u64..3 { v.span { v => v.class(if names[i] == cheat { "pin cheat" } else { "pin" }); v.id("wild-$i"); v.text(names[i]) } }
+        for i in 0u64..3 { v.span { v => v.class(if WILD_NAMES[i] == cheat { "pin cheat" } else { "pin" }); v.id("wild-$i"); v.text(WILD_NAMES[i]) } }
     }
     v.div { v =>
         v.class("keys")
-        v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Play); v.text(if s.running { "wait" } else { "play" }) }
-        act(mut v, "another seed", .Dice)
+        v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Play); v.text(if s.running { "pause" } else { "play" }) }
+        act(mut v, "another random run", .Dice)
         v.button { v =>
             v.type_attr("button"); v.class("act hold"); v.aria("pressed", if s.fast { "true" } else { "false" })
             v.on_pointer_down(.Fast); v.on_pointer_up(.Slow); v.on_pointer_cancel(.Slow); v.on_lost_pointer_capture(.Slow); v.on_blur(.Slow)
             v.on_keydown(.FastKey); v.on_keyup(.SlowKey)
-            v.text("hold: faster")
+            v.text("hold to go faster")
         }
     }
     v.div { v =>
@@ -228,9 +227,9 @@ priv fn wild_panel(s: WildState, mut v: web.View<WildMsg>) {
         v.div { v =>
             v.class("counter")
             v.p { v => v.text("seconds"); v.strong { v => v.text(std.text.fmt_f64_fixed(s.step.to_f64() / 20.0, 2)) } }
-            v.p { v => v.text("seed"); v.strong { v => v.text("${s.seed}") } }
-            if s.at == 0 { v.p { v => v.text("changes made"); v.strong { v => v.text(wild_thousands(s.changes)) } } }
-            else { v.p { v => v.text("the cheat asked"); v.strong { v => v.text("${s.asked} times") } } }
+            v.p { v => v.text("random seed"); v.strong { v => v.text("${s.seed}") } }
+            if s.at == 0 { v.p { v => v.text("values changed"); v.strong { v => v.text(wild_thousands(s.changes)) } } }
+            else { v.p { v => v.text("requests by the cheater"); v.strong { v => v.text("${s.asked}") } } }
             v.p { v => v.text("nobody sits in two mechs"); v.strong { v => v.text("checked ${s.law} times") } }
         }
     }
@@ -287,18 +286,17 @@ pub fn wild_notify(mut s: WildState, kind: u32, req_id: u32, payload: str, mut c
     }
     s.print(dt)
     let up: Vec<(f32, f32)> = []
-    let names = wild_names(s.at)
     for i in 0u64..3 {
         let where_ = "-999px -999px"
         for x in s.now.shapes {
-            if !(x.sort is .Pilot) || s.name(x.id) != names[i] { continue }
+            if !(x.sort is .Pilot) || s.name(x.id) != WILD_NAMES[i] { continue }
             let at = on_floor(x.at)
             let high: f32 = 8.0
             if x.state == 1 { for m in s.now.shapes { if m.id == x.with { at = on_floor(m.at); high = 17.0 } } }
             if s.sheet.place(at.add(press.v3(0.0, high, 0.0))) is .Some(c) {
                 let (px, py) = c
                 // Two names never lie over each other.
-                for o in up { if std.f32.abs(o.0 - px) < 32.0 && std.f32.abs(o.1 - py) < 18.0 { py = o.1 - 19.0 } }
+                for o in up { if std.f32.abs(o.0 - px) < 68.0 && std.f32.abs(o.1 - py) < 18.0 { py = o.1 - 19.0 } }
                 up.push((px, py))
                 where_ = "${std.text.fmt_f32_fixed(px, 1)}px ${std.text.fmt_f32_fixed(py, 1)}px"
             }

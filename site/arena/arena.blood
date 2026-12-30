@@ -89,7 +89,7 @@ pub fn Arena.go(mut a: Arena, who: u64, x: f64, z: f64) {
 /// Presses a key by the name of what it does: Boost, Punch, Flare, Jump. A key can always be pressed; the answer is why
 /// nothing comes of it now, empty when something does.
 pub fn Arena.press(mut a: Arena, who: u64, control: str) -> str {
-    let .Some(p) = a.device(who) else { return "You are not in the place yet" }
+    let .Some(p) = a.device(who) else { return "You are not in the game yet" }
     if control == "Jump" { a.stage.devices[p].wish.new.push("Jump"); return "" }
     if !(a.stage.nodes.any { n => n.class == "InputAction" && n.name == control }) { return "There is no key for $control" }
     let why = a.stage.refuses(p, 0, control)
@@ -98,7 +98,7 @@ pub fn Arena.press(mut a: Arena, who: u64, control: str) -> str {
 }
 /// Clicks the button that asks for this on one of the player's open screens. The answer is what a grey button says.
 pub fn Arena.click(mut a: Arena, who: u64, ask: str) -> str {
-    let .Some(p) = a.device(who) else { return "You are not in the place yet" }
+    let .Some(p) = a.device(who) else { return "You are not in the game yet" }
     let offered = provide { Quiet } { a.stage.screens(p).any { b => b.ask == ask } }
     if !offered { return "No screen offers $ask" }
     let why = a.stage.refuses(p, 0, ask)
@@ -107,11 +107,11 @@ pub fn Arena.click(mut a: Arena, who: u64, ask: str) -> str {
 }
 /// Why nothing would come of an ask now, "" when something would, whether or not a screen offers it at the moment: `BuyPower`, `Boost`.
 pub fn Arena.why_not(a: Arena, who: u64, ask: str) -> str {
-    if a.device(who) is .Some(p) { a.stage.refuses(p, 0, ask) } else { "You are not in the place yet" }
+    if a.device(who) is .Some(p) { a.stage.refuses(p, 0, ask) } else { "You are not in the game yet" }
 }
 /// Uses the prompt on a thing, by the thing's number. The answer is what the player reads instead when it cannot be used.
 pub fn Arena.use(mut a: Arena, who: u64, thing: u64) -> str {
-    let .Some(p) = a.device(who) else { return "You are not in the place yet" }
+    let .Some(p) = a.device(who) else { return "You are not in the game yet" }
     for (id, ask) in a.stage.prompts {
         if id != thing { continue }
         if a.stage.devices[p].place_of(id).distance(a.stage.devices[p].at()) > PROMPT_SHOWS { return "Too far away" }

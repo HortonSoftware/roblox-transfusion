@@ -4,10 +4,10 @@
 namespace site
 
 pub fn saves_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "saves that hold", [
-        "name the fields that a player keeps. the rest is done: a data store that does not answer, one that lies, a server that dies."
-        "a server that dies loses what it had not written yet. it writes every half minute."
-        "a real data store has not seen this yet: in Studio the saves stay in memory."
+    words(mut v, "saving that survives errors", [
+        "name the fields that a player keeps, and write no data store code. the framework saves and loads them. it also deals with a data store that fails or reports a false error, and with a server that crashes."
+        "it saves every half minute. a crash loses what came after the last save."
+        "not tested with a real data store yet: in Studio the saves stay in memory."
     ])
     source(mut v, "games/gym/pilot.blood", 9)
 }
@@ -157,8 +157,8 @@ priv fn SavesState.lands(mut s: SavesState) {
     if wrote { s.wrote += 1 }
     s.says = match s.way_of {
         1 => "no answer"
-        2 => "that failed"
-        _ => if !(s.want is .Take) { "written" } else if s.a.safe(0).words.contains("last visit") { "another visit has it" } else { "here it is" }
+        2 => "failed"
+        _ => if !(s.want is .Take) { "saved" } else if s.a.safe(0).words.contains("last visit") { "locked" } else { "here it is" }
     }
     s.quiet = 0.0
     s.again = true
@@ -221,8 +221,8 @@ priv fn SavesState.read(mut s: SavesState) -> bool {
     s.next = if s.leg is .Rest && lease - wall > 60.4 { .Some(lease - wall - 60.4) } else { .None }
     let count = match (s.want, s.sent) {
         (_, 0) => ""
-        (.Take, n) => "asked ${saves_often(n)}"
-        (_, n) => { let times = "asked ${saves_often(n)}"; match s.wrote { 0 => if n == 1 && s.leg is .Go { times } else { "$times, not written yet" }, 1 => "$times, written once", w => "$times, written ${saves_often(w)}" } }
+        (.Take, n) => saves_asks(n)
+        (_, n) => { let times = saves_asks(n); match s.wrote { 0 => if n == 1 && s.leg is .Go { times } else { "$times, not saved yet" }, 1 => "$times, saved once", w => "$times, saved ${saves_often(w)}" } }
     }
     let lit = (s.leg is .Go && s.want is .Give) || (s.leg is .Back && s.want is .Take && s.says == "here it is")
     let changed = kept.0 != s.store || s.again || turned || count != s.count || lit != s.lit
@@ -234,8 +234,8 @@ priv fn SavesState.read(mut s: SavesState) -> bool {
     if s.leg is .Back && s.want is .Take && s.dead <= 0.0 { return changed }
     let inside = s.a.device(0) is .Some(_)
     let here = if s.dead > 0.0 { "no server" } else if inside { held.0.clone() } else { "nothing" }
-    let reads = if s.dead > 0.0 { "nothing. this server is gone." } else if s.gone { "nothing. you have left." } else if inside { "nothing. you are in the game." } else { s.a.outside(0) }
-    let no = if s.dead > 0.0 { "" } else if s.gone { "You are not in the place yet" } else { s.a.why_not(0, "BuyPower") }
+    let reads = if s.dead > 0.0 { "none. this server has crashed." } else if s.gone { "none. you have left." } else if inside { "none. you are in the game." } else { s.a.outside(0) }
+    let no = if s.dead > 0.0 { "" } else if s.gone { "You are not in the game yet" } else { s.a.why_not(0, "BuyPower") }
     if here != s.here || reads != s.reads || no != s.no { changed = true }
     s.here = move here; s.reads = move reads; s.no = move no
     s.inside = inside && s.dead <= 0.0
@@ -243,6 +243,7 @@ priv fn SavesState.read(mut s: SavesState) -> bool {
     s.fists.0 = s.inside && held.2
     changed
 }
+priv fn saves_asks(n: u32) -> str { if n == 1 { "1 request" } else { "$n requests" } }
 priv fn saves_often(n: u32) -> str { match n { 1 => "once", 2 => "twice", _ => "$n times" } }
 /// What somebody keeps, in words; the credits; and whether the fists are among it.
 priv fn saves_said(vals: Vec<(str, Val)>) -> (str, Option<u32>, bool) {
@@ -290,19 +291,19 @@ priv fn SavesState.rest(mut s: SavesState) {
 // ---------- the page ----------
 
 const SAVES_TRY: [(str, str); 3] = [
-    ("the store does not answer. you wait outside and read why.", "let it answer.")
-    ("the store writes, and says that it failed. it is asked again, and nothing is written twice.", "buy, then leave.")
-    ("the next server waits until the first is surely gone.", "buy, then end the server.")
+    ("you are the red figure, a player who wants to join. the data store does not answer, so you are not let into the game yet, and a message says why.", "press \"answers\", under the data store.")
+    ("the data store saves, but reports an error. the server asks again, and nothing is saved twice.", "buy something, then leave.")
+    ("the server crashes, and your saved data is still locked. the next server waits until the lock runs out, then lets you in.", "buy something, then crash the server.")
 ]
-const SAVES_WAYS: [str; 3] = ["it answers", "it says nothing", "it lies"]
+const SAVES_WAYS: [str; 3] = ["answers", "does not answer", "reports an error"]
 
 pub fn saves_draw(s: SavesState, mut v: web.View<SavesMsg>) {
     v.div { v =>
         v.class("top")
-        tabs(mut v, "saves", "What goes wrong", ["fails", "lies", "a server dies"], s.at, { i => SavesMsg.Tab(i) }, .Key)
-        act(mut v, "start again", .Again)
+        tabs(mut v, "saves", "What goes wrong while saving and loading", ["no answer", "a false error", "a server crash"], s.at, { i => SavesMsg.Tab(i) }, .Key)
+        act(mut v, "start over", .Again)
     }
-    let clock = if s.calm { "the waits are left out." } else { "the waits run ten times as fast." }
+    let clock = if s.calm { "in this demo the waits are skipped." } else { "in this demo most waits are ten times shorter." }
     let (no, gone, dead) = (s.no.clone(), s.gone, s.dead > 0.0)
     panel(mut v, "saves", s.at) { v =>
         one_of(mut v, s.at, 3) { v, i => try_line(mut v, "${SAVES_TRY[i.to_u64()].0} ${clock}", SAVES_TRY[i.to_u64()].1) }
@@ -314,7 +315,7 @@ pub fn saves_draw(s: SavesState, mut v: web.View<SavesMsg>) {
         v.div { v =>
             v.class("three")
             v.div { v =>
-                v.p { v => v.aria("live", "polite"); v.text("you read"); v.strong { v => v.text(s.reads) } }
+                v.p { v => v.aria("live", "polite"); v.text("the message on your screen"); v.strong { v => v.text(s.reads) } }
                 v.div { v =>
                     v.class("hands")
                     if no == "" && !dead { v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Buy); v.text("buy Power fists, 150") } }
@@ -324,15 +325,16 @@ pub fn saves_draw(s: SavesState, mut v: web.View<SavesMsg>) {
                 }
             }
             v.div { v =>
-                v.p { v => v.aria("live", "polite"); v.text("in the game"); v.strong { v => v.text(s.here) } }
+                v.p { v => v.aria("live", "polite"); v.text("in the running game"); v.strong { v => v.text(s.here) } }
                 v.p { v => v.class("soon"); v.aria_hidden() }
-                v.div { v => v.class("hands"); act(mut v, "end the server", .Crash, dead) }
+                v.div { v => v.class("hands"); act(mut v, "crash the server", .Crash, dead) }
             }
             v.div { v =>
                 v.p { v => v.aria("live", "polite"); v.text("in the data store"); v.strong { v => v.text(s.store) } }
                 v.p { v => v.class("count"); if s.held is .None { v.text(s.count) } }
                 v.div { v =>
-                    v.class("hands ways"); v.role("group"); v.aria_label("The data store")
+                    v.class("hands ways"); v.role("group"); v.aria_label("What the data store does")
+                    v.span { v => v.text("press what it does:") }
                     for i in 0u32..3u32 { v.button { v => v.type_attr("button"); v.aria("pressed", if s.way_of == i { "true" } else { "false" }); v.on_click(SavesMsg.Way(i)); v.text(SAVES_WAYS[i.to_u64()]) } }
                 }
             }

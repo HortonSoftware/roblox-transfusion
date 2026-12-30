@@ -234,13 +234,13 @@ priv fn saves_along(way: press.V3) -> press.Turn {
 /// What is said through the hose, over it: the question on its way there, the answer on its way back. And the two clocks.
 pub fn SavesState.label(mut s: SavesState, mut cmds: web.Cmds<SavesMsg>) {
     let said = if s.dead > 0.0 && s.leg is .Rest { "a minute passes" } else if s.leg is .Go {
-        match (s.want, s.sent > 1) { (.Take, false) => "the save, please", (.Take, true) => "again: the save", (_, false) => "write this", (_, true) => "again: write this" }
-    } else if s.quiet < 1.6 || s.calm { s.says.clone() } else { "" }
-    let soon = if s.dead > 0.0 || !s.inside { "" } else if s.next is .Some(x) { "writes in ${x.to_u32()} s" } else { "" }
-    let held = if s.held is .Some(x) { "held by the last visit, ${x.to_u32()} s" } else { "" }
+        match (s.want, s.sent > 1) { (.Take, false) => "server: load, please", (.Take, true) => "server: load, again", (_, false) => "server: save this", (_, true) => "server: save, again" }
+    } else if s.quiet < 1.6 || s.calm { if s.says == "" || s.says == "no answer" { s.says.clone() } else { "data store: ${s.says}" } } else { "" }
+    let soon = if s.dead > 0.0 || !s.inside { "" } else if s.next is .Some(x) { "saves in ${x.to_u32()} s" } else { "" }
+    let held = if s.held is .Some(x) { "locked by your last visit, ${x.to_u32()} s more" } else { "" }
     if said != s.told.0 {
         cmds.set_attr_sel(".x-saves .when", "data-t", said)
-        cmds.set_attr_sel(".x-saves .when", "data-bad", if said == "that failed" || said == "no answer" { "1" } else { "" })
+        cmds.set_attr_sel(".x-saves .when", "data-bad", if said == "data store: failed" || said == "no answer" { "1" } else { "" })
     }
     if soon != s.told.1 { cmds.set_attr_sel(".x-saves .soon", "data-t", soon) }
     if held != s.told.2 { cmds.set_attr_sel(".x-saves .count", "data-t", held) }

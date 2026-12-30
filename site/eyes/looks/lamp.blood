@@ -1,7 +1,7 @@
 /// Switches the lamp, is told no, ticks `Lit`, goes on another server, and reads after each what the two see and what is stored.
 namespace look.lamp
 
-/// Her count, his count, and what the store holds.
+/// The visitor's count, the other player's, and what the store holds.
 const SAYS: str = "[...document.querySelectorAll('.x-lamp .screens strong')].map(s => s.textContent).join(' ')"
 const DARK: str = "document.querySelector('.x-lamp .tick').getAttribute('aria-checked') === 'false'"
 const LIT: str = "[...document.querySelectorAll('.x-lamp .ln.on')].map(l => l.textContent.trim()).join(' | ')"
@@ -14,11 +14,11 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     presses(mut p)?
     ticks(mut p)?
     walks(mut p)?
-    // Ben presses: the lamp follows him too, and only his count moves.
+    // The other player presses: the lamp follows them too, and only their count moves.
     eyes.rest(700)
     p.click(".x-lamp .acts .act")?
     p.until("$SAYS === '3 1 nothing Lit' && $DARK")?
-    p.says(".x-lamp .result", "Ben pressed")?
+    p.says(".x-lamp .result", "Player2 pressed")?
     eyes.rest(700)
     p.click(PRESS)?
     p.until("$SAYS === '4 1 nothing Lit' && !($DARK)")?
@@ -26,7 +26,7 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.click(".x-lamp .acts .act:last-child")?
     p.until("$SAYS.endsWith('4 Lit')")?
     p.until("$SAYS === '4 1 4 Lit' && $DARK && !document.querySelector('$PRESS').disabled", 12000)?
-    p.says(".x-lamp .result", "another server")?
+    p.says(".x-lamp .result", "a new server")?
     p.picture("next", "#lamp")?
     if p.kind != .Calm { costs(mut p)? }
 }

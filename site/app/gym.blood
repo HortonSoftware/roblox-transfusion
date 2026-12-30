@@ -36,15 +36,15 @@ pub struct GymWords {
 }
 
 const GYM_REPO: str = "https://github.com/HortonSoftware/roblox-transfusion"
-const GYM_IS: str = "a game made to try the framework, in Blood. it plays here, in the page. Roblox gets the same code as Luau, through a sync tool."
+const GYM_IS: str = "a big robot against a giant monster: a game made to try this framework, written in Blood, a programming language. you play it here, in the page. for Roblox the same code is turned into Luau, and gate, a tool, copies it into Studio."
 /// For whoever hears the page.
-const GYM_HEARD: str = "The gym. W A S D or the arrows drive, Q boosts, R punches, F flares, E uses what is near, Escape leads back to the page."
+const GYM_HEARD: str = "The demo game. W A S D or the arrows drive, Q boosts, R punches, F flares, E uses what is near, Escape leads back to the page."
 
 /// What stands over the picture. Which one, says `GymState.line`; the first three are only for ears.
 const GYM_LINES: [str; 7] = [
-    "", "the blood is not all in yet.", "all of it is in."
-    "W A S D drives. R punches, Q boosts.", "drive with your left thumb."
-    "the kaiju is down.", "the mech is a wreck."
+    "", "press play to start the game.", "the game is ready. press play."
+    "W A S D to walk. R punches, Q boosts.", "drive with your left thumb."
+    "you won: the monster is down.", "you lost: your mech is a wreck."
 ]
 
 pub fn gym_draw(s: GymState, mut v: web.View<GymMsg>) {
@@ -54,14 +54,14 @@ pub fn gym_draw(s: GymState, mut v: web.View<GymMsg>) {
         v.id("gym"); v.class(if over { "over" } else if drives { "plays" } else if line == 2 { "waits full" } else { "waits" })
         v.div { v =>
             v.class("band")
-            v.div { v => v.class("rail"); v.h2 { v => v.text("play the gym") } }
+            v.div { v => v.class("rail"); v.h2 { v => v.text("play the demo game") } }
             v.div { v =>
                 v.class("body")
                 v.p { v => v.text(GYM_IS) }
-                v.p { v => v.a("$GYM_REPO/tree/main/games/gym") { v => v.class("red"); v.text("games/gym") } }
+                v.p { v => v.a("$GYM_REPO/tree/main/games/gym") { v => v.class("red"); v.text("the code of this game") } }
             }
         }
-        sheet_with(mut v, s.sheet, "stage", "The gym's mech from behind, with its glass column of blood, and before it in the hall the kaiju.") { v =>
+        sheet_with(mut v, s.sheet, "stage", "A big robot from behind, with a red glass tank on its back, and before it in the hall a giant monster.") { v =>
             v.div { v =>
                 v.class("floor"); v.role("application"); v.aria_label(GYM_HEARD); v.tabindex(if drives { "0" } else { "-1" })
                 v.on_pointer_down(.Aim); v.on_pointer_move(.Drag); v.on_pointer_up(.Let); v.on_pointer_cancel(.Drop)
@@ -74,7 +74,7 @@ pub fn gym_draw(s: GymState, mut v: web.View<GymMsg>) {
                 v.p { v => v.class(if line < 3 { "unseen" } else { "line" }); v.aria("live", "polite"); v.text(GYM_LINES[line.to_u64()]) }
                 v.button { v =>
                     v.type_attr("button"); v.class("stamp get"); if drives && !over { v.attr("hidden", "") }
-                    v.on_click(.In); v.text(if over { "play again" } else { "get in" })
+                    v.on_click(.In); v.text(if over { "play again" } else { "play" })
                 }
             }
             if drives && !over && s.touch {
@@ -90,7 +90,7 @@ pub fn gym_draw(s: GymState, mut v: web.View<GymMsg>) {
         v.div { v =>
             v.class("foot")
             gym_hud(mut v, s)
-            v.p { v => v.class("honest"); v.text("the game's own code, in our small stand-in for Roblox. Roblox itself gets the Luau.") }
+            v.p { v => v.class("honest"); v.text("this is not Roblox: the game's real code runs here, in a small simulation of Roblox.") }
         }
     }
 }
@@ -136,7 +136,7 @@ priv fn gym_hud(mut v: web.View<GymMsg>, s: GymState) {
         v.class("hud")
         v.p { v =>
             v.class("state")
-            for (name, value) in [("mech", s.words.mech.clone()), ("kaiju", s.words.kaiju.clone())] {
+            for (name, value) in [("your health", s.words.mech.clone()), ("monster's health", s.words.kaiju.clone())] {
                 v.span { v => v.text(name); v.strong { v => v.text(value) } }
             }
             let answer = s.words.answer.clone()
@@ -148,18 +148,21 @@ priv fn gym_hud(mut v: web.View<GymMsg>, s: GymState) {
                 let (key, does) = (GYM_KEYS[i.to_u64()].clone(), gym_does(s, i))
                 // Nothing near by, and nothing to get out of.
                 let idle = i == 3 && !s.rides && s.words.near == ""
-                gym_key(mut v, if idle { "does-3 idle" } else { "does-$i" }, key, does, GymMsg.Do(i), off)
+                gym_key(mut v, if idle { "does-3 idle" } else { "does-$i" }, key, [does, "", ""], GymMsg.Do(i), off)
             }
-            gym_key(mut v, "server", "G", if s.truth { "hide the server" } else { "show the server" }, .Server, off)
-            gym_key(mut v, "leave", "esc", "leave", .Out, s.seat != .Drives)
+            gym_key(mut v, "server", "G", [if s.truth { "hide" } else { "show" }, " the", " server's view"], .Server, off)
+            gym_key(mut v, "leave", "esc", ["back", " to the page", ""], .Out, s.seat != .Drives)
         }
     }
 }
 
-priv fn gym_key(mut v: web.View<GymMsg>, name: str, key: str, does: str, msg: GymMsg, off: bool) {
+/// A key and what it does. The words in the middle are seen only where there is room; whoever hears the page hears them everywhere.
+priv fn gym_key(mut v: web.View<GymMsg>, name: str, key: str, does: [str; 3], msg: GymMsg, off: bool) {
     v.button { v =>
         v.type_attr("button"); v.class(name); if off { v.attr("disabled", "") }
-        v.on_click(msg); v.span { v => v.class("key"); v.text(key) }; v.text(does)
+        v.on_click(msg); v.span { v => v.class("key"); v.text(key) }
+        v.text(does[0].clone())
+        if does[1] != "" { v.span { v => v.class("more"); v.text(does[1].clone()) }; v.text(does[2].clone()) }
     }
 }
 

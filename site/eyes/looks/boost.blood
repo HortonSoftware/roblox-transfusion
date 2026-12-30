@@ -1,16 +1,16 @@
-/// Boosts on a good line, on a bad one, and when the server says no; reads how far her device and the server are apart.
+/// Boosts on a good line, on a bad one, and when the server says no; reads how far the player's screen and the server are apart.
 namespace look.boost
 
 /// A tab: when the server follows, how far the two are apart at most, and what the key says meanwhile.
 priv struct Line { name: str, server: str, far: str, key: str }
 priv fn lines() -> Vec<Line> {
     [
-        Line { name: "good", server: "1 step later, 0.05 s", far: "4.5 studs", key: "Ready in 3" }
-        Line { name: "bad", server: "4 steps later, 0.2 s", far: "18 studs", key: "Ready in 3" }
-        Line { name: "no", server: "no. Ready in 1", far: "27.9 studs, right again after 0.35 s", key: "Ready in 2" }
+        Line { name: "good", server: "0.05 s later", far: "4.5 studs", key: "Ready in 3" }
+        Line { name: "bad", server: "0.2 s later", far: "18 studs", key: "Ready in 3" }
+        Line { name: "no", server: "no. Ready in 1", far: "27.9 studs, corrected after 0.35 s", key: "Ready in 2" }
     ]
 }
-/// Her device, the server, farthest apart.
+/// The player's screen, the server, the biggest gap.
 priv fn fact(i: u64) -> str { "document.querySelectorAll('.x-boost .facts strong')[$i].textContent" }
 const HEIGHT: str = "document.querySelector('#boost').offsetHeight"
 
@@ -59,7 +59,7 @@ priv fn boosts(mut p: eyes.Page, i: u64, line: Line, high: u64) needs { eyes.Her
     p.until("${fact(2)} === '${line.far}'")?
     p.until("${fact(1)} === '${line.server}'")?
     if p.kind != .Calm { p.until("__key.includes('${line.key}')")? }
-    p.equal<Vec<str>>([p.eval(fact(0))?, p.eval(fact(2))?], ["at once", line.far.clone()], "${line.name}: her device, and farthest apart")
+    p.equal<Vec<str>>([p.eval(fact(0))?, p.eval(fact(2))?], ["at once", line.far.clone()], "${line.name}: the player's screen, and the biggest gap")
     p.equal(p.eval<u64>(HEIGHT)?, high, "${line.name}: the height")
     p.picture(line.name, "#boost")?
 }

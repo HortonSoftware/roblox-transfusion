@@ -1,16 +1,16 @@
 /* The top of the page. The name is as wide as the column, on a phone in three rows; --b is how wide one brick is, and everything over the
    picture is measured in it. Below it on a desk two columns, and the line runs down between them. */
 .hero { container-type:inline-size; position:relative; padding-bottom:calc(var(--pad) + 40px) }
-.name { --b:calc(100cqi/11); --u:calc(var(--b)*.006034); position:relative; height:calc(3.64*var(--b) + 54px); margin-top:-22px; margin-bottom:8px; user-select:none }
-.name h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
-.name .print { position:absolute; inset:0; overflow:visible }
-.name .still img { position:absolute; left:0; bottom:0; display:block; width:100%; height:auto }
+.hero .name { --b:calc(100cqi/11); --u:calc(var(--b)*.006034); position:relative; height:calc(3.64*var(--b) + 54px); margin-top:-22px; margin-bottom:8px; user-select:none }
+.hero .name h1 { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+.hero .name .print { position:absolute; inset:0; overflow:visible }
+.hero .name .still img { position:absolute; left:0; bottom:0; display:block; width:100%; height:auto }
 /* where a finger or a pointer meets bricks: not where the bag hangs */
-.name .bricks { position:absolute; inset:auto 0 0; height:calc(3.4*var(--b)); clip-path:polygon(0 0,55.4% 0,55.4% 34%,100% 34%,100% 90%,0 90%); touch-action:pan-y; cursor:pointer }
-.name .spout { position:absolute; left:50%; bottom:calc(.35*var(--b)); width:0; height:0 }
-.name .spout::before { content:""; position:absolute; inset:-4px auto auto -7px; width:14px; height:10px; background:#e9e7e0; filter:url(#ink) } /* the plug, as the bag has one */
+.hero .name .bricks { position:absolute; inset:auto 0 0; height:calc(3.4*var(--b)); clip-path:polygon(0 0,55.4% 0,55.4% 34%,100% 34%,100% 90%,0 90%); touch-action:pan-y; cursor:pointer }
+.hero .name .spout { position:absolute; left:50%; bottom:calc(.35*var(--b)); width:0; height:0 }
+.hero .name .spout::before { content:""; position:absolute; inset:-4px auto auto -7px; width:14px; height:10px; background:#e9e7e0; filter:url(#ink) } /* the plug, as the bag has one */
 /* without WebGL, and while the browser has taken it away, the first picture is the only one */
-.name:has(canvas:is([data-bw-gpu=none],[style*=hidden])) .still { visibility:visible !important }
+.hero .name:has(canvas:is([data-bw-gpu=none],[style*=hidden])) .still { visibility:visible !important }
 .hero .name .print::after { content:none }
 .what { max-width:68ch; color:var(--title); text-wrap:pretty }
 .lead { max-width:68ch; margin-top:1.1em; text-wrap:pretty }
@@ -18,11 +18,16 @@
 .warn + .warn { margin-top:0 }
 .warn .hot { color:var(--hot) }
 
-/* the command: the whole box is the key */
+/* how one starts: a title and two ways beside it, below it where that is narrow; what to copy; and what that does.
+   Both ways take the same room, and the whole box is the key that copies */
+.x-hero .how { display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:.5em 3ch }
+.x-hero .how h2 { font:500 calc(1.15*var(--fs))/var(--lh) var(--head); letter-spacing:.04em; text-transform:uppercase; color:var(--title) }
 .x-hero .tabs { margin-bottom:.4em }
+.x-hero .one-of > * { display:grid; grid-template-rows:1fr auto }
+.x-hero .does { margin-top:.6em; padding-left:1.4em; color:var(--title); text-wrap:pretty }
 .x-hero .tabs [role=tab] { padding-top:.64em; margin-top:-.64em } /* as high as a finger wants it, and the words stay where they are */
-.box { position:relative; display:block; width:100%; height:100%; padding:1.1em 1.4em; background:var(--box) }
-.box .said { display:block; height:100% }
+.box { position:relative; display:grid; align-content:start; width:100%; padding:1em 1.4em; background:var(--box) }
+.box .said { display:block }
 .box .said > span { display:block; padding-left:2ch; text-indent:-2ch; overflow-wrap:anywhere }
 .box .url { color:var(--hot); white-space:nowrap } .box .url wbr { white-space:normal } .box .pipe { white-space:nowrap } /* it breaks behind a slash, never at the hyphen or in `| iex` */
 .box .copy { position:absolute; right:1.4em; bottom:1.1em; color:var(--quiet); transition:color .15s }
@@ -31,8 +36,8 @@
 .box[data-copied] .copy { visibility:hidden }
 .box[data-copied] .copied { visibility:visible; animation:lands .3s cubic-bezier(.22,1,.36,1) }
 @keyframes lands { 0% { opacity:0; scale:1.24 } 8% { opacity:1; scale:1.16 } 40% { scale:.95 } 100% { scale:1 } }
-.x-hero .needs { margin-top:.6em; padding-left:1.4em; color:#8f8f8f }
-.keys { display:flex; flex-wrap:wrap; align-items:center; gap:.5em 1.65em; margin-top:1.4em }
+.x-hero .needs { padding-left:1.4em; color:#8f8f8f; text-wrap:pretty }
+.keys { display:flex; flex-wrap:wrap; align-items:center; gap:.5em 1.65em; margin-top:1.1em }
 .key { display:inline-flex; align-items:center; min-height:46px; padding:0 1.15em; background:var(--box); color:#eee; transition:color .15s }
 .key:hover { color:#fff } .key:active { translate:0 1px }
 /* the one key that one should press is a brick, two studs wider than its words at each side */
@@ -51,19 +56,19 @@
 
 @media (min-width:900px) {
   .hero:not(.lost) { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); column-gap:clamp(72px,8vw,120px); align-items:start }
-  .name { grid-column:1/-1 }
+  .hero .name { grid-column:1/-1 }
 }
-@media (max-width:1100px) { .name .spout { left:calc(.5*var(--b)) } }
+@media (max-width:1100px) { .hero .name .spout { left:calc(.5*var(--b)) } }
 @media (max-width:899px) { .x-hero .start { margin-top:1.9em } }
-@media (max-width:760px) { .box { padding:1.1em } .box .copy { right:1.1em } .box .copied { right:.8em } .x-hero .needs { padding-left:1.1em } }
-@media (max-width:760px) { .name { height:calc(3.64*var(--b) + 68px) } } /* the bag hangs below the links in the corner, and not beside them */
+@media (max-width:760px) { .box { padding:1.1em } .box .copy { right:1.1em } .box .copied { right:.8em } .x-hero :is(.does,.needs) { padding-left:1.1em } }
+@media (max-width:760px) { .hero .name { height:calc(3.64*var(--b) + 68px) } } /* the bag hangs below the links in the corner, and not beside them */
 @media (max-width:640px) {
-  .name { --b:calc(100cqi/6); --u:calc(var(--b)*.0031); height:calc(5.06*var(--b) + 48px) }
-  .name .bricks { height:calc(4.8*var(--b)); clip-path:none }
+  .hero .name { --b:calc(100cqi/6); --u:calc(var(--b)*.0031); height:calc(5.06*var(--b) + 48px) }
+  .hero .name .bricks { height:calc(4.8*var(--b)); clip-path:none }
   .bag { left:calc(5.5*var(--b) - 118*var(--u)); bottom:calc(2.32*var(--b)) } .bag .label { display:none }
   .bag .squeeze { inset:0 -6%; width:auto; height:auto }
 }
-@media (max-width:415px) { .box, .key, .keys .red, .x-hero .needs { font-size:14px } .key { padding-inline:.8em } }
+@media (max-width:415px) { .box, .key, .keys .red, .x-hero :is(.does,.needs) { font-size:14px } .key { padding-inline:.8em } }
 @media (prefers-reduced-motion:reduce) { .box .copied { rotate:none } }
 
 /* the page that is not there */

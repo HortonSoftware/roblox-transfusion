@@ -25,7 +25,7 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
         p.equal(p.height("#refused")?, high, "the height of tab $i")
         p.picture("$i", "#refused")?
         p.click(".x-refused .now .cure .stamp")?
-        p.until("$SAYS === 'no message. it is right now.'", 3000)?
+        p.until("$SAYS === 'no error: the code is correct.'", 3000)?
         p.equal(p.eval<u64>(REDS)?, 0, "red lines after the cure in tab $i")
         p.equal(p.height("#refused")?, high, "the height of tab $i, put right")
         if i == 1 { p.picture("right", "#refused")? }

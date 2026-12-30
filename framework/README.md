@@ -21,7 +21,7 @@ the same as `transfusion quick gym`, and so with every command.
 | Folder | What it is |
 |---|---|
 | `place/` | the words a game is written with, in Blood |
-| `stage/` | a pretend Roblox, for tests |
+| `stage/` | a small simulation of Roblox, for tests |
 | `engine/` | the side to the real Roblox, in Luau |
 | `tools/` | what the commands read: Roblox's classes, and pieces of Luau. The commands are in `command/`, at the top |
 | `repo/` | what a game's own repo begins with |

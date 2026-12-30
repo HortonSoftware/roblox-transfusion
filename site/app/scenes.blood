@@ -4,7 +4,11 @@
 namespace site
 
 pub fn scenes_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "scenes, top to bottom", ["a cutscene, a question to everybody, an answer. one function, read like a page.", "the game goes on while a scene waits. so what an `if` looks at, `s.note` writes down first. the build refuses the rest, and says so."])
+    words(mut v, "a cutscene is one function", [
+        "one function plays a cutscene, asks all players a question and uses their answer. you read it from top to bottom, with no RemoteEvents to wire up."
+        "the game goes on while the function waits, and values change. so save a value with `s.note` before you use it in an `if`. if you forget, you get an error before the game runs."
+        "`s` is the story: `s.say` shows words, `s.look` moves the camera, `s.choose` asks the players."
+    ])
     source(mut v, "games/gym/briefing.blood", 18)
 }
 
@@ -32,7 +36,7 @@ pub struct ScenesState {
     waits: str
     since: f64
     log: str
-    /// Some of what else stands on it, as Properties shows it: a name and a value each.
+    /// Some of what else stands on it: what it is, in plain words, and its value.
     holds: Vec<(str, str)>
     /// Whether the prompt of the desk can be pressed.
     ready: bool
@@ -85,7 +89,7 @@ priv fn scenes_read(mut s: ScenesState) -> bool {
             let .Text(t) = r.vals[i] else { continue }
             match keys[i].name {
                 "Behind" => s.log = t.trim()
-                "Waits" | "Shot" | "Lookers" | "Skips" | "Voices" => s.holds.push((keys[i].name.clone(), t.clone()))
+                "Waits" | "Shot" | "Lookers" | "Skips" | "Voices" => s.holds.push((scenes_word(keys[i].name), scenes_who(t)))
                 _ => {}
             }
         }
@@ -101,6 +105,10 @@ priv fn scenes_read(mut s: ScenesState) -> bool {
     for o in s.a.prompts(0) { if o.id == s.desk && o.why == "" { s.ready = true } }
     scenes_says(s) != was
 }
+/// What Properties calls it, in words for somebody who has not read how a cutscene is made.
+priv fn scenes_word(name: str) -> str { match name { "Waits" => "waits for", "Shot" => "camera", "Lookers" => "watching", "Skips" => "skipped by", _ => "votes" } }
+/// The two players by their names, and not by the numbers that Roblox has for them.
+priv fn scenes_who(t: str) -> str { t.replace("101", "Player1").replace("102", "Player2") }
 priv fn scenes_says(s: ScenesState) -> str {
     let out = "${s.waits}|${s.ready}|${s.log}|${s.renewed == s.waits}|${s.near}|${s.both}"
     for x in s.screens { out.push("|${x.line}|${x.shot}|${x.film}|${x.skipped}|${x.asks}|${x.vote}") }
@@ -138,15 +146,15 @@ priv fn scenes_wait(line: str) -> f64 {
 pub fn scenes_draw(s: ScenesState, mut v: web.View<ScenesMsg>) {
     v.div { v =>
         v.class("top")
-        tabs(mut v, "scenes", "A scene", ["play", "what it knows"], s.at, { i => ScenesMsg.Tab(i) }, .Key)
-        if s.at == 0 { act(mut v, "again", .Again) } else { act(mut v, "new code", .Code) }
+        tabs(mut v, "scenes", "A cutscene", ["play it", "what it remembers"], s.at, { i => ScenesMsg.Tab(i) }, .Key)
+        if s.at == 0 { act(mut v, "start over", .Again) } else { act(mut v, "load the code again", .Code) }
     }
     panel(mut v, "scenes", s.at) { v =>
         one_of(mut v, s.at, 2) { v, i =>
-            if i == 0 { try_line(mut v, if s.both { "both stand at the desk. both cameras follow. both may vote." } else { "Ada stands at the desk, Ben does not. only her camera follows. both may vote." }, "press begin, or a line.") }
-            else { try_line(mut v, "every line that is over is written on the scene, with its answer. so it goes on after new code.", "press new code.") }
+            if i == 0 { try_line(mut v, if s.both { "both players stand at the desk, so both see the cutscene. both can vote." } else { "two players, two screens. Player1 stands at the desk and sees the cutscene, Player2 does not. both can vote." }, "press \"begin\". or press a spoken line in the code to jump to it.") }
+            else { try_line(mut v, "every finished line is remembered with its result. so when the code is loaded again while the game runs, the cutscene goes on at the same line.", "press \"load the code again\".") }
         }
-        sheet_with(mut v, s.sheet, "two", "Two screens of the gym: Ada's, and Ben's") { v =>
+        sheet_with(mut v, s.sheet, "two", "Two screens of the demo game, one for each player") { v =>
             for i in 0u32..2u32 { scenes_keys(s, i, mut v) }
         }
         one_of(mut v, s.at, 2) { v, i => if i == 0 { scenes_code(s, mut v) } else { scenes_memory(s, mut v) } }
@@ -155,10 +163,10 @@ pub fn scenes_draw(s: ScenesState, mut v: web.View<ScenesMsg>) {
 /// The words on one of the screens, and what its player can press.
 priv fn scenes_keys(s: ScenesState, i: u32, mut v: web.View<ScenesMsg>) {
     let x = if i.to_u64() < s.screens.len() { s.screens[i.to_u64()].clone() } else { ScenesScreen {} }
-    let name = if i == 0 { "Ada" } else { "Ben" }
+    let name = if i == 0 { "Player1" } else { "Player2" }
     v.div { v =>
         v.class(if i == 0 { if x.film { "screen ada film" } else { "screen ada" } } else { if x.film { "screen ben film" } else { "screen ben" } }); v.role("group"); v.aria_label("$name's screen")
-        v.span { v => v.class("name"); v.text(name) }
+        v.span { v => v.class("name"); v.text("$name's screen") }
         v.p { v => v.class("said"); if i == 0 { v.aria("live", "polite") }; v.text(x.line) }
         v.div { v =>
             v.class("keys")
@@ -167,7 +175,7 @@ priv fn scenes_keys(s: ScenesState, i: u32, mut v: web.View<ScenesMsg>) {
                 scenes_key(mut v, "docks", x.vote == "Docks", .Docks(i))
             } else if x.film { scenes_key(mut v, if x.skipped { "Waiting for the others" } else { "skip" }, false, .Skip(i)) }
             else if i == 0 && s.ready { scenes_key(mut v, "begin", true, .Begin) }
-            else if i == 1 { scenes_key(mut v, if s.near { "away" } else { "to the desk" }, false, .Ben) }
+            else if i == 1 { scenes_key(mut v, if s.near { "walk away" } else { "walk to the desk" }, false, .Ben) }
         }
     }
 }
@@ -196,7 +204,7 @@ priv fn scenes_code(s: ScenesState, mut v: web.View<ScenesMsg>) {
         }
     }
 }
-/// What stands on the scene, word for word: some of its attributes, and every line that is over.
+/// What stands on the scene: some of its attributes, and word for word every line that is over.
 priv fn scenes_memory(s: ScenesState, mut v: web.View<ScenesMsg>) {
     v.pre { v =>
         v.class("code log")
@@ -211,12 +219,12 @@ priv fn scenes_memory(s: ScenesState, mut v: web.View<ScenesMsg>) {
                     v.class(if open { "row here" } else { "row" })
                     v.span { v => v.class("at"); v.text(bits[0][0..gap].clone()) }
                     v.span { v => v.class("beat"); v.text(bits[0][gap..bits[0].len()].clone()) }
-                    if bits.len() > 1 { v.span { v => v.class("answer"); v.text(" -> ${bits[1]}") } }
+                    if bits.len() > 1 { v.span { v => v.class("answer"); v.text(" -> ${scenes_who(bits[1])}") } }
                 }
             }
         }
     }
-    v.p { v => v.class("result"); v.aria("live", "polite"); v.text(if s.renewed == "" || s.renewed != s.waits { "" } else { "the code came in anew. it goes on at the same line." }) }
+    v.p { v => v.class("result"); v.aria("live", "polite"); v.text(if s.renewed == "" || s.renewed != s.waits { "" } else { "the code was loaded again. the cutscene goes on at the same line." }) }
 }
 
 pub fn scenes_init(mut s: ScenesState, mut cmds: web.Cmds<ScenesMsg>) { s.sheet.fade = (0.01, 0.01); s.sheet.film = true; s.sheet.begin(mut cmds) }

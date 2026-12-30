@@ -3,7 +3,10 @@
 namespace site
 
 pub fn shop_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "asks that say no", ["a player asks, and a function answers. it can say no, and the button shows why.", "the server runs the same function, and its answer counts."])
+    words(mut v, "the server can say no", [
+        "a player wants to buy something. one function decides, and you write no RemoteEvent. when it says no, the button shows the reason instead of `buy`."
+        "the player's client runs that function first, only to know whether the player can buy. when the player presses the button, the server runs it again, and only the server's answer counts."
+    ])
     source(mut v, "games/gym/shop.blood", 18)
 }
 
@@ -31,7 +34,7 @@ pub struct ShopState {
 /// The shop's terminal in the gym, and where one has to stand to buy.
 const TERMINAL: press.V3 = press.V3 { x: -100.0, z: -30.0 }
 const GOODS: [str; 2] = ["Power", "Coolant"]
-const GOODS_AS: [str; 2] = ["Power fists, 150", "Coolant, 80"]
+const GOODS_AS: [str; 2] = ["Power fists, 150 credits", "Coolant, 80 credits"]
 
 pub fn shop_new(_init: str) -> ShopState {
     let s = ShopState {
@@ -76,15 +79,15 @@ pub fn shop_draw(s: ShopState, mut v: web.View<ShopMsg>) {
     let why = s.why[s.item.to_u64()].clone()
     v.div { v =>
         v.class("top")
-        tabs(mut v, "shop", "The shop", ["shop", "a cheat"], s.at, { i => ShopMsg.Tab(i) }, .Key)
+        tabs(mut v, "shop", "The shop", ["the shop", "a cheater"], s.at, { i => ShopMsg.Tab(i) }, .Key)
         act(mut v, if s.fight { "end the mission" } else { "start a mission" }, .Mission)
     }
     panel(mut v, "shop", s.at) { v =>
         one_of(mut v, s.at, 2) { v, i =>
-            if i == 0 { try_line(mut v, "you are the red one, and begin with 200 credits. the ring is as far as the terminal reaches.", "press the floor, then buy.") }
-            else { try_line(mut v, "a changed game sends the ask from anywhere. only its name can be sent. what is too fast or too far, your function has to say.", "send it anyway.") }
+            if i == 0 { try_line(mut v, "you are the red figure, and you start with 200 credits. you can buy only inside the ring around the shop's terminal, and not during a mission.", "press the floor to walk there, then buy.") }
+            else { try_line(mut v, "now you are a cheater with a hacked client. you can send only the name of the item, never a price. but you can ask from anywhere, so the function checks how far away you are.", "press \"ask anyway\".") }
         }
-        sheet_with(mut v, s.sheet, "bay", "The shop of the gym from above, and you in it") { v => v.button { v => v.type_attr("button"); v.class("floor"); v.aria_label("Walk to the terminal"); v.on_pointer_down(.Walk); v.on_keydown(.Near) } }
+        sheet_with(mut v, s.sheet, "bay", "The shop of the demo game from above, and you in it") { v => v.button { v => v.type_attr("button"); v.class("floor"); v.aria_label("Walk to the shop's terminal"); v.on_pointer_down(.Walk); v.on_keydown(.Near) } }
         v.div { v =>
             v.class("counter"); v.aria("live", "polite")
             v.p { v => v.text("credits"); v.strong { v => v.text(s.credits) } }
@@ -97,7 +100,7 @@ pub fn shop_draw(s: ShopState, mut v: web.View<ShopMsg>) {
                         v.class(if s.at == 0 && no != "" { "buy" } else { "buy stamp" })
                         if s.at == 0 && no != "" { v.aria("disabled", "true") }
                         v.on_click(ShopMsg.Buy(i))
-                        v.text(if s.at == 1 { "send it" } else if no == "" { "buy" } else { no })
+                        v.text(if s.at == 1 { "ask anyway" } else if no == "" { "buy" } else { no })
                     } }
                 }
             }

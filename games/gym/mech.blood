@@ -34,7 +34,7 @@ pub fn board(by: Pilot, mut mech: Mech, others: Things<Mech>) fails { No } {
     mech.seat.who = by.who
 }
 
-/// A short dash, every three seconds; every two with Coolant.
+/// A short dash. Possible again after three seconds, after two with the item Coolant.
 pub fn boost(by: Pilot, mut mech: Mech, step: Step) fails { No } {
     mech.boosted.again(step, if by.kept.owns.has(.Coolant) { 2.0 } else { 3.0 })?
 }
@@ -54,7 +54,7 @@ pub fn punch(by: Pilot, mut mech: Mech, mut kaiju: Things<Kaiju>, mut plates: Th
     plates.near(mech.body.at, REACH + further) { mut p => p.health = (p.health - power).max(0.0) }
 }
 
-/// Walks where its pilot pushes, and only ahead in a boost. A wreck throws its pilot out.
+/// The player in it steers; in a boost it only goes ahead. At 0 health they are thrown out.
 pub fn drive(mut mech: Mech, step: Step) {
     if mech.health <= 0.0 { mech.seat.who = Who.none(); mech.body.stop() }
     else if mech.boosted.ago(step) < BOOST_FOR { mech.body.ahead(BOOST) }
@@ -68,7 +68,7 @@ pub fn glow(mut mech: Mech, step: Step) {
     mech.lamp.brightness = if mech.boosted.ago(step) < BOOST_FOR { 8.0 } else { 2.0 }
 }
 
-/// Nobody sits in two at once.
+/// Nobody sits in two mechs at once.
 pub fn one_seat(p: Pilot, mechs: Things<Mech>) -> Law {
-    must(mechs.count({ m => m.seat.who == p.who }) <= 1, "${p.kept.missions} missions, and they sit in two mechs")
+    must(mechs.count({ m => m.seat.who == p.who }) <= 1, "a player with ${p.kept.missions} missions sits in two mechs")
 }

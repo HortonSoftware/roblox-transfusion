@@ -6,7 +6,7 @@ pub struct Pilot {
     kept: Kept
 }
 
-/// What a player keeps between visits.
+/// What a player keeps between visits. The 2 is the version of this list.
 @derive(Cell) @Cell(saved: 2)
 pub struct Kept { credits: u32, owns: Set<Item>, missions: u32, seen: Set<Film>, chapter: Chapter, flare: Moment }
 

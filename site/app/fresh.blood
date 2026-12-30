@@ -4,10 +4,10 @@
 namespace site
 
 pub fn fresh_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "new code, same game", [
-        "change a rule while Ada drives. the next step runs it. she keeps her seat, her credits and her mission.",
-        "this page has the gym in two WebAssembly files, built with 24 and with 48. `send` writes the whole game down as text, and the other file goes on from there.",
-        "seen in Studio, where a test put the new code beside the old. the everyday tool does not do it yet, so today you stop and start Play.",
+    words(mut v, "not ready yet: change code while it runs", [
+        "change a number in the code while the game runs. the new code takes over at once. the player stays in the robot and keeps the credits and the mission."
+        "you cannot use this yet. we tried it in Studio and it worked, but gate, the tool that copies your code into Studio, cannot do it. for now you stop the game and start it again."
+        "how this page does it: it holds the demo game twice, once with WALK = 24 and once with 48. the send button saves the state of the running game as text: positions, credits, mission. the other copy goes on from there."
     ])
     source(mut v, "games/gym/mech.blood", 24)
 }
@@ -61,7 +61,7 @@ priv fn fresh_begin() -> arena.Arena {
     let stage = Stage.open<World>(fresh_hall(), Net {}, 7)
     stage.hz = 60
     let a = arena.Arena { stage, hall: .Gym, players: [] }
-    a.players.push(arena.Player { name: "Ada", device: a.stage.join("Ada"), by_itself: false })
+    a.players.push(arena.Player { name: "Player1", device: a.stage.join("Player1"), by_itself: false })
     for _ in 0u32..40u32 { a.step() }
     a.go(0, 0.0, -14.0)
     for _ in 0u32..90u32 { a.step() }
@@ -76,7 +76,7 @@ priv fn fresh_goes_on(moment: str) -> arena.Arena {
     let now = stage.now()
     stage.hz = 60
     stage.step = (now * 60.0 + 0.5).to_u32()
-    arena.Arena { stage, hall: .Gym, players: [arena.Player { name: "Ada", device: 0, by_itself: false }] }
+    arena.Arena { stage, hall: .Gym, players: [arena.Player { name: "Player1", device: 0, by_itself: false }] }
 }
 
 pub fn fresh_new(_init: str) -> FreshState {
@@ -162,14 +162,14 @@ priv fn fresh_write(mut s: FreshState) {
         let keys: Vec<str> = if line.starts_with("Workspace Time=") { ["Time="] }
             else if line.starts_with("Workspace.MechSpot.Mech ") { [":Position=", "Seat:Occupant="] }
             else if line.starts_with("Workspace.Mission ") { ["Act=", "Crew="] }
-            else if line.starts_with("Players.Ada ") { [":UserId=", ":Position=", "Credits="] }
+            else if line.starts_with("Players.Player1 ") { [":UserId=", ":Position=", "Credits="] }
             else { continue }
         let (left, said) = (false, words[0].clone())
         for i in 1..words.len() {
             let word = words[i]
             if !keys.any({ k => word.starts_with(k) }) { left = true; continue }
             let short = fresh_short(word)
-            if word.starts_with("Seat:Occupant=") { s.seat = "Ada" }
+            if word.starts_with("Seat:Occupant=") { s.seat = "Player1" }
             if word.starts_with("Credits=") { s.credits = short.replace("Credits=", "").replace(".0", "") }
             if word.starts_with("Act=") { s.mission = short.replace("Act=", "").replace("\"", "") }
             if word.starts_with("Time=") || word.starts_with(":Position=") {
@@ -200,11 +200,11 @@ pub fn fresh_draw(s: FreshState, mut v: web.View<FreshMsg>) {
     v.div { v =>
         v.class(if plays { "$FRESH_ME-it" } else { "$FRESH_ME-it away" })
         if !plays { v.aria_hidden() }
-        try_line(mut v, "Ada drives, and a mark falls every quarter of a second.", "set WALK to $there and send it.")
+        try_line(mut v, "a player drives a big robot in circles. it leaves a mark four times a second: wider gaps mean faster.", "in the line `const WALK` below, press the number to make it $there. then press \"send\".")
         sheet_of(mut v, s.sheet, "track", "A mech walks in a loop and leaves marks on the floor, ${if s.fast > 36 { "twelve" } else { "six" }} studs apart")
         v.div { v =>
             v.class("kept")
-            for (what, says) in [("speed", "${s.fast} studs a second"), ("in the seat", s.seat.clone()), ("credits", s.credits.clone()), ("mission", s.mission.clone())] {
+            for (what, says) in [("speed", "${s.fast} studs a second"), ("driver", s.seat.clone()), ("credits", s.credits.clone()), ("mission", s.mission.clone())] {
                 v.p { v => v.text(what); v.strong { v => v.text(says) } }
             }
         }
@@ -238,16 +238,16 @@ pub fn fresh_draw(s: FreshState, mut v: web.View<FreshMsg>) {
             v.class("result"); v.aria("live", "polite")
             one_of(mut v, if s.asked { 2 } else if s.typed { 1 } else if s.came < 90.0 { 3 } else { 0 }, 4) { v, i =>
                 v.p { v => v.text(match i {
-                    0 => "her game runs on $here."
-                    1 => "typed, and not sent. her game still runs on $here."
-                    2 => "the other file of this page is on its way."
-                    _ => "the next step ran it. $here now, and the same seat, credits, mission and place."
+                    0 => "the game runs with WALK = $here."
+                    1 => "changed, but not sent yet. the game still runs with WALK = $here."
+                    2 => "loading the copy of the game with the new number."
+                    _ => "the new code took over: WALK = $here. same driver, same credits, same mission, and the robot walks on from the same spot."
                 }) }
             }
         }
         v.div { v =>
             v.class("moment")
-            v.p { v => v.class("try"); v.text("the whole game as text, ${s.lines} lines. here are the ones about Ada, cut short. of these, only time and place move.") }
+            v.p { v => v.class("try"); v.text("the state of the running game as text: ${s.lines} lines, here are four of them, shortened. of these values, only the time and the positions change while the robot walks.") }
             v.pre { v => v.class(if s.came < 1.0 { "code went" } else { "code" }); for (text, moves) in s.moment { v.span { v => v.class(if moves { "n" } else { "p" }); v.text(text) } } }
         }
     }

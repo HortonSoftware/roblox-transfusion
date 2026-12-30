@@ -116,7 +116,7 @@ Break a copy of the finished page and play the look there, with `--in`. It has t
   or a brace is `$$`, and a backslash is written twice: `/\\d+ credits$/`.
 - **`[..]` is a list of fixed length** when nothing says otherwise, without `push` and `contains`. Write `let all: Vec<str> = [..]`.
 - **A bare number needs a type somewhere**: `for i in 1u64..10`, `[(30.0f64, "1"), (65.0f64, "2")]`.
-- **A row of mixed values**, like `[4.65, "Ben punches"]` in `site/data/wild.json`, is no tuple for Blood's JSON. Take it as `Vec<std.json.Value>`,
+- **A row of mixed values**, like `[4.65, "Player2 punches"]` in `site/data/wild.json`, is no tuple for Blood's JSON. Take it as `Vec<std.json.Value>`,
   with `row[0].as_f64() ?? 0.0` and `row[1].as_str() ?? ""`.
 - **A selector that is not there** makes JavaScript throw. In `until` that counts as "not yet": good for something that is still to come, and the
   reason to read the selector first when a line "never came true".

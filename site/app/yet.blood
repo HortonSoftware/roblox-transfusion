@@ -2,47 +2,51 @@
 namespace site
 
 pub fn yet_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "not yet", ["it is young, and so is Blood, which changes often.", "it can be read, tried and taken apart. do not build your main game on it."])
+    words(mut v, "what is not ready", [
+        "this framework is new. so is Blood, its language, and Blood changes often."
+        "read it, try it, take it apart. do not build your main game on it yet."
+    ])
     source(mut v, "README.md", 1)
 }
 
 const NOT_YET: [str; 8] = [
     "not tried on a phone.", "not tried on a live server.", "not tried with a real data store.", "not tried with more than two players."
-    "no game yet longer than the gym.", "no sounds in the gym on this page.", "no purchases with Robux, no teleports.", "not on a Mac."
+    "no game bigger than the demo game yet.", "the demo game on this page has no sound.", "no purchases with Robux, no teleports.", "making games needs a Windows PC, not a Mac."
 ]
 /// A number, and what it is.
 const NUMBERS: [(str, str); 8] = [
-    ("37 lines", "the starter: a lamp, a player, a screen."),
-    ("733 lines", "the gym, without its tests and the shapes of its two bodies."),
-    ("63 tests", "all of the gym's tests, played in Blood, and again as the Luau for Roblox."),
-    ("24 of 24", "checks of the gym in Roblox Studio, with one player."),
-    ("28 of 28", "with two players, on both devices, on a quiet PC."),
-    ("0.3 ms", "a step of the server in a fight there, and as long on the device."),
-    ("155 of 190", "check programs come out right as Luau. 34 are refused, one stops."),
-    ("150 MB, once", "what the first game fetches: Blood, Luau, the framework and its programs."),
+    ("37 lines", "the small game that a new project starts with."),
+    ("733 lines", "the demo game, without its tests and the shapes of robot and monster."),
+    ("63 tests", "of the demo game, all successful: in Blood, and again as the Luau for Roblox."),
+    ("24 of 24", "checks of the demo game are successful in Roblox Studio, with one player."),
+    ("28 of 28", "checks are successful with two players, as long as the PC does nothing else."),
+    ("0.3 ms", "is what the server needs for one step of the demo game, in Studio. a client needs the same."),
+    ("155 of 190", "small Blood programs do the right thing as Luau. the compiler refuses 34, one stops with an error."),
+    ("150 MB, once", "what your PC downloads for the first game: Blood, Luau and the framework."),
 ]
 /// A picture in public/roblox, what it shows, and the same for somebody who cannot see it.
 const SEEN: [(str, str, str); 6] = [
-    ("cockpit", "driving the mech.", "A player in the open chest of a white mech, a kaiju of black stone behind it, and white rings on the floor"),
-    ("stomp", "the kaiju strikes the floor, and a ring runs out.", "A kaiju of black stone with one white horn bends to the floor, and the mech beside it loses red bricks"),
-    ("hit", "a hit. the blood on its back is its health.", "The mech from close behind: red bricks fly out of the glass column on its back"),
-    ("film", "the film of the briefing.", "The kaiju's face between the lamps of the hall, with a line of the film: That one is for practice. Tonight a bigger one comes"),
-    ("mech", "the mech without a screen over it.", "The white mech with its red column in a dark hall, the skull of an older kaiju on the wall behind it"),
-    ("starter", "the starter: a grey box for a lamp, and a count.", "A player before a grey box on an empty floor, and a label that says 1"),
+    ("cockpit", "the player drives the mech, a big robot.", "A player in the open chest of a white mech, a kaiju of black stone behind it, and white rings on the floor"),
+    ("stomp", "the monster attacks: it stomps, and a ring spreads over the floor.", "A kaiju of black stone with one white horn bends to the floor, and the mech beside it loses red bricks"),
+    ("hit", "the mech is hit. the glass tank on its back shows its health.", "The mech from close behind: red bricks fly out of the glass column on its back"),
+    ("film", "a cutscene. after it all players vote.", "The kaiju's face between the lamps of the hall, with a line of the film: That one is for practice. Tonight a bigger one comes"),
+    ("mech", "the mech, without buttons and text over it.", "The white mech with its red column in a dark hall, the skull of an older kaiju on the wall behind it"),
+    ("starter", "the small game that a new project starts with. the grey box is the lamp.", "A player before a grey box on an empty floor, and a label that says 1"),
 ]
 
 pub fn yet_body(mut v: web.View<web.NoMsg>) {
     v.p { v =>
         v.class("try")
         v.span { v => v.class("early"); v.text("early.") }
-        v.text(" tried in Roblox Studio with one and two players, never on a live server.")
+        v.text(" games made with it ran only in Roblox Studio so far, with one player and with two, never on a live server.")
     }
     v.ul { v => v.class("nots"); for n in NOT_YET { v.li { v => v.text(n) } } }
+    v.p { v => v.class("try numbers"); v.text("what we counted and measured so far:") }
     v.dl { v =>
         v.class("counts")
         for n in NUMBERS { v.dt { v => v.text(n.0) }; v.dd { v => v.text(n.1) } }
     }
-    v.p { v => v.class("try"); v.text("pictures of Roblox Studio: five of the gym, the last of the starter. what plays on this page is a small stand-in for it.") }
+    v.p { v => v.class("try"); v.text("six pictures from Roblox Studio: five show the demo game, the last one the small game that a new project starts with. the games that play on this page run in a small simulation of Roblox.") }
     v.div { v =>
         v.class("seen")
         for p in SEEN {

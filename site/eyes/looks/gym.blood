@@ -18,6 +18,26 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     sees_the_server(mut p)?
     if p.kind == .Desktop { fights(mut p)? }
     gets_out(mut p)?
+    if p.kind == .Desktop { fits(mut p)? }
+}
+/// What of the two lines under the picture stands outside the window. While nobody plays they may be below it.
+priv fn outside(plays: bool) -> str {
+    let below = if plays { "r.bottom > innerHeight + .5" } else { "false" }
+    """
+    [...document.querySelectorAll("#gym .state > span, #gym .keys button")].filter(e => {
+        const r = e.getBoundingClientRect(), wide = document.documentElement.clientWidth
+        return r.width > 0 && (r.left < -.5 || r.right > wide + .5 || $below)
+    }).map(e => e.textContent).join(", ")
+    """
+}
+/// And on windows of other widths.
+priv fn fits(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
+    for wide in [1920u32, 1366, 1024, 768, 641, 360] {
+        let _ = p.send("Emulation.setDeviceMetricsOverride", "{\"width\":$wide,\"height\":800,\"deviceScaleFactor\":1,\"mobile\":false}")?
+        eyes.rest(150)
+        p.equal(p.eval<str>(outside(false))?, "", "what of the lines under the picture is outside a window of $wide")
+    }
+    let _ = p.send("Emulation.setDeviceMetricsOverride", "{\"width\":1440,\"height\":900,\"deviceScaleFactor\":1,\"mobile\":false}")?
 }
 priv fn costs(mut p: eyes.Page, when: str) needs { eyes.Here } fails { eyes.Stop } { eyes.say("$when: ${p.busy()?.told()}") }
 
@@ -44,7 +64,7 @@ priv fn fills(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
 priv fn is_full(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.run("document.body.style.paddingBottom = ''")?
     p.scroll(1000000.0)?
-    p.until("$LINE.includes('all of it is in')")?
+    p.until("$LINE.includes('the game is ready')")?
     p.run("document.querySelector('#gym .stage').scrollIntoView({ block: 'start' })")?
     eyes.rest(1200)
     p.picture("full")?
@@ -76,6 +96,7 @@ priv fn gets_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     eyes.rest(1500)
     p.equal(p.eval<bool>("document.activeElement === $FLOOR")?, true, "that the picture has the focus")
     p.equal(p.eval<bool>("document.querySelector('#gym .get').hidden")?, true, "that get in is gone")
+    p.equal(p.eval<str>(outside(true))?, "", "what of the lines under the picture is outside the window while one plays")
     p.picture("plays")?
 }
 /// It drives, and the page stays where it is.
@@ -165,11 +186,15 @@ priv fn thumbs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
         }).length
         """)?
     p.equal(small, 0, "how many buttons are too small for a finger")
+    let back = "Math.round(document.querySelector('#gym .leave').getBoundingClientRect().top)"
+    let before: i64 = p.eval(back)?
     p.click("#gym .stick", 0.9, 0.2)?
     p.click("#gym .pad-0")?
     eyes.rest(150)
     p.click("#gym .pad-0")?
     p.until("${told("#gym .answer")}.startsWith('Ready in')")?
+    p.equal(p.eval<i64>(back)?, before, "where the way back stands while an answer is shown")
+    p.equal(p.eval<str>(outside(true))?, "", "what of the lines under the picture is outside the window with an answer")
     p.click("#gym .pad-1")?
     eyes.rest(60)
     p.picture("pads")?

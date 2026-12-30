@@ -1,12 +1,13 @@
-/// A whole game: the starter, `games/hello`, and all of its 37 lines. The visitor and Ben stand at one lamp, on a server and two devices of
+/// A whole game: the starter, `games/hello`, and all of its 37 lines. The visitor and a second player stand at one lamp, on a server and two devices of
 /// the framework's stand-in for Roblox. Nothing of the game is written a second time here. How the lamp shines is in `lamp_light.blood`.
 namespace site
 
 pub fn lamp_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "a whole game", [
-        "the starter has 37 lines: lamp 17, player 11, screen 9. all of them stand here, and the ones that run light up.",
-        "there is no networking and no saving in them. the framework does both.",
-        "it is the game's own code that plays here, in a small stand-in for Roblox. Roblox gets it as Luau.",
+    words(mut v, "the game you start with", [
+        "a new project is not empty: it begins with this game, a lamp with a switch. the top of this page shows how to make a project."
+        "all of its code is below the picture: 37 lines in three files. a line lights up when it runs."
+        "you write no code for networking and none for saving. the framework does both."
+        "the code is in Blood, a programming language. this page runs it in a small simulation of Roblox. for Roblox it is turned into Luau."
     ])
     source(mut v, "games/hello/lamp.blood", 1)
 }
@@ -64,7 +65,7 @@ const LAMP_Z: f32 = -16.0
 const LAMP_HOMES: [(f32, f32); 2] = [(-6.4, 1.2), (6.0, -3.6)]
 /// The lamp's prompt reaches twelve studs.
 const LAMP_FAR: f32 = 11.0
-const LAMP_NAMES: [str; 2] = ["You", "Ben"]
+const LAMP_NAMES: [str; 2] = ["You", "Player2"]
 
 pub fn lamp_new(_init: str) -> LampState {
     let stage = Stage.open<World>(play.hello(), Net.good(), 1)
@@ -147,31 +148,31 @@ priv fn lamp_file(s: LampState, mut v: web.View<LampMsg>, name: str, text: str, 
 }
 
 const LAMP_SAYS: [str; 9] = [
-    "the lamp is dark, and nobody has pressed yet. press the floor and you walk there.",
-    "the lamp is lit for you and for Ben. your count went up, Ben's did not.",
-    "the lamp is dark for you and for Ben. your count went up, Ben's did not.",
-    "twice a second at most, says the first line. nothing has changed.",
-    "everybody's lamp follows. nobody's count moves, because nobody pressed.",
-    "the server closes. everybody leaves, and what they keep goes into the store.",
-    "another server. the lamp is dark, your count is still there: only what is in `Kept` is saved.",
-    "the prompt reaches twelve studs.",
-    "Ben pressed. his count went up, yours did not.",
+    "the lamp is off, and nobody has pressed yet. press the floor to walk there.",
+    "the lamp is on, for you and for Player2. your count went up, Player2's did not.",
+    "the lamp is off, for you and for Player2. your count went up, Player2's did not.",
+    "too soon: the function `switch` allows two presses a second at most. nothing has changed.",
+    "you changed Lit in Properties, and the lamp changed too, for you and for Player2. no count goes up, because nobody pressed.",
+    "the server closes. both of you leave, and your count goes into the data store.",
+    "a new server. the lamp is off again, but your count is still there: the struct `Kept` is saved.",
+    "you are too far away. the switch works within 12 studs.",
+    "Player2 pressed. Player2's count went up, yours did not.",
 ]
 
 pub fn lamp_draw(s: LampState, mut v: web.View<LampMsg>) {
     v.div { v =>
         v.class("top")
-        try_line(mut v, "two players, one lamp.", "press the prompt, then again at once.")
+        try_line(mut v, "you and another player stand at one lamp.", "press \"switch\", then once more right away.")
         v.div { v =>
             v.class("acts")
-            act(mut v, "let Ben press", .Ben, s.way >= 0.0)
-            act(mut v, "another server", .Next, s.way >= 0.0)
+            act(mut v, "let Player2 press", .Ben, s.way >= 0.0)
+            act(mut v, "join a new server", .Next, s.way >= 0.0)
         }
     }
-    sheet_with(mut v, s.sheet, "night", "You and Ben at a lamp, ${if s.lit { "lit" } else { "dark" }}") { v =>
+    sheet_with(mut v, s.sheet, "night", "You and Player2 at a lamp that is ${if s.lit { "on" } else { "off" }}") { v =>
         v.button { v => v.type_attr("button"); v.class("floor"); v.aria_label("Walk around the lamp"); v.on_pointer_down(.Walk); v.on_keydown(.Round) }
         v.span { v => v.class("pin you"); v.text("you") }
-        v.span { v => v.class("pin ben"); v.text("Ben") }
+        v.span { v => v.class("pin ben"); v.text("Player2") }
         v.div { v =>
             v.class("pin prompt")
             v.button { v =>
@@ -183,11 +184,11 @@ pub fn lamp_draw(s: LampState, mut v: web.View<LampMsg>) {
     }
     v.div { v =>
         v.class("screens"); v.aria("live", "polite")
-        for (what, says) in [("on your screen", s.mine.clone()), ("on Ben's screen", s.bens.clone()), ("in the data store", s.kept.clone())] {
+        for (what, says) in [("your presses", s.mine.clone()), ("Player2's presses", s.bens.clone()), ("your saved presses", s.kept.clone())] {
             v.p { v => v.text(what); v.strong { v => v.text(if says == "" { "nothing" } else { says }) } }
         }
         v.p { v =>
-            v.text("in Properties")
+            v.text("change in Properties")
             v.strong { v => v.button { v =>
                 v.type_attr("button"); v.class(if s.lit { "tick on" } else { "tick" }); v.role("checkbox"); v.aria("checked", if s.lit { "true" } else { "false" })
                 v.on_click(.Lit)
@@ -271,7 +272,7 @@ priv fn lamp_passes(mut s: LampState, dt: f32) {
         s.way = 1.2
     }
     if s.opened && s.way > 1.9 && s.stage.devices.len() == 0 { let _ = s.stage.join("You") }
-    if s.opened && s.way > 2.3 && s.stage.devices.len() == 1 { let _ = s.stage.join("Ben") }
+    if s.opened && s.way > 2.3 && s.stage.devices.len() == 1 { let _ = s.stage.join("Player2") }
     if lamp_inside(s, 1) && lamp_inside(s, 0) && s.way > 2.6 { s.way = -1.0; lamp_say(mut s, .Server) }
 }
 

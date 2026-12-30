@@ -3,9 +3,9 @@
 namespace site
 
 pub fn refused_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "no, write this instead", [
-        "a mistake that a game would hide stops here, with a sentence that says what is wrong."
-        "it knows a wrong name, a missing part, a wrong kind of value. it does not know a wrong idea: a reviewer planted 20 new mistakes, and 16 of them went through every test of that day in silence."
+    words(mut v, "errors that say what to write", [
+        "some mistakes give no error while a game runs. this framework finds them before that: when your code is turned into Luau, or in a test. it says what is wrong and what to write."
+        "it finds wrong names, missing parts and wrong kinds of values. it does not find wrong logic: 20 such mistakes were put in on purpose, and 16 of them went through all 34 tests of that day unnoticed."
     ])
     source(mut v, "command/weave_refuse.blood", 1)
 }
@@ -33,7 +33,7 @@ pub struct RefusedState {
     calm: bool
 }
 
-const REFUSED_TABS: [str; 7] = ["a price", "a mood", "a typo", "a lost save", "a lost no", "a lost step", "a lost count"]
+const REFUSED_TABS: [str; 7] = ["a price", "a new state", "a typo", "a lost save", "an ignored \"no\"", "never runs", "a lost count"]
 const REFUSED_FRAME: u32 = 10
 const REFUSED_CALM: u32 = 11
 
@@ -54,13 +54,13 @@ pub fn refused_new(_init: str) -> RefusedState {
     let all = (std.json.decode<RefusedAll>(DATA_REFUSALS) catch { _ => RefusedAll { refusals: [] } }).refusals
     let tabs: Vec<RefusedTab> = []
     if all.len() == 10 {
-        tabs.push(refused_tab(all, 0, "the ask takes its price from whoever asks.", REFUSED_PRICE, all[0].right, all[0].wrong, "price: u32", "item: Item", "check"))
-        tabs.push(refused_tab(all, 3, "the rule ends with \"whatever else\".", REFUSED_MOOD, all[3].right.trim(), all[3].wrong.trim(), "_ =>", ".Roaring | .Stunned | .Dead", "check"))
-        tabs.push(refused_tab(all, 8, "the door says Stey where the code says Stay.", REFUSED_TYPO, all[8].right, all[8].wrong, "Stey", "Stay=3", "a test run"))
-        tabs.push(refused_tab(all, 9, "credits are called money now.", REFUSED_SAVE, "credits: u32", "money: u32", "money", "credits", "a test run"))
-        tabs.push(refused_tab(all, 1, "the boost is refused, and goes on all the same.", REFUSED_NO, all[1].right, all[1].wrong, "let _ = try", "?", "check"))
-        tabs.push(refused_tab(all, 4, "a rule that nobody can call.", REFUSED_STEP, all[4].right, all[4].wrong, "burn", "step: Step", "check"))
-        tabs.push(refused_tab(all, 5, "a scene that counts into a name of its own.", REFUSED_COUNT, all[5].right.trim(), all[5].wrong.trim(), "late", "s.note", "check"))
+        tabs.push(refused_tab(all, 0, "a player's client calls this function, like a RemoteEvent, and sends the price with it. a cheater could send 0. the error calls such a function an ask.", REFUSED_PRICE, all[0].right, all[0].wrong, "price: u32", "item: Item", "found while building"))
+        tabs.push(refused_tab(all, 3, "this code says what the monster does in each state. the last line, `_ =>`, takes whatever the lines above leave over. add a new state, forget it here, and no error tells you.", REFUSED_MOOD, all[3].right.trim(), all[3].wrong.trim(), "_ =>", ".Roaring | .Stunned | .Dead", "found while building"))
+        tabs.push(refused_tab(all, 8, "in the place, the door has the attribute `Stey`. it should be `Stay`, for the field `stay` in the code.", REFUSED_TYPO, all[8].right, all[8].wrong, "Stey", "Stay=3", "found by a test run"))
+        tabs.push(refused_tab(all, 9, "the field credits was renamed to money. every player's saved credits would be gone.", REFUSED_SAVE, "credits: u32", "money: u32", "money", "credits", "found by a test run"))
+        tabs.push(refused_tab(all, 1, "a robot may boost once in three seconds. this code asks if it may, and goes on even after a no.", REFUSED_NO, all[1].right, all[1].wrong, "let _ = try", "?", "found while building"))
+        tabs.push(refused_tab(all, 4, "the `pub fn` line tells the framework when to run a function: when a player asks for something, in every step of the game, in a cutscene, or to fill a screen. this one says none of that, so it never runs.", REFUSED_STEP, all[4].right, all[4].wrong, "burn", "step: Step", "found while building"))
+        tabs.push(refused_tab(all, 5, "this cutscene counts in a local variable. the function runs again in every step of the game, and the variable is 0 again each time. the count is lost.", REFUSED_COUNT, all[5].right.trim(), all[5].wrong.trim(), "late", "s.note", "found while building"))
     }
     RefusedState { all: move tabs, at: 0, fixed: false, typed: 9999.0, going: false, calm: false }
 }
@@ -113,23 +113,23 @@ pub fn refused_draw(s: RefusedState, mut v: web.View<RefusedMsg>) {
             let fixed = s.fixed && now
             v.div { v =>
                 v.class(if now { "mistake now" } else { "mistake" })
-                try_line(mut v, t.mistake, "read what comes back. write it.")
+                try_line(mut v, t.mistake, "read the error, then press \"fix it\".")
                 one_of(mut v, if fixed { 1 } else { 0 }, 2) { v, k => refused_code(mut v, t, k == 1) }
                 v.div { v =>
                     v.class("back")
                     one_of(mut v, if fixed && s.typed <= 0.0 { 1 } else { 0 }, 2) { v, k =>
-                        if k == 1 { v.p { v => v.class("says nothing"); v.aria_hidden(); v.text("no message. it is right now.") } } else { refused_says(mut v, t, if now { s.typed.to_u64() } else { 9999 }) }
+                        if k == 1 { v.p { v => v.class("says nothing"); v.aria_hidden(); v.text("no error: the code is correct.") } } else { refused_says(mut v, t, if now { s.typed.to_u64() } else { 9999 }) }
                     }
                 }
                 v.div { v =>
                     v.class("cure")
-                    v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Fix); v.text(if fixed { "break it again" } else { "write it" }) }
+                    v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Fix); v.text(if fixed { "break it again" } else { "fix it" }) }
                     v.span { v => v.class("by"); v.text(if fixed { "" } else { t.by }) }
                 }
             }
         }
         let t = s.all[s.at.to_u64()]
-        v.p { v => v.class("unseen"); v.aria("live", "polite"); v.text(if s.fixed { "no message. it is right now." } else { "${t.place}${t.says}" }) }
+        v.p { v => v.class("unseen"); v.aria("live", "polite"); v.text(if s.fixed { "no error: the code is correct." } else { "${t.place}${t.says}" }) }
     }
 }
 

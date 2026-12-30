@@ -1,7 +1,7 @@
 # The page
 
 <https://hortonsoftware.github.io/roblox-transfusion/>, written in Blood with blood-web. Every exhibit is an island of WebAssembly, and
-in most of them the gym really runs: the same `games/gym/*.blood`, in the pretend Roblox that also plays the tests. `docs/` is what
+in most of them the gym really runs: the same `games/gym/*.blood`, in the small simulation of Roblox that also plays the tests. `docs/` is what
 this folder builds, and GitHub serves it as it is.
 
 | From the top of the repo | |
@@ -35,3 +35,14 @@ Three things stand here that a program made, and that nobody changes by hand:
 
 Two games cannot be in one WebAssembly file, because all public names of a Blood workspace are one list. So there are three files: the
 gym, the gym with one number changed (for the exhibit that swaps code in a running game), and `games/hello`.
+
+## Its words
+
+People skim this page, and land on any section first. So:
+
+- Every section can be read alone. It says again, in three words, what the demo game or the robot is.
+- No made-up people. The visitor is "you", the others are Player1, Player2 and Player3. "her" and "his" need somebody to belong to.
+- A word of Blood or of this framework (struct, state, `WALK`) is explained where it stands, or a plain one takes its place.
+- One thing has one name on the whole page: "the demo game", "a small simulation of Roblox", "gate, the tool that copies your code into Studio".
+- Where something is to be pressed, its name stands there in quotes, exactly as on the button.
+- What a sentence claims is so in the code beside it, and numbers come from `data/`.

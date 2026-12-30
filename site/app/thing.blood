@@ -3,7 +3,11 @@
 namespace site
 
 pub fn thing_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "a thing is a struct", ["give a model in Studio a tag, and a struct with the same name.", "each field is the model itself, the child with its name, or a value you can change in Properties while the game runs.", "everybody can read what stands on an instance. a field is no place for a secret."])
+    words(mut v, "a tag connects model and code", [
+        "tag a model in Studio, then write a struct with the tag's name. a struct is a list of named fields. you write no FindFirstChild and no CollectionService."
+        "a field is the model itself (`body`), something inside it (`seat`, `lamp`), or a value (`health`). you can change the values in Properties while the game runs."
+        "every player's client can read these values. do not keep a secret in one."
+    ])
     source(mut v, "games/gym/mech.blood", 3)
 }
 
@@ -92,41 +96,41 @@ priv fn thing_bits() -> Vec<Vec<ThingBit>> {
     let punched = thing_cut(THING_PUNCH, ["pub fn", "swung.again"])
     let blow = thing_cut(THING_PUNCH, ["pub fn", "if k.health"])
     let boards = thing_cut(THING_BOARD, ["pub fn", "if others", "= by.who", "}"])
-    let wreck = "a number on the model. at 0 the mech is a wreck and throws its pilot out."
+    let wreck = "the mech's health, a number on the model. at 0 it is a wreck, and its driver is thrown out."
     let mech: Vec<ThingBit> = [
-        bit("body", "Mech", true, "the model itself. rules walk it, stop it and ask how far it is.", f, 0.3, "mech.body.run", THING_DRIVE)
-        bit("seat", "Mech.Seat.Seat", true, "whoever sits in it drives it.", -0.62, 0.42, "mech.seat.who = by.who", boards)
-        bit("lamp", "Mech.Lamp.Steel.Lamp", true, "on for a pilot, bright in a boost.", -1.15, 0.24, "mech.lamp.enabled", THING_GLOW)
-        bit("motor", "Mech.Motor.Steel.Motor", true, "howls with speed.", -2.4, 0.36, "mech.motor.playback_speed", THING_GLOW)
-        bit("model", "Model", false, "a word on the model. this is a place as the tests write it.", f, 0.3, "Model=\"Scout\"", THING_PLACE)
+        bit("body", "Mech", true, "the model itself. the code moves it, stops it and asks how far away it is.", f, 0.3, "mech.body.run", THING_DRIVE)
+        bit("seat", "Mech.Seat.Seat", true, "the seat. whoever sits in it drives the mech.", -0.62, 0.42, "mech.seat.who = by.who", boards)
+        bit("lamp", "Mech.Lamp.Steel.Lamp", true, "the robot's lamp. it is on while somebody drives, and brighter in a boost, a short dash.", -1.15, 0.24, "mech.lamp.enabled", THING_GLOW)
+        bit("motor", "Mech.Motor.Steel.Motor", true, "the sound of the motor. it gets higher with speed.", -2.4, 0.36, "mech.motor.playback_speed", THING_GLOW)
+        bit("model", "Model", false, "a word on the model. below: the model as a test writes it down, as text.", f, 0.3, "Model=\"Scout\"", THING_PLACE)
         bit("health", "Health", false, wreck, -2.5, 0.4, "mech.health <= 0.0", THING_DRIVE)
-        bit("boosted", "Boosted", false, "when it last boosted. for 0.3 seconds it goes ahead and nowhere else.", -1.2, 0.22, "mech.boosted.ago(step)", THING_DRIVE)
-        bit("flared", "Flared", false, "when it last fired a flare. its pilot waits 30 seconds for the next.", f, 0.12, "mech.flared.mark(step)", THING_FLARE)
-        bit("heat", "Lit", false, "whatever has a heat can burn. 5 seconds after it was lit it is gone.", f, 0.3, "heat.lit.ago(step)", THING_BURN)
-        bit("throw", "Thrown", false, "when it was last thrown back. for half a second it flies, wherever its pilot pushes.", f, 0.3, "throw.is_on(step)", THING_FLY)
-        bit("swung", "Swung", false, "when it last swung a fist. again after 0.4 seconds.", f, 0.3, "mech.swung.again(step, 0.4)?", punched)
-        bit("swing", "Swing", false, "which blow that was. every third is worth double.", f, 0.3, "mech.is_heavy()", thing_cut(THING_PUNCH, ["pub fn", "mech.is_heavy()"]))
-        bit("hurt", "Hurt", false, "when something last hurt it. a charge does that once.", -0.6, 0.3, "m.hurt.mark(step)", thing_cut(THING_HUNT, ["pub fn", "mechs.near(", "m.hurt"]))
-        bit("ringed", "Ringed", false, "when the last ring began that has reached it. each one hurts it once.", -0.6, 0.3, "m.ringed = k.stomp.stomped", thing_cut(THING_RING, ["pub fn", "m.ringed ="]))
+        bit("boosted", "Boosted", false, "when it last boosted: a dash of 0.3 seconds, straight ahead.", -1.2, 0.22, "mech.boosted.ago(step)", THING_DRIVE)
+        bit("flared", "Flared", false, "when it last fired a flare. the driver waits 30 seconds for the next one.", f, 0.12, "mech.flared.mark(step)", THING_FLARE)
+        bit("heat", "Lit", false, "everything with this field can burn. 5 seconds after it caught fire it is gone.", f, 0.3, "heat.lit.ago(step)", THING_BURN)
+        bit("throw", "Thrown", false, "when the monster's stomp last threw it back. for half a second the driver cannot steer.", f, 0.3, "throw.is_on(step)", THING_FLY)
+        bit("swung", "Swung", false, "when it last punched. the next punch is possible after 0.4 seconds.", f, 0.3, "mech.swung.again(step, 0.4)?", punched)
+        bit("swing", "Swing", false, "which punch in the row that was. every third one counts double.", f, 0.3, "mech.is_heavy()", thing_cut(THING_PUNCH, ["pub fn", "mech.is_heavy()"]))
+        bit("hurt", "Hurt", false, "when something last hurt it. one charge of the monster hurts it only once.", -0.6, 0.3, "m.hurt.mark(step)", thing_cut(THING_HUNT, ["pub fn", "mechs.near(", "m.hurt"]))
+        bit("ringed", "Ringed", false, "the start of the last stomp whose ring reached it. a stomp hurts the mech only once.", -0.6, 0.3, "m.ringed = k.stomp.stomped", thing_cut(THING_RING, ["pub fn", "m.ringed ="]))
     ]
     let kaiju: Vec<ThingBit> = [
-        bit("body", "Kaiju", true, "the model itself. it walks 10 studs a second, and charges with 70.", -0.75, 0.24, "k.body.run(to, 70.0)", thing_cut(THING_HUNT, ["pub fn", "run(to, 10.0)", "run(to, 70.0)"]))
-        bit("full", "Full", false, "what its health began with.", -0.75, 0.24, "k.full", thing_cut(THING_SHOW, ["pub fn", "hud.kaiju"]))
-        bit("health", "Health", false, "a blow takes 10 of it, 20 with Power fists, and every third twice as much.", -0.75, 0.24, "k.health = (k.health - power)", blow.clone())
-        bit("spare", "Spare", false, "blows do not take its health below this.", -0.75, 0.24, "max(k.spare)", blow)
-        bit("mood", "Mood", false, "what it does, and since when.", -0.95, 0.2, "k.mood.go(.Charging, step)", thing_cut(THING_HUNT, ["pub fn", ".Roaring if", ".Stunned if"]))
-        bit("dazed", "Dazed", false, "for so many seconds it is stunned: 3 by a wall, 2 by a heavy blow into its roar.", -0.95, 0.2, "k.dazed", thing_cut(THING_HUNT, ["pub fn", "k.stun(3.0", ".Stunned if"]))
-        bit("stomp", "Stomped", false, "when its last stomp began. how far the ring is follows from that.", -0.75, 0.24, "k.stomp.meets(m, step)", thing_cut(THING_RING, ["pub fn", "k.stomp.meets"]))
-        bit("throw", "Thrown", false, "when a heavy blow last threw it back. the mech has the same field.", -0.75, 0.24, "throw.is_on(step)", THING_FLY)
+        bit("body", "Kaiju", true, "the model itself. the monster walks 10 studs a second, and charges at 70.", -0.75, 0.24, "k.body.run(to, 70.0)", thing_cut(THING_HUNT, ["pub fn", "run(to, 10.0)", "run(to, 70.0)"]))
+        bit("full", "Full", false, "the health it began with.", -0.75, 0.24, "k.full", thing_cut(THING_SHOW, ["pub fn", "hud.kaiju"]))
+        bit("health", "Health", false, "its health. a punch takes 10, with Power fists 20, and every third punch takes double.", -0.75, 0.24, "k.health = (k.health - power)", blow.clone())
+        bit("spare", "Spare", false, "punches cannot take its health below this number.", -0.75, 0.24, "max(k.spare)", blow)
+        bit("mood", "Mood", false, "what the monster does now, for example walking, and since when.", -0.95, 0.2, "k.mood.go(.Charging, step)", thing_cut(THING_HUNT, ["pub fn", ".Roaring if", ".Stunned if"]))
+        bit("dazed", "Dazed", false, "how long it is stunned: 3 seconds after a wall, 2 after a heavy punch while it roars.", -0.95, 0.2, "k.dazed", thing_cut(THING_HUNT, ["pub fn", "k.stun(3.0", ".Stunned if"]))
+        bit("stomp", "Stomped", false, "when it last stomped. from that the code knows how far the ring on the floor has come.", -0.75, 0.24, "k.stomp.meets(m, step)", thing_cut(THING_RING, ["pub fn", "k.stomp.meets"]))
+        bit("throw", "Thrown", false, "when a heavy punch last threw it back. the mech has the same field.", -0.75, 0.24, "throw.is_on(step)", THING_FLY)
     ]
     let door: Vec<ThingBit> = [
-        bit("body", "Door", true, "the model itself. it never closes on somebody who stands in it.", 2.7, 0.22, "door.body.at", thing_cut(THING_SWING, ["pub fn", "let blocked", ".Closing if blocked"]))
-        bit("hinge", "Door.Root.Hinge", true, "a HingeConstraint. the rule turns it to 90 and back to 0.", 2.7, 0.22, "door.hinge.target_angle", thing_cut(THING_SWING, ["pub fn", "door.hinge"]))
-        bit("leaf", "Leaf", false, "closed, opening, open or closing, and since when.", 2.7, 0.22, "door.leaf.go(.Open, step)", thing_cut(THING_SWING, ["pub fn", ".Opening if", ".Closing if age"]))
-        bit("stay", "Stay", false, "how many seconds it stays open.", 2.7, 0.22, "door.stay", thing_cut(THING_SWING, ["pub fn", ".Open if"]))
+        bit("body", "Door", true, "the model itself. the door never closes on somebody who stands in it.", 2.7, 0.22, "door.body.at", thing_cut(THING_SWING, ["pub fn", "let blocked", ".Closing if blocked"]))
+        bit("hinge", "Door.Root.Hinge", true, "a HingeConstraint. the code turns it to 90 degrees, and back to 0.", 2.7, 0.22, "door.hinge.target_angle", thing_cut(THING_SWING, ["pub fn", "door.hinge"]))
+        bit("leaf", "Leaf", false, "what the door does: closed, opening, open or closing, and since when.", 2.7, 0.22, "door.leaf.go(.Open, step)", thing_cut(THING_SWING, ["pub fn", ".Opening if", ".Closing if age"]))
+        bit("stay", "Stay", false, "how many seconds the door stays open.", 2.7, 0.22, "door.stay", thing_cut(THING_SWING, ["pub fn", ".Open if"]))
     ]
     let crawler: Vec<ThingBit> = [
-        bit("body", "Crawler", true, "the model itself. it runs at the nearest driven mech, 14 studs a second.", f, 0.4, "c.body.run", thing_cut(THING_SWARM, ["pub fn", "let .Some", "else {"]))
+        bit("body", "Crawler", true, "the model itself. it runs towards the nearest mech with a driver, 14 studs a second.", f, 0.4, "c.body.run", thing_cut(THING_SWARM, ["pub fn", "let .Some", "else {"]))
         bit("squashed", "Squashed", false, "when a mech walked over it.", f, 0.4, "c.squashed.mark(step)", thing_cut(THING_SWARM, ["pub fn", "c.squashed"]))
         bit("heat", "Lit", false, "the same field as the mech has, and it burns in the same way.", f, 0.4, "heat.lit.ago(step)", THING_BURN)
     ]
@@ -166,18 +170,18 @@ pub fn thing_draw(s: ThingState, mut v: web.View<ThingMsg>) {
     let here = s.bits[s.at.to_u64()].len()
     v.div { v =>
         v.class("top")
-        tabs(mut v, "thing", "Things of the gym", THING_TABS, s.at, { i => ThingMsg.Tab(i) }, .Key)
-        act(mut v, "turn", .Turn)
+        tabs(mut v, "thing", "Four models of the demo game", THING_TABS, s.at, { i => ThingMsg.Tab(i) }, .Key)
+        act(mut v, "turn the model", .Turn)
     }
     panel(mut v, "thing", s.at) { v =>
         one_of(mut v, s.at, 4) { v, i =>
-            try_line(mut v, match i { 0 => "a machine to get into.", 1 => "the boss.", 2 => "a door on a hinge.", _ => "a small one." }, "pick a field.")
+            try_line(mut v, match i { 0 => "the mech of the demo game: a big robot that a player drives.", 1 => "the kaiju of the demo game: a giant monster, the enemy.", 2 => "a door of the demo game, on a hinge.", _ => "the crawler of the demo game: a small monster. it runs towards mechs with a driver." }, "press a field, and a ring shows where it is.")
         }
         v.div { v =>
             v.class("wired")
-            sheet_with(mut v, s.sheet, "plate", "The ${THING_TABS[s.at.to_u64()]} of the gym on a plate with studs") { v =>
+            sheet_with(mut v, s.sheet, "plate", "The ${THING_TABS[s.at.to_u64()]} of the demo game on a plate with studs") { v =>
                 v.button { v =>
-                    v.type_attr("button"); v.class("grab"); v.aria_label("Turn it with the arrow keys")
+                    v.type_attr("button"); v.class("grab"); v.aria_label("Turn the model with the arrow keys")
                     v.on_pointer_down(.Grab); v.on_pointer_move(.Drag); v.on_pointer_up(.Drop); v.on_pointer_cancel(.Drop); v.on_keydown(.Arrow)
                 }
             }
@@ -465,7 +469,7 @@ priv fn thing_wires(s: ThingState, end: Option<(f32, f32)>, low: Option<(f32, f3
         // The name stands to the right of the ring, unless there is no room for it.
         let wide = thing_name(s).len().to_f32() * 8.4
         let x = if e.0 + 28.0 + wide > w - 34.0 { std.f32.max(0.0, std.f32.min(e.0 - 28.0 - wide, w - 34.0 - wide)) } else { e.0 + 28.0 }
-        cmds.set_style_sel(".x-thing .name", "translate", "${px(x)}px ${px(std.f32.max(2.0, e.1 - 34.0))}px")
+        cmds.set_style_sel(".x-thing .name", "translate", "${px(x)}px ${px(std.f32.max(-20.0, e.1 - 56.0))}px")
     }
     if low is .Some(a) && top is .Some(b) {
         let x = w - 8.5

@@ -3,7 +3,11 @@
 namespace site
 
 pub fn boost_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "felt at once", ["her device runs the boost in the step of the press. the server runs the same lines a moment later. no line says which side it is on.", "running ahead and putting right is Roblox's own Server Authority. ours is that no line here asks for it."])
+    words(mut v, "no waiting for the server", [
+        "press boost, and the mech, a big robot, dashes at once on your screen. the server runs the same lines a moment later and has the last word."
+        "you write this code once. no line in it says whether it runs on the client or on the server."
+        "showing it at once and correcting it later is Roblox's own Server Authority. the framework uses it for your character and for what you drive, without extra code from you."
+    ])
     source(mut v, "games/gym/mech.blood", 37)
 }
 
@@ -208,16 +212,16 @@ priv fn boost_says(s: BoostState) -> str {
 pub fn boost_draw(s: BoostState, mut v: web.View<BoostMsg>) {
     v.div { v =>
         v.class("top")
-        tabs(mut v, "boost", "The line to the server", ["good ping", "bad ping", "the server says no"], s.at, { i => BoostMsg.Tab(i) }, .Key)
-        act(mut v, if s.slow { "full speed" } else { "slow" }, .Slow)
+        tabs(mut v, "boost", "The connection to the server", ["good ping", "bad ping", "the server says no"], s.at, { i => BoostMsg.Tab(i) }, .Key)
+        act(mut v, if s.slow { "full speed" } else { "slow motion" }, .Slow)
     }
     panel(mut v, "boost", s.at) { v =>
         one_of(mut v, s.at, 3) { v, i =>
-            try_line(mut v, match i { 0 => "the server is one step behind her.", 1 => "the server is four steps behind. her boost starts as soon as before.", _ => "her Coolant is gone, and her device does not know it yet. it runs ahead, then it is put right." }, "press boost.")
+            try_line(mut v, match i { 0 => "white is the robot on your screen, the red outline is the same robot on the server. the server is 0.05 s behind.", 1 => "white is your screen, the red outline is the server, now 0.2 s behind. your boost still starts at once.", _ => "with the item Coolant you can boost every two seconds, without it every three. you have just lost it, and your screen does not know that yet. it boosts too early, the server says no, and the mech is put back." }, "press boost.")
         }
-        sheet_with(mut v, s.sheet, "track", "Her mech from the side, and the outline of where the server has it") { v =>
+        sheet_with(mut v, s.sheet, "track", "The mech from the side as you see it, and in red the outline of where the server has it") { v =>
             v.button { v => v.type_attr("button"); v.class("floor"); v.tabindex("-1"); v.aria_label("Boost"); v.on_pointer_down(.Boost) }
-            v.span { v => v.class("pin her"); v.text("her device") }
+            v.span { v => v.class("pin her"); v.text("your screen") }
             v.span { v => v.class("pin srv"); v.text("the server") }
             v.span { v => v.class("pin apart"); v.aria_hidden() }
             v.span { v => v.class("pin lies"); v.aria_hidden() }
@@ -233,15 +237,20 @@ pub fn boost_draw(s: BoostState, mut v: web.View<BoostMsg>) {
             } }
             v.div { v =>
                 v.class("facts"); v.aria("live", "polite")
-                v.p { v => v.text("her device"); v.strong { v => v.text(if s.starts == 0 { "at once" } else if s.starts < 100 { "${s.starts} steps later" } else { "-" }) } }
-                v.p { v => v.text("the server"); v.strong { v => v.text(if s.no != "" { "no. ${s.no}" } else if s.follows < 100 { "${s.follows} ${if s.follows == 1 { "step" } else { "steps" }} later, ${seconds(s.follows)}" } else { "-" }) } }
-                v.p { v => v.text("farthest apart"); v.strong { v => v.text(if s.since > 100 || s.far == 0.0 { "-" } else if s.right < 100 { "${studs(s.far)}, right again after ${seconds(s.right)}" } else { studs(s.far) }) } }
+                v.p { v => v.text("your screen"); v.strong { v => v.text(if s.starts == 0 { "at once" } else if s.starts < 100 { "${seconds(s.starts)} later" } else { "-" }) } }
+                v.p { v => v.text("the server"); v.strong { v => v.text(if s.no != "" { "no. ${s.no}" } else if s.follows < 100 { "${seconds(s.follows)} later" } else { "-" }) } }
+                v.p { v => v.text("biggest gap"); v.strong { v => v.text(if s.since > 100 || s.far == 0.0 { "-" } else if s.right < 100 { "${studs(s.far)}, corrected after ${seconds(s.right)}" } else { studs(s.far) }) } }
             }
+        }
+        v.p { v =>
+            v.class("try legend")
+            v.aria_hidden()
+            for (side, says) in [("her", "your client runs this line"), ("srv", "the server runs this line")] { v.span { v => v.span { v => v.class("sign $side") }; v.text(says) } }
         }
         boost_code(s, mut v)
     }
 }
-/// The two functions, with a sign at each line that a side runs: a white square for her device, a red outline for the server.
+/// The two functions, with a sign at each line that a side runs: a white square for the player's screen, a red outline for the server.
 priv fn boost_code(s: BoostState, mut v: web.View<BoostMsg>) {
     let lines = BOOST_CODE.split("\n")
     let (hers, theirs) = (boost_lines(s, false), boost_lines(s, true))

@@ -128,7 +128,7 @@ priv fn for_both(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.says(HERE, "Pilots")?
     line(mut p, "s.until(")?
     p.says(HERE, "somebody begins it")?
-    press(mut p, BEN, "to the desk")?
+    press(mut p, BEN, "walk to the desk")?
     if p.kind == .Calm { return }
     eyes.rest(3600)
     p.picture("near", "#scenes")?

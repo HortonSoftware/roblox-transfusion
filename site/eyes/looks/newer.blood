@@ -25,7 +25,7 @@ pub fn sends(mut p: eyes.Page, from: str, to: str, fast: u64) needs { eyes.Here 
     p.says(".$from-it .number", "$fast.0")?
     let before: f64 = p.eval(time(from))?
     p.click(".$from-it .send")?
-    p.until("${kept(to)} === '$fast studs a second | Ada | 500 | Fight'")?
+    p.until("${kept(to)} === '$fast studs a second | Player1 | 500 | Fight'")?
     p.until("${shown(to)} && !(${shown(from)})")?
     let after: f64 = p.eval(time(to))?
     if after < before || after >= before + 3.0 { p.wrong.push("the clock of the game went from ${eyes.num(before)} to ${eyes.num(after)}") }

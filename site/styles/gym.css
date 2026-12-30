@@ -1,6 +1,6 @@
 /* The end of the page: some words, and under them a stage as wide as the window and nearly as high. It rises out of the dark.
    --words is how high the words are: whoever comes here by a link finds the stage in the window, and not them. */
-#gym { --high:max(420px,100svh - 84px); --words:calc(var(--pad) + 7.6em); position:relative; scroll-margin-top:calc(-1*var(--words)) }
+#gym { --high:max(420px,100svh - 116px); --words:calc(var(--pad) + 7.6em); position:relative; scroll-margin-top:calc(-1*var(--words)) }
 #gym .band { padding-bottom:0 }
 #gym .band .body { display:grid; gap:1em } #gym .band p { max-width:68ch; color:var(--ink-2); text-wrap:pretty }
 #gym .stage { width:100vw; height:var(--high); margin-inline:calc(50% - 50vw); container-type:size }
@@ -19,7 +19,8 @@
 
 #gym .pin[hidden] { display:none }
 #gym .near { pointer-events:auto; color:#fff; padding:.1em .8ch; background:var(--ground) }
-#gym .key { color:var(--ink-3); margin-right:1ch }
+/* only the letter, without the box that hero.css draws round a key */
+#gym .key { display:inline; min-height:0; padding:0; background:none; color:var(--ink-3); margin-right:1ch }
 /* the letters are red while the picture has the focus: then the keys are its own */
 #gym .stage:has(.floor:focus) ~ .foot .key, #gym .stage:has(.floor:focus) .key { color:var(--hot) }
 #gym .told { position:absolute; left:50%; bottom:64px; translate:-50% 0; width:max-content; max-width:min(92%,60ch); text-align:center; z-index:2 }
@@ -28,29 +29,29 @@
 #gym .asks button { background:var(--ground); padding:.1em .8ch; color:var(--hot) } #gym .asks button:hover { color:#fff }
 #gym .asks .why { margin-left:1.5ch; color:var(--ink-2) !important }
 
-/* under the picture: how it stands and the keys, for those who want words. Before the game only where all this runs, in the same place */
+/* under the picture: how it stands, and below that the keys, for those who want words. --high leaves room for both, so that they are in the
+   window while somebody plays. Before the game only where all this runs, in the same place */
 #gym .foot { display:grid; gap:.3em; margin-top:.9em }
-#gym .hud { display:flex; justify-content:space-between; gap:3ch; color:var(--try) }
+#gym .hud { display:flex; flex-direction:column; gap:.2em; color:var(--try) }
 #gym.waits .hud { visibility:hidden; order:2 }
-#gym .state { display:flex; gap:3ch; white-space:nowrap } #gym .state strong { font-weight:400; color:#fff; margin-left:1ch }
-#gym .answer { min-width:12ch; color:var(--hot) }
-#gym .keys { display:flex; gap:3ch; white-space:nowrap } #gym .keys button { color:var(--title) } #gym .keys button:hover { color:#fff } #gym .keys button[disabled] { color:var(--ink-3); cursor:default }
+#gym .state { display:flex; flex-wrap:wrap; gap:0 3ch; white-space:nowrap } #gym .state strong { font-weight:400; color:#fff; margin-left:1ch }
+/* on a phone it has a line of its own, also while it says nothing: else the keys would jump */
+#gym .answer { min-width:12ch; min-height:1lh; color:var(--hot) }
+#gym .keys { display:flex; flex-wrap:wrap; align-items:center; gap:0 3ch; margin:0; white-space:nowrap } #gym .keys button { color:var(--title) } #gym .keys button:hover { color:#fff } #gym .keys button[disabled] { color:var(--ink-3); cursor:default }
 #gym .does-3 { min-width:9ch } #gym .keys .idle { color:var(--ink-3) }
 #gym .honest { color:var(--quiet) }
 
-@media (max-width:1250px) { #gym { --high:max(420px,100svh - 112px) } #gym .hud { flex-direction:column; gap:.2em } }
-@media (max-width:640px) {
-  #gym { --high:max(420px,100svh - 104px) }
-  #gym .keys { justify-content:space-between; gap:0 } #gym .get { font-size:1.4em }
-}
+/* little room: some words are only for whoever hears the page */
+@media (max-width:900px) { #gym .keys .more { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) } }
+@media (max-width:640px) { #gym .keys { justify-content:space-between; gap:0 } #gym .get { font-size:1.4em } }
 /* the thumbs have the rest on the picture */
-@media (max-width:640px), (pointer:coarse) { #gym .keys button { min-height:40px } #gym .keys .key, #gym .does-0, #gym .does-1, #gym .does-3 { display:none } }
+@media (max-width:640px), (pointer:coarse) { #gym .keys button { min-height:44px; min-width:44px } #gym .keys .key, #gym .does-0, #gym .does-1, #gym .does-3 { display:none } }
 @media (max-height:480px) { #gym { --high:max(300px,100svh) } }
 /* nobody can play without the program, or without a picture. Then the line of blood ends at the title */
 #gym .stage:has(> canvas[data-bw-gpu=none]) { height:200px }
 #gym .stage:has(> canvas[data-bw-gpu=none])::after { right:50%; bottom:50%; translate:50% 0; width:max-content; max-width:92%; text-align:center }
 #gym .stage:has(> canvas[data-bw-gpu=none]) > :not(canvas), #gym .stage:has(> canvas[data-bw-gpu=none]) ~ .foot .hud { display:none }
-@media (scripting:none) { #gym .stage { height:260px } #gym .say > * { display:none } #gym .say::before { content:"the gym needs JavaScript."; color:var(--try) } }
+@media (scripting:none) { #gym .stage { height:260px } #gym .say > * { display:none } #gym .say::before { content:"the demo game needs JavaScript."; color:var(--try) } }
 
 /* a stick under the left thumb and three keys under the right one; between them the page still scrolls */
 #gym .stick { position:absolute; left:18px; bottom:24px; width:120px; height:120px; border-radius:50%; touch-action:none }

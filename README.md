@@ -2,12 +2,14 @@
 
 [![The name in red bricks. Behind them a mech with a column of blood on its back, and the light of its lamp over the upper row.](site/public/card.png)](https://hortonsoftware.github.io/roblox-transfusion/)
 
-Write a Roblox game in [Blood](https://github.com/anomalyco/blood). Its tests play it in a pretend Roblox, seconds after an edit. A
-compiler turns it into Luau, and [gate](https://github.com/StephenSHorton/gate) delivers it into Studio.
+A free framework for writing Roblox games in [Blood](https://github.com/anomalyco/blood), a new programming language. Tests play your game in
+a small simulation of Roblox, seconds after an edit. A compiler turns it into Luau, and [gate](https://github.com/StephenSHorton/gate), a separate
+tool, copies it into Studio.
 
-**[See what it does, and play the gym in your browser](https://hortonsoftware.github.io/roblox-transfusion/)**
+**[See what it does, and play the demo game in your browser](https://hortonsoftware.github.io/roblox-transfusion/)**
 
-Unofficial: made by neither Roblox nor Anomaly. Early: tried in Roblox Studio with one and two players, never on a live server.
+Unofficial: not made by Roblox, nor by Anomaly, who make Blood. Early: games made with it ran only in Roblox Studio so far, with one player
+and with two, never on a live server.
 
 This is the heart of a whole game, a lamp that players switch and a count that is saved (`games/hello`):
 
@@ -25,8 +27,8 @@ pub fn switch(mut by: Person, mut lamp: Lamp, step: Step) fails { No } {
 }
 ```
 
-You write no networking, no saving and no code for sides. What a player drives answers at once, the server has the last word,
-and the count is there again on the next server.
+You write no networking and no saving, and nowhere whether a line runs for the player or on the server. What a player drives answers at
+once, the server has the last word, and the count is still there on the next server.
 
 ## Begin a game
 
@@ -34,18 +36,18 @@ In PowerShell:
 
 ```
 irm https://hortonsoftware.github.io/roblox-transfusion/install.ps1 | iex
-transfusion begin harbour
+transfusion begin mygame
 ```
 
 The first line puts one program, `transfusion`, into your user's own folder and on your PATH
 ([what it does](site/public/install.ps1)). With [Rokit](https://github.com/rojo-rbx/rokit),
-`rokit add --global HortonSoftware/roblox-transfusion transfusion` brings it too. The second line makes `harbour`: a git repo with a small
+`rokit add --global HortonSoftware/roblox-transfusion transfusion` brings it too. The second line makes `mygame`: a git repo with a small
 game that works and all that it is written with. In it:
 
 | | |
 |---|---|
 | play its tests | `transfusion quick` |
-| change something | `games/harbour/lamp.blood`, then `transfusion quick` again, or `transfusion quick "lamp"` for the tests with that word |
+| change something | `games/mygame/lamp.blood`, then `transfusion quick` again, or `transfusion quick "lamp"` for the tests with that word |
 | play them as the Luau that Roblox gets | `transfusion test` |
 | make a project for Studio | `transfusion build`, then [gate](https://github.com/StephenSHorton/gate) (`lib/GUIDE.md`, "Into Roblox") |
 | get a newer framework | `transfusion take` |
@@ -61,10 +63,10 @@ runtime, the install line says so: `winget install Microsoft.VCRedist.2015+.x64`
 The first game fetches Blood 0.0.28, Luau, the framework and its programs, about 150 MB, into `~/.cache/roblox-blood`. Nothing else is
 installed. To be rid of it all, delete that folder and `%LOCALAPPDATA%\Programs\roblox-transfusion`, and take the latter out of your PATH.
 
-## Look at the gym
+## Look at the demo game
 
-The gym is the exhibit: a mech, a training kaiju, a hangar door, a shop, a briefing. It is in this repo, and `transfusion` works in a
-clone too:
+It is called `gym`: a mech (a big robot that a player drives) against a kaiju (a giant monster), with a door, a shop, and a cutscene with
+a vote. It is in this repo, and `transfusion` works in a clone too:
 
 ```
 git clone https://github.com/HortonSoftware/roblox-transfusion
@@ -84,7 +86,7 @@ games that their owner has allowed.
 ## Without our programs
 
 With Blood and Clang on your computer, `blood run -- quick` does the same as `transfusion quick`, and so with every other command, in a clone
-and in the repo of a game. In a clone, `blood run -- begin ../harbour` begins a game beside it. It takes
+and in the repo of a game. In a clone, `blood run -- begin ../mygame` begins a game beside it. It takes
 [Blood](https://github.com/anomalyco/blood) 0.0.25 or newer, tried up to 0.0.28, Clang, and Microsoft's C++ build tools. Blood finds the last
 two where their installers put them:
 
@@ -104,8 +106,8 @@ machine, and all of them as Luau.
 
 | Folder | What it is |
 |---|---|
-| `games/` | `gym`, the exhibit; `hello`, the pattern for a new game |
-| `framework/` | the words a game is written with, the pretend Roblox for its tests, and the side to the real one |
+| `games/` | `gym`, the demo game; `hello`, the pattern for a new game |
+| `framework/` | the words a game is written with, the small simulation of Roblox for its tests, and the side to the real Roblox |
 | `compiler/` | Blood to Luau. What it cannot translate it refuses, with the line and what to write instead |
 | `command/` | the commands, and `transfusion` itself, written in Blood as well |
 | `ground/` | what real Roblox did with all this by hand, before there was a framework: measurements |

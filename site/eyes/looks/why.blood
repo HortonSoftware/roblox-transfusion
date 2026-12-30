@@ -1,4 +1,4 @@
-/// Walks the story back to Ada's press, plays it forward again, picks every line, and holds the replay against the printed story.
+/// Walks the story back to the player's press, plays it forward again, picks every line, and holds the replay against the printed story.
 namespace look.why
 
 @derive(std.Json)
@@ -40,7 +40,7 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
 /// Whoever wants no motion sees each step at once.
 priv fn settles(kind: eyes.Kind, ms: u64) needs { std.sys.Clock } { eyes.rest(if kind == .Calm { 200 } else { ms }) }
 
-/// From Ada's press forward to the line that failed.
+/// From the player's press forward to the line that failed.
 priv fn plays_again(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.watch()?
     p.click(".x-why .next .stamp")?

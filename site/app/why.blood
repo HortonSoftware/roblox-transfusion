@@ -3,9 +3,9 @@
 namespace site
 
 pub fn why_rail(mut v: web.View<web.NoMsg>) {
-    words(mut v, "why it is wrong", [
-        "a failed test tells how the wrong value came about, back to the press that began it."
-        "this is the longer run, 19 seconds here. the quick one, 3 to 13 seconds, names the line and the two values and no more."
+    words(mut v, "why a test failed", [
+        "a failed test shows step by step how the wrong value came about, back to the button press that began it."
+        "this long report took 19 seconds on our PC. a quick run takes 3 to 13 seconds and says only which line failed, the value it wanted and the value it got."
     ])
     source(mut v, "games/gym/kaiju.blood", 18)
 }
@@ -95,8 +95,8 @@ priv fn why_over() -> press.Eye { why_eye(press.v3(12.0, 11.0, 7.0), press.v3(-1
 /// The test, step by step: she comes in, walks to the mech, gets in, and does nothing until the kaiju has hit it.
 priv fn why_film() -> Vec<arena.Look> {
     let stage = Stage.open<World>(play.gym(), Net.good(), 2)
-    let device = stage.join("Ada")
-    let a = arena.Arena { stage, hall: .Gym, players: [arena.Player { name: "Ada", device, by_itself: false }] }
+    let device = stage.join("Player1")
+    let a = arena.Arena { stage, hall: .Gym, players: [arena.Player { name: "Player1", device, by_itself: false }] }
     let film: Vec<arena.Look> = []
     let mech: u64 = 0
     for _ in 0u32..10 { a.step(); film.push(a.look(9)) }
@@ -167,19 +167,19 @@ priv fn why_code(mut v: web.View<WhyMsg>, text: str, part: str, stamp: str) {
 }
 
 pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
-    tabs(mut v, "why", "Why it is wrong", ["a failed test", "two versions"], s.tab, { i => WhyMsg.Tab(i) }, .Key)
+    tabs(mut v, "why", "Why a test failed", ["a failed test", "after a change"], s.tab, { i => WhyMsg.Tab(i) }, .Key)
     panel(mut v, "why", s.tab) { v =>
         one_of(mut v, s.tab, 2) { v, i =>
-            if i == 0 { try_line(mut v, "a test written to fail, for this page: a mech that stands still should keep its health.", "press a line below the picture.") }
-            else { try_line(mut v, "the kaiju hits for 30, not 25. both versions play the same three tests. here they part.", "play both.") }
+            if i == 0 { try_line(mut v, "an example made to fail: the test says that a robot (Mech) which stands still keeps its health. but a monster (Kaiju) runs into it. each line of the report says what changed, when, and what changed it. the indented lines below it are the reasons.", "press a line of the report.") }
+            else { try_line(mut v, "one number was changed: a hit by the monster now takes 30 health, not 25. the same three tests ran with the old code and with the new, in ten runs (plays): 8 are the same, 2 are not. this is where they first differ.", "press \"play both\" to see the hit, with both results.") }
         }
-        sheet_with(mut v, s.sheet, "scene", "The hall in the dark. A kaiju runs into a mech that stands still.") { v =>
+        sheet_with(mut v, s.sheet, "scene", "A giant monster runs into a robot that stands still, in a dark hall.") { v =>
             v.attr("data-seconds", s.seconds)
             v.span { v => v.class("pin kaiju"); v.text(if s.hurt { "" } else { WHY_MOODS[s.mood.to_u64()] }) }
-            v.span { v => v.class("pin ada"); v.text("Ada") }
+            v.span { v => v.class("pin ada"); v.text("Player1") }
             v.span { v =>
                 v.class(if s.hurt { "pin mech red" } else { "pin mech" })
-                v.text(match (s.tab, s.sits, s.hurt) { (0, false, _) => "100", (0, _, false) => "Ada 100", (0, _, _) => "Ada 75", (_, _, false) => "before 100, after 100", _ => "before 75, after 70" })
+                v.text(match (s.tab, s.sits, s.hurt) { (0, _, false) => "health 100", (0, _, _) => "health 75", (_, _, false) => "health: old 100, new 100", _ => "health: old 75, new 70" })
             }
             v.span { v => v.class("clock"); v.aria_hidden() }
         }
@@ -189,12 +189,12 @@ pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
                 let did = why_did(s.link)
                 v.div { v =>
                     v.class("next")
-                    v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(if s.link == 4 { WhyMsg.Play } else { WhyMsg.Because }); v.text(if s.link == 4 { "play it" } else { "because" }) }
+                    v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(if s.link == 4 { WhyMsg.Play } else { WhyMsg.Because }); v.text(if s.link == 4 { "play it from the start" } else if s.link > 4 { "back to the first line" } else { "next cause" }) }
                     v.span { v =>
                         v.class("by")
                         v.aria("live", "polite")
-                        v.text(if s.link == 1 { "the engine moved it." } else { "games/gym/${did.file}:${did.line}" })
-                        v.span { v => v.class("near"); v.text(if s.link == 1 { " games/gym/${did.file}:${did.line} asks how near it is." } else { "" }) }
+                        v.text(if s.link == 1 { "the engine moved it." } else { "changed by ${did.file}, line ${did.line}" })
+                        v.span { v => v.class("near"); v.text(if s.link == 1 { " ${did.file}, line ${did.line}, asks how near it is." } else { "" }) }
                     }
                 }
                 one_of(mut v, if did.board { 1 } else { 0 }, 2) { v, k =>
@@ -203,7 +203,7 @@ pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
             } else {
                 v.div { v => v.class("parts"); code(mut v, std.text.join(s.versions.lines, "\n"), .Shell, "") { n => s.versions.lines[n.to_u64()].starts_with("  before ") || s.versions.lines[n.to_u64()].starts_with("  after ") } }
                 v.div { v => v.class("next"); v.button { v => v.type_attr("button"); v.class("stamp"); v.on_click(.Play); v.text("play both") } }
-                v.p { v => v.class("result"); prose(mut v, "a change that these tests miss, and it says `${s.versions.unfelt}`. what no test plays, it does not see.") }
+                v.p { v => v.class("result"); prose(mut v, "the comparison sees only what the tests play. when no test notices a change, it says `${s.versions.unfelt}`.") }
             }
         }
     }

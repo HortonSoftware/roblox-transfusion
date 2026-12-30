@@ -13,7 +13,7 @@
   [609,"lamp.blood:11","end"]
 ],
 "buy": [
-  [4638,"shop.blood:17","--- Buys it with the credits of whoever asks."],
+  [4638,"shop.blood:17","--- A player buys an item and pays with their own credits."],
   [4639,"shop.blood:17","function own.buy(by: Pilot, item: Item, terminals: Place.Things<Terminal>, mission: Mission): Place.No?"],
   [4640,"shop.blood:19","    if not own.Phase_is_Act(mission.act, \"Calm\" :: Act) then"],
   [4641,"shop.blood:19","        return Place.because(\"Not during a mission\")"],
@@ -35,7 +35,7 @@
   [4657,"shop.blood:24","end"]
 ],
 "boost": [
-  [4402,"mech.blood:37","--- A short dash, every three seconds; every two with Coolant."],
+  [4402,"mech.blood:37","--- A short dash. Possible again after three seconds, after two with the item Coolant."],
   [4403,"mech.blood:37","function own.boost(by: Pilot, mech: Mech, step: Place.Step): Place.No?"],
   [4404,"mech.blood:39","    local err = Place.Moment_again(mech.boosted, step, if own.Set_has_Item(by.kept.owns, \"Coolant\" :: Item) then 2 else 3)"],
   [4405,"mech.blood:39","    if err then"],
@@ -45,7 +45,7 @@
   [4409,"mech.blood:39","end"]
 ],
 "drive": [
-  [4981,"mech.blood:57","--- Walks where its pilot pushes, and only ahead in a boost. A wreck throws its pilot out."],
+  [4981,"mech.blood:57","--- The player in it steers; in a boost it only goes ahead. At 0 health they are thrown out."],
   [4982,"mech.blood:57","function own.drive(mech: Mech, step: Place.Step)"],
   [4983,"mech.blood:59","    if mech.health <= 0 then"],
   [4984,"mech.blood:59","        mech.seat.who = Place.Who_none()"],
@@ -121,7 +121,7 @@
   [5080,"kaiju.blood:44","end"]
 ],
 "briefing": [
-  [6657,"briefing.blood:18","--- The film is for those who stand at the desk, the question for everybody."],
+  [6657,"briefing.blood:18","--- Players at the desk see the cutscene. Everybody gets the question."],
   [6658,"briefing.blood:18","function own.briefing(s: Story<World>): Later?"],
   [6659,"briefing.blood:20","    local err = own.Story_until(s, \"somebody begins it\", function(w: World)"],
   [6660,"briefing.blood:20","        return own.Things_any_Desk(w.desks, function(d: Desk) return d.on end)"],

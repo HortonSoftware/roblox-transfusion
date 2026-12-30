@@ -66,7 +66,7 @@ priv fn runs_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
         })()
         """)?
     eyes.rest(1300)
-    p.says("#gym", "all of it is in")?
+    p.says("#gym", "the game is ready")?
     p.picture("full")?
 }
 /// Whoever gets in takes the line off, and whoever leaves puts it on again.
@@ -76,7 +76,7 @@ priv fn gets_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.run("document.querySelector('#gym .floor').focus()")?
     p.key("Escape")?
     p.until("$tail > 200", 4000)?
-    p.says("#gym", "all of it is in")?
+    p.says("#gym", "the game is ready")?
     // The camera goes back to its place first; when it rests, the line is laid again.
     let miss = 99.0f64
     for _ in 0u32..20 {

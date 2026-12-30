@@ -51,7 +51,7 @@ priv fn newer_begin() -> arena.Arena {
     let stage = Stage.open<World>(newer_hall(), Net {}, 7)
     stage.hz = 60
     let a = arena.Arena { stage, hall: .Gym, players: [] }
-    a.players.push(arena.Player { name: "Ada", device: a.stage.join("Ada"), by_itself: false })
+    a.players.push(arena.Player { name: "Player1", device: a.stage.join("Player1"), by_itself: false })
     for _ in 0u32..40u32 { a.step() }
     a.go(0, 0.0, -14.0)
     for _ in 0u32..90u32 { a.step() }
@@ -66,7 +66,7 @@ priv fn newer_goes_on(moment: str) -> arena.Arena {
     let now = stage.now()
     stage.hz = 60
     stage.step = (now * 60.0 + 0.5).to_u32()
-    arena.Arena { stage, hall: .Gym, players: [arena.Player { name: "Ada", device: 0, by_itself: false }] }
+    arena.Arena { stage, hall: .Gym, players: [arena.Player { name: "Player1", device: 0, by_itself: false }] }
 }
 
 pub fn newer_new(_init: str) -> NewerState {
@@ -152,14 +152,14 @@ priv fn newer_write(mut s: NewerState) {
         let keys: Vec<str> = if line.starts_with("Workspace Time=") { ["Time="] }
             else if line.starts_with("Workspace.MechSpot.Mech ") { [":Position=", "Seat:Occupant="] }
             else if line.starts_with("Workspace.Mission ") { ["Act=", "Crew="] }
-            else if line.starts_with("Players.Ada ") { [":UserId=", ":Position=", "Credits="] }
+            else if line.starts_with("Players.Player1 ") { [":UserId=", ":Position=", "Credits="] }
             else { continue }
         let (left, said) = (false, words[0].clone())
         for i in 1..words.len() {
             let word = words[i]
             if !keys.any({ k => word.starts_with(k) }) { left = true; continue }
             let short = newer_short(word)
-            if word.starts_with("Seat:Occupant=") { s.seat = "Ada" }
+            if word.starts_with("Seat:Occupant=") { s.seat = "Player1" }
             if word.starts_with("Credits=") { s.credits = short.replace("Credits=", "").replace(".0", "") }
             if word.starts_with("Act=") { s.mission = short.replace("Act=", "").replace("\"", "") }
             if word.starts_with("Time=") || word.starts_with(":Position=") {
@@ -190,11 +190,11 @@ pub fn newer_draw(s: NewerState, mut v: web.View<NewerMsg>) {
     v.div { v =>
         v.class(if plays { "$NEWER_ME-it" } else { "$NEWER_ME-it away" })
         if !plays { v.aria_hidden() }
-        try_line(mut v, "Ada drives, and a mark falls every quarter of a second.", "set WALK to $there and send it.")
+        try_line(mut v, "a player drives a big robot in circles. it leaves a mark four times a second: wider gaps mean faster.", "in the line `const WALK` below, press the number to make it $there. then press \"send\".")
         sheet_of(mut v, s.sheet, "track", "A mech walks in a loop and leaves marks on the floor, ${if s.fast > 36 { "twelve" } else { "six" }} studs apart")
         v.div { v =>
             v.class("kept")
-            for (what, says) in [("speed", "${s.fast} studs a second"), ("in the seat", s.seat.clone()), ("credits", s.credits.clone()), ("mission", s.mission.clone())] {
+            for (what, says) in [("speed", "${s.fast} studs a second"), ("driver", s.seat.clone()), ("credits", s.credits.clone()), ("mission", s.mission.clone())] {
                 v.p { v => v.text(what); v.strong { v => v.text(says) } }
             }
         }
@@ -228,16 +228,16 @@ pub fn newer_draw(s: NewerState, mut v: web.View<NewerMsg>) {
             v.class("result"); v.aria("live", "polite")
             one_of(mut v, if s.asked { 2 } else if s.typed { 1 } else if s.came < 90.0 { 3 } else { 0 }, 4) { v, i =>
                 v.p { v => v.text(match i {
-                    0 => "her game runs on $here."
-                    1 => "typed, and not sent. her game still runs on $here."
-                    2 => "the other file of this page is on its way."
-                    _ => "the next step ran it. $here now, and the same seat, credits, mission and place."
+                    0 => "the game runs with WALK = $here."
+                    1 => "changed, but not sent yet. the game still runs with WALK = $here."
+                    2 => "loading the copy of the game with the new number."
+                    _ => "the new code took over: WALK = $here. same driver, same credits, same mission, and the robot walks on from the same spot."
                 }) }
             }
         }
         v.div { v =>
             v.class("moment")
-            v.p { v => v.class("try"); v.text("the whole game as text, ${s.lines} lines. here are the ones about Ada, cut short. of these, only time and place move.") }
+            v.p { v => v.class("try"); v.text("the state of the running game as text: ${s.lines} lines, here are four of them, shortened. of these values, only the time and the positions change while the robot walks.") }
             v.pre { v => v.class(if s.came < 1.0 { "code went" } else { "code" }); for (text, moves) in s.moment { v.span { v => v.class(if moves { "n" } else { "p" }); v.text(text) } } }
         }
     }

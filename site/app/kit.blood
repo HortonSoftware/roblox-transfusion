@@ -22,6 +22,7 @@ pub fn words(mut v: web.View<web.NoMsg>, title: str, said: [str]) {
 pub fn source(mut v: web.View<web.NoMsg>, file: str, line: u32) {
     let parts = file.split("/")
     v.p { v =>
+        v.text(if file.ends_with(".md") { "more: " } else if file.starts_with("command/") { "the code of these checks: " } else { "this code on GitHub: " })
         v.a("https://github.com/HortonSoftware/roblox-transfusion/blob/main/$file#L$line") { v => v.class("red"); v.text(parts[parts.len() - 1]) }
     }
 }

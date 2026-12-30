@@ -15,7 +15,7 @@ pub fn begin(by: Pilot, mut desk: Desk) fails { No } {
 /// The words above it, for as long as it runs.
 pub fn on_air(mut desk: Desk, _: Step) { desk.air.text = if desk.on { "ON AIR" } else { "" } }
 
-/// The film is for those who stand at the desk, the question for everybody.
+/// Players at the desk see the cutscene. Everybody gets the question.
 pub fn briefing(mut s: Story<World>) fails { Later } {
     s.until("somebody begins it") { w => w.desks.any { d => d.on } }?
     let crew = s.note("who stands there") { w => [p.who for p in w.pilots.all() if w.desks.any({ d => d.body.near(p.body.at, 25.0) })] }

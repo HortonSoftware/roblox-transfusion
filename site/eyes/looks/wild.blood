@@ -2,7 +2,7 @@
 /// Whoever wants nothing to move gets each end at once.
 namespace look.wild
 
-/// The run as the test runner printed it: `said` holds rows like `[4.65, "Ben punches"]`.
+/// The run as the test runner printed it: `said` holds rows like `[4.65, "Player2 punches"]`.
 @derive(std.Json)
 priv struct Run { changes: u64, said: Vec<Vec<std.json.Value>> }
 
@@ -22,7 +22,7 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.click(".x-wild .keys .stamp")?
     if p.kind == .Calm { ends_at_once(mut p)? } else { runs(mut p, high)? }
     p.click("#wild-tab-1")?
-    p.until("${counter(HAPPENED)} === '7' && document.querySelector('.x-wild #wild-2').textContent === 'Eve'")?
+    p.until("${counter(HAPPENED)} === '7' && document.querySelector('.x-wild #wild-2').classList.contains('cheat')")?
     p.equal(p.height("#wild")?, high, "the height of the other tab")
     cheats(mut p)?
 }
@@ -84,5 +84,5 @@ priv fn cheats(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
         p.equal(count(mut p, LAW)?, "checked 400 times", "the law with a cheat")
     } else { eyes.rest(4500) }
     p.picture("cheat", "#wild")?
-    if !p.eval<bool>("/^\\d\\d+ times$/.test(${counter(CHANGES)})")? { p.equal(count(mut p, CHANGES)?, "many times", "how often the cheat asked") }
+    if !p.eval<bool>("/^\\d\\d+$/.test(${counter(CHANGES)})")? { p.equal(count(mut p, CHANGES)?, "many times", "how often the cheat asked") }
 }

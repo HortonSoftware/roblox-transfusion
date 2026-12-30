@@ -14,7 +14,7 @@ pub struct Good { title: TextLabel, price: TextLabel, buy: Button }
 
 namespace shop
 
-/// Buys it with the credits of whoever asks.
+/// A player buys an item and pays with their own credits.
 pub fn buy(mut by: Pilot, item: Item, terminals: Things<Terminal>, mission: Mission) fails { No } {
     if !mission.act.is(.Calm) { fail because("Not during a mission") }
     if terminals.none({ t => t.body.near(by.body.at, 12.0) }) { fail because("Too far from the terminal") }

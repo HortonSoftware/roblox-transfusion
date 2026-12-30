@@ -82,11 +82,13 @@ priv fn hero_name(s: HeroState, mut v: web.View<HeroMsg>) {
 
 priv fn hero_stamp(mut v: web.View<HeroMsg>, word: str, to: str) { v.a(to) { v => v.class("stamp"); v.text(word) } }
 
-/// What goes into the clipboard: a line for an agent, or two for PowerShell.
+/// What goes into the clipboard: two lines for PowerShell, or one for an agent.
 priv fn hero_command(at: u32) -> str {
-    if at == 0 { return "Set up $HERO_REPO and read its guide." }
-    "irm $HERO_INSTALL | iex\ntransfusion begin harbour"
+    if at == 1 { return "Set up $HERO_REPO and read its guide." }
+    "irm $HERO_INSTALL | iex\ntransfusion begin mygame"
 }
+/// What it does, under the box.
+const HERO_DOES: [str; 2] = ["paste this into PowerShell, which is part of Windows. you get mygame, a folder with a small game in it.", "paste this into an AI that writes code for you."]
 
 /// An address in its parts. A narrow screen breaks it between them, behind a slash.
 priv fn hero_address(mut v: web.View<HeroMsg>, parts: [str]) { v.span { v => v.class("url"); for i in 0..parts.len() { if i > 0 { v.wbr() }; v.text(parts[i]) } } }
@@ -97,7 +99,7 @@ priv fn hero_box(mut v: web.View<HeroMsg>, at: u32) {
         v.type_attr("button"); v.class("box"); v.client_copy(hero_command(at), ""); v.on_click(.Copied)
         v.span { v =>
             v.class("said")
-            if at == 0 {
+            if at == 1 {
                 v.span { v => v.text("Set up "); hero_address(mut v, ["https://github.com/", "HortonSoftware/", "roblox-transfusion"]) }
                 v.span { v => v.text("and read its guide.") }
             } else {
@@ -105,7 +107,7 @@ priv fn hero_box(mut v: web.View<HeroMsg>, at: u32) {
                     v.text("irm "); hero_address(mut v, ["https://hortonsoftware.github.io/", "roblox-transfusion/", "install.ps1"]); v.text(" ")
                     v.span { v => v.class("pipe"); v.text("| iex") }
                 }
-                v.span { v => v.text("transfusion begin harbour") }
+                v.span { v => v.text("transfusion begin mygame") }
             }
         }
         v.span { v => v.class("copy"); v.text("copy") }
@@ -119,32 +121,36 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
         hero_name(s, mut v)
         v.div { v =>
             v.class("about")
-            v.p { v => v.class("what"); v.text("a free framework for Roblox games written in Blood, a new programming language.") }
+            v.p { v => v.class("what"); v.text("Roblox Transfusion is a free framework. with it you write Roblox games in Blood, a new programming language.") }
             v.p { v =>
                 v.class("lead")
-                v.text("give a Roblox game "); hero_stamp(mut v, "whole blood", "#lamp"); v.text("."); v.br()
-                v.text("a thing is a "); hero_stamp(mut v, "struct", "#thing"); v.text(". ")
-                v.text("what it does is a "); hero_stamp(mut v, "function", "#shop"); v.text("."); v.br()
-                v.text("it goes in as "); hero_stamp(mut v, "luau", "#luau"); v.text(".")
+                v.text("you write the game in "); hero_stamp(mut v, "blood", "#lamp"); v.text(". ")
+                v.text("Roblox gets it as "); hero_stamp(mut v, "luau", "#luau"); v.text("."); v.br()
+                v.text("networking and "); hero_stamp(mut v, "saving", "#saves"); v.text(" are done for you."); v.br()
+                hero_stamp(mut v, "tests", "#wild"); v.text(" play your game by themselves, without Studio.")
             }
             v.p { v =>
                 v.class("warn"); v.span { v => v.class("hot"); v.text("unofficial.") }
-                v.text(" made by neither Roblox nor Anomaly, the makers of Blood.")
+                v.text(" not made by Roblox, nor by Anomaly, who make Blood.")
             }
-            v.p { v => v.class("warn"); v.text("early. tried in Roblox Studio with one and two players, never on a live server.") }
+            v.p { v => v.class("warn"); v.text("early. games made with it ran only in Roblox Studio so far, with one player and with two, never on a live server.") }
         }
         v.div { v =>
             v.class("start")
-            tabs(mut v, "start", "How to begin", ["agent", "powershell"], s.at, { i => HeroMsg.Tab(i) }, .Key)
-            panel(mut v, "start", s.at) { v => one_of(mut v, s.at, 2) { v, i => hero_box(mut v, i) } }
+            v.div { v =>
+                v.class("how")
+                v.h2 { v => v.text("make a game") }
+                tabs(mut v, "start", "How to make a game", ["with powershell", "with an ai agent"], s.at, { i => HeroMsg.Tab(i) }, .Key)
+            }
+            panel(mut v, "start", s.at) { v => one_of(mut v, s.at, 2) { v, i => hero_box(mut v, i); v.p { v => v.class("does"); v.text(HERO_DOES[i.to_u64()]) } } }
             v.p { v =>
-                v.class("needs"); v.text("it needs Windows and git, and ")
-                v.a("https://github.com/StephenSHorton/gate") { v => v.class("red"); v.text("gate") }; v.text(" for Studio.")
+                v.class("needs"); v.text("you need Windows and git. ")
+                v.a("https://github.com/StephenSHorton/gate") { v => v.class("red"); v.text("gate") }; v.text(" copies games to Studio.")
             }
             v.p { v =>
                 v.class("keys")
-                v.a("#gym") { v => v.class("key stamp"); v.text("Play the gym") }
-                v.a("$HERO_REPO/blob/main/framework/GUIDE.md") { v => v.class("red"); v.text("the guide") }
+                v.a("#gym") { v => v.class("key stamp"); v.text("Play the demo here") }
+                v.a("$HERO_REPO/blob/main/framework/GUIDE.md") { v => v.class("red"); v.text("read the guide") }
             }
         }
         v.p { v => v.class("unseen"); v.aria("live", "polite"); v.text(s.said) }

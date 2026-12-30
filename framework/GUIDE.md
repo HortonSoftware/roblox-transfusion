@@ -1,6 +1,6 @@
 # Writing a game here
 
-A game is a Roblox place and a few Blood files. **A thing is an instance with a tag; its struct says what it carries. A function says what it is by what it takes.** Nothing is registered anywhere, and you write no networking, no saving and no code for sides. The examples are from `games/gym`, which only the framework's own repo has: in yours, write the name of your game where a command says `gym`.
+A game is a Roblox place and a few Blood files. **A thing is an instance with a tag; its struct says what it carries. A function says what it is by what it takes.** Nothing is registered anywhere, and you write no networking and no saving, and nowhere whether a line runs for the player or on the server. The examples are from `games/gym`, which only the framework's own repo has: in yours, write the name of your game where a command says `gym`.
 
 ## One thing
 
@@ -204,11 +204,11 @@ One function from top to bottom. It runs from its top in every step. What is beh
 - What outlives an evening is a field in `Kept` that a beat writes: which film one has seen, which chapter one has reached.
 - A second scene runs beside it on its own clock.
 
-Leave `place/` (the framework), `stage/` (a pretend Roblox for tests), both in `framework/`, and `games/gym/build.blood` (written by the build) alone.
+Leave `place/` (the framework), `stage/` (a small simulation of Roblox for tests), both in `framework/`, and `games/gym/build.blood` (written by the build) alone.
 
 ## Tests
 
-A test plays like a person, by the names in the place.
+A test plays like a person, by the names in the place. Ada and Ben are made-up players: `join` takes any name.
 
     test "the horn is heard by everybody, once in two seconds" {
         let s = Stage.open<World>(town(), Net.bad(), 1)        // or Net.good(); gym() and harbour_place() are the other places

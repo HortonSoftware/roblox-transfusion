@@ -10,7 +10,9 @@
 .x-boost .facts strong { display:block; font-weight:400; color:#fff }
 .x-boost .go { display:block; padding:.5em calc(3.5ch + .08em) .5em calc(3.5ch + .12em); color:var(--hot); white-space:nowrap; touch-action:manipulation }
 .x-boost .go.stamp { color:#0a0a0a }
-/* before a line, which side runs it now: her device as the solid mech, the server as the outline */
+/* before a line, which side runs it now: the player's screen as the solid mech, the server as the outline; and above, what the two signs say */
+.x-boost .legend { margin-bottom:.7em }
+.x-boost .legend > span { display:inline-block; margin-right:2.4ch } .x-boost .legend .sign { position:static; display:inline-block; margin-right:.9ch }
 .x-boost .code { padding-left:4ch }
 .x-boost .row { display:block; position:relative }
 .x-boost .sign { position:absolute; top:.52em; width:.62em; height:.62em; box-sizing:border-box; background:#fff }

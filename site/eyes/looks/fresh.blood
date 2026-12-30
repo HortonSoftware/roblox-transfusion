@@ -3,7 +3,7 @@ namespace look.fresh
 
 pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.until("document.querySelector('.fresh-it .track canvas').width > 100")?
-    let kept = "${look.newer.kept("fresh")} === '24 studs a second | Ada | 500 | Fight'"
+    let kept = "${look.newer.kept("fresh")} === '24 studs a second | Player1 | 500 | Fight'"
     p.until("$kept && ${look.newer.shown("fresh")} && !(${look.newer.shown("newer")})")?
     p.picture("", "#fresh")?
     if p.kind != .Calm {

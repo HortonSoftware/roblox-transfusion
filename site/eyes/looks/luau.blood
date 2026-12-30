@@ -82,7 +82,7 @@ priv fn may_differ(row: str) -> bool {
     row == "else"
 }
 
-/// "next line" goes on, and round at the end.
+/// "mark the next line" goes on, and round at the end.
 priv fn goes_on(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.click("#luau-tab-0")?
     eyes.rest(100)
@@ -93,7 +93,7 @@ priv fn goes_on(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
         let now = std.text.join(lit(mut p, "blood")?, ",")
         if !seen.contains(now) { seen.push(now) }
     }
-    p.equal(seen.len(), 9, "the statements that \"next line\" lights")
+    p.equal(seen.len(), 9, "the statements that \"mark the next line\" lights")
 }
 priv fn points(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.point(".x-luau .now .luau .pair:nth-of-type(5)")?

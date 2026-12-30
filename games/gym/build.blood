@@ -11,11 +11,11 @@ pub enum Ask {
     Flare
     /// Get in.
     Board
-    /// A short dash, every three seconds; every two with Coolant.
+    /// A short dash. Possible again after three seconds, after two with the item Coolant.
     Boost
     /// A swing. The pilot sees it at once; only the server has the kaiju to hurt.
     Punch
-    /// Buys it with the credits of whoever asks.
+    /// A player buys an item and pays with their own credits.
     Buy(Item)
     /// Everything on the stand as it was, for whoever broke something.
     PutBack

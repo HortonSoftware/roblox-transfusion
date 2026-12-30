@@ -16,7 +16,7 @@ const BUY: str = ".x-saves .three > :nth-child(1) .hands > :nth-child(1)"
 const DOOR: str = ".x-saves .three > :nth-child(1) .hands > :nth-child(2)"
 const DIES: str = ".x-saves .three > :nth-child(2) .act"
 /// What the store does when it is asked: 0 it answers, 1 it says nothing, 2 it writes and says that it failed.
-priv fn way(i: u64) -> str { ".x-saves .ways button:nth-child(${i + 1})" }
+priv fn way(i: u64) -> str { ".x-saves .ways button:nth-of-type(${i + 1})" }
 
 pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.until("document.querySelector('.x-saves .line canvas').width > 100")?
@@ -48,7 +48,7 @@ const GUARD: str = """
         const [, here, holds] = all(".three strong").map(e => e.textContent), asked = all(".count")[0].textContent, by = top() - high
         if (worth(holds) !== 200) say("in the store: " + holds)
         if (here !== "nothing" && here !== "no server" && worth(here) !== 200) say("in the game: " + here)
-        if (/written (twice|\\d)/.test(asked)) say(asked)
+        if (/saved (twice|\\d)/.test(asked)) say(asked)
         if (innerWidth === wide && document.documentElement.clientWidth > 300 && Math.abs(by) > 1) {
             say("the code moved by " + Math.round(by) + " from " + Math.round(high) + ": " + heights())
         }
@@ -85,12 +85,12 @@ priv fn buys(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
 priv fn is_silent(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     until(mut p, "$READS.includes('does not answer') && $GAME === 'nothing'")?
     if p.kind != .Calm {
-        until(mut p, "$SAID === 'again: the save'")?
+        until(mut p, "$SAID === 'server: load, again'")?
         eyes.rest(420)
     }
     p.picture("", "#saves")?
     p.click(way(0))?
-    sees(mut p, "$SAID === 'here it is'", 300, "comes")?
+    sees(mut p, "$SAID === 'data store: here it is'", 300, "comes")?
     until(mut p, "$GAME === $RICH")?
 }
 
@@ -102,12 +102,12 @@ priv fn lies(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     until(mut p, "$GAME === $BOUGHT && $STORE === $RICH")?
     p.picture("bought", "#saves")?
     p.click(DOOR)?
-    sees(mut p, "/write this$/.test($SAID)", 420, "leaves")?
-    until(mut p, "$STORE === $BOUGHT && /asked (twice|\\d+ times), written once/.test($COUNT)", 15000)?
-    if p.kind != .Calm { until(mut p, "$SAID === 'that failed'")? }
+    sees(mut p, "/^server: save/.test($SAID)", 420, "leaves")?
+    until(mut p, "$STORE === $BOUGHT && /^([2-9]|\\d\\d+) requests, saved once/.test($COUNT)", 15000)?
+    if p.kind != .Calm { until(mut p, "$SAID === 'data store: failed'")? }
     p.picture("lies", "#saves")?
     p.click(way(0))?
-    if p.kind != .Calm { until(mut p, "$SAID === 'written'")? }
+    if p.kind != .Calm { until(mut p, "$SAID === 'data store: saved'")? }
     p.click(DOOR)?
     until(mut p, "$GAME === $BOUGHT", 15000)?
     // Away and back at once: the first visit is still being saved.
@@ -127,7 +127,7 @@ priv fn dies(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     until(mut p, "$GAME === $BOUGHT && $STORE === $RICH")?
     p.click(DIES)?
     sees(mut p, "$GAME === 'no server'", 500, "dead")?
-    sees(mut p, "$SAID === 'another visit has it'", 200, "held", 20000)?
+    sees(mut p, "$SAID === 'data store: locked'", 200, "held", 20000)?
     until(mut p, "$GAME === $RICH", 40000)?
     buys(mut p)?
     if p.kind == .Calm { p.click(".x-saves .three > :nth-child(1) .hands > :nth-child(3)")? }

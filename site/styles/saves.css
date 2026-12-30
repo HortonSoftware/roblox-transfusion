@@ -11,6 +11,7 @@
 .x-saves .three strong { display:block; font-weight:400; color:#fff }
 .x-saves .three > :first-child strong { min-height:2lh }
 .x-saves .hands { display:grid; grid-template-rows:repeat(3,44px); align-items:center; justify-items:start; margin-top:.5em }
+.x-saves .ways { grid-template-rows:1lh repeat(3,44px) } .x-saves .ways > span { color:var(--try) }
 .x-saves .ways button { position:relative; color:#8c8c8c; transition:color .15s }
 .x-saves .ways button::after { content:""; position:absolute; inset:-9px }
 .x-saves .ways button::before { content:""; display:inline-block; margin:0 .7ch 0 0; border:.27em solid transparent; border-left:.42em solid transparent; border-right:0 }

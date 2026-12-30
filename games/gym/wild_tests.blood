@@ -1,14 +1,14 @@
 namespace play
 
-test "wild players break no law" (seed: u64) {
+test "random players never break a rule" (seed: u64) {
     let s = Stage.open<World>(town(), Net.bad(), seed + 1)
-    for name in ["Ada", "Ben", "Cat"] { let _ = s.join(name) }
+    for name in ["Player1", "Player2", "Player3"] { let _ = s.join(name) }
     s.wild(30.0)
 }
 
-test "a changed client among them breaks none either" (seed: u64) {
+test "a hacked client never breaks a rule" (seed: u64) {
     let s = Stage.open<World>(town(), Net.good(), seed + 11)
-    for name in ["Ada", "Ben", "Eve"] { let _ = s.join(name) }
+    for name in ["Player1", "Player2", "Player3"] { let _ = s.join(name) }
     s.wild(20.0, true)
 }
 
@@ -17,7 +17,7 @@ test "whatever the game lets a player do can be tried in the gym" {
     // The dice can miss something in one minute. What three games miss is missing.
     for seed in 1u64..4u64 {
         let s = Stage.open<World>(gym(), Net.good(), seed)
-        for name in ["Ada", "Ben", "Cat"] { let _ = s.join(name) }
+        for name in ["Player1", "Player2", "Player3"] { let _ = s.join(name) }
         s.wild(60.0)
         let never = s.never()
         left.retain { ask => never.contains(ask) }
