@@ -1,0 +1,66 @@
+/// The finished programs of a release: built on this computer, packed as the zips that are attached to it, and named in programs.txt, by which every
+/// version finds its own (fetch.finished). Nothing is sent from here; AGENTS.md says what comes before and after.
+namespace release
+
+const HEAD: str = """
+    # The finished programs of a release: the name, the number of the sources that it is made of, the zip, and its sha256.
+    # For sources with another number a row does not count: then the program is built. Written by `blood run start.release.main -- TAG`.
+    """
+
+pub fn run(words: [str]) -> u8 needs { sys.Here } {
+    if words.len() != 1 || !fetch.is_numbered(words[0]) {
+        std.sys.Stdio.eprintln("blood run start.release.main -- TAG, like v0.2.0")
+        return 2
+    }
+    try {
+        make(words[0])?
+        0
+    } catch {
+        sys.Stop { why } => {
+            std.sys.Stdio.eprintln(why)
+            1
+        }
+    }
+}
+priv fn make(tag: str) needs { sys.Here } fails { sys.Stop } {
+    let w = parts.where_we_are()?
+    if w.root != w.home { fail sys.Stop { why: "a release is made in a clone of the framework" } }
+    let root = w.root
+    if fetch.git(["status", "--porcelain"], root)? != "" { fail sys.Stop { why: "commit everything first: a release is made of what is in git" } }
+    let at = "$root/.cache/release/$tag"
+    sys.remove(at)?
+    sys.folder("$at/making")?
+    tools.need_compiler(root)?
+    let small = "$at/making/transfusion.exe"
+    let words: Vec<str> = [tools.blood(), "build", "start.program.main", "--release", "-o", sys.win(small)]
+    let r = sys.run(sys.Call { words, at: root.clone(), env: [] })?
+    if !r.ok { fail sys.Stop { why: "transfusion does not build:\n${r.out.trim()}" } }
+
+    let _ = packed(root, at, "roblox-transfusion", [small])?
+    let command = packed(root, at, "roblox-transfusion-command", [fetch.command_of(root)?])?
+    let compiler_zip = packed(root, at, "roblox-transfusion-compiler", ["${tools.bin(root)}/$f" for f in compiler.FILES])?
+    sys.remove("$at/making")?
+    let from = "https://github.com/HortonSoftware/roblox-transfusion/releases/download/$tag"
+    let rows: Vec<str> = [
+        "command ${fetch.number_of(root)?} $from/$command"
+        "compiler ${compiler.sources_say(root)?} $from/$compiler_zip"
+    ]
+    let _ = sys.write("$root/programs.txt", "$HEAD\n${std.text.join(rows, "\n")}\n")?
+    let zips = std.text.join([".cache/release/$tag/$f" for f in sys.names(at)], " ")
+    sys.say("programs.txt names the programs of $tag. Commit it and nothing after it, push main, and then:")
+    sys.say("gh release create $tag $zips --target COMMIT")
+}
+/// Packs these files with the licences of what is in them, ours and Blood's. Answers the end of its row: `NAME.zip SHA256`.
+priv fn packed(root: str, at: str, name: str, files: Vec<str>) -> str needs { sys.Here } fails { sys.Stop } {
+    // Rokit takes the zip with `windows` and `x86_64` in its name and the fewest other words
+    let (making, zip) = ("$at/making/$name", "$name-windows-x86_64.zip")
+    sys.folder("$making/blood")?
+    for f in files { tools.copy(f, "$making/${std.path.file_name(f) ?? ""}")? }
+    tools.copy("$root/LICENSE", "$making/LICENSE.txt")?
+    for f in ["LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"] { tools.copy("${sys.shared()}/tools/blood-0.0.25/$f", "$making/blood/$f")? }
+    let words: Vec<str> = ["${fetch.SYSTEM}/tar.exe", "-a", "-cf", sys.win("$at/$zip")]
+    words.append_move(sys.names(making))
+    let r = sys.run(sys.Call { words, at: making, env: [] })?
+    if !r.ok { fail sys.Stop { why: "cannot pack $zip: ${r.out.trim()}" } }
+    "$zip ${fetch.sha_of("$at/$zip")?}"
+}
