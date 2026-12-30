@@ -1328,6 +1328,10 @@ function rt.smoothstep(a: number, b: number, x: number, narrow: boolean): number
 	return f32(f32(t * t) * f32(3 - 2 * t))
 end
 
+function rt.sin_cos(x: number): { number }
+	return { math.sin(x), math.cos(x) }
+end
+
 function rt.sin_cos32(x: number): { number }
 	return { f32(math.sin(x)), f32(math.cos(x)) }
 end

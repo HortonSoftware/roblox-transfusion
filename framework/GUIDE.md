@@ -158,7 +158,7 @@ To write one, put everything below `namespace doors`:
     }
 
 - `by` is a part of whoever asks, and more of them may stand beside it: `open(by: Body, mut keys: Keys, ..)`. In `fn show(mut panel: Panel, me: Choices)` it is a part of whoever looks.
-- A scene is written for any world: `pub fn knock<W: Place>(mut s: Story<W>, step: Step) fails { Later }`. It plays where a place has `Knock Configuration #Scene`, and a scene of a game can call it: `doors.knock(mut s, step)?`. The buttons of its questions begin with the tool's name as well, `DoorsWayIn`.
+- A scene is written for any world: `pub fn knock<W: Place + std.Storable>(mut s: Story<W>, step: Step) fails { Later }`. It plays where a place has `Knock Configuration #Scene`, and a scene of a game can call it: `doors.knock(mut s, step)?`. The buttons of its questions begin with the tool's name as well, `DoorsWayIn`.
 - Of a class of Roblox it writes down what it touches: `@derive(Cell) @Cell(class: "SpotLight") pub struct SpotLight { brightness: f64 }`. For a game the build does that.
 - What a screen of it looks like stands in its own `models`, `lib/doors/models/Panel.model.json`. A game has it from there until it makes one of this name itself.
 - Its tests stand in a game that takes it, where there is a place to play in. Those in the folder of the tool are not played with a game.

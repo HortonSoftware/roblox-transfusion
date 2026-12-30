@@ -352,3 +352,22 @@ test "a chapter is tried again, and a scene begins again from the top" {
     n.run(1.0) { mut s => try once_more(mut s) }
     assert n.w.buoy.hold == 2 && n.it.chapter == "Water"
 }
+
+/// As a tool writes one: it knows no field of the world.
+fn knock<W: Place + std.Storable>(mut s: Story<W>) fails { Later } {
+    let all = s.note("who is here") { w => { let all: Vec<Who> = []; Place.people(w, mut all); all } }
+    s.film(all) { mut s =>
+        s.look("Porch")
+        s.say("Who is there?", 1.0)?
+    }?
+    let road: Road = s.choose("Bridge or dam?", 1.0)?
+    let answer = if road == .Bridge { "Over the bridge." } else { "Over the dam." }
+    s.both({ mut s => try s.say(answer, 0.5) }, { mut s => try s.wait("a while", 0.3) })?
+}
+test "a scene for any world has its own cameras, a question and two strands" {
+    let n = new_night(2)
+    n.run(0.5) { mut s => try knock(mut s) }
+    assert n.it.shot == "Porch" && n.it.lookers == [who_from(1), who_from(2)]
+    n.run(2.5) { mut s => try knock(mut s) }
+    assert n.it.shot == "" && n.heard == ["Who is there?", "Bridge or dam?", "Over the bridge."]
+}

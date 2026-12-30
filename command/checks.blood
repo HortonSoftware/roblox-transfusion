@@ -54,7 +54,7 @@ const REFUSED: str = """
     tool3.b7_rules_then_needs_then_time tool3.b8_best_job_for_everybody tool3.b9_walks_works_and_learns tool3.c2_sums_and_names
     tool3.c6_a_rule_posts_once tool3.c8_stores_fill_up tool3.c9_teams_and_their_rights tool3.d1_a_diary_for_everybody
     tool3.d2_log_replays_to_the_same tool3.d3_saves_and_broken_saves numbers.c1_f32_fma numbers.c2_f64_fma numbers.i3_f64_erf numbers.i4_f64_erfc
-    numbers.i5_f32_erf numbers.i6_f32_erfc numbers.j3_f64_sin_cos
+    numbers.i5_f32_erf numbers.i6_f32_erfc
     """
 pub fn is_refused(name: str) -> bool { " ${REFUSED.replace("\n", " ")} ".contains(" $name ") }
 

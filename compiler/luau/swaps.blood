@@ -296,6 +296,7 @@ pub fn swap(name: str) -> Option<Swap> {
         "std.f32.sin" => value("f32(math.sin($0))")
         "std.f32.cos" => value("f32(math.cos($0))")
         "std.f32.sin_cos" => value("rt.sin_cos32($0)")
+        "std.f64.sin_cos" => value("rt.sin_cos($0)")
         "std.f32.sinh" => value("f32(math.sinh($0))")
         "std.f32.cosh" => value("f32(math.cosh($0))")
         "std.f32.tanh" => value("f32(math.tanh($0))")
