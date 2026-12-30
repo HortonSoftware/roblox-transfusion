@@ -64,6 +64,23 @@ test "a heavy blow into the roar stuns for two seconds, and one after it does no
     }
 }
 
+test "who gets out at the roar has it walk on: with nobody to charge at, nothing stuns it" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let p = facing(mut s, 30.0)
+    begins(mut s, "Kaiju", "Roaring"); s.run(0.5)
+    s.press(p, "jump"); s.run(0.8)
+    assert s.text("Kaiju", "Mood") == "Walking"
+}
+
+test "a dead kaiju lies still, however often one hits it" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let p = facing(mut s, 8.0)
+    holds_still(mut s, 60.0); s.set("Kaiju", "Health", .Num(10.0))
+    let there = s.spot("Kaiju")
+    for _ in 0..3 { s.press(p, "Punch"); s.run(0.5) }
+    assert s.text("Kaiju", "Mood") == "Dead" && s.spot("Kaiju") == there
+}
+
 test "it stomps after six blows, or when somebody is close at the end of its walk, and else it roars" {
     for (studs, blows, soon, later) in [(50.0f64, 6.0f64, 1u32, 1u32), (30.0f64, 5.0f64, 0u32, 1u32), (50.0f64, 5.0f64, 0u32, 0u32)] {
         let s = Stage.open<World>(gym(), Net.good(), 1)
@@ -96,15 +113,27 @@ test "a ring throws back who stands, at once and once, and spares who boosts thr
     }
 }
 
-test "two rings, two mechs, and plates: each ring counts once for each" {
-    let s = Stage.open<World>(harbour_place(), Net.good(), 1)
-    let ada = piloting(mut s, "Ada", "MechA"); let _ = piloting(mut s, "Ben", "MechB")
-    for (name, z) in [("Kaiju", -6.0f64), ("KaijuTwo", 20.0f64)] {
-        s.set(name, "Here", .Flag(true)); s.set(name, ":Position", .Spot(Vector3.new(0.0, 3.0, z)))
-        begins(mut s, name, "Walking"); s.set(name, "Blows", .Num(5.0))
+test "two rings, two mechs, and plates: each ring counts once for each, also when both kaiju have enough in the same step" {
+    for at_once in [false, true] {
+        let s = Stage.open<World>(harbour_place(), Net.good(), 1)
+        let ada = piloting(mut s, "Ada", "MechA"); let _ = piloting(mut s, "Ben", "MechB")
+        // On one side of them, so that the first ring throws neither out of the second.
+        s.set("MechB", ":Position", .Spot(Vector3.new(-14.0, 3.0, 0.0)))
+        for (name, z) in [("Kaiju", -6.0f64), ("KaijuTwo", 20.0f64)] {
+            s.set(name, "Here", .Flag(true)); s.set(name, ":Position", .Spot(Vector3.new(0.0, 3.0, z)))
+            begins(mut s, name, "Walking"); s.set(name, "Blows", .Num(if at_once { 6.0 } else { 5.0 }))
+        }
+        // The sixth blow meets a plate. That is a blow all the same.
+        if !at_once { s.press(ada, "Punch"); s.run(0.3); s.set("KaijuTwo", "Blows", .Num(6.0)) }
+        s.run(3.5)
+        assert s.num("Kaiju", "Health") == 300.0 && s.num("MechA", "Health") == 60.0 && s.num("MechB", "Health") == 60.0
     }
-    // The sixth blow meets a plate. That is a blow all the same.
-    s.press(ada, "Punch"); s.run(0.3)
-    s.set("KaijuTwo", "Blows", .Num(6.0)); s.run(2.0)
-    assert s.num("Kaiju", "Health") == 300.0 && s.num("MechA", "Health") == 60.0 && s.num("MechB", "Health") == 60.0
+}
+
+test "a mech that stands on the crater itself is thrown back too" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let _ = facing(mut s, 0.0)
+    let there = s.spot("Mech")
+    begins(mut s, "Kaiju", "Walking"); s.set("Kaiju", "Blows", .Num(6.0)); s.run(1.5)
+    assert s.num("Mech", "Health") == 80.0 && s.spot("Mech").z > there.z + 25.0
 }
