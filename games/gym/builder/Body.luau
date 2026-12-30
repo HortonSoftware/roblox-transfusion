@@ -98,14 +98,15 @@ function Body.lay(parent: Instance, at: CFrame, body: string, name: string, stra
 end
 
 -- The part that the rules and the physics know of a thing with a body: unseen, and the only one of it that weighs something.
-function Body.root(model: Model, size: Vector3, at: CFrame): BasePart
+-- `dense`: how much, for each cubic stud. What runs through a crowd has to be heavy, or the crowd takes its speed and pushes it aside.
+function Body.root(model: Model, size: Vector3, at: CFrame, dense: number?): BasePart
 	local root = Parts.kit(model):put("Part", "Root", Looks.Look.unseen, size, at, {
 		Anchored = false,
 		CanCollide = true,
 		CanQuery = true,
 		CanTouch = true,
 		RootPriority = 127,
-		CustomPhysicalProperties = PhysicalProperties.new(0.7, 0, 0, 100, 100),
+		CustomPhysicalProperties = PhysicalProperties.new(dense or 0.7, 0, 0, 100, 100),
 	})
 	model.PrimaryPart = root
 	return root
