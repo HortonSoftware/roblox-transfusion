@@ -133,7 +133,45 @@ test "the leaf of a thing that stands across lies as the thing does" {
     // one that was not turned with it lies across in it
     let other = LANE.replace("#Hatch @0,3,-20", "#Hatch @0,3,-20 :Orientation=0,90,0")
     let across = Stage.open<Lane>(other, Net { delay: 5 }, 1).walls[0]
-    assert across.half.x < 0.3 && across.half.z.to_f64().round() == 20.0
+    assert across.facing.x.to_f64().abs().round() == 1.0 && across.half.x.to_f64().round() == 20.0
+    let there = across.on(Body { at: Vector3 { y: 3.0, z: -20.0 }, facing: Vector3 { x: -1.0 } })
+    assert there.has(Vector3 { x: 19.0, y: 3.0, z: -20.0 }) && !there.has(Vector3 { y: 3.0, z: -10.0 })
+}
+test "a board that stands askew in a thing stops whoever walks against it, and nobody who walks by" {
+    let board = "$LANE\n  Stand Model #Hatch @20,3,0\n    Board Part @30,3,0 :Size=12,8,0.4 :Orientation=0,45,0"
+    let s = Stage.open<Lane>(board, Net { delay: 5 }, 1)
+    let ada = s.join("Ada")
+    s.run(1.0)
+    // Its ends are at 26, 4 and at 34, -4. The box around it would have been in the way here.
+    assert s.walk(ada, Vector3 { x: 26.0, y: 3.0, z: -1.0 }) && s.walk(ada, Vector3 { x: 27.0, y: 3.0, z: -3.0 })
+    assert !s.walk(ada, Vector3 { x: 33.0, y: 3.0, z: 3.0 }) && s.spot("Ada").x < 30.0
+}
+test "nobody walks through a wall because it is thinner than a step is long" {
+    let s = Stage.open<Lane>("$LANE\n  Glass Part @0,3,8 :Size=20,8,0.1", Net { delay: 5 }, 1)
+    let ada = s.join("Ada")
+    s.run(1.0)
+    assert !s.walk(ada, Vector3 { y: 3.0, z: 16.0 }) && s.spot("Ada").z < 8.0 && s.spot("Ada").z > 7.0
+    assert s.walk(ada, Vector3 { x: 11.0, y: 3.0, z: 7.0 }) && s.walk(ada, Vector3 { x: 11.0, y: 3.0, z: 16.0 })
+}
+test "whoever walks at a slant against a wall goes along it, and whoever walks straight against it stands" {
+    let s = Stage.open<Lane>("$LANE\n  Fence Part @0,3,8 :Size=30,8,1", Net { delay: 5 }, 1)
+    let ada = s.join("Ada")
+    s.run(1.0)
+    let before = s.devices[ada].corrected
+    s.push(ada, Vector3 { x: 0.2, z: 1.0 })
+    s.run(2.0)
+    assert s.spot("Ada").x < 2.0 && s.spot("Ada").z < 7.5
+    let there = s.spot("Ada")
+    s.run(1.0)
+    assert s.spot("Ada") == there
+    // Of 11.3 studs a second along the fence it takes 3.4.
+    s.push(ada, Vector3 { x: 1.0, z: 1.0 })
+    s.run(0.5)
+    let from = s.spot("Ada")
+    s.run(1.0)
+    assert s.spot("Ada").z < 7.5 && (s.spot("Ada").x - from.x - 7.92).abs() < 0.01
+    s.run(1.0)
+    assert s.spot("Ada").z > 9.0 && s.devices[ada].corrected == before
 }
 test "whoever wanders about stays on the ground, also on the way to a thing high up" (seed: u64) {
     let s = Stage.open<Lane>("$LANE\n  Loft Model #Hatch @0,43,-20\n    Prompt ProximityPrompt Asks=\"Ring\"", Net.good(), seed)
