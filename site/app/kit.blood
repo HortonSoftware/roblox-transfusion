@@ -220,8 +220,9 @@ pub fn Sheet.heard<M>(mut s: Sheet, ev: web.HostEvent, mut cmds: web.Cmds<M>) ->
         s.asked = false
         // The first frame after a rest says 0 ms, one after a stall says a lot.
         let dt = std.f32.clamp(s.late + frame.dt_ms.to_f32() / 1000.0, 0.0, 0.05)
-        // A film takes every second frame of most screens, and every fourth of a quick one. The first after a rest never waits.
-        if s.film && dt > 0.0 && dt < 0.03 { s.late = dt; s.wake(mut cmds); return .None }
+        // A film takes every second frame of most screens, and every fourth of a quick one: two frames at 75 a second are 26.7 ms and late enough,
+        // three at 120 are 25 and too early. The first after a rest never waits.
+        if s.film && dt > 0.0 && dt < 0.026 { s.late = dt; s.wake(mut cmds); return .None }
         s.late = 0.0
         due = .Some(dt)
     } else if ev is .GpuContextLost(_, lost) {
