@@ -130,6 +130,7 @@ priv fn things_in(nodes: Vec<Node>, n: Node, kinds: Vec<Kind>, id: u64) -> Vec<R
 priv fn built<G: Place + Game>(nodes: Vec<Node>, kinds: Vec<Kind>) -> G {
     let server = Place.empty<G>()
     for i in 0..nodes.len() {
+        if nodes[i].tags.len() == 0 { continue }
         for r in things_in(nodes, nodes[i], kinds, FIRST_THING + i) {
             let one = r.same()
             one.of = model_of(nodes, kinds, i)
