@@ -173,6 +173,12 @@ test "whoever walks at a slant against a wall goes along it, and whoever walks s
     s.run(1.0)
     assert s.spot("Ada").z > 9.0 && s.devices[ada].corrected == before
 }
+test "a thing loses nothing of its speed along a wall, for its root is smooth" {
+    let wall = Wall { at: Vector3 { y: 3.0, z: 8.0 }, half: Vector3.new(50.0, 4.0, 0.5) }
+    let all: Vec<Moving> = [Moving { id: FIRST_THING + 7, mine: true, riders: [], body: Body { at: Vector3 { y: 3.0, z: 7.4 }, vel: Vector3 { x: 10.0, z: 10.0 } } }]
+    physics(mut all, [wall], Hands {}, 0.1, Who.none(), [])
+    assert all[0].body.vel == Vector3 { x: 10.0 } && all[0].body.at == Vector3 { x: 1.0, y: 3.0, z: 7.4 }
+}
 test "a thin leaf stops people alike, whichever of its sides was written as the thin one" {
     let stood: Vec<f64> = []
     for text in [LANE.clone(), LANE.replace(":Size=40,8,0.4", ":Size=0.4,8,40 :Orientation=0,90,0")] {
