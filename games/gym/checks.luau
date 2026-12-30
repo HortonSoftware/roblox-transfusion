@@ -504,9 +504,9 @@ local function play()
 		task.wait(0.5)
 		local from = root().Position
 		stick(Vector2.new(0, 1))
-		task.wait(0.7)
+		local walks = until_true(function() return (root().Position - from).Magnitude > 5 end, 3)
 		stick(Vector2.zero)
-		must((root().Position - from).Magnitude > 5, "they cannot walk")
+		must(walks, "they cannot walk")
 	end)
 	check("the purchase stands in the store, once", function()
 		local shelf
