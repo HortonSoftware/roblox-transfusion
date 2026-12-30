@@ -1,14 +1,19 @@
 # Third-party notices
 
 Roblox Transfusion is released under the MIT License (`LICENSE`). It is unofficial: made by neither Roblox nor Anomaly. This file
-names what in this repo comes from others. What the commands fetch into `~/.cache/roblox-blood` and `.cache` (Blood, Luau, blood-web)
-is not in this repo and comes with its own licenses.
+names what in this repo and in the programs of its releases comes from others. What the commands fetch from others into
+`~/.cache/roblox-blood` and `.cache` (Blood, Luau, blood-web) is in neither and comes with its own licenses.
 
 ## Blood and blood-web: MIT License
 
 The page in `docs/` is written in Blood and built with blood-web. `docs/assets` therefore holds blood-web's scripts and programs made
 by Blood, with parts of its library. Copyright (c) 2026 Anomaly. The full text is in `docs/licences.txt`, the notices of what Blood
 itself takes from others in `docs/licences-of-blood.txt`. Sources: <https://github.com/anomalyco/blood>.
+
+The zips of a release hold programs made by Blood, with parts of its library: `transfusion.exe`, `command.exe`, `print.exe` and
+`front.exe`. The last is built from Blood's own compiler. Each zip has our license as `LICENSE.txt`, and in the folder `blood` that of
+Blood (`LICENSE`), the notices of what Blood takes from others (`THIRD-PARTY-NOTICES.md`) and the license of Unicode
+(`UNICODE-LICENSE.txt`).
 
 ## OpenMono and Anton: SIL Open Font License 1.1
 

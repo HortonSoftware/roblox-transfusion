@@ -1,15 +1,23 @@
 # hello
 
 A Roblox game, written in [Blood](https://github.com/anomalyco/blood) with [Roblox Transfusion](https://github.com/HortonSoftware/roblox-transfusion).
-Its README says what a computer needs. The first command fetches the rest.
+It needs Windows and git. Once for a computer, in PowerShell:
+
+```
+irm https://hortonsoftware.github.io/roblox-transfusion/install.ps1 | iex
+```
+
+Then, in this folder, `transfusion quick` plays the tests. The first command fetches the rest.
 
 | | |
 |---|---|
-| after an edit | `blood run -- check`, then `blood run -- quick "words"`: the tests with these words in their name |
-| before a commit | `blood run -- test`: all tests, as the Luau that Roblox gets |
-| into Roblox | `blood run -- build`, then [gate](https://github.com/StephenSHorton/gate), from `games/hello` |
-| a newer framework | `blood run -- take` |
-| a tool of others | `blood run -- take doors ADDRESS v0.1.0`; later `take doors` for a newer one, `drop doors` to be rid of it |
+| after an edit | `transfusion check`, then `transfusion quick "words"`: the tests with these words in their name |
+| before a commit | `transfusion test`: all tests, as the Luau that Roblox gets |
+| into Roblox | `transfusion build`, then [gate](https://github.com/StephenSHorton/gate), from `games/hello` |
+| a newer framework | `transfusion take` |
+| a tool of others | `transfusion take doors ADDRESS v0.1.0`; later `take doors` for a newer one, `drop doors` to be rid of it |
+
+With Blood and Clang of your own, `blood run -- quick` does the same as `transfusion quick`, and so with every command.
 
 | Folder | What it is |
 |---|---|

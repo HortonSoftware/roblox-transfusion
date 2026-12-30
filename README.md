@@ -28,34 +28,72 @@ pub fn switch(mut by: Person, mut lamp: Lamp, step: Step) fails { No } {
 You write no networking, no saving and no code for sides. What a player drives answers at once, the server has the last word,
 and the count is there again on the next server.
 
-## What you need
+## Begin a game
 
-Windows 10 or 11 on a processor with AVX2, [git](https://git-scm.com) and [Blood](https://github.com/anomalyco/blood), 0.0.25 or 0.0.26.
-The commands here are a program in Blood, which Blood builds before it runs it. For that it needs Clang and Microsoft's C++ build tools,
-and finds both where their installers put them:
+In PowerShell:
+
+```
+irm https://hortonsoftware.github.io/roblox-transfusion/install.ps1 | iex
+transfusion begin harbour
+```
+
+The first line puts one program, `transfusion`, into your user's own folder and on your PATH
+([what it does](site/public/install.ps1)). The second makes `harbour`: a git repo with a small game that works and all that it is written
+with. In it:
+
+| | |
+|---|---|
+| play its tests | `transfusion quick` |
+| change something | `games/harbour/lamp.blood`, then `transfusion quick` again, or `transfusion quick "lamp"` for the tests with that word |
+| play them as the Luau that Roblox gets | `transfusion test` |
+| make a project for Studio | `transfusion build`, then [gate](https://github.com/StephenSHorton/gate) (`lib/GUIDE.md`, "Into Roblox") |
+| get a newer framework | `transfusion take` |
+
+`lib/GUIDE.md` is how a game is written.
+
+## What it needs
+
+Windows 10 or 11 on a processor with AVX2, and [git](https://git-scm.com) (`winget install Git.Git`). Where Windows lacks Microsoft's C++
+runtime, the install line says so: `winget install Microsoft.VCRedist.2015+.x64`. To play a game in Roblox you also need Studio and
+[gate](https://github.com/StephenSHorton/gate). The programs are not signed: where Smart App Control is on, Windows blocks them.
+
+The first game fetches Blood 0.0.25, Luau, the framework and its programs, about 150 MB, into `~/.cache/roblox-blood`. Nothing else is
+installed. To be rid of it all, delete that folder and `%LOCALAPPDATA%\Programs\roblox-transfusion`, and take the latter out of your PATH.
+
+## Look at the gym
+
+The gym is the exhibit: a mech, a training kaiju, a hangar door, a shop, a briefing. It is in this repo, and `transfusion` works in a
+clone too:
+
+```
+git clone https://github.com/HortonSoftware/roblox-transfusion
+cd roblox-transfusion
+transfusion quick gym "mech"
+```
+
+Change something in `games/gym/mech.blood` and play it again. To play the gym in Roblox: `transfusion build gym`, then gate, into a place of
+your own. Its number goes into `games/gym/default.project.json`, at `servePlaceIds` (`framework/GUIDE.md`, "Into Roblox"). Its sounds are
+not heard there: Roblox plays these recordings only in games that their owner has allowed.
+
+`framework/README.md` has every command.
+
+## Without our programs
+
+With Blood and Clang on your computer, `blood run -- quick` does the same as `transfusion quick`, and so with every other command, in a clone
+and in the repo of a game. In a clone, `blood run -- begin ../harbour` begins a game beside it. It takes
+[Blood](https://github.com/anomalyco/blood) 0.0.25 or newer, tried up to 0.0.28, Clang, and Microsoft's C++ build tools. Blood finds the last
+two where their installers put them:
 
 ```
 winget install LLVM.LLVM
 winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
 ```
 
-The first command fetches Blood 0.0.25 and Luau, 127 MB, into `~/.cache/roblox-blood`. That is enough for `new`, `check`, `list` and
-`quick`. `test` and `build` turn Blood into Luau. The compiler for that is built on your computer when you first ask for it: once, in
-about a quarter of an hour, with 6 GB of memory and 5 GB of free disk.
+Whoever changes `command/`, `start/` or `compiler/` needs them as well. The finished programs belong to the sources of a release
+(`programs.txt`); from any other sources they are built on your computer when they are needed. For the compiler that takes, the first time,
+about a quarter of an hour, 6 GB of memory and 5 GB of free disk.
 
-To play a game in Roblox you also need Studio and [gate](https://github.com/StephenSHorton/gate).
-
-## Try it
-
-| | |
-|---|---|
-| Play the tests of a small game | `blood run -- quick hello` |
-| Change something | `games/gym/mech.blood`, then `blood run -- quick gym "mech"` plays the tests with that word, seconds later |
-| Begin a game of your own | `blood run -- begin ../harbour`: a git repo beside this one, in which all these commands work |
-| Play the gym in Roblox | `blood run -- build gym`, then gate, into a place of your own: its number goes into `games/gym/default.project.json`, at `servePlaceIds` (`framework/GUIDE.md`, "Into Roblox"). Its sounds are not heard there: Roblox plays these recordings only in games that their owner has allowed |
-
-`framework/GUIDE.md` is how a game is written. `framework/README.md` has every command. The gym is the exhibit: a mech, a training
-kaiju, a hangar door, a shop, a briefing.
+With Clang, `quick` is also faster: it plays the tests as a program, and otherwise in Blood's own machine.
 
 ## What is where
 
@@ -64,7 +102,7 @@ kaiju, a hangar door, a shop, a briefing.
 | `games/` | `gym`, the exhibit; `hello`, the pattern for a new game |
 | `framework/` | the words a game is written with, the pretend Roblox for its tests, and the side to the real one |
 | `compiler/` | Blood to Luau. What it cannot translate it refuses, with the line and what to write instead |
-| `command/` | the commands, written in Blood as well |
+| `command/` | the commands, and `transfusion` itself, written in Blood as well |
 | `ground/` | what real Roblox did with all this by hand, before there was a framework: measurements |
 | `site/` | the page, itself written in Blood; `docs/` is what it builds, served as it is |
 

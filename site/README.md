@@ -11,7 +11,7 @@ this folder builds, and GitHub serves it as it is.
 | `blood run -- shop`, in `site/eyes` | plays the exhibit like a visitor, on a desktop, on a phone and for somebody who wants no motion, and takes pictures. It needs Chrome |
 | `blood run -- shop --keep`, in `site/eyes` | the same, and leaves the page up for a browser of your own: it prints the address |
 
-It fetches blood-web at one commit, and needs what `blood run -- test` needs (`README.md` at the top).
+It fetches blood-web at one commit, and needs Blood and Clang (`README.md` at the top, "Without our programs").
 
 | Where | What |
 |---|---|
