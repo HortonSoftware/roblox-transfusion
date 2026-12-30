@@ -1,0 +1,75 @@
+//! What the fight promises, whatever the game says. How it looks is for the eye: `blood run -- stage-heavy` in shots/.
+namespace press
+
+/// Sixty pictures a second of what `said` gives for every second, and after each of them `look`.
+priv fn played(mut f: Fight, from: f32, to: f32, said: (f32) -> FightSeen, look: (Fight, f32) -> ()) {
+    let n = (from * 60.0 + 0.5).to_u32()
+    while n.to_f32() / 60.0 < to { let t = n.to_f32() / 60.0; f.see(said(t), 1.0 / 60.0); look(f, t); n += 1 }
+}
+/// The mech swings after one second; the game takes the kaiju's health at once. `swing` 2 is the heavy blow.
+priv fn blow(t: f32, swing: u32) -> FightSeen {
+    let mech = shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -45.0), manned: true, swing, swung: if t < 1.0 { 1000.0 } else { t - 1.0 } }
+    FightSeen { mech, kaiju: shapes.BeastSeen { at: shapes.at(0.0, 0.0, -58.0), faces: std.f32.PI, health: if t < 1.0 { 0.5 } else { 0.42 } } }
+}
+
+test "the kaiju's health falls when the fist is there, not when the button was pressed" {
+    let f = Fight.new()
+    played(mut f, 0.0, 1.1, { t => blow(t, 1) }) { f, _ => assert f.left == 0.5 }
+    played(mut f, 1.1, 1.4, { t => blow(t, 1) }) { _, _ => }
+    assert f.left == 0.42 && f.felt < 0.3
+}
+
+test "at a blow the picture holds still for 50 to 90 ms, and half a second later it is where the game is" {
+    for (swing, least, most) in [(1u32, 0.05f32, 0.075f32), (2, 0.08, 0.11)] {
+        let (f, stood) = (Fight.new(), 0.0f32)
+        let last = 0.0f32
+        for n in 0u32..110 {
+            f.see(blow(n.to_f32() / 60.0, swing), 1.0 / 60.0)
+            if f.time == last { stood += 1.0 / 60.0 }
+            last = f.time
+        }
+        assert stood >= least && stood <= most
+        assert f.late == 0.0
+        // Somebody who wants no motion sees no such thing.
+        let calm = Fight.new()
+        played(mut calm, 0.0, 1.5, { t => FightSeen { calm: true, ..blow(t, swing) } }) { f, _ => assert f.late == 0.0 }
+    }
+}
+
+test "the two never stand in each other, though the game lets them" {
+    let f = Fight.new()
+    // The mech walks through it, and then it charges through the mech.
+    played(mut f, 0.0, 4.0, { t =>
+        let mech = shapes.ScoutSeen { at: shapes.at(0.0, 0.0, -std.f32.min(24.0 * t, 48.0) - 20.0), manned: true }
+        let z = -60.0 + 70.0 * std.f32.max(0.0, t - 2.0)
+        FightSeen { mech, kaiju: shapes.BeastSeen { at: shapes.at(3.0, 0.0, z), temper: if t < 2.0 { .Walking } else { .Charging } } }
+    }) { f, _ => assert v3_of(f.now.mech.at).sub(v3_of(f.now.kaiju.at)).length() > APART - 0.1 }
+}
+
+test "the eye stays in the hall and never loses the kaiju" {
+    for (x, z) in [(0.0f32, 45.0f32), (88.0, -120.0), (-110.0, 40.0), (0.0, -125.0)] {
+        for wide in [1.9f32, 0.55] {
+            let (f, p) = (Fight.new(), Print.new((40.0 * wide).to_u32(), 40))
+            // The kaiju runs around the mech.
+            for n in 0u32..600 {
+                let (sin, cos) = std.f32.sin_cos(n.to_f32() / 120.0)
+                let kaiju = shapes.BeastSeen { at: shapes.at(x + 34.0 * sin, 0.0, z - 34.0 * cos) }
+                f.see(FightSeen { wide, mech: shapes.ScoutSeen { at: shapes.at(x, 0.0, z), manned: true }, kaiju }, 1.0 / 60.0)
+                let at = f.eye.at
+                assert at.x > -150.0 && at.x < 98.0 && at.z > -134.0 && at.z < 55.0 && at.y > 2.0 && at.y < 37.0
+                p.begin(f.eye)
+                let c = p.cell(v3(f.now.kaiju.at.x, 8.0, f.now.kaiju.at.z)) ?? Cell { x: -1.0 }
+                assert c.x > 0.0 && c.x < p.w.to_f32() && c.y > 0.0 && c.y < 40.0
+            }
+        }
+    }
+}
+
+test "every fifth of its health that is gone breaks a plate off, which comes to lie on the floor" {
+    let f = Fight.new()
+    let whole = shapes.BeastSeen { at: shapes.at(0.0, 0.0, -58.0) }
+    played(mut f, 0.0, 4.0, { t => FightSeen { kaiju: shapes.BeastSeen { health: if t < 0.5 { 1.0 } else { 0.55 }, ..whole } } }) { _, _ => }
+    assert f.fallen.len() == 2
+    for p in f.fallen { assert p.down && p.at.y < 1.0 }
+    assert f.is_quiet()
+}

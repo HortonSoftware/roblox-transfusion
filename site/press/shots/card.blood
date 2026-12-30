@@ -1,0 +1,31 @@
+//! The picture that a shared link shows: the name in bricks, and behind it the mech, whose lamp shines along the upper row.
+namespace shots
+
+/// The bricks lie in the picture from this many pixels from its left on, and end as far before its right.
+priv const CARD_SIDE: f32 = 40.0
+
+fn Models.card(mut m: Models, wide: u64, high: u64) -> dots.Screen {
+    let pitch = dots.PITCH.to_f32()
+    let (cols, rows) = ((wide.to_f32() / pitch).to_u64(), (high.to_f32() / pitch).to_u64())
+    let p = press.Print.new(cols.to_u32(), rows.to_u32())
+    m.card_mech(mut p)
+    let cells = std.slice.to_vec(p.finish())
+    // Its bricks stand before the mech.
+    let one = bricks.across(false) / (wide.to_f32() - 2.0 * CARD_SIDE)
+    let all = [bricks.Brick { col: b.col + CARD_SIDE * one, level: bricks.REST, ..b } for b in bricks.name(false)]
+    let wall = bricks.Wall.new()
+    while wall.learn() {}
+    wall.lay(cols, rows, wide.to_f32() * one, all)
+    wall.draw(all, bricks.gaze(false, 0.0, 0.0))
+    let laid = wall.finish()
+    let floor = (rows.to_f32() - bricks.FOOT / (wide.to_f32() * one) * cols.to_f32()).to_u64()
+    for i in 0..cols * rows { if laid[i * 4 + 3] != 0 || i >= floor * cols { for k in 0u64..4 { cells[i * 4 + k] = laid[i * 4 + k] } } }
+    dots.Screen { cells, cols, rows, wide, high, side: 0.0, top: 0.0 }
+}
+/// It stands where the lower row of the name is longer than the upper one, and looks along that.
+priv fn Models.card_mech(mut m: Models, mut p: press.Print) {
+    p.begin(thing_eye(-0.6, 0.2, press.v3(0.0, 7.4, -0.6), 15.6, 7.5))
+    m.mech_at(2.0) { _ => shapes.ScoutSeen { manned: true, prey: .Some(shapes.at(30.0, 9.0, -60.0)) } }
+    m.put_mech(mut p)
+    m.beam_of(mut p, 0.0)
+}

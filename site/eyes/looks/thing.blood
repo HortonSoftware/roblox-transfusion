@@ -56,7 +56,7 @@ priv fn fields(mut p: eyes.Page, t: u64, tab: Tab, high: u64) needs { eyes.Here 
     }
 }
 
-/// Whoever writes 0 for the health has a wreck: the ring falls to the floor.
+/// Whoever writes 0 for the health has a wreck: the ring sinks with the blood in the glass on its back.
 priv fn wreck(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.click("#thing-tab-0")?
     p.click("#thing-field-5")?
@@ -67,8 +67,8 @@ priv fn wreck(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     eyes.rest(1400)
     p.equal(p.eval<str>("document.querySelector('.x-thing .name input').value")?, "0", "the health that was written")
     // A picture that does not move shows the 25 at once, so there the ring has less far to fall.
-    let far = if p.kind == .Calm { 50.0 } else { 150.0 }
-    p.equal(ring(mut p)?.y > top + far, true, "the ring at the foot of a wreck")
+    let far = if p.kind == .Calm { 15.0 } else { 40.0 }
+    p.equal(ring(mut p)?.y > top + far, true, "the ring at the foot of the glass")
     p.picture("wreck", "#thing")?
 }
 
@@ -120,5 +120,5 @@ priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     eyes.rest(2500)
     p.watch()?
     eyes.rest(1500)
-    eyes.say("nothing moves: ${std.text.fmt_f64_fixed(1000.0 * p.busy()?.script, 1)} ms of script a second")
+    eyes.say("it only breathes: ${std.text.fmt_f64_fixed(1000.0 * p.busy()?.script, 1)} ms of script a second")
 }

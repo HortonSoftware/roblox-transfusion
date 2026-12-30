@@ -9,9 +9,9 @@
 /* until the picture has said where */ .x-thing .ring:not([transform]), .x-thing :is(.name,.studs):not([style]) { display:none }
 .x-thing .ring { stroke:var(--red); stroke-width:2.4 } .x-thing .ring .dark { stroke:var(--ground); stroke-width:5 } .x-thing .ring .dot { fill:var(--red); stroke:none }
 .x-thing .name, .x-thing .studs { position:absolute; left:0; top:0; font-size:14px; white-space:pre; pointer-events:none }
-.x-thing .name { color:var(--hot); -webkit-text-stroke:5px var(--ground); paint-order:stroke fill }
+.x-thing .name { color:#fff; -webkit-text-stroke:6px var(--ground); paint-order:stroke fill }
 .x-thing .name input { width:3.4ch; margin-left:1ch; padding:0; font:inherit; color:#fff; background:none; border:0; border-bottom:1px solid var(--hot); border-radius:0; pointer-events:auto; -webkit-text-stroke:inherit; paint-order:inherit; caret-color:var(--hot); outline-offset:4px }
-.x-thing .ring.pale { stroke:#fff } .x-thing .ring.pale .dot { fill:#fff } .x-thing .name.pale { color:#fff }
+.x-thing .ring.pale { stroke:#fff } .x-thing .ring.pale .dot { fill:#fff }
 .x-thing .studs { color:#8f8c86; transform:translate(-50%,-50%) rotate(-90deg) }
 .x-thing .fields { position:absolute; left:0; top:44px; z-index:1; pointer-events:none }
 .x-thing .fields, .x-thing .studs { -webkit-text-stroke:5px var(--ground); paint-order:stroke fill } .x-thing .fields mark { -webkit-text-stroke:0 }
@@ -25,8 +25,8 @@
 @container (max-width:699.9px) {
   .x-thing .wired { height:auto; margin-bottom:.6em } .x-thing .plate { position:relative; height:300px } .x-thing .wires { height:300px }
   .x-thing :is(.wire,.under,.dim,.ghosts,.ends), .x-thing .studs { display:none }
-  .x-thing .fields { position:static; min-height:268px; margin-bottom:.9em }
+  .x-thing .fields { position:static; min-height:304px; margin-bottom:.9em }
   .x-thing .fields .row { display:inline; padding:0 } .x-thing .fields button { min-height:40px; margin-right:1.4ch } .x-thing .comma { display:none }
-  .x-thing .says { min-height:2lh } .x-thing .use { min-height:10lh }
+  .x-thing .says { min-height:3lh } .x-thing .use { min-height:10lh }
 }
 @media (forced-colors:active) { .x-thing :is(.name,.fields,.studs) { -webkit-text-stroke:0 } }

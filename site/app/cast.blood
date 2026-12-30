@@ -1,115 +1,305 @@
 /// Who is on stage. An exhibit that plays the game keeps an `arena.Arena` and a `Cast`, and prints what `a.look(0)` says:
 ///
-///     s.cast.walk(l, dt)                          // once a picture: whose foot is in the air
+///     s.cast.walk(l, dt)                          // once a picture: everybody is where the look says, so many seconds later
 ///     s.sheet.ink.begin(eye)
 ///     s.sheet.ink.hall_floor()                    // floors first
-///     s.cast.hall(mut s.sheet.ink, l, false)      // the gym around them, seen from above: without its roof
+///     s.cast.hall(mut s.sheet.ink, l)             // the gym around them, or s.cast.nave(..): only what is near
 ///     s.cast.put(mut s.sheet.ink, l)              // everybody, as the player's own device has them
-///     s.cast.truth(mut s.sheet.ink, l, id)        // the outline of one of them where the server has it
+///     s.cast.beams(mut s.sheet.ink, l)            // the lamps of the mechs, and what flies about; last of all
 ///
-/// The visitor is red, everybody else is paper.
+/// The visitor is red, everybody else is paper. Two devices that see the same mech need a cast each.
 namespace site
 
-/// How a thing walks: which part of a step it is in, how far it steps, where it faces.
-priv struct Gait { id: u64, at: press.V3, face: press.V3, step: f32, stride: f32 }
+/// A mech as one device sees it: its body, and what that remembers of the last picture.
+pub struct CastMech { body: press.Body, moves: shapes.ScoutMoves, now: shapes.ScoutSeen }
+pub fn CastMech.new() -> CastMech { CastMech { body: press.Body.new(shapes.scout()), moves: shapes.ScoutMoves.new(), now: shapes.ScoutSeen {} } }
+/// `dt` seconds after the last picture it is as `now` says.
+pub fn CastMech.see(mut m: CastMech, now: shapes.ScoutSeen, dt: f32) {
+    m.moves.see(now, dt)
+    m.now = now
+    m.body.bend(on_feet(now.at, now.faces), m.moves.bends())
+}
+/// Whoever sits in it: `press.rider` in the seat of the mech.
+pub fn CastMech.seat(m: CastMech, mut p: press.Print, who: [press.Block]) { p.put(who, m.body.pose(m.body.limb("Seat"))) }
+/// Only the outline, at another place: where it was, or where somebody else has it.
+pub fn CastMech.outline(mut m: CastMech, mut p: press.Print, at: press.Pose, ink: press.Ink) {
+    m.body.bend(at, m.moves.bends())
+    p.ghost()
+    m.body.put(mut p)
+    p.solid(ink)
+    m.body.bend(on_feet(m.now.at, m.now.faces), m.moves.bends())
+}
+/// The light of its lamp, over everything that is there. `time` in seconds moves the dust in it.
+pub fn CastMech.beam(m: CastMech, mut p: press.Print, time: f32) {
+    let lamp = m.body.limb("Lamp")
+    p.beam(m.body.spot(lamp, shapes.at(-2.72, 12.45, -0.9)), m.body.spot(lamp, shapes.at(-2.72, 10.4, -18.0)), 4.6, time)
+}
+
+/// The same for a kaiju. It has no blood to see: with its health the plates on its back break off.
+pub struct CastKaiju { body: press.Body, moves: shapes.BeastMoves, now: shapes.BeastSeen }
+pub fn CastKaiju.new() -> CastKaiju { CastKaiju { body: press.Body.new(shapes.beast()), moves: shapes.BeastMoves.new(), now: shapes.BeastSeen {} } }
+pub fn CastKaiju.see(mut k: CastKaiju, now: shapes.BeastSeen, dt: f32) {
+    k.moves.see(now, dt)
+    k.now = now
+    k.body.bend(on_feet(now.at, now.faces), k.moves.bends())
+}
+pub fn CastKaiju.outline(mut k: CastKaiju, mut p: press.Print, at: press.Pose, ink: press.Ink) {
+    k.body.bend(at, k.moves.bends())
+    p.ghost()
+    k.body.put(mut p)
+    p.solid(ink)
+    k.body.bend(on_feet(k.now.at, k.now.faces), k.moves.bends())
+}
+
+/// Upright on the floor at `at`, turned to its left from -Z by so many radians.
+pub fn on_feet(at: shapes.At, faces: f32) -> press.Pose { press.Pose { at: press.v3(at.x, at.y, at.z), turn: press.Turn.spin(faces) } }
+priv fn faces_of(way: Vector3) -> f32 { std.f32.atan2(-way.x, -way.z) }
+/// The game says where the middle of a body is, three studs above the floor. A model stands on the floor.
+pub fn on_floor(at: Vector3) -> press.V3 { press.v3(at.x, at.y - 3.0, at.z) }
+priv fn foot_of(at: Vector3) -> shapes.At { shapes.at(at.x, at.y - 3.0, at.z) }
+
+/// How somebody small walks: where they face, and which part of a step they are in.
+@derive(Copy)
+priv struct Gait { id: u64, at: press.V3, face: press.V3, step: f32 }
 
 pub struct Cast {
     pub gym: press.Gym
-    pub mech: press.Mech
-    pub kaiju: press.Kaiju
+    priv nave: Vec<press.Block>
+    /// By the numbers that the game gives them.
+    mechs: Vec<(u64, CastMech)>
+    kaiju: Vec<(u64, CastKaiju)>
+    priv gaits: Vec<Gait>
+    /// The visitor and everybody else, on foot and in a seat.
     priv me: Vec<press.Block>
     priv other: Vec<press.Block>
+    priv my_seat: Vec<press.Block>
+    priv a_seat: Vec<press.Block>
     priv crawler: Vec<press.Block>
     priv plate: Vec<press.Block>
     priv flare: Vec<press.Block>
-    priv gaits: Vec<Gait>
 }
 
 pub fn Cast.new() -> Cast {
+    let hall = press.hall()
+    for q in press.hall_over() { hall.push(q) }
     Cast {
-        gym: press.Gym.new(), mech: press.Mech.new(), kaiju: press.Kaiju.new(), me: press.player(.Red), other: press.player(.Paper)
-        crawler: press.crawler(.Paper), plate: press.plate(.Paper), flare: press.flare(), gaits: []
+        gym: press.Gym.new(), nave: [q for q in hall if std.f32.abs(q.at.x) < 40.0 && q.size.length() < 12.0], mechs: [], kaiju: [], gaits: []
+        me: press.player(.Red), other: press.player(.Paper), my_seat: press.rider(.Red), a_seat: press.rider(.Paper)
+        crawler: press.crawler(.Paper), plate: press.plate(.Paper), flare: press.flare()
     }
 }
+/// Which of its mechs that is. One that it has not seen yet comes on stage.
+priv fn Cast.mech_of(mut c: Cast, id: u64) -> u64 {
+    for i in 0..c.mechs.len() { if c.mechs[i].0 == id { return i } }
+    c.mechs.push((id, CastMech.new()))
+    c.mechs.len() - 1
+}
+priv fn Cast.kaiju_of(mut c: Cast, id: u64) -> u64 {
+    for i in 0..c.kaiju.len() { if c.kaiju[i].0 == id { return i } }
+    c.kaiju.push((id, CastKaiju.new()))
+    c.kaiju.len() - 1
+}
 
-/// The game says where the middle of a body is, three studs above the floor. A model stands on the floor.
-pub fn on_floor(at: Vector3) -> press.V3 { press.v3(at.x, at.y - 3.0, at.z) }
-
-/// Lets everybody walk as far as they have gone since the last picture.
+/// Everybody is where `l` has them, `dt` seconds after the last picture.
 pub fn Cast.walk(mut c: Cast, l: arena.Look, dt: f32) {
     for x in l.shapes {
-        match x.sort { .Mech | .Kaiju | .Crawler | .Pilot => {}, _ => continue }
-        let at = on_floor(x.at)
-        let k = 0u64
-        while k < c.gaits.len() && c.gaits[k].id != x.id { k += 1 }
-        if k == c.gaits.len() { c.gaits.push(Gait { id: x.id, at, face: press.v3(x.facing.x, 0.0, x.facing.z), step: 0.0, stride: 0.0 }) }
-        let gone = at.sub(c.gaits[k].at)
-        gone.y = 0.0
-        let far = gone.length()
-        c.gaits[k].at = at
-        // What was put back on its stand has not walked there.
-        if far > 12.0 || dt <= 0.0 { c.gaits[k].face = press.v3(x.facing.x, 0.0, x.facing.z); continue }
-        c.gaits[k].step += far / 8.0
-        let speed = far / dt
-        c.gaits[k].stride += (std.f32.min(1.0, speed / 14.0) - c.gaits[k].stride) * (1.0 - std.f32.exp(-9.0 * dt))
-        c.gaits[k].face = follow(c.gaits[k].face, press.v3(x.facing.x, 0.0, x.facing.z), 10.0, dt)
-    }
-}
-priv fn Cast.gait(c: Cast, x: arena.Shape) -> Gait {
-    for g in c.gaits { if g.id == x.id { return Gait { id: g.id, at: g.at, face: g.face, step: g.step, stride: g.stride } } }
-    Gait { id: x.id, at: on_floor(x.at), face: press.v3(x.facing.x, 0.0, x.facing.z), step: 0.0, stride: 0.0 }
-}
-priv fn towards(at: press.V3, face: press.V3) -> press.Pose { press.Pose.facing(at, at.add(face)) }
-
-/// The gym around them, its door as far open as the player sees it. `over`: with roof, crane and dock.
-pub fn Cast.hall(c: Cast, mut p: press.Print, l: arena.Look, over: bool) {
-    let open: f32 = 0.0
-    for x in l.shapes { if x.sort is .Door { open = smooth(x.full.to_f32()) } }
-    c.gym.put(mut p, open, over)
-}
-
-/// How far a fist is out, so many seconds after the punch.
-priv fn punch(age: f64) -> f32 { let t = age.to_f32(); if t < 0.07 { t / 0.07 } else { 1.0 - smooth((t - 0.07) / 0.3) } }
-
-/// Everybody who moves, as the player's own device has them.
-pub fn Cast.put(c: Cast, mut p: press.Print, l: arena.Look) {
-    for x in l.shapes {
-        if !x.here { continue }
-        let g = c.gait(x)
-        let pose = towards(g.at, g.face)
         match x.sort {
-            .Mech => {
-                c.mech.put(mut p, pose, press.MechMove { step: g.step, stride: g.stride, right: punch(x.b) })
-                // A flare burns high above it and sinks.
-                if x.c < 4.0 { p.put(c.flare, press.Pose { at: g.at.add(press.v3(0.0, 26.0 - 3.0 * x.c.to_f32(), 0.0)) }, false) }
-            }
-            .Kaiju => {
-                let age = x.age.to_f32()
-                let rear: f32 = match x.state { 1 => smooth(age / 0.35), 2 => 0.25, _ => 0.0 }
-                let stagger: f32 = match x.state { 3 => std.f32.sin(age * 9.0) * std.f32.exp(-age) * 0.9, 4 => 1.0, _ => std.f32.sin(g.step * std.f32.TAU) * 0.12 * g.stride }
-                c.kaiju.put(mut p, pose, press.KaijuMove { rear, stagger })
-            }
-            .Crawler => p.put(c.crawler, pose)
-            .Plate => p.put(c.plate, pose)
-            .Pilot => if x.state == 0 { p.put(if x.id == l.me { c.me } else { c.other }, pose) }
+            .Mech => { let i = c.mech_of(x.id); c.mechs[i].1.see(mech_seen(x, l), dt) }
+            .Kaiju => { let i = c.kaiju_of(x.id); let seen = kaiju_seen(x, l, c.kaiju[i].1.now, dt); c.kaiju[i].1.see(seen, dt) }
+            .Crawler | .Pilot => c.goes(x, dt)
             _ => {}
         }
     }
 }
-
-/// The outline of one of them where the server has it, over everything.
-pub fn Cast.truth(c: Cast, mut p: press.Print, l: arena.Look, id: u64) {
-    for x in l.shapes {
-        if x.id != id || !x.truth_here { continue }
-        let g = c.gait(x)
-        let pose = towards(on_floor(x.truth), press.v3(x.truth_facing.x, 0.0, x.truth_facing.z))
-        p.ghost()
-        match x.sort {
-            .Mech => c.mech.put(mut p, pose, press.MechMove { step: g.step, stride: g.stride })
-            .Kaiju => c.kaiju.put(mut p, pose, press.KaijuMove {})
-            .Crawler => p.put(c.crawler, pose)
-            _ => p.put(c.other, pose)
+priv fn mech_seen(x: arena.Shape, l: arena.Look) -> shapes.ScoutSeen {
+    shapes.ScoutSeen {
+        at: foot_of(x.at), faces: faces_of(x.facing), manned: x.with > 0, health: x.full.to_f32()
+        boosted: x.a.to_f32(), swung: x.b.to_f32(), swing: x.swing, flared: x.c.to_f32(), hurt: x.d.to_f32()
+        prey: nearest_to(x, l) { y => y.sort is .Kaiju && y.state != 4 }
+    }
+}
+/// The game does not say when it was hurt, but its health does.
+priv fn kaiju_seen(x: arena.Shape, l: arena.Look, last: shapes.BeastSeen, dt: f32) -> shapes.BeastSeen {
+    let temper: shapes.Temper = match x.state { 0 => .Walking, 1 => .Roaring, 2 => .Charging, 3 => .Stunned, _ => .Dead }
+    let health = x.full.to_f32()
+    shapes.BeastSeen {
+        at: kaiju_stands(x, l), faces: faces_of(x.facing), temper, since: x.age.to_f32(), health, stomped: struck_ago(x.stomped)
+        hurt: if health < last.health { 0.0 } else { last.hurt + dt }
+        prey: nearest_to(x, l) { y => y.sort is .Mech && y.with > 0 }
+    }
+}
+/// Seconds since its fists met the floor. The game counts from when it rears up.
+priv fn struck_ago(began: f64) -> f32 { began.to_f32() - shapes.BEAST_REARS }
+/// The game lets a kaiju run through a mech. Here it stops where the two bodies touch. One that charges is held there until the game has it
+/// some studs behind the mech, and then it is through in a moment.
+fn kaiju_stands(x: arena.Shape, l: arena.Look) -> shapes.At {
+    let at = foot_of(x.at)
+    for y in l.shapes {
+        if !(y.sort is .Mech) || !y.here || x.state == 4 { continue }
+        let way = shapes.at(x.at.x - y.at.x, 0.0, x.at.z - y.at.z)
+        let far = std.f32.sqrt(way.x * way.x + way.z * way.z)
+        if far < 0.01 || far > KAIJU_APART { continue }
+        let (past, aside) = (way.x * x.facing.x + way.z * x.facing.z, way.x * x.facing.z - way.z * x.facing.x)
+        if x.state == 2 && std.f32.abs(aside) < 5.0 {
+            let edge = std.f32.sqrt(KAIJU_APART * KAIJU_APART - aside * aside)
+            let stands = mix(-edge, edge, std.f32.clamp((past - 6.0) / (edge - 6.0), 0.0, 1.0))
+            return at.add(shapes.at(x.facing.x, 0.0, x.facing.z).mul(stands - past))
         }
-        p.solid(.Red)
+        return at.add(way.mul((KAIJU_APART / far - 1.0) * std.f32.min(1.0, far / 4.0)))
+    }
+    at
+}
+priv const KAIJU_APART: f32 = 12.5
+/// The nearest one that is here and that it cares about: its head looks there.
+priv fn nearest_to(x: arena.Shape, l: arena.Look, cares: |arena.Shape| -> bool) -> Option<shapes.At> {
+    let (best, far): (Option<shapes.At>, f64) = (.None, 90.0)
+    for y in l.shapes {
+        if !y.here || !cares(y) || y.at.distance(x.at) >= far { continue }
+        far = y.at.distance(x.at)
+        best = .Some(if y.sort is .Kaiju { kaiju_stands(y, l) } else { foot_of(y.at) })
+    }
+    best
+}
+priv fn Cast.goes(mut c: Cast, x: arena.Shape, dt: f32) {
+    let (at, face) = (on_floor(x.at), press.v3(x.facing.x, 0.0, x.facing.z))
+    let k = 0u64
+    while k < c.gaits.len() && c.gaits[k].id != x.id { k += 1 }
+    if k == c.gaits.len() { c.gaits.push(Gait { id: x.id, at, face, step: 0.0 }) }
+    let far = at.sub(c.gaits[k].at).length()
+    c.gaits[k].at = at
+    // What was put back on its stand has not walked there.
+    if far > 12.0 || dt <= 0.0 { c.gaits[k].face = face; return }
+    // They come to rest at the end of a step.
+    if far > 0.01 { c.gaits[k].step += far / 3.4 } else { c.gaits[k].step = std.f32.round(c.gaits[k].step) }
+    c.gaits[k].face = follow(c.gaits[k].face, face, 10.0, dt)
+}
+priv fn Cast.gait(c: Cast, x: arena.Shape) -> press.Pose {
+    for g in c.gaits {
+        if g.id != x.id { continue }
+        let at = g.at.add(press.v3(0.0, 0.34 * std.f32.abs(std.f32.sin(g.step * std.f32.PI)), 0.0))
+        return press.Pose.facing(at, at.add(g.face))
+    }
+    let at = on_floor(x.at)
+    press.Pose.facing(at, at.add(press.v3(x.facing.x, 0.0, x.facing.z)))
+}
+
+/// The gym around them without its roof, its door as far open as the player sees it.
+pub fn Cast.hall(c: Cast, mut p: press.Print, l: arena.Look) {
+    let open: f32 = 0.0
+    for x in l.shapes { if x.sort is .Door { open = smooth(x.full.to_f32()) } }
+    c.gym.put(mut p, open, false)
+}
+/// Only what stands and hangs around mech and kaiju: masts, lamps, the hook of the crane. The light on the walls takes as long as both of them.
+pub fn Cast.nave(c: Cast, mut p: press.Print) { p.put(c.nave, press.Pose {}, false) }
+
+/// Everybody who moves, as they were when they walked last.
+pub fn Cast.put(c: Cast, mut p: press.Print, l: arena.Look) {
+    for x in l.shapes {
+        if !x.here { continue }
+        match x.sort {
+            .Mech => for (id, m) in c.mechs {
+                if id != x.id { continue }
+                m.body.put(mut p)
+                if x.with != 0 { m.seat(mut p, if x.with == l.me { c.my_seat } else { c.a_seat }) }
+                if x.c < 4.0 { p.put(c.flare, press.Pose { at: m.flare_at(27.0) }, false) }
+            }
+            .Kaiju => {
+                for (id, k) in c.kaiju { if id == x.id { k.body.put(mut p) } }
+                put_ring(mut p, on_floor(x.crater), struck_ago(x.stomped), .Paper)
+            }
+            .Crawler => p.put(c.crawler, c.gait(x))
+            .Plate => p.put(c.plate, c.gait(x))
+            .Pilot => if x.state == 0 { p.put(if x.id == l.me { c.me } else { c.other }, c.gait(x)) }
+            _ => {}
+        }
+    }
+}
+/// A flare leaves its left hand, stands `high` above it, and sinks.
+fn CastMech.flare_at(m: CastMech, high: f32) -> press.V3 {
+    let (t, hand) = (m.now.flared, m.body.pose(m.body.limb("LeftFist")).of(press.v3(-4.3, 7.3, -4.4)))
+    let over = press.v3(m.now.at.x, high - 1.4 * t, m.now.at.z)
+    hand.add(over.sub(hand).mul(1.0 - std.f32.exp(-5.0 * std.f32.max(0.0, t - 0.12))))
+}
+/// The ring that runs out from where a kaiju struck the floor so many seconds ago. After one second nothing is left of it.
+fn put_ring(mut p: press.Print, at: press.V3, ago: f32, ink: press.Ink) {
+    for i in 0u32..3 {
+        let r = 45.0 * ago - 1.8 * i.to_f32()
+        if r > 1.0 && ago < 1.0 { p.ring(at, r, (1.2 - 0.35 * i.to_f32()) * (1.0 - ago), ink) }
+    }
+}
+/// A flash under its fists when they strike the floor, stones that jump up, and the dust that runs out with the ring.
+pub fn CastKaiju.air(k: CastKaiju, mut p: press.Print) {
+    let t = k.now.stomped
+    if t < 0.0 || t > 0.9 { return }
+    let at = on_feet(k.now.at, k.now.faces).of(press.v3(0.0, 0.3, -9.6))
+    if t < 0.2 { p.flash(at.add(press.v3(0.0, 1.5, 0.0)), 34.0, 3.0 * (1.0 - t / 0.2)) }
+    for i in 0u32..36 {
+        let fast = every_way(i).mul(8.0 + 14.0 * std.f32.fract(i.to_f32() * 0.755)).add(press.v3(0.0, 18.0, 0.0))
+        p.spark(flown(at, fast, std.f32.max(0.0, t - 0.04)), flown(at, fast, t), 1.6 * (1.0 - t / 0.9))
+    }
+    for i in 0u32..12 {
+        let (sin, cos) = std.f32.sin_cos(i.to_f32() * 2.4)
+        p.puff(at.add(press.v3(sin, 0.1, cos).mul(3.0 + 24.0 * t)), 1.6 + 3.0 * t, 0.5 * (1.0 - t / 0.9))
+    }
+}
+/// What is in the air around it. After it was hurt: a flash and sparks where it was hit, and its blood for a second. After a flare: what falls from
+/// it, `high` over the mech. Called when all is put.
+pub fn CastMech.air(m: CastMech, mut p: press.Print, high: f32) {
+    let t = m.now.hurt
+    if t < 1.1 {
+        let from = m.body.spot(m.body.limb("Blood"), shapes.at(0.0, 9.35 + 4.0 * m.now.health, 3.3))
+        // Away from whoever did it, and up.
+        let they = m.now.prey ?? shapes.at(m.now.at.x, 0.0, m.now.at.z - 10.0)
+        let away = press.v3(m.now.at.x - they.x, 0.0, m.now.at.z - they.z).unit()
+        // Between the two it would be hidden: on the side that one sees.
+        let hit = m.body.facing(p, m.body.limb("Chest")).sub(away.mul(4.5)).add(press.v3(0.0, 2.0, 0.0))
+        if t < 0.2 { p.flash(hit, 34.0, 2.4 * (1.0 - t / 0.2)) }
+        for i in 0u32..40 {
+            let fast = every_way(i).mul(24.0 + 44.0 * std.f32.fract(i.to_f32() * 0.755))
+            if t < 0.5 { p.spark(flown(hit, fast, t - 0.04), flown(hit, fast, t), 2.0 * (1.0 - t / 0.5)) }
+        }
+        for i in 0u32..90 {
+            let fast = away.mul(5.0).add(press.v3(0.0, 11.0, 0.0)).add(every_way(i).mul(4.0 + 14.0 * std.f32.fract(i.to_f32() * 0.755)))
+            p.spark(flown(from, fast, t - 0.05), flown(from, fast, t), 1.8 * (1.0 - t / 1.1), .Red)
+        }
+    }
+    let t = m.now.flared
+    if t < 4.0 {
+        let at = m.flare_at(high)
+        for i in 0u32..24 {
+            let age = std.f32.fract(t * 1.3 + i.to_f32() * 0.755) * 0.8
+            let fast = every_way(i).mul(7.0)
+            p.spark(flown(at, fast, age - 0.05), flown(at, fast, age), 1.5 * (1.0 - age), .Red)
+        }
+        p.puff(at.add(press.v3(0.0, 1.6, 0.0)), 2.4, 0.4 * (1.0 - t / 4.0), 0.8)
+    }
+}
+/// Where something is that flew off so fast this long ago, and falls. On the floor it stops.
+priv fn flown(from: press.V3, fast: press.V3, age: f32) -> press.V3 {
+    let at = from.add(fast.mul(age)).sub(press.v3(0.0, 26.0 * age * age, 0.0))
+    press.v3(at.x, std.f32.max(at.y, 0.05), at.z)
+}
+/// The `i`th of many ways that go evenly to all sides.
+priv fn every_way(i: u32) -> press.V3 {
+    let (y, a) = (1.0 - 2.0 * std.f32.fract(i.to_f32() * 0.618), i.to_f32() * 2.4)
+    let flat = std.f32.sqrt(1.0 - y * y)
+    press.v3(std.f32.cos(a) * flat, y, std.f32.sin(a) * flat)
+}
+/// The outline of a mech or a kaiju where `x` has it: some steps ago, or on the server. It holds itself as it does here.
+pub fn Cast.outline(mut c: Cast, mut p: press.Print, x: arena.Shape, ink: press.Ink) {
+    let at = on_feet(foot_of(x.at), faces_of(x.facing))
+    for i in 0..c.mechs.len() { if c.mechs[i].0 == x.id { c.mechs[i].1.outline(mut p, at, ink) } }
+    for i in 0..c.kaiju.len() { if c.kaiju[i].0 == x.id { c.kaiju[i].1.outline(mut p, at, ink) } }
+}
+/// The lamps of the mechs in which somebody sits, and what flies around mechs and kaiju.
+pub fn Cast.beams(c: Cast, mut p: press.Print, l: arena.Look) {
+    for x in l.shapes {
+        if x.sort is .Kaiju && x.here { for (id, k) in c.kaiju { if id == x.id { k.air(mut p) } } }
+        if !(x.sort is .Mech) || !x.here { continue }
+        for (id, m) in c.mechs {
+            if id != x.id { continue }
+            if x.state == 1 { m.beam(mut p, l.now.to_f32()) }
+            m.air(mut p, 27.0)
+        }
     }
 }
