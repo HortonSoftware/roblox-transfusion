@@ -41,10 +41,7 @@ pub fn shop_new(_init: str) -> ShopState {
     s
 }
 /// The gym as the builder left it, and a mission in it, which is off.
-priv fn shop_hall() -> arena.Arena {
-    let head = "Workspace :AuthorityMode=\"Server\"\n"
-    arena.open_as(.Gym, play.gym().replace(head, "$head  Mission Configuration #Mission Reward=100\n"), 1, 7)
-}
+priv fn shop_hall() -> arena.Arena { arena.open_as(.Gym, gym_with([WITH_MISSION]), 1, 7) }
 /// The visitor stands a few steps from the terminal and has 200 credits.
 priv fn shop_begin(mut s: ShopState) {
     s.a = shop_hall()

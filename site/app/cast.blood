@@ -58,6 +58,16 @@ priv fn faces_of(way: Vector3) -> f32 { std.f32.atan2(-way.x, -way.z) }
 pub fn on_floor(at: Vector3) -> press.V3 { press.v3(at.x, at.y - 3.0, at.z) }
 priv fn foot_of(at: Vector3) -> shapes.At { shapes.at(at.x, at.y - 3.0, at.z) }
 
+/// The gym's text with other words in some places. It stops where the old words are gone: the text is the gym's own, and changes with it.
+fn gym_with(swaps: [(str, str)]) -> str {
+    let text = play.gym()
+    for (old, new) in swaps { assert text.contains(old); text = text.replace(old, new) }
+    text
+}
+/// It has a mission in it, which is off.
+const WITH_MISSION: (str, str) = (":AuthorityMode=\"Server\"\n", ":AuthorityMode=\"Server\"\n  Mission Configuration #Mission Reward=100\n")
+const WITHOUT_KAIJU: (str, str) = ("#Kaiju @0,3,-70", "#Kaiju @0,3,-70 Here=false")
+
 /// How somebody small walks: where they face, and which part of a step they are in.
 @derive(Copy)
 priv struct Gait { id: u64, at: press.V3, face: press.V3, step: f32 }
