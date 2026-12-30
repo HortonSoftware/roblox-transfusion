@@ -168,15 +168,14 @@ fn understand(move fns: Vec<Func>, k: Kinds, placed: Vec<Placed>) -> Vec<Func> {
 /// A kind of thing that a function takes, and whether it changes it.
 struct Need { kind: str, changes: bool }
 fn needs_of(f: Func, k: Kinds) -> Vec<Need> {
-    // a table counts at which one a rule that draws is; the only one of a kind it only sees
-    let out: Vec<Need> = [Need { kind: h.clone(), changes: f.role is .Some(.Rule) || (f.role is .Some(.Draw) && !k.lone(h)) } for h in f.having]
+    let out: Vec<Need> = [Need { kind: h.clone(), changes: f.role is .Some(.Rule) } for h in f.having]
     if f.role is .Some(.Ask) && f.params[0].ty != k.player { out.push(Need { kind: k.player.clone(), changes: f.changes_part(k) }) }
     for p in f.params {
         let kind = p.kind()
         if !k.is_kind(kind) || out.any({ n => n.kind == kind }) { continue }
         let changes = false
         for i in 0..f.params.len() { if f.params[i].kind() == kind && (f.params[i].changes || f.about == .Some(i)) { changes = true } }
-        out.push(Need { kind, changes: changes && !(f.role is .Some(.Law)) })
+        out.push(Need { kind, changes: changes && !(f.role is .Some(.Law) | .Some(.Draw)) })
     }
     out
 }

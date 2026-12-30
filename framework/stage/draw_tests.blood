@@ -1,13 +1,43 @@
-//! Pictures between the steps, on a small place: two floats drift, and what a device draws of them is written down.
+//! Pictures between the steps, on a small place: floats drift, and what a device draws of them is written down.
 
 @derive(Thing) @Thing(tag: "Player") pub struct Swimmer { @Thing(at: ":UserId") who: Who, body: Body }
 @derive(Thing) pub struct Float { body: Body }
+@derive(Thing) @Thing(one: true) pub struct Boat { body: Body }
 @derive(Place) pub struct Pool {
-    swimmers: Things<Swimmer>, floats: Things<Float>
-    joints: Memory<Joints> = Memory {}, albums: Memory<Album> = Memory {}
+    swimmers: Things<Swimmer>, floats: Things<Float>, boat: Boat, boat_at: Placed, drawn: Drawn = Drawn {}
 }
-/// Where a float stood in each picture, and when that was.
+/// Where something stood in each picture, and when that was.
 pub struct Album { at: Vec<f64> = [], now: Vec<f64> = [] }
+fn Album.add(mut a: Album, body: Body, frame: Frame) { a.at.push(body.at.x.to_f64()); a.now.push(frame.step.now) }
+fn bob(it: Float, mut joints: Joints, mut own: Album, frame: Frame) {
+    own.add(it.body, frame)
+    joints.set("Mast", Joint { lean: own.at.len().to_f64() })
+}
+/// Floats and the boat.
+fn wave(body: Body, mut joints: Joints, mut own: Album, frame: Frame) {
+    own.add(body, frame)
+    joints.set("Flag", Joint { lean: own.at.len().to_f64() })
+}
+
+// What the build writes for two such rules.
+pub struct Drawn {
+    floats: Memory<Joints> = Memory {}, boat: Memory<Joints> = Memory {}
+    bob_own_floats: Memory<Album> = Memory {}, wave_own_floats: Memory<Album> = Memory {}, wave_own_boat: Memory<Album> = Memory {}
+}
+fn draw_bob(all_floats: Things<Float>, mut drawn: Drawn, frame: Frame, mut pass: DrawPass) {
+    drawn.floats.keep(all_floats, [], { => Joints.new() })
+    drawn.bob_own_floats.keep(all_floats, pass.without, { => Album {} })
+    all_floats.draw_each(frame, mut pass) { i, it => bob(it, mut drawn.floats.its[i], mut drawn.bob_own_floats.its[i], frame) }
+}
+fn draw_wave(all_floats: Things<Float>, the_boat: Boat, the_boat_at: Placed, mut drawn: Drawn, frame: Frame, mut pass: DrawPass) {
+    drawn.floats.keep(all_floats, [], { => Joints.new() })
+    drawn.wave_own_floats.keep(all_floats, pass.without, { => Album {} })
+    all_floats.draw_each(frame, mut pass) { i, it => wave(it.body, mut drawn.floats.its[i], mut drawn.wave_own_floats.its[i], frame) }
+    let all_boat = Things.only(the_boat.clone(), the_boat_at)
+    drawn.boat.keep(all_boat, [], { => Joints.new() })
+    drawn.wave_own_boat.keep(all_boat, pass.without, { => Album {} })
+    all_boat.draw_each(frame, mut pass) { i, it => wave(it.body, mut drawn.boat.its[i], mut drawn.wave_own_boat.its[i], frame) }
+}
 
 const POOL: str = """
 Workspace :AuthorityMode="Server"
@@ -15,23 +45,23 @@ Workspace :AuthorityMode="Server"
   Near Part #Float @0,3,-20
   Next Part #Float @9,3,-20
   Far Part #Float @0,3,-900
+  Boat Part #Boat @20,3,-20
 """
 
 impl Game for Pool {
     fn rules() -> Vec<str> { ["pool.drift"] }
     fn run(mut b: Self, _rule: u32, step: Step) { b.floats.run_each { mut f => f.body.at = f.body.at.add(Vector3.new(6.0 * step.dt, 0.0, 0.0)) } }
-    fn draws() -> Vec<str> { ["pool.bob"] }
-    fn draw(mut b: Self, _rule: u32, frame: Frame) {
-        b.joints.keep(b.floats, { => Joints.new() })
-        b.albums.keep(b.floats, { => Album {} })
-        for i in 0..b.floats.all().len() {
-            if !b.floats.draws(i, frame) { continue }
-            b.albums.its[i].at.push(b.floats.all()[i].body.at.x.to_f64())
-            b.albums.its[i].now.push(frame.step.now)
-            b.joints.its[i].set("Mast", Joint { lean: b.albums.its[i].at.len().to_f64() })
-        }
+    fn draws() -> Vec<str> { ["pool.bob", "pool.wave"] }
+    fn draw(mut b: Self, rule: u32, frame: Frame, mut pass: DrawPass) {
+        if rule == 0 { draw_bob(b.floats, mut b.drawn, frame, mut pass) }
+        else { draw_wave(b.floats, b.boat, b.boat_at, mut b.drawn, frame, mut pass) }
     }
-    fn joints(b: Self, id: u64) -> Vec<Bent> { let out: Vec<Bent> = []; joints_of(b.joints, id, mut out); out }
+    fn joints(b: Self, id: u64) -> Vec<Bent> {
+        let out: Vec<Bent> = []
+        joints_of(b.drawn.floats, id, mut out)
+        joints_of(b.drawn.boat, id, mut out)
+        out
+    }
     fn ask(mut _b: Self, _hand: Hand, _ask: str, _: Step) {}
     fn why(_b: Self, _hand: Hand, _ask: str, _: Step) -> str { "" }
     fn broken(_b: Self, _: Step) -> Vec<str> { [] }
@@ -53,29 +83,35 @@ test "between two steps a device draws three pictures, and time and what moves g
     let s = Stage.open<Pool>(POOL, Net.good(), 1)
     let (ada, ben) = (s.join("Ada"), s.join("Ben"))
     s.run(1.0)
-    assert s.devices[ada].place.albums.its.is_empty()
+    assert s.albums(ada).is_empty()
     let before = s.now()
     s.draw(ada, 1.0)
     assert (s.now() - before - 1.0).abs() < 0.0001 && s.joint(ada, "Near", "Mast").lean == 60.0
-    let near = s.devices[ada].place.albums.its[0].same()
-    assert evenly(near.now, 1.0 / 60.0) && evenly(near.at, 6.0 / 60.0)
+    let albums = s.albums(ada)
+    assert evenly(albums[0].now, 1.0 / 60.0) && evenly(albums[0].at, 6.0 / 60.0)
     // Nobody draws what is far from their camera, and nobody else hears of what somebody draws.
-    assert s.devices[ada].place.albums.its[2].at.is_empty()
-    assert s.devices[ben].place.albums.its.is_empty() && s.server.albums.its.is_empty()
+    assert albums[2].at.is_empty() && s.albums(ben).is_empty() && s.server.drawn.floats.its.is_empty()
 }
-fn Album.same(a: Album) -> Album { Album { at: a.at.clone(), now: a.now.clone() } }
+/// What the first rule remembers of the floats on this device.
+fn Stage.albums(s: Stage<Pool>, p: u64) -> Vec<Album> {
+    [Album { at: a.at.clone(), now: a.now.clone() } for a in s.devices[p].place.drawn.bob_own_floats.its]
+}
 
-test "a rule that stopped at one thing draws the others, and is tried again five seconds later" {
+test "a rule that stopped at some things draws all others, and is tried there again five seconds later" {
     let s = Stage.open<Pool>(POOL, Net.good(), 1)
     let ada = s.join("Ada")
-    s.run(1.0); s.draw(ada, 0.1)
+    s.run(1.0); s.draw(ada, 1.0)
     s.may_stop = true
-    s.devices[ada].stopped.push(Stop { what: "pool.bob", why: "it broke", at: s.device_now(), thing: s.devices[ada].place.albums.ids[0] })
+    // One of a table, and the only one of its kind. Blood itself catches no mistake, so this is written down by hand.
+    let sick = [s.devices[ada].place.drawn.floats.ids[0], s.devices[ada].place.drawn.boat.ids[0]]
+    for thing in sick { s.devices[ada].stopped.push(Stop { what: "pool.wave", why: "it broke", at: s.device_now(), thing }) }
     s.draw(ada, 1.0)
-    // what it remembered of this one may be broken too, and is gone
-    assert s.devices[ada].place.albums.its[0].at.is_empty() && s.joint(ada, "Next", "Mast").lean == 66.0
+    assert s.joint(ada, "Next", "Flag").lean == 120.0 && s.joint(ada, "Near", "Flag").lean == 60.0 && s.joint(ada, "Boat", "Flag").lean == 60.0
+    // another rule goes on with this one
+    assert s.joint(ada, "Near", "Mast").lean == 120.0
     s.draw(ada, 5.0)
-    assert s.joint(ada, "Near", "Mast").lean > 50.0
+    // What the rule remembered of them may be broken too, so it began anew.
+    for name in ["Near", "Boat"] { let times = s.joint(ada, name, "Flag").lean; assert times > 50.0 && times < 70.0 }
 }
 
 test "people who play as they like look at a picture now and then" {
@@ -83,5 +119,5 @@ test "people who play as they like look at a picture now and then" {
     let ada = s.join("Ada")
     s.run(1.0)
     s.wild(1.0)
-    assert !s.devices[ada].place.albums.its[0].at.is_empty()
+    assert !s.albums(ada)[0].at.is_empty()
 }

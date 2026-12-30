@@ -43,14 +43,14 @@ priv fn Bent.bend(mut b: Bent, to: Joint) {
 
 /// What a device has of each thing for itself: how its joints are bent, or what a rule that draws remembers of it. One for each, in their order.
 pub struct Memory<M> { ids: Vec<u64> = [], its: Vec<M> = [] }
-/// Whoever is new gets one, and that of a thing that is gone goes with it. Where the rule stopped it begins anew, so that no broken one stays.
-pub fn Memory.keep<T, M>(mut m: Memory<M>, t: Things<T>, begin: fn() -> M) {
+/// Whoever is new gets one, and that of a thing that is gone goes with it. That of those in `anew` begins again.
+pub fn Memory.keep<T, M>(mut m: Memory<M>, t: Things<T>, anew: Vec<u64>, begin: fn() -> M) {
     let n = t.slots.len()
     for i in 0..n {
         let id = t.slots[i].id
         while i < m.ids.len() && m.ids[i] < id { let _ = try m.ids.remove(i); let _ = try m.its.remove(i) }
         if i == m.ids.len() || m.ids[i] != id { let _ = try m.ids.insert(i, id); let _ = try m.its.insert(i, begin()) }
-        else if t.without.len() > 0 && t.without.contains(id) { m.its[i] = begin() }
+        else if anew.contains(id) { m.its[i] = begin() }
     }
     m.ids.truncate(n)
     m.its.truncate(n)
@@ -60,14 +60,18 @@ pub fn joints_of(m: Memory<Joints>, id: u64, mut out: Vec<Bent>) {
     for i in 0..m.ids.len() { if m.ids[i] == id { for b in m.its[i].all { out.push(b.clone()) } } }
 }
 
-/// Whether a rule that draws is for this one now: it is not put away, and near enough. The table remembers which one it is, as in `run_each`.
-pub fn Things.draws<T: Thing>(mut t: Things<T>, i: u64, frame: Frame) -> bool {
-    t.at = t.slots[i].id
-    let seen = t.its[i].here() && t.its[i].stands().distance(frame.eye) <= DRAWN_WITHIN
-    seen && !(t.without.len() > 0 && t.without.contains(t.at))
+/// One rule that draws, once for all: at which thing it is, 0 for none, and which ones it leaves out because it stopped there.
+pub struct DrawPass { at: u64 = 0, without: Vec<u64> = [] }
+/// The loop of such a rule. `f` gets each one that is not put away and near enough, and which one it is.
+pub fn Things.draw_each<T: Thing>(t: Things<T>, frame: Frame, mut pass: DrawPass, f: |u64, T| -> ()) {
+    for i in 0..t.its.len() {
+        let id = t.slots[i].id
+        if !t.its[i].here() || t.its[i].stands().distance(frame.eye) > DRAWN_WITHIN || pass.without.contains(id) { continue }
+        pass.at = id
+        f(i, t.its[i])
+    }
+    pass.at = 0
 }
-/// Hands this one of the table over as it lies there. A rule may take several parts of it, and the compiler cannot print two of `its[i]` in one call.
-pub fn Things.nth<T: Thing>(t: Things<T>, i: u64, f: |T| -> ()) { f(t.its[i]) }
 /// The only one of its kind as a table, for such a rule. Without an instance in the place the table is empty.
 pub fn Things.only<T: Thing>(move it: T, at: Placed) -> Things<T> {
     if at.id == 0 { Things<T> { its: [], slots: [] } } else { Things<T> { its: [move it], slots: [Placed { id: at.id }] } }
