@@ -14,7 +14,7 @@ pub fn Kaiju.stun(mut k: Kaiju, seconds: f64, step: Step) { k.dazed = seconds; k
 
 namespace kaiju
 
-/// Walks to the nearest pilot, roars, charges straight ahead and through all that is small, and is stunned when a wall stops it.
+/// Walks to the nearest pilot, roars, charges straight ahead and through all that is small, and is stunned by a wall that takes half of its speed.
 pub fn hunt(mut k: Kaiju, mut mechs: Things<Mech>, step: Step) {
     if k.health <= 0.0 && !k.mood.is(.Dead) { k.mood.go(.Dead, step) }
     if k.stomp.is_on(step) { k.body.stop(); return }
@@ -30,7 +30,7 @@ pub fn hunt(mut k: Kaiju, mut mechs: Things<Mech>, step: Step) {
             if age > 3.0 && to.magnitude() > 0.0 && to.magnitude() < 60.0 { k.body.stop(); k.mood.go(.Roaring, step) }
         }
         .Roaring if age > 1.0 => { k.body.run(to, 70.0); k.mood.go(.Charging, step) }
-        .Charging if k.body.stopped() => k.stun(3.0, step)
+        .Charging if k.body.vel.magnitude() < 35.0 => k.stun(3.0, step)
         .Charging if age > 1.5 => k.mood.go(.Walking, step)
         .Charging => {
             let on = k.body.vel

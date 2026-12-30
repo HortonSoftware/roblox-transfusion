@@ -78,10 +78,21 @@ test "small ones in its way do not slow a charge down" {
     let _ = facing(mut s, 50.0)
     begins(mut s, "Kaiju", "Roaring"); s.run(1.1)
     assert s.text("Kaiju", "Mood") == "Charging" && s.num("Mech", "Health") == 100.0
-    // It has bumped into some, and they took most of its speed.
+    // It has bumped into some, and they took a good part of its speed.
     let from = s.spot("Kaiju")
-    s.set("Kaiju", ":AssemblyLinearVelocity", .Spot(Vector3.new(0.0, 0.0, 6.0))); s.run(0.7)
+    s.set("Kaiju", ":AssemblyLinearVelocity", .Spot(Vector3.new(0.0, 0.0, 40.0))); s.run(0.7)
     assert s.spot("Kaiju").distance(from) > 30.0 && s.num("Mech", "Health") == 75.0
+}
+
+test "a wall that takes half of its speed ends a charge, and one that it only grazes does not" {
+    for (across, mood) in [(25.0f64, "Stunned"), (100.0, "Charging")] {
+        let s = Stage.open<World>(gym(), Net.good(), 1)
+        // The wall in the north begins at -135.
+        s.set("Kaiju", ":Position", .Spot(Vector3.new(0.0, 3.0, -115.0)))
+        s.set("Kaiju", ":AssemblyLinearVelocity", .Spot(Vector3.new(across, 0.0, -50.0)))
+        begins(mut s, "Kaiju", "Charging"); s.run(0.9)
+        assert s.text("Kaiju", "Mood") == mood && s.spot("Kaiju").z < -130.0
+    }
 }
 
 test "a dead kaiju lies still, however often one hits it" {
