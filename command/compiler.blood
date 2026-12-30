@@ -73,7 +73,10 @@ pub fn need(root: str) needs { sys.Here } fails { sys.Stop } {
     }
     std.sys.Stdio.eprintln("The compiler from Blood to Luau is built now, out of its sources. $HOW_LONG")
     let made = try build(root, bin, { line => std.sys.Stdio.eprintln(line) })
-    if made is .Err(stop) { std.sys.Stdio.eprintln(stop.why) }
+    if made is .Err(stop) {
+        if fetch.lacks_clang(stop.why) { fail sys.Stop { why: fetch.by_hand(root, "compiler", say) } }
+        std.sys.Stdio.eprintln(stop.why)
+    }
     if made.is_err() || !is_built(bin, say) { fail sys.Stop { why: "the compiler does not build" } }
 }
 const HOW_LONG: str = "The first time on a computer that takes about a quarter of an hour, later ones well under a minute."

@@ -162,19 +162,27 @@ pub fn number_of(root: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
     }
     std.enc.hex_32(h.finish())[0..16].clone()
 }
-/// Fetches a finished program of a release: these files of it into the new folder `to`. programs.txt in `root` has rows NAME NUMBER ADDRESS SHA256,
-/// and one counts only for the sources with its number. Answers whether it is there; if not, it has to be built.
+/// programs.txt in `root` has rows NAME NUMBER ADDRESS SHA256, and one counts only for the sources with its number.
+priv fn row_of(root: str, name: str, number: str) -> Option<Vec<str>> needs { std.sys.Fs } {
+    let rows = [l.split(" ") for l in (sys.read("$root/programs.txt") ?? "").split("\n")]
+    rows.find { w => w.len() == 4 && w[0] == name && w[1] == number && w[3] != "" }
+}
+/// Fetches a finished program of a release: these files of it into the new folder `to`. Answers whether it is there; if not, it has to be built.
 pub fn finished(root: str, name: str, number: str, to: str, files: [str]) -> bool needs { sys.Here } {
-    for line in (sys.read("$root/programs.txt") ?? "").split("\n") {
-        let w = line.split(" ")
-        if w.len() != 4 || w[0] != name || w[1] != number { continue }
-        if (try unpack(w[2], w[3], to, files, { l => std.sys.Stdio.eprintln(l) })) is .Err(stop) {
-            std.sys.Stdio.eprintln(stop.why)
-            return false
-        }
-        return true
+    let w = row_of(root, name, number) ?? return false
+    if (try unpack(w[2], w[3], to, files, { l => std.sys.Stdio.eprintln(l) })) is .Err(stop) {
+        std.sys.Stdio.eprintln(stop.why)
+        return false
     }
-    false
+    true
+}
+/// What there is to say where the program would have to be built, and Blood or Clang is not there.
+pub fn by_hand(root: str, name: str, number: str) -> str needs { std.sys.Fs, std.sys.Env } {
+    if row_of(root, name, number).is_some() {
+        return "The finished $name could not be fetched, as said above: try again. Building it here needs Blood and Clang: $README"
+    }
+    let brings = "In the repo of a game `${sys.call()} take` brings a version that has it finished."
+    "The $name has to be built from its sources here, which needs Blood and Clang: $README. $brings"
 }
 
 /// `blood run -- WORDS` in a game's repo: the command of the framework does it.
@@ -232,24 +240,24 @@ pub fn command_of(root: str) -> str needs { sys.Here } fails { sys.Stop } {
     // whole in a folder of its own, and moved to its place then
     let making = "$number.${std.sys.Process.pid()}.new"
     defer { let _ = try sys.remove("$all/$making") }
-    if !finished(root, "command", number, "$all/$making", ["command.exe"]) { build(root, "$all/$making")? }
+    if !finished(root, "command", number, "$all/$making", ["command.exe"]) { build(root, number, "$all/$making")? }
     // those of other sources go; one that runs right now stays until the next time
     for old in sys.names(all) { if !old.starts_with(".") && old != making { let _ = try sys.remove("$all/$old") } }
     try { std.sys.Fs.rename("$all/$making", "$all/$number")? } catch { _ => sys.stop<()>("cannot write $program")? }
     program
 }
 /// By the Blood that the framework brought to this computer, else by the one that is installed.
-priv fn build(root: str, to: str) needs { sys.Here } fails { sys.Stop } {
+priv fn build(root: str, number: str, to: str) needs { sys.Here } fails { sys.Stop } {
     sys.say("building this command from its sources, once")
     sys.folder(to)?
     let own = "${sys.shared()}/tools/blood-0.0.25/bin/blood.exe"
     let words: Vec<str> = [if sys.is_there(own) { own } else { "blood" }, "build", "start.main", "--dev", "-o", sys.win("$to/command.exe")]
-    let brings = "In the repo of a game `${sys.call()} take` brings a version that has it finished."
-    let by_hand = "This command has to be built from its sources here, which needs Blood and Clang: $README. $brings"
     let r = try { sys.run(sys.Call { words, at: root.clone(), env: [] })? } catch {
-        sys.Stop { why } => sys.stop<sys.Ran>(if why.starts_with(NO_START) { by_hand } else { why })?
+        sys.Stop { why } => sys.stop<sys.Ran>(if why.starts_with(NO_START) { by_hand(root, "command", number) } else { why })?
     }
-    if !r.ok { fail sys.Stop { why: if lacks_clang(r.out) { by_hand } else { "the command does not build:\n${r.out.trim()}" } } }
+    if !r.ok {
+        fail sys.Stop { why: if lacks_clang(r.out) { by_hand(root, "command", number) } else { "the command does not build:\n${r.out.trim()}" } }
+    }
 }
 const README: str = "https://github.com/HortonSoftware/roblox-transfusion#without-our-programs"
 /// Whether Blood says that it finds no Clang, or no Windows SDK for it.

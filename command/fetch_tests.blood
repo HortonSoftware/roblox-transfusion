@@ -54,10 +54,14 @@ test "a finished program is taken by the number of its sources, only what is nam
         assert !finished(at, "command", "a1", "$at/none", ["command.exe"])
         let _ = sys.write("$at/programs.txt", "# NAME NUMBER ADDRESS SHA256\ncompiler a1 $row\ncommand b2 $row\n")?
         assert !finished(at, "command", "a1", "$at/none", ["command.exe"]) && !sys.is_there("$at/none")
-        assert finished(at, "command", "b2", "$at/out", ["command.exe"])
-        assert sys.names("$at/out") == ["command.exe"] && sys.read("$at/out/command.exe")? == "program" && !sys.is_there("$at/out.zip")
-        let _ = sys.write("$at/programs.txt", "command b2 ${row}0\n")?
-        assert !finished(at, "command", "b2", "$at/other", ["command.exe"]) && sys.names("$at/other").is_empty()
+        // no code page has the letters of both names
+        let out = "$at/Łukasz Дмитрий/out"
+        assert finished(at, "command", "b2", out, ["command.exe"])
+        assert sys.names(out) == ["command.exe"] && sys.read("$out/command.exe")? == "program" && !sys.is_there("$out.zip")
+        // another file than it was, and a row without its sha256
+        let _ = sys.write("$at/programs.txt", "command b2 ${row}0\ncompiler b2 ${row.split(" ")[0]} \n")?
+        for name in ["command", "compiler"] { assert !finished(at, name, "b2", "$at/other", ["command.exe"]) && sys.names("$at/other").is_empty() }
+        assert by_hand(at, "command", "b2").contains("could not be fetched") && by_hand(at, "compiler", "b2").contains(" take` brings a version")
     }
 }
 test "what Blood says where it finds no Clang" {
