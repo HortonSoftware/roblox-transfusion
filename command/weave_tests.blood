@@ -116,6 +116,9 @@ test "weave: what a player keeps is read on their own device only, and on the se
         let ask = "pub fn dim(by: Person, mut persons: Things<Person>) fails { No }"
         let said = refused("$ask {\n    if persons.any { p => p.kept.coins > 3 } { fail because(\"No\") }\n}\n")?
         assert said.starts_with("lamp.blood:17: `lamp.dim` runs on a player's device, and what others keep does not come there: `p.kept` is as")
+        // also behind a text with `//` in it, which begins no note
+        let behind = refused("$ask {\n    let icon = \"rbxassetid://7\"; if persons.any { p => p.kept.coins > 3 } { fail because(icon) }\n}\n")?
+        assert behind.starts_with("lamp.blood:17: `lamp.dim` runs on a player's device")
         // their own, and whoever a block may change
         assert refused("$ask {\n    persons.each { mut p => p.kept.coins += by.kept.coins }\n}\n")? == ""
         // the helper that looks for it runs where its caller runs
@@ -302,6 +305,7 @@ test "weave: a tool cannot look at what others keep either" {
         // and whoever gets one of them, or all, may look at more
         for does in [
             "if all.rows.any({ a => a.body.here && a.part.tried > 3 }) { return }"
+            "let icon = \"rbxassetid://7\"; if icon != \"\" && all.rows.any({ a => a.part.tried > 3 }) { return }"
             "for a in all.rows { let one = a; if a.body.here { return } }"
             "if all.rows.any({ a => knows(a) }) { return }"
             "if all.rows.any(knows) { return }"
@@ -337,6 +341,7 @@ test "weave: one name for two things is refused where the game can give another"
 test "weave: brackets, commas and names" {
     assert closes("f(a, \")\", [b]) // )", 1) == 13 && closes("{ // }", 0) == 6
     assert split("a: Set<X, Y>, b: (c, d), ") == ["a: Set<X, Y>", "b: (c, d)"] && split("\"Stay, all\", 4.0") == ["\"Stay, all\"", "4.0"]
+    assert without_notes("a \"b://c\" d // e \"f\"\ng // h") == "a \"b://c\" d \ng "
     assert snake("LandingSite2Go") == "landing_site2_go" && pascal("go_home") == "GoHome"
     assert names_in_arm(".Closed | .Open if age > 1.0 => {}") == ["Closed", "Open"] && names_in_arm(".Some(x) => x").is_empty()
 }
