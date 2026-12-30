@@ -194,6 +194,7 @@ priv fn Fight.apart(mut f: Fight, said: FightSeen, dt: f32, new: bool) -> FightS
     let (m, k) = (v3_of(said.mech.at), v3_of(said.kaiju.at))
     // The game has no walls at its sides, but the hall has.
     m.x = std.f32.clamp(m.x, -136.0, 84.0); k.x = std.f32.clamp(k.x, -136.0, 84.0)
+    k.z = off_the_walls(k.z)
     let way = v3(m.x - k.x, 0.0, m.z - k.z)
     let far = way.length()
     let off = turned_part(0.0, std.f32.atan2(way.x, way.z) - f.round, 1.0)
@@ -206,6 +207,18 @@ priv fn Fight.apart(mut f: Fight, said: FightSeen, dt: f32, new: bool) -> FightS
     let (m, k) = (m.add(by.mul(f.yields)), k.sub(by.mul(1.0 - f.yields)))
     let mech = shapes.ScoutSeen { at: shapes.at(m.x, m.y, m.z), ..said.mech }
     FightSeen { mech, kaiju: shapes.BeastSeen { at: shapes.at(k.x, k.y, k.z), ..said.kaiju }, ..said }
+}
+
+/// Where the walls at both ends of the hall begin.
+priv const NORTH: f32 = -135.0
+priv const SOUTH: f32 = 55.0
+/// The game stops the kaiju where its body meets a wall, four studs from its middle, but its horn reaches fifteen in a charge, and thirteen while it
+/// hangs there stunned. So here it lags behind on its last steps, and the horn strikes the wall when the game says that it has run into it.
+priv fn off_the_walls(z: f32) -> f32 {
+    let room = std.f32.min(z - NORTH, SOUTH - z)
+    if room >= 20.0 { return z }
+    let to = 13.6 + std.f32.max(0.0, room - 4.0) * 0.4
+    if z - NORTH < SOUTH - z { NORTH + to } else { SOUTH - to }
 }
 
 /// A part of the way from one angle to another, the short way round.
