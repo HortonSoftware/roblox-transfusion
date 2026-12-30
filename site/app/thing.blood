@@ -59,9 +59,6 @@ pub struct ThingState {
     /// What stands in the number beside the ring, and whether the visitor writes it.
     typed: str
     mine: bool
-    half: bool
-    /// Seconds since the last picture.
-    owed: f32
     /// How much farther away one stands than the thing asks for.
     zoom: Spring
     /// Where a drag began: the pointer, and how far round one stood. `held` says whether there is one.
@@ -159,7 +156,7 @@ pub fn thing_new(_init: str) -> ThingState {
         door: press.Door.new(), crawler: press.crawler(.Paper), flare: press.flare()
         bits: thing_bits(), picks: [2, 4, 2, 1], round: Spring { x: -1.15 }, high: Spring { x: 0.24 }, to: (-1.15, 0.24), zoom: Spring { x: 1.0 }
         now: 0.0, last: 0.0, level: Spring { x: 1.0 }, out: [Spring {}, Spring { x: 1.0 }, Spring {}], dead: 0.0
-        typed: "", mine: false, half: false, owed: 0.0, grab: (0.0, 0.0), held: false, ends: []
+        typed: "", mine: false, grab: (0.0, 0.0), held: false, ends: []
     }
 }
 
@@ -365,6 +362,8 @@ pub fn thing_on(mut s: ThingState, move msg: ThingMsg, ev: web.Event, mut cmds: 
             words = false
         }
     }
+    // Whoever touches it sees that in the very next frame.
+    s.sheet.film = false
     s.sheet.wake(mut cmds)
     words
 }
@@ -377,7 +376,7 @@ pub fn thing_notify(mut s: ThingState, kind: u32, req_id: u32, payload: str, mut
     let .Some(dt) = s.sheet.heard(ev, mut cmds) else { return s.sheet.turns() }
     if sized { cmds.measure_all(THING_MEASURE, ".wired, .fields button") }
     let was = (thing_name(s), s.typed.clone())
-    if !s.sheet.calm() { s.now += dt; s.owed += dt }
+    if !s.sheet.calm() { s.now += dt }
     if thing_number(s) && !s.mine { let (from, to) = thing_numbers(s); s.typed = thing_typing(from, to, s.now).0 }
     let turns = s.round.step(s.to.0, 0.55, dt)
     let lifts = s.high.step(s.to.1, 0.55, dt)
@@ -388,12 +387,9 @@ pub fn thing_notify(mut s: ThingState, kind: u32, req_id: u32, payload: str, mut
     // Mech and kaiju breathe, but not for somebody who has long gone on to read something else.
     s.sheet.still = !moves && (s.at > 1 || s.now > THING_BREATHES)
     // A thing that only breathes is not worth sixty pictures a second.
-    s.half = !s.half
-    if s.half && !moves && !sized && !s.sheet.calm() { return false }
+    s.sheet.film = !moves
     if s.sheet.calm() { thing_settle(mut s) }
-    let late = s.owed
-    s.owed = 0.0
-    thing_paint(mut s, late, mut cmds)
+    thing_paint(mut s, dt, mut cmds)
     // It has begun to move just now: `heard` did not know that yet.
     if !s.sheet.still && !s.sheet.calm() { s.sheet.wake(mut cmds) }
     thing_name(s) != was.0 || s.typed != was.1

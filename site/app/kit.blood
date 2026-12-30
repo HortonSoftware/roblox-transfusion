@@ -184,7 +184,8 @@ pub struct Sheet {
     pub port: web.Viewport
     /// Nothing moves: draw only when something has changed, with `s.sheet.wake(mut cmds)`.
     pub still: bool
-    /// It only plays something back: 30 pictures a second are enough, and the page has the other half of the time for itself.
+    /// It only plays something back, or only breathes: 30 pictures a second are enough, and the page has the other half of the time for itself.
+    /// An exhibit may change its mind with every picture.
     pub film: bool
     /// The seconds since the last picture, while the next one still waits.
     priv late: f32

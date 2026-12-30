@@ -1,4 +1,4 @@
-/// Touches every field of the four things, writes 0 for a health, and turns the mech by a word, by the keys and by hand.
+/// Touches every field of the four things, writes 0 for a health, turns the mech by a word, by the keys and by hand, and counts its pictures.
 namespace look.thing
 
 /// One tab of the exhibit, and what stands beside the ring for every field of its thing.
@@ -121,4 +121,27 @@ priv fn costs(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.watch()?
     eyes.rest(1500)
     eyes.say("it only breathes: ${std.text.fmt_f64_fixed(1000.0 * p.busy()?.script, 1)} ms of script a second")
+    // Then it is a film, and a film draws about 30 pictures a second, however many the screen shows.
+    let drawn: Vec<f64> = []
+    for hz in [60u64, 75, 120, 144] { drawn.push(pictures(mut p, hz)?) }
+    p.equal<Vec<f64>>(drawn, [30.0, 37.5, 30.0, 36.0], "pictures a second on screens that show 60, 75, 120 and 144")
+}
+/// How many pictures a second the exhibit draws on a screen that shows `hz`: the page gets the clock of such a screen for 140 frames, and those
+/// after the first 20 count.
+priv fn pictures(mut p: eyes.Page, hz: u64) -> f64 needs { eyes.Here } fails { eyes.Stop } {
+    p.eval("""
+        new Promise(done => {
+            const ask = requestAnimationFrame, gl = WebGL2RenderingContext.prototype, draw = gl.drawArrays
+            let clock = performance.now(), last = 0, frame = 0, drawn = 0
+            gl.drawArrays = function (...how) { if (frame > 20 && frame <= 140 && this.canvas.closest(".x-thing")) drawn++; draw.apply(this, how) }
+            requestAnimationFrame = then => ask(now => { if (now !== last) { last = now; clock += 1000 / $hz; frame++ }; then(clock) })
+            const end = () => {
+                if (frame <= 140) return requestAnimationFrame(end)
+                gl.drawArrays = draw
+                requestAnimationFrame = ask
+                done(drawn * $hz / 120)
+            }
+            requestAnimationFrame(end)
+        })
+        """)?
 }
