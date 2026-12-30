@@ -96,7 +96,8 @@ function Parts.bar(kit: any, name: string, look: any, a: Vector3, b: Vector3, hi
 end
 
 -- A plate on a surface: its middle lies at `at`, its front looks along `normal`, and what is written on it stands upright along `up`.
-function Parts.plate(kit: any, name: string, look: any, wide: number, high: number, thick: number, at: Vector3, normal: Vector3, up: Vector3, more: any?): any
+function Parts.plate(kit: any, name: string, look: any, wide: number, high: number, thick: number, at: Vector3, normal: Vector3, up: Vector3,
+	more: any?): any
 	local back = -normal
 	local frame = CFrame.fromMatrix(at + normal * (thick / 2), up:Cross(back), up, back)
 	return kit:put("Part", name, look, Vector3.new(wide, high, thick), frame, more)
@@ -129,7 +130,8 @@ function Parts.label(gui: Instance, name: string, text: string, color: Color3, s
 	return label
 end
 -- Letters painted on a wall or a floor.
-function Parts.letters(kit: any, name: string, text: string, color: Color3, wide: number, high: number, at: Vector3, normal: Vector3, up: Vector3): any
+function Parts.letters(kit: any, name: string, text: string, color: Color3, wide: number, high: number, at: Vector3, normal: Vector3,
+	up: Vector3): any
 	local plate = kit:plate(name, Looks.Look.unseen, wide, high, 0.08, at, normal, up, { CanCollide = false, CanQuery = false })
 	Parts.label(Parts.face(plate, "Letters", 1), "Text", text, color, UDim2.fromScale(1, 1), UDim2.fromScale(0, 0), { TextTransparency = 0.12 })
 	return plate

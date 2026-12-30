@@ -49,7 +49,8 @@ end
 
 local Body = {}
 
--- The body of a thing: `name` is `scout` or `beast`. The first limb hangs on `root`, whose underside is the floor. Gives back the first piece of each.
+-- The body of a thing: `name` is `scout` or `beast`. The first limb hangs on `root`, whose underside is the floor.
+-- Gives back the first piece of each.
 function Body.build(model: Model, root: BasePart, name: string): { [string]: BasePart }
 	local floor = root.CFrame * CFrame.new(0, -root.Size.Y / 2, 0)
 	local first: { [string]: BasePart } = { [""] = root }

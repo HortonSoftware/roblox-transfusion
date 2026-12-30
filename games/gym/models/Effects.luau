@@ -36,9 +36,9 @@ local KINDS: { [string]: { [string]: any } } = {
 		Orientation = Enum.ParticleOrientation.VelocityParallel,
 	},
 	Splinters = {
-		Texture = SQUARE, Color = ColorSequence.new(rgb(52, 54, 59)), LightInfluence = 1, Lifetime = range(0.6, 1.2), Speed = range(14, 42),
-		Acceleration = V(0, -80, 0), SpreadAngle = Vector2.new(75, 75), Size = from_to(0, 0.9, 1, 0.5), Transparency = FADES, Rotation = range(0, 360),
-		RotSpeed = range(-400, 400),
+		Texture = SQUARE, Color = ColorSequence.new(rgb(20, 20, 21)), LightInfluence = 1, Lifetime = range(0.6, 1.2), Speed = range(14, 42),
+		Acceleration = V(0, -80, 0), SpreadAngle = Vector2.new(75, 75), Size = from_to(0, 0.42, 1, 0.2), Squash = sizes(0.7), Transparency = FADES,
+		Rotation = range(0, 360), RotSpeed = range(-400, 400),
 	},
 	Drops = {
 		Texture = SQUARE, Color = ColorSequence.new(BLOOD), LightInfluence = 0.3, Lifetime = range(0.5, 1), Speed = range(10, 26),
@@ -139,7 +139,7 @@ function Effects.swung(mech: Model)
 	if not (near and fist) then return end
 	local at = spot(CFrame.lookAlong(fist.Position + look * 1.5, -look))
 	burst(at, if heavy then { Sparks = 70, Splinters = 36, Dust = 10, Wave = 1 } else { Sparks = 26, Splinters = 12, Dust = 4, Wave = 1 })
-	flash(at, WHITE, if heavy then 14 else 7, if heavy then 44 else 28, if heavy then 0.35 else 0.2)
+	flash(at, WHITE, if heavy then 9 else 5, if heavy then 40 else 26, if heavy then 0.35 else 0.2)
 	shake(at.WorldPosition, if heavy then 1.1 else 0.4)
 end
 
@@ -193,7 +193,7 @@ function Effects.roaring(kaiju: Model)
 	mouth.WorldCFrame = CFrame.lookAlong(jaw.Position, (kaiju.PrimaryPart :: BasePart).CFrame.LookVector)
 	Debris:AddItem(mouth, 2.5)
 	local breath = emitter("Breath", mouth)
-	flash(jaw, COLD, 10, 40, 1.2)
+	flash(jaw, COLD, 5, 36, 1.2)
 	for _ = 1, 8 do
 		breath.Enabled = true
 		shake(jaw.Position, 0.35)
@@ -242,7 +242,7 @@ function Effects.stomped(kaiju: Model)
 	cracks(middle - V(0, 0.12, 0))
 	local at = spot(CFrame.new(middle + V(0, 0.8, 0)))
 	burst(at, { Around = 90, Splinters = 50, Dust = 16 })
-	flash(at, COLD, 16, 60, 0.6)
+	flash(at, COLD, 8, 50, 0.6)
 	shake(middle, 1.5)
 end
 

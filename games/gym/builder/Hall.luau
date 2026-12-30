@@ -35,7 +35,8 @@ local function floor(hall)
 		for row = 1, BAYS do
 			for i = 0, many - 1 do
 				n += 1
-				kit:box("Slab" .. n, worn(L.slab, n * 3 + row), x0 + i * wide + GROOVE, x0 + (i + 1) * wide - GROOVE, -GROOVE, 0, line(row) + GROOVE, line(row - 1) - GROOVE, FLAT)
+				kit:box("Slab" .. n, worn(L.slab, n * 3 + row), x0 + i * wide + GROOVE, x0 + (i + 1) * wide - GROOVE, -GROOVE, 0, line(row) + GROOVE,
+					line(row - 1) - GROOVE, FLAT)
 			end
 		end
 	end
@@ -52,7 +53,8 @@ local function mat(kit)
 	gui.PixelsPerStud = 20
 	for _, studs in { 8, 16, 24 } do
 		local part = 2 * studs / wide
-		local ring = Parts.make("Frame", "Ring" .. studs, gui, { Size = size(part, part), AnchorPoint = Vector2.new(0.5, 0.5), Position = size(0.5, 0.5), BackgroundTransparency = 1 })
+		local ring = Parts.make("Frame", "Ring" .. studs, gui,
+			{ Size = size(part, part), AnchorPoint = Vector2.new(0.5, 0.5), Position = size(0.5, 0.5), BackgroundTransparency = 1 })
 		Parts.make("UICorner", "Round", ring, { CornerRadius = UDim.new(0.5, 0) })
 		Parts.make("UIStroke", "Line", ring, { Color = Ink.white, Thickness = 6, Transparency = 0.25 })
 		Parts.label(gui, "Studs" .. studs, tostring(studs), Ink.white, size(0.07, 0.05), size(0.465, 0.5 + part / 2 - 0.058), { TextTransparency = 0.25 })
@@ -190,7 +192,8 @@ local function roof(hall)
 	for s = -1, 1, 2 do
 		kit:box("AisleRoof", L.slab, math.min(55.5 * s, (SIDE + 4) * s), math.max(55.5 * s, (SIDE + 4) * s), LOW, LOW + 2, NORTH, SOUTH)
 		for i = 1, BAYS - 1 do
-			kit:box("AisleBeam", L.iron, math.min(55.5 * s, SIDE * s), math.max(55.5 * s, SIDE * s), LOW - 1.5, LOW, line(i) - 0.5, line(i) + 0.5, { CanCollide = false, CastShadow = false })
+			kit:box("AisleBeam", L.iron, math.min(55.5 * s, SIDE * s), math.max(55.5 * s, SIDE * s), LOW - 1.5, LOW, line(i) - 0.5, line(i) + 0.5,
+				{ CanCollide = false, CastShadow = false })
 		end
 		-- An air duct along the aisle.
 		kit:rod("Duct", L.bright, V(132 * s, LOW - 3.2, NORTH), V(132 * s, LOW - 3.2, SOUTH), 3, { CanCollide = false, CastShadow = false })
@@ -253,13 +256,14 @@ local function lamps(hall)
 	aimed("KeyKaiju", V(-16, 32, line(3)), V(0, 7, -70), Ink.coldLight, 2, 56, 30)
 	-- Dust hangs in the air over the floor of the nave.
 	local air = kit:box("Air", L.unseen, -40, 40, 2, 26, -100, 20, FLAT)
+	local key = NumberSequenceKeypoint.new
 	Parts.make("ParticleEmitter", "Motes", air, {
 		Texture = "rbxasset://textures/particles/SquareParticle.png",
 		Color = ColorSequence.new(Ink.light),
 		LightEmission = 1,
 		LightInfluence = 0.6,
-		Size = NumberSequence.new(0.07),
-		Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.2, 0.35), NumberSequenceKeypoint.new(0.8, 0.35), NumberSequenceKeypoint.new(1, 1) }),
+		Size = NumberSequence.new(0.035),
+		Transparency = NumberSequence.new({ key(0, 1), key(0.2, 0.35), key(0.8, 0.35), key(1, 1) }),
 		Lifetime = NumberRange.new(9, 16),
 		Rate = 22,
 		Speed = NumberRange.new(0.2, 0.7),
@@ -322,7 +326,8 @@ local function catwalk(hall)
 	kit:box("RailEnd", L.white, x0 + 0.35, x1 - 0.35, DECK + 3.1, DECK + 3.4, north, north + 0.3, fence)
 	local steps = DECK - 1
 	for i = 1, steps do
-		kit:box("Step", L.tread, x0 + 0.3, x1 - 0.3, DECK - i - 0.3, DECK - i, south + (i - 1) * STEP, south + i * STEP + 0.1, { CanCollide = true, CastShadow = false })
+		kit:box("Step", L.tread, x0 + 0.3, x1 - 0.3, DECK - i - 0.3, DECK - i, south + (i - 1) * STEP, south + i * STEP + 0.1,
+			{ CanCollide = true, CastShadow = false })
 	end
 	for _, x in { x0 + 0.15, x1 - 0.15 } do
 		local foot = south + DECK * STEP
@@ -418,7 +423,8 @@ local function container(kit, look, x, z, y, word)
 	kit:box("Container", look, x - 4, x + 4, y, y + 8, z - 10, z + 10)
 	for i = -4, 4 do
 		for s = -1, 1, 2 do
-			kit:box("Rib", look, x + (if s < 0 then -4.25 else 4), x + (if s < 0 then -4 else 4.25), y + 0.5, y + 7.5, z + i * 2.2 - 0.4, z + i * 2.2 + 0.4, { CastShadow = false, CanCollide = false })
+			kit:box("Rib", look, x + (if s < 0 then -4.25 else 4), x + (if s < 0 then -4 else 4.25), y + 0.5, y + 7.5, z + i * 2.2 - 0.4,
+				z + i * 2.2 + 0.4, { CastShadow = false, CanCollide = false })
 		end
 	end
 	kit:box("Doors", worn(look, 4), x - 3.6, x + 3.6, y + 0.4, y + 7.6, z + 10, z + 10.2, { CastShadow = false, CanCollide = false })
@@ -519,9 +525,10 @@ local function south(hall)
 	-- A shut roller door, and the name of the crew.
 	kit:box("Frame", L.iron, -17, 17, 0, 18, SOUTH - 1, SOUTH)
 	for i = 0, 6 do
-		kit:box("Slat" .. i + 1, worn(L.steel, i * 2), -14, 14, i * 2.2 + 0.1, i * 2.2 + 2.2, SOUTH - 1.4, SOUTH - 1, { CanCollide = false, CastShadow = false })
+		kit:box("Slat" .. i + 1, worn(L.steel, i * 2), -14, 14, i * 2.2 + 0.1, i * 2.2 + 2.2, SOUTH - 1.4, SOUTH - 1,
+			{ CanCollide = false, CastShadow = false })
 	end
-	kit:letters("Crew", "FIRST CONTACT CREW", Ink.white, 40, 4, V(0, 25, SOUTH), -Z, Y)
+	kit:letters("Crew", "FIRST CONTACT CREW", Ink.white, 40, 4, V(0, 20.6, SOUTH), -Z, Y)
 	-- The head of the first one hangs over the door. It was larger than the one down there, and no light comes out of it any more.
 	local large = 1.6
 	kit:box("Shield", L.crate, -10, 10, 27.4, 41.4, SOUTH - 0.8, SOUTH, { CanCollide = false })

@@ -63,8 +63,8 @@ local function stand(name: string, at: Vector3, reach: number): Model
 end
 
 -- Where the mech is serviced: a tower on its left with a platform at the height of the cockpit, and two arms above the mech
--- that carry its hoist. Its right side stays open, so that whoever comes in sees the mech and, behind it, the kaiju. What it runs on stands beside the
--- tower: a glass of blood, and a hose that has just been taken off.
+-- that carry its hoist. Its right side stays open, so that whoever comes in sees the mech and, behind it, the kaiju. What it runs on
+-- stands beside the tower: a glass of blood, and a hose that has just been taken off.
 local function dock(parent: Instance)
 	local folder = Parts.make("Folder", "Dock", parent)
 	local kit = Parts.kit(folder, CFrame.new(MECH.X, 0, MECH.Z))
@@ -112,7 +112,8 @@ return function()
 	local mechBoard = board(mechSpot, "SCOUT 01", "", 17, 9.6, boardAt, boardFaces, true)
 	-- For who comes back from the kaiju.
 	Parts.kit(mechSpot):letters("Back", "STILL IN ONE PIECE?", Ink.white, 15, 3, boardAt, -boardFaces, Y)
-	Parts.make("ProximityPrompt", "PutBack", mechBoard, { ActionText = "Put back", MaxActivationDistance = 10, RequiresLineOfSight = false }):SetAttribute("Asks", "PutBack")
+	Parts.make("ProximityPrompt", "PutBack", mechBoard,
+		{ ActionText = "Put back", MaxActivationDistance = 10, RequiresLineOfSight = false }):SetAttribute("Asks", "PutBack")
 	dock(mechSpot)
 	buildMech(mechSpot, MECH)
 	buildKaiju(mechSpot, KAIJU, KAIJU_FACES)
@@ -122,7 +123,8 @@ return function()
 	buildDoor(doorSpot, DOOR)
 
 	local shopSpot = stand("ShopSpot", SHOP, 30)
-	board(shopSpot, "SUPPLY", "Power fists hit twice as hard. With Coolant you boost every 2 seconds.", 13.4, 7.6, V(SHOP.X - 14, 7.4, SHOP.Z - 7), Z, false)
+	board(shopSpot, "SUPPLY", "Power fists hit twice as hard. With Coolant you boost every 2 seconds.", 13.4, 7.6, V(SHOP.X - 14, 7.4, SHOP.Z - 7),
+		Z, false)
 	buildTerminal(shopSpot, SHOP)
 
 	local briefingSpot = stand("BriefingSpot", DESK, 30)

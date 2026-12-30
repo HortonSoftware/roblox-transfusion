@@ -20,11 +20,13 @@ local function desk(kit)
 	kit:block("Paper", L.paint, V(1.3, 0.1, 1.5), V(-0.6, 3.46, 0.2), tilt, STILL)
 	kit:rod("Neck", L.black, V(-1.6, 3.4, -0.3), V(-1.1, 4.9, 0.3), 0.14, STILL)
 	kit:rod("Microphone", L.steel, V(-1.1, 4.9, 0.3), V(-0.95, 5.1, 0.75), 0.4, STILL)
-	Parts.make("ProximityPrompt", "Prompt", top, { ActionText = "Begin", MaxActivationDistance = 10, RequiresLineOfSight = false }):SetAttribute("Asks", "Begin")
+	Parts.make("ProximityPrompt", "Prompt", top,
+		{ ActionText = "Begin", MaxActivationDistance = 10, RequiresLineOfSight = false }):SetAttribute("Asks", "Begin")
 end
 
 local function map(kit)
-	local plate = kit:plate("Map", L.screen, RIGHT - LEFT, HIGH - LOW, 0.4, V(MIDDLE, (LOW + HIGH) / 2, WALL), Z, Y, { CanCollide = true, CastShadow = false })
+	local plate = kit:plate("Map", L.screen, RIGHT - LEFT, HIGH - LOW, 0.4, V(MIDDLE, (LOW + HIGH) / 2, WALL), Z, Y,
+		{ CanCollide = true, CastShadow = false })
 	kit:plate("MapPost", L.iron, 0.4, HIGH + 0.4, 0.5, V(RIGHT + 0.2, (HIGH + 0.4) / 2, WALL), Z, Y, STILL)
 	kit:plate("MapFoot", L.concrete, 1.8, 0.5, 2.6, V(RIGHT + 0.2, 0.25, WALL - 1.05), Z, Y, STILL)
 	kit:plate("MapTop", L.white, RIGHT - LEFT, 0.4, 0.5, V(MIDDLE, HIGH + 0.2, WALL), Z, Y, STILL)
@@ -32,7 +34,8 @@ local function map(kit)
 	local gui = Parts.face(plate, "Shows", 0)
 	-- Left, top, width and height, as parts of the whole.
 	local function patch(name, color, x, y, wide, high)
-		return Parts.make("Frame", name, gui, { Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(wide, high), BorderSizePixel = 0, BackgroundColor3 = color })
+		return Parts.make("Frame", name, gui,
+			{ Position = UDim2.fromScale(x, y), Size = UDim2.fromScale(wide, high), BorderSizePixel = 0, BackgroundColor3 = color })
 	end
 	-- Black water, and the land in white with black names, as on the paper of the page.
 	patch("Water", Ink.black, 0, 0, 1, 0.6)
@@ -58,7 +61,9 @@ end
 -- For the crew that listens: two benches with a way between them.
 local function benches(kit)
 	for s = -1, 1, 2 do
-		local function out(name, look, a, b, y0, y1, z0, z1, more) kit:box(name, look, math.min(a * s, b * s), math.max(a * s, b * s), y0, y1, z0, z1, more) end
+		local function out(name, look, a, b, y0, y1, z0, z1, more)
+			kit:box(name, look, math.min(a * s, b * s), math.max(a * s, b * s), y0, y1, z0, z1, more)
+		end
 		out("BenchSeat", L.white, 1.8, 6.8, 1.1, 1.5, 8, 9.5, { CanCollide = true, CastShadow = false })
 		for _, x in { 2.4, 5.8 } do out("BenchLeg", L.iron, x, x + 0.4, 0, 1.1, 8.2, 9.3, STILL) end
 	end

@@ -132,7 +132,9 @@ local function things(problems)
 				table.insert(problems, `{path}: its PrimaryPart has to be a part called Root`)
 				continue
 			end
-			if math.abs(root.Position.Y - 3) > 0.001 or root.Size.Y ~= 6 then table.insert(problems, `{path}.Root: its middle is at y = {root.Position.Y} and it is {root.Size.Y} tall; it has to be 3 and 6`) end
+			if math.abs(root.Position.Y - 3) > 0.001 or root.Size.Y ~= 6 then
+				table.insert(problems, `{path}.Root: its middle is at y = {root.Position.Y} and it is {root.Size.Y} tall; it has to be 3 and 6`)
+			end
 			if tag == "Exhibit" then continue end
 			local all = model:GetDescendants()
 			for field, class in FIELDS do
@@ -187,7 +189,8 @@ local function shape(part: BasePart): Shape
 		math.abs(x.Z) * h.X + math.abs(y.Z) * h.Y + math.abs(z.Z) * h.Z
 	)
 	local round = part:FindFirstChildOfClass("SpecialMesh") ~= nil or part:IsA("Part") and part.Shape ~= Enum.PartType.Block
-	return { part = part, at = cf.Position, axes = { x, y, z }, half = { h.X, h.Y, h.Z }, low = cf.Position - reach, high = cf.Position + reach, round = round }
+	return { part = part, at = cf.Position, axes = { x, y, z }, half = { h.X, h.Y, h.Z }, low = cf.Position - reach, high = cf.Position + reach,
+		round = round }
 end
 local function boxesMeet(p: Shape, q: Shape, by: number): boolean
 	return p.low.X - by <= q.high.X and q.low.X - by <= p.high.X
@@ -271,7 +274,9 @@ local function standing(problems, all: { Shape })
 	for i, one in shapes do
 		local name = one.part:GetFullName()
 		if not held[i] then table.insert(problems, `{name} floats: nothing joins it to the floor`) end
-		if one.low.Y < -0.02 and not string.find(name, "%.Ground%.") and not string.find(name, "%.Wall[NS]o[ru]th$") then table.insert(problems, `{name} is sunk into the floor by {math.round(-one.low.Y * 100) / 100}`) end
+		if one.low.Y < -0.02 and not string.find(name, "%.Ground%.") and not string.find(name, "%.Wall[NS]o[ru]th$") then
+			table.insert(problems, `{name} is sunk into the floor by {math.round(-one.low.Y * 100) / 100}`)
+		end
 	end
 end
 
@@ -285,7 +290,8 @@ local function faces(s: Shape): { any }
 		for sign = -1, 1, 2 do
 			-- A wedge has no top and no front.
 			if wedge and (i == 2 and sign == 1 or i == 3 and sign == -1) then continue end
-			table.insert(out, { at = s.at + s.axes[i] * (s.half[i] * sign), out = s.axes[i] * sign, u = s.axes[j], a = s.half[j], v = s.axes[k], b = s.half[k] })
+			table.insert(out,
+				{ at = s.at + s.axes[i] * (s.half[i] * sign), out = s.axes[i] * sign, u = s.axes[j], a = s.half[j], v = s.axes[k], b = s.half[k] })
 		end
 	end
 	return out
@@ -298,7 +304,9 @@ local function flicker(problems, shapes: { Shape })
 		for _, s in shapes do
 			if s.part.Transparency > 0 or s.round then continue end
 			local d = p - s.at
-			if math.abs(d:Dot(s.axes[1])) < s.half[1] and math.abs(d:Dot(s.axes[2])) < s.half[2] and math.abs(d:Dot(s.axes[3])) < s.half[3] then return true end
+			if math.abs(d:Dot(s.axes[1])) < s.half[1] and math.abs(d:Dot(s.axes[2])) < s.half[2] and math.abs(d:Dot(s.axes[3])) < s.half[3] then
+				return true
+			end
 		end
 		return false
 	end
@@ -315,7 +323,8 @@ local function flicker(problems, shapes: { Shape })
 				local v0, v1 = math.max(-f.b, d:Dot(f.v) - rv), math.min(f.b, d:Dot(f.v) + rv)
 				local across, along = u1 - u0, v1 - v0
 				if across > 0 and along > 0 and across * along >= LARGE and not covered(f.at + f.u * ((u0 + u1) / 2) + f.v * ((v0 + v1) / 2) + f.out * 0.02) then
-					table.insert(problems, `{shapes[i].part:GetFullName()} and {shapes[j].part.Name} have a face in one plane and flicker ({math.round(across * along * 10) / 10} square studs)`)
+					local one, two, size = shapes[i].part:GetFullName(), shapes[j].part.Name, math.round(across * along * 10) / 10
+					table.insert(problems, `{one} and {two} have a face in one plane and flicker ({size} square studs)`)
 				end
 			end
 		end
@@ -325,9 +334,12 @@ end
 local function free(problems, parts)
 	for _, room in FREE do
 		local size = room[3] - room[2]
-		local box = { at = (room[2] + room[3]) / 2, axes = { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis }, half = { size.X / 2, size.Y / 2, size.Z / 2 }, low = room[2], high = room[3] }
+		local box = { at = (room[2] + room[3]) / 2, axes = { Vector3.xAxis, Vector3.yAxis, Vector3.zAxis },
+			half = { size.X / 2, size.Y / 2, size.Z / 2 }, low = room[2], high = room[3] }
 		for _, part in parts do
-			if part.CanCollide and part.Anchored and part.Name ~= "Root" and meet(shape(part), box :: any, -0.01) then table.insert(problems, `{part:GetFullName()} stands in {room[1]}`) end
+			if part.CanCollide and part.Anchored and part.Name ~= "Root" and meet(shape(part), box :: any, -0.01) then
+				table.insert(problems, `{part:GetFullName()} stands in {room[1]}`)
+			end
 		end
 	end
 end
@@ -352,7 +364,9 @@ return function(roots: { Instance }): { string }
 		for _, it in root:GetDescendants() do take(it) end
 	end
 	if #parts >= PARTS then table.insert(problems, `{#parts} parts, and {PARTS} are the limit`) end
-	if lights > LIGHTS or shadows > SHADOWS then table.insert(problems, `{lights} lights, {shadows} of them with shadows; {LIGHTS} and {SHADOWS} are the limit`) end
+	if lights > LIGHTS or shadows > SHADOWS then
+		table.insert(problems, `{lights} lights, {shadows} of them with shadows; {LIGHTS} and {SHADOWS} are the limit`)
+	end
 	loose(problems, parts)
 	standing(problems, seen)
 	flicker(problems, seen)

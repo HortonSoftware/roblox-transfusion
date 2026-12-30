@@ -37,9 +37,10 @@ return function(parent: Instance, at: Vector3)
 	-- A rod lies along its x, and the one of the lamp goes to the front.
 	Parts.light("SpotLight", "Lamp", limb.Lamp, Ink.light, 2, 60, { Face = Enum.NormalId.Right, Angle = 50, Enabled = false, Shadows = true })
 	Parts.make("AudioPlayer", "Motor", limb.Motor, { Looping = true })
-	Parts.light("PointLight", "Glow", limb.Blood, Ink.bloodLight, 0.9, 9)
+	Parts.light("PointLight", "Glow", limb.Blood, Ink.bloodLight, 0.35, 8)
 	ribbon(limb.Motor, floor)
-	Parts.make("ProximityPrompt", "Prompt", model, { ActionText = "Get in", MaxActivationDistance = 12, RequiresLineOfSight = false }):SetAttribute("Asks", "Board")
+	Parts.make("ProximityPrompt", "Prompt", model,
+		{ ActionText = "Get in", MaxActivationDistance = 12, RequiresLineOfSight = false }):SetAttribute("Asks", "Board")
 	model:SetAttribute("Model", "Scout")
 	model:AddTag("Mech")
 	return model
