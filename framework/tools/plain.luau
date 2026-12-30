@@ -34,6 +34,24 @@ local function root(model, tag, at)
 	return r
 end
 
+-- A joint bends the part of a thing that it stands in, and else a box of its own. That stands on the thing, has no weight and stops nobody.
+local function bends(joint, above)
+	local model = if above:IsA("BasePart") and #above:GetTags() == 0 then above:FindFirstAncestorOfClass("Model") else nil
+	local r = if model or above:IsA("Model") then (model or above).PrimaryPart else above
+	local limb = if model then above else part("Part", "Limb", Vector3.one, r.CFrame, above)
+	local foot, top = Vector3.new(0, -2, 0), Vector3.new(0, r.Size.Y / 2, 0)
+	limb.Size, limb.CFrame, limb.Transparency = Vector3.new(1, 4, 1), r.CFrame * CFrame.new(top - foot), 0
+	limb.Anchored, limb.Massless, limb.CanCollide, limb.CanTouch, limb.CanQuery = false, true, false, false, false
+	if joint:IsA("Motor6D") then
+		joint.Part0, joint.Part1, joint.C0, joint.C1 = r, limb, CFrame.new(top), CFrame.new(foot)
+	else
+		local a, b = Instance.new("Attachment"), Instance.new("Attachment")
+		a.Position, b.Position, a.Parent, b.Parent = top, foot, r, limb
+		joint.Attachment0, joint.Attachment1, joint.IsKinematic = a, b, true
+	end
+	joint.Parent = limb
+end
+
 local function build(given)
 	for _, old in workspace:GetChildren() do if old:GetAttribute("Plain") then old:Destroy() end end
 	local at_path, things, count = { Workspace = workspace }, {}, 0
@@ -64,7 +82,8 @@ local function build(given)
 		elseif inst:IsA("Light") then inst.Brightness = 6; if not inst:IsA("SurfaceLight") then inst.Range = 24 end
 		elseif inst:IsA("SurfaceGui") then inst.SizingMode, inst.PixelsPerStud = Enum.SurfaceGuiSizingMode.PixelsPerStud, 40
 		elseif inst:IsA("TextLabel") then inst.Size, inst.TextScaled, inst.Text = UDim2.fromScale(1, 1), true, "" end
-		if above:IsA("Model") and above ~= workspace then
+		if inst:IsA("AnimationConstraint") or inst:IsA("Motor6D") then bends(inst, above)
+		elseif above:IsA("Model") and above ~= workspace then
 			local r = above.PrimaryPart
 			if inst:IsA("Seat") then inst.Size, inst.CFrame = Vector3.new(2, 1, 2), r.CFrame * CFrame.new(0, 3.5, 0); inst.Parent = above; weld(r, inst)
 			elseif inst:IsA("HingeConstraint") then
