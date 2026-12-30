@@ -9,6 +9,8 @@ pub struct Node {
     tags: Vec<str> = []
     at: Vector3 = Vector3 {}
     vals: Vec<(str, Val)> = []
+    /// Which line of the text it is, from 1.
+    line: u64 = 0
 }
 
 pub fn Node.get(n: Node, key: str) -> Val { for (k, v) in n.vals { if k == key { return v.clone() } }; .Unset }
@@ -66,8 +68,9 @@ pub fn look_of(turn: Vector3) -> Vector3 {
 /// Reads a place's text.
 pub fn nodes_of(text: str) -> Vec<Node> {
     let out: Vec<Node> = []
-    let above: Vec<str> = []
+    let (above, at): (Vec<str>, u64) = ([], 0)
     for line in text.split("\n") {
+        at += 1
         let bare = line.trim()
         if bare == "" || bare.starts_with("--") { continue }
         let depth = 0u64
@@ -82,6 +85,7 @@ pub fn nodes_of(text: str) -> Vec<Node> {
             path: path.clone()
             name: name.clone()
             class: if has_class { w[1].clone() } else { name.clone() }
+            line: at
         }
         for i in (if has_class { 2u64 } else { 1u64 })..w.len() {
             let one = w[i]

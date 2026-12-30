@@ -154,7 +154,7 @@ test "a field has the child of its class, however deep it stands, and never what
     // Whoever builds a lamp by hand calls the model like the light that is in it.
     let lamp = "    Lamp Model\n      Glass Part\n        Lamp SpotLight :Brightness=7\n"
     let nodes = nodes_of("Workspace\n  Roof Model #Skylight\n$lamp  House Model #Skylight\n    Room Model #Skylight\n${lamp.replace("    ", "      ").replace("=7", "=2")}")
-    assert vals_of(nodes, nodes[1], keys).contains(.Num(7.0)) && nodes[4].path == "Workspace.Roof.Lamp.Glass.Lamp"
+    assert vals_of(nodes, nodes[1], keys).contains(.Num(7.0)) && nodes[4].path == "Workspace.Roof.Lamp.Glass.Lamp" && nodes[4].line == 5
     for n in nodes { if n.tags.len() > 0 { thing_misfits(nodes, n, kind_of<Skylight>("skylightes", false), mut out) } }
     assert listing(out) == "Workspace.House: Skylight needs a SpotLight called `Lamp`; add the line `Lamp SpotLight` under it"
     assert !vals_of(nodes, nodes[5], keys).contains(.Num(2.0)) && vals_of(nodes, nodes[6], keys).contains(.Num(2.0))
