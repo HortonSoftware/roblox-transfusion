@@ -224,7 +224,7 @@ fn prompts_in(pages: Vec<Page>) -> Vec<str> {
 /// names, but for what it only looks at, `step.holds(who, Ask.Boost)`. A tool has no `Ask` and says it in quotes, `c.buy.ask = "ShopsBuyPower"`.
 /// `verbs`: with what the asks begin that there are.
 fn buttons_in(pages: Vec<Page>, verbs: Vec<str>) -> Vec<str> fails { sys.Stop } {
-    let (looks, as_type) = (pattern.of(r"\.(?:holds|held|pressed|key)\(")?, pattern.of(r"\bAsk\b(?!\.)")?)
+    let (looks, as_type) = (pattern.of(r"\.(?:holds|held|pressed|key)\(")?, pattern.of(r"(?:-> |: |<)Ask\b(?!\.)")?)
     let named = r#"\bAsk\.(\w+)|\bask(?: = |: )"(\w+)"#
     // behind `-> Ask` it may also be a short `.Buy(item)`
     let (long, short) = (pattern.of(named)?, pattern.of("$named|[^\\w)\\]]\\.(\\w+)")?)

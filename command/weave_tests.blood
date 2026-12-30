@@ -216,7 +216,7 @@ test "weave: the build says which asks the code can give to a button, wherever i
             "hud.on = step.holds(me.who, Ask.Dim)    // hud.red.asks(Ask.Dim)"
             "hud.on = step.holds(who_of(me), Ask.Dim) || step.hands.pressed(me.who, Ask.Dim)"
             "hud.red.ask = \"\"; hud.says = \"Dim the lamp first\""
-            "hud.on = me.mood is .Dim"
+            "hud.says = \"Ask the guard\"; hud.on = me.mood is .Dim"
         ] { assert given_when(does)? == "" }
     }
 }
