@@ -77,13 +77,19 @@ priv fn gets_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.key("Escape")?
     p.until("$tail > 200", 4000)?
     p.says("#gym", "all of it is in")?
-    let miss: f64 = p.eval("""
-        (() => {
-            const a = document.querySelector(".x-drip .port .rim").getBoundingClientRect()
-            const b = document.querySelector("#gym .inlet").getBoundingClientRect()
-            return Math.hypot(a.left + a.width / 2 - b.left - b.width / 2, a.top + a.height / 2 - b.top - b.height / 2)
-        })()
-        """)?
+    // The camera goes back to its place first; when it rests, the line is laid again.
+    let miss = 99.0f64
+    for _ in 0u32..20 {
+        miss = p.eval<f64>("""
+            (() => {
+                const a = document.querySelector(".x-drip .port .rim").getBoundingClientRect()
+                const b = document.querySelector("#gym .inlet").getBoundingClientRect()
+                return Math.hypot(a.left + a.width / 2 - b.left - b.width / 2, a.top + a.height / 2 - b.top - b.height / 2)
+            })()
+            """)?
+        if miss <= 3.0 { break }
+        eyes.rest(250)
+    }
     if miss > 3.0 { p.wrong.push("the line ends ${std.text.fmt_f64_fixed(miss, 0)} px beside the arm") }
     p.click("#gym .get")?
     p.until("$tail < 5", 4000)?

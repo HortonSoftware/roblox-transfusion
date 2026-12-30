@@ -13,8 +13,8 @@ pub fn play(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     if p.kind == .Desktop { is_shown(mut p)? }
     gets_in(mut p)?
     if p.kind == .Phone { thumbs(mut p)?; return }
-    drives(mut p)?
     walks(mut p)?
+    drives(mut p)?
     sees_the_server(mut p)?
     if p.kind == .Desktop { fights(mut p)? }
     gets_out(mut p)?
@@ -96,7 +96,7 @@ priv fn drives(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     eyes.rest(60)
     p.picture("flare")?
 }
-/// Out of it on foot, and in again.
+/// Out of it on foot, and in again: first of all, while the kaiju is still far. Later the ring of its stomp can throw the empty mech out of reach.
 priv fn walks(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.key("e")?
     p.until("${told("#gym .does-3")}.includes('get in')")?
