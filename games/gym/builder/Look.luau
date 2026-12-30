@@ -63,6 +63,9 @@ local Coat = {
 	Stone = { color = rgb(14, 14, 15), material = M.Basalt },
 	Horn = { color = rgb(200, 195, 182), material = M.Limestone },
 	Crack = { color = rgb(230, 238, 248), material = M.Neon, clear = 0.4, glows = true },
+	-- The builder's own two, for the kaiju's head: its eyes burn, and what shines in its mouth is dim, so that the teeth stand before it.
+	Eye = { color = rgb(240, 246, 255), material = M.Neon, glows = true },
+	Throat = { color = rgb(86, 86, 86), material = M.Neon, clear = 0.4, glows = true },
 } :: { [string]: Look }
 
 -- Text on walls and floors, and the light of lamps.

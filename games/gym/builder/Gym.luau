@@ -39,5 +39,5 @@ Workspace :AuthorityMode="Server"
     Briefing Configuration #Scene
   Shots Folder
     Hall Part @-38,27,44
-    Eye Part @4,5,-48
+    Eye Part @-1,5,-46
 ]]

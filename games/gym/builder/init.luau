@@ -37,7 +37,7 @@ end
 -- What the film of the briefing looks from, and at.
 local SHOTS = {
 	{ "Hall", Vector3.new(-38, 27, 44), Vector3.new(6, 2, -50) },
-	{ "Eye", Vector3.new(4, 5, -48), Vector3.new(1, 10.5, -62) },
+	{ "Eye", Vector3.new(-1, 5, -46), Vector3.new(1, 10.5, -62) },
 }
 local function shots()
 	local kit = Parts.kit(Parts.make("Folder", "Shots", workspace))

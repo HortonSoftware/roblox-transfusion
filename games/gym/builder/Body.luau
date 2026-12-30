@@ -49,15 +49,15 @@ end
 
 local Body = {}
 
--- The body of a thing: `name` is `scout` or `beast`. The first limb hangs on `root`, whose underside is the floor.
--- Gives back the first piece of each.
-function Body.build(model: Model, root: BasePart, name: string): { [string]: BasePart }
+-- The body of a thing: `name` is `scout` or `beast`. The first limb hangs on `root`, whose underside is the floor. With `as` a piece may look
+-- another way here than on the page. Gives back the first piece of each limb.
+function Body.build(model: Model, root: BasePart, name: string, as: ((limb: string, p: any) -> any)?): { [string]: BasePart }
 	local floor = root.CFrame * CFrame.new(0, -root.Size.Y / 2, 0)
 	local first: { [string]: BasePart } = { [""] = root }
 	for _, limb in limbsOf(name) do
 		local kit = Parts.kit(Parts.make("Model", limb.name, model), floor)
 		for n, p in limb.pieces do
-			local part = piece(kit, p, n)
+			local part = piece(kit, if as then as(limb.name, p) else p, n)
 			local base = first[limb.name]
 			if base then
 				Parts.weld(part, base)

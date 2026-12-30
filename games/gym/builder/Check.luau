@@ -92,6 +92,8 @@ local function wanted(problems)
 				local key, text = string.match(word, "^([^=]+)=(.*)$")
 				local want = value(text :: string)
 				local ok, is = pcall(function()
+					-- A model has no Orientation of its own: how it is turned is how its PrimaryPart is turned.
+					if key == ":Orientation" and it:IsA("Model") then return it.PrimaryPart.Orientation end
 					return if string.sub(key :: string, 1, 1) == ":" then it[string.sub(key :: string, 2)] else it:GetAttribute(key)
 				end)
 				if not ok or not same(is, want) then table.insert(problems, `{path}: {key} is {if ok then tostring(is) else "not there"}, not {text}`) end

@@ -247,9 +247,9 @@ function Effects.stomped(kaiju: Model)
 	burst(spot(CFrame.new(from + V(0, 0.8, 0))), { Around = 90 })
 	local fists = (seen(kaiju, "LeftHand") + seen(kaiju, "RightHand")) / 2 * V(1, 0, 1) + V(0, from.Y, 0)
 	cracks(fists - V(0, 0.12, 0))
-	local at = spot(CFrame.new(fists + V(0, 0.8, 0)))
-	burst(at, { Splinters = 50, Dust = 16 })
-	flash(at, COLD, 8, 50, 0.6)
+	burst(spot(CFrame.new(fists + V(0, 0.8, 0))), { Splinters = 50, Dust = 16 })
+	-- Above the dust: a light in the middle of it would make one white ball of it.
+	flash(spot(CFrame.new(fists + V(0, 7, 0))), COLD, 5, 45, 0.6)
 	shake(fists, 1.5)
 end
 
