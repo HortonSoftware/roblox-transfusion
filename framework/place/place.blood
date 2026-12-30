@@ -41,7 +41,7 @@ pub trait Game {
     fn grow(model: Rec, mut out: Vec<Rec>);
     /// The rules that only draw, on every device, and one of them for all that this device has. Most games have none.
     fn draws() -> Vec<str> { [] }
-    fn draw(mut _t: Self, _rule: u32, _frame: Frame) {}
+    fn draw(mut _t: Self, _rule: u32, _frame: Frame, mut _pass: DrawPass) {}
     /// How they bent the joints of the thing with this number.
     fn joints(_t: Self, _id: u64) -> Vec<Bent> { [] }
 }

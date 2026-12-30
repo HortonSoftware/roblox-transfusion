@@ -100,7 +100,7 @@ priv fn model_of(nodes: Vec<Node>, kinds: Vec<Kind>, i: u64) -> u64 {
     match above(nodes, i, { n => has_body(kinds, n) }) { .Some(j) => FIRST_THING + j, .None => 0 }
 }
 /// The closest instance around this one that fits, by its place in the text.
-priv fn above(nodes: Vec<Node>, i: u64, fits: |Node| -> bool) -> Option<u64> {
+fn above(nodes: Vec<Node>, i: u64, fits: |Node| -> bool) -> Option<u64> {
     let (best, letters): (Option<u64>, u64) = (.None, 0)
     for j in 0..nodes.len() {
         let path = nodes[j].path.clone()

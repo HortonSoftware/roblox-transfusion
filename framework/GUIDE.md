@@ -28,7 +28,7 @@ The field `stay` is the attribute `Stay`. The type of a field says what it is:
 | `Counts<Ore>` | how many of each name | `.of(.Iron)`, `.add(.Iron, 3)`, `.take(.Iron, 5)?` refuses with "2 more Iron" and takes none; in Properties `Ore = "Iron 12, Gold 3"` |
 | `Moment` | when it last happened | `m.boosted.again(step, 3.0)?` happens now, or refuses with "Ready in 2"; `p.kept.gift.today(step)?` once a day, from midnight in UTC, or "Ready in 5 h"; `.mark(step)`; `.ago(step)` seconds; `.left(step, 3.0)` whole seconds until it may happen again, 0 when it may; `.just(step)`: it happened in the step before |
 | `Who` | a player | `.is_some()`, `.is_none()`, `Who.none()`. `Vec<Who>` holds several, and keeps those who left: who fought tonight. Not on a pilot or a mech |
-| `Body` | where it is and how it moves | `.at`, `.run(dir, speed)`, `.stop()`, `.stopped()`, `.near(point, studs)`, `.here` (false: put away), `.part_of(kaiju.body)` (stands inside its model, like a plate of its armour) |
+| `Body` | where it is and how it moves | `.at`, `.facing` (which way it looks), `.vel` (which way and how fast it goes), `.run(dir, speed)`, `.stop()`, `.stopped()`, `.near(point, studs)`, `.here` (false: put away), `.part_of(kaiju.body)` (stands inside its model, like a plate of its armour) |
 | `Home` | where the builder put it, and which way it faced there | `.at`, `.facing`. Write it behind the `Body`; the place fills it in and your rules read it: a door turns in its frame, a lift comes back to its floor |
 | `Seat` | a seat with the field's name | `.who` sits in it. A thing may have several; who sits in the first one drives |
 | `Hinge` | a hinge with the field's name | `.target_angle` |
@@ -124,19 +124,19 @@ How a leg swings is no state of the game: every device can work it out by itself
     namespace looks
 
     /// What hangs under the crane swings after it. No other rule knows of it.
-    pub struct Swing { by: f64 = 0.0, speed: f64 = 0.0, was: Vector3 = Vector3 {} }
+    pub struct Swing { by: f64 = 0.0, speed: f64 = 0.0, was: Option<Vector3> = .None }
 
     pub fn bucket(crane: Crane, mut joints: Joints, mut swing: Swing, frame: Frame) {
         swing.after(crane.body.at, frame.dt)                 // a helper of your own
         joints.set("Bucket", Joint { nod: swing.by })
     }
 
-- It runs for each crane that is not put away and stands within 300 studs of the camera, never on the server, and in no order that you would have to think of. It takes what a rule takes, but only to look at: as the last step left it, and bodies where this picture shows them. What the game should know of, a hit or a step on the floor, belongs into a rule with `step: Step`.
-- `frame.step` has gone on to this picture, so `mech.swung.ago(frame.step)` runs smoothly; `.just(..)` belongs to steps, and a picture can miss one. `frame.dt` is the time since the last picture, `frame.me` who looks, `frame.eye` where their camera is.
-- **`mut joints: Joints`** are the joints of this thing. `joints.set("Head", Joint { nod: 0.2 })` bends the `AnimationConstraint` or `Motor6D` with this name, and it stays so until it is set again. `nod`, `spin` and `lean` turn it around its X, Y and Z, in radians; `shift` moves it, in studs; `Joint {}` is how the builder left it. Where an `Animator` plays as well, a joint that you bend is yours, and `Joint {}` gives it back.
-- **`mut swing: Swing`** is what the rule remembers: any struct of your own that is no part of a thing. There is one for each crane, on this device alone. It begins with the values that its fields have, or with a `fn Swing.new() -> Swing`, and anew with new code.
-- In the place, what hangs on such joints is not anchored, is `Massless` and collides with nothing. The server knows nothing of a bent arm: a hit counts where the arm was built, and an arm with a weight would pull at the machine on one device alone, which the server then puts right all the time.
-- In a test nothing is drawn until you ask for it: `s.draw(ada, 1.0)` is a second like `s.run(1.0)` in which Ada's device draws, and `s.joint(ada, "Crane", "Bucket").nod` is what was set last.
+- It runs for each crane that is not put away and stands within 300 studs of the camera, never on the server, and in no order that you would have to think of, as long as each joint belongs to one rule: of two that bend the same one, you see only the later. It takes what a rule takes, but only to look at: as the last step left it, and bodies where this picture shows them. What the game should know of, a hit or a step on the floor, belongs into a rule with `step: Step`.
+- `frame.step` has gone on to this picture, so `mech.swung.ago(frame.step)` runs smoothly; `.just(..)` belongs to steps, and a picture can miss one. `frame.dt` is the time since it ran last (60 times a second, also where a slow device makes fewer pictures), `frame.me` who looks, `frame.eye` where their camera is.
+- **`mut joints: Joints`** are the joints of this thing. `joints.set("Head", Joint { nod: 0.2 })` bends the `AnimationConstraint` or `Motor6D` with this name, and it stays so until it is set again. `nod`, `spin` and `lean` turn it around its X, Y and Z, in radians; `shift` moves it, in studs; `Joint {}` is how the builder left it. All of it is measured from the way the thing itself stands: for an arm that points at something, take the angle of `crane.body.facing` off. Where an `Animator` plays as well, a joint that you bend is yours, and `Joint {}` gives it back.
+- **`mut swing: Swing`** is what the rule remembers: any struct of your own that is no part of a thing. There is one for each crane, on this device alone. It begins with the values that its fields have, or with a `fn Swing.new() -> Swing`, and anew with new code. In the first picture of a crane nothing was before, so `was` begins as `.None`: a `Vector3 {}` would say that the crane came from the middle of the world in a sixtieth of a second. While it is too far away the rule does not run, so `was` is old when it comes back.
+- In the place a joint is a line in its thing, `Bucket AnimationConstraint` below `Crane Model #Crane @20,3,0`. What hangs on it is not anchored, is `Massless` and collides with nothing. The server knows nothing of a bent arm: a hit counts where the arm was built, and an arm with a weight would pull at the machine on one device alone, which the server then puts right all the time.
+- In a test nothing is drawn until you ask for it: `s.draw(ada, 1.0)` is a second like `s.run(1.0)` in which Ada's device draws, and `s.joint(ada, "Crane", "Bucket").nod` is what was set last. Where the place names joints in the crane, asking for another one fails the test.
 
 ## Tools: something finished, for any game
 

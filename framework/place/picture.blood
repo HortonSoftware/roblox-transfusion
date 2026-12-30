@@ -6,14 +6,10 @@
 pub fn one_picture<G: Place + Game>(mut g: G, frame: Frame, mut stopped: Vec<Stop>) {
     let rules = Game.draws<G>()
     for i in 0..rules.len() {
-        let without = [s.thing for s in stopped if s.what == rules[i] && s.rests(frame.step.now)]
-        if without.contains(0) { continue }
-        if without.len() > 0 { Place.leave_out(mut g, without) }
-        let why = mistake_in(rules[i]) { Game.draw(mut g, i.to_u32(), frame) }
-        if without.len() > 0 { Place.leave_out(mut g, []) }
-        let ats: Vec<u64> = []
-        Place.stopped_at(mut g, mut ats)
+        let pass = DrawPass { without: [s.thing for s in stopped if s.what == rules[i] && s.rests(frame.step.now)] }
+        if pass.without.contains(0) { continue }
+        let why = mistake_in(rules[i]) { Game.draw(mut g, i.to_u32(), frame, mut pass) }
         // One that stops at a third thing would stop at all of them.
-        if why != "" { note_stop(mut stopped, rules[i], why, if ats.len() == 1 && without.len() < 2 { ats[0] } else { 0 }, frame.step.now) }
+        if why != "" { note_stop(mut stopped, rules[i], why, if pass.without.len() < 2 { pass.at } else { 0 }, frame.step.now) }
     }
 }
