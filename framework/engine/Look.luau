@@ -278,11 +278,11 @@ local function film(look: any)
 	local camera, all = workspace.CurrentCamera, workspace:FindFirstChild("Shots")
 	local place = if shot ~= "" and all then all:GetAttribute(shot) else nil
 	if place then
-		look.filming = true
+		look.filming = look.filming or camera.CFrame
 		camera.CameraType, camera.CFrame = Enum.CameraType.Scriptable, place
 	elseif look.filming then
+		camera.CameraType, camera.CFrame = Enum.CameraType.Custom, look.filming
 		look.filming = nil
-		camera.CameraType = Enum.CameraType.Custom
 	end
 end
 
