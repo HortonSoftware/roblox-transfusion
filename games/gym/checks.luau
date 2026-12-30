@@ -3,6 +3,8 @@
 -- begin by themselves on both sides. The device presses what a player would press, through the actions' own bindings, never a
 -- key or the mouse; the server only tells it what is true there. One line for each stands in the output and in `Lines`. With two
 -- players the first one does all that, and the second one looks on.
+-- Behind each line stands how many steps a second the server and this device have made meanwhile: 60, unless Studio lost time. Then
+-- a check that measures speeds or waits for something can fail for that alone.
 -- `plant NAME: "OLD" => "NEW"` puts the game's code beside them once more with that change, to come as new code while it plays.
 -- plant Stops: "function own.swarm(c: Crawler, mechs: Place.Things<Mech>, step: Place.Step)\n" => "function own.swarm(c: Crawler, mechs: Place.Things<Mech>, step: Place.Step)\n\tif c.heat.burnt.at == -7 then error(\"planted\") end\n"
 -- plant Faster: "local WALK = 24" => "local WALK = 48"
@@ -11,6 +13,9 @@ local LogService = game:GetService("LogService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Blood = script.Parent
+
+local steps = 0
+RunService:BindToSimulation(function() if not RunService:IsResimulating() then steps += 1 end end)
 
 local function one(tag) return CollectionService:GetTagged(tag)[1] end
 local function until_true(f, seconds)
@@ -131,6 +136,7 @@ function Do.mission()
 	mission.Parent = workspace
 end
 function Do.troubles() return troubles() end
+function Do.steps() return steps, os.clock() end
 
 -- ------------------------------------------------------------ the checks, on the device
 local function play()
@@ -139,8 +145,21 @@ local function play()
 	lines.Name, lines.Parent = "Lines", script
 	local held, all = 0, 0
 	local function say(line) print(line); lines.Value ..= line .. "\n" end
+	--- How long it is until the answer is called, and how many steps a second both sides make meanwhile. Each goes by its own clock.
+	local function pace()
+		local there, there_from = server:InvokeServer("steps")
+		local here, from = steps, os.clock()
+		return function()
+			local mine, seconds = steps - here, os.clock() - from
+			if seconds < 0.5 then return string.format("%.1f s", seconds) end
+			local now, there_now = server:InvokeServer("steps")
+			return string.format("%.1f s, %.0f and %.0f steps a second", seconds, (now - there) / (there_now - there_from), mine / seconds)
+		end
+	end
+	local whole = pace()
 	--- Nothing or a text for "it holds", with something worth reading; `error` for "it does not".
 	local function check(name, f, longest)
+		local paced = pace()
 		local from, done, fine, said = os.clock(), false, false, nil
 		local run = task.spawn(function()
 			fine, said = pcall(f)
@@ -150,7 +169,7 @@ local function play()
 		if not done then task.cancel(run); said = `no end after {longest or 25} s` end
 		all += 1
 		if fine then held += 1 end
-		say(`{if fine then "ok  " else "FAIL"} {name}{if said then `: {string.gsub(tostring(said), "^[^:]*:%d+: ", "")}` else ""} ({string.format("%.1f", os.clock() - from)} s)`)
+		say(`{if fine then "ok  " else "FAIL"} {name}{if said then `: {string.gsub(tostring(said), "^[^:]*:%d+: ", "")}` else ""} ({paced()})`)
 	end
 	local function must(v, why) if not v then error(why, 0) end return v end
 	local function ask(...) return server:InvokeServer(...) end
@@ -214,7 +233,7 @@ local function play()
 		return worst
 	end
 
-	local function sum() say(`{held} of {all} hold`) end
+	local function sum() say(`{held} of {all} hold ({whole()})`) end
 
 	if until_true(function() return me:GetAttribute("Looks") ~= nil end, 10) and me:GetAttribute("Looks") then
 		local mech = until_true(function() return one("Mech") end, 10)
