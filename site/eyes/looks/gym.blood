@@ -71,6 +71,8 @@ priv fn gets_in(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
         .Calm => p.click("#gym .get")?
     }
     p.until(has("#gym", "plays"))?
+    // On the desktop somebody else has fought until now, and the mech was hurt.
+    p.until("parseInt(${told("#gym .state span:nth-of-type(1) strong")}) > 70", 2000)?
     eyes.rest(1500)
     p.equal(p.eval<bool>("document.activeElement === $FLOOR")?, true, "that the picture has the focus")
     p.equal(p.eval<bool>("document.querySelector('#gym .get').hidden")?, true, "that get in is gone")
