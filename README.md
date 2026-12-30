@@ -68,12 +68,15 @@ clone too:
 ```
 git clone https://github.com/HortonSoftware/roblox-transfusion
 cd roblox-transfusion
-transfusion quick gym "mech"
+transfusion quick gym "door"
 ```
 
-Change something in `games/gym/mech.blood` and play it again. To play the gym in Roblox: `transfusion build gym`, then gate, into a place of
-your own. Its number goes into `games/gym/default.project.json`, at `servePlaceIds` (`framework/GUIDE.md`, "Into Roblox"). Its sounds are
-not heard there: Roblox plays these recordings only in games that their owner has allowed.
+If it says that it has to be built from its sources, `main` is ahead of the last release: `git checkout` the newest tag.
+
+Change something in `games/gym/door.blood` and play it again. To play the gym in Roblox: `transfusion build gym`, then gate, into a place of
+your own. Its number goes into `games/gym/default.project.json`, at `servePlaceIds` (`framework/GUIDE.md`, "Into Roblox"). Without Blood, write
+`transfusion` there in place of `blood run --`, at `land`. The gym's sounds are not heard in your place: Roblox plays these recordings only in
+games that their owner has allowed.
 
 `framework/README.md` has every command.
 
@@ -93,7 +96,8 @@ Whoever changes `command/`, `start/` or `compiler/` needs them as well. The fini
 (`programs.txt`); from any other sources they are built on your computer when they are needed. For the compiler that takes, the first time,
 about a quarter of an hour, 6 GB of memory and 5 GB of free disk.
 
-With Clang, `quick` is also faster: it plays the tests as a program, and otherwise in Blood's own machine.
+With Clang, `quick` is also faster: it plays the tests as a program. Without it, those that you name by a word are played in Blood's own
+machine, and all of them as Luau.
 
 ## What is where
 
