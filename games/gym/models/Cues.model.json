@@ -9,7 +9,15 @@
           "name": "Swung",
           "className": "Folder",
           "children": [
-            { "name": "Swung", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Swung",
+              "className": "AudioPlayer",
+              "properties": { "Asset": "rbxassetid://124047396089478", "Volume": 0.35 },
+              "attributes": { "Varies": 0.1 },
+              "children": [
+                { "name": "Reach", "className": "AudioEmitter", "properties": { "DistanceAttenuationMode": "InverseTapered", "DistanceAttenuationBounds": [40, 400] } }
+              ]
+            },
             {
               "name": "Effect",
               "className": "ModuleScript",
@@ -21,7 +29,15 @@
           "name": "Boosted",
           "className": "Folder",
           "children": [
-            { "name": "Boosted", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Boosted",
+              "className": "AudioPlayer",
+              "properties": { "Asset": "rbxassetid://70915202159937", "Volume": 0.5 },
+              "attributes": { "Varies": 0.06 },
+              "children": [
+                { "name": "Reach", "className": "AudioEmitter", "properties": { "DistanceAttenuationMode": "InverseTapered", "DistanceAttenuationBounds": [40, 400] } }
+              ]
+            },
             {
               "name": "Effect",
               "className": "ModuleScript",
@@ -33,7 +49,14 @@
           "name": "Flared",
           "className": "Folder",
           "children": [
-            { "name": "Flared", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Flared",
+              "className": "AudioPlayer",
+              "properties": { "Asset": "rbxassetid://70915202159937", "Volume": 0.3, "PlaybackSpeed": 1.5 },
+              "children": [
+                { "name": "Reach", "className": "AudioEmitter", "properties": { "DistanceAttenuationMode": "InverseTapered", "DistanceAttenuationBounds": [40, 400] } }
+              ]
+            },
             {
               "name": "Effect",
               "className": "ModuleScript",
@@ -45,7 +68,15 @@
           "name": "Hurt",
           "className": "Folder",
           "children": [
-            { "name": "Hurt", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Hurt",
+              "className": "AudioPlayer",
+              "properties": { "Asset": "rbxassetid://82121609011985", "Volume": 0.5 },
+              "attributes": { "Varies": 0.1 },
+              "children": [
+                { "name": "Reach", "className": "AudioEmitter", "properties": { "DistanceAttenuationMode": "InverseTapered", "DistanceAttenuationBounds": [40, 400] } }
+              ]
+            },
             {
               "name": "Effect",
               "className": "ModuleScript",
@@ -68,7 +99,15 @@
           "name": "Roaring",
           "className": "Folder",
           "children": [
-            { "name": "Roaring", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Roaring",
+              "className": "AudioPlayer",
+              "properties": { "Asset": "rbxassetid://73209561011017", "Volume": 0.65 },
+              "attributes": { "Varies": 0.06 },
+              "children": [
+                { "name": "Reach", "className": "AudioEmitter", "properties": { "DistanceAttenuationMode": "InverseTapered", "DistanceAttenuationBounds": [40, 400] } }
+              ]
+            },
             {
               "name": "Effect",
               "className": "ModuleScript",
@@ -80,7 +119,14 @@
           "name": "Stomped",
           "className": "Folder",
           "children": [
-            { "name": "Stomped", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Stomped",
+              "className": "AudioPlayer",
+              "properties": { "Asset": "rbxassetid://124047396089478", "Volume": 0.45, "PlaybackSpeed": 0.45 },
+              "children": [
+                { "name": "Reach", "className": "AudioEmitter", "properties": { "DistanceAttenuationMode": "InverseTapered", "DistanceAttenuationBounds": [40, 400] } }
+              ]
+            },
             {
               "name": "Effect",
               "className": "ModuleScript",
@@ -92,7 +138,14 @@
           "name": "Dead",
           "className": "Folder",
           "children": [
-            { "name": "Dead", "className": "AudioPlayer", "properties": { "Volume": 0.6 } },
+            {
+              "name": "Dead",
+              "className": "AudioPlayer",
+              "properties": { "Asset": "rbxassetid://73209561011017", "Volume": 0.6, "PlaybackSpeed": 0.7 },
+              "children": [
+                { "name": "Reach", "className": "AudioEmitter", "properties": { "DistanceAttenuationMode": "InverseTapered", "DistanceAttenuationBounds": [40, 400] } }
+              ]
+            },
             {
               "name": "Effect",
               "className": "ModuleScript",
@@ -102,8 +155,30 @@
         },
         {
           "name": "Stunned",
-          "className": "ModuleScript",
-          "properties": { "Source": "return require(game:GetService(\"ReplicatedStorage\").Effects).stunned\n" }
+          "className": "Folder",
+          "children": [
+            {
+              "name": "Crash",
+              "className": "AudioPlayer",
+              "properties": { "Asset": "rbxassetid://78441343164247", "Volume": 0.55, "PlaybackSpeed": 0.9 },
+              "children": [
+                { "name": "Reach", "className": "AudioEmitter", "properties": { "DistanceAttenuationMode": "InverseTapered", "DistanceAttenuationBounds": [40, 400] } }
+              ]
+            },
+            {
+              "name": "Groan",
+              "className": "AudioPlayer",
+              "properties": { "Asset": "rbxassetid://73209561011017", "Volume": 0.35, "PlaybackSpeed": 0.8 },
+              "children": [
+                { "name": "Reach", "className": "AudioEmitter", "properties": { "DistanceAttenuationMode": "InverseTapered", "DistanceAttenuationBounds": [40, 400] } }
+              ]
+            },
+            {
+              "name": "Effect",
+              "className": "ModuleScript",
+              "properties": { "Source": "return require(game:GetService(\"ReplicatedStorage\").Effects).stunned\n" }
+            }
+          ]
         },
         {
           "name": "Thrown",
@@ -154,7 +229,24 @@
     {
       "name": "Door",
       "className": "Folder",
-      "children": [{ "name": "Opening", "className": "AudioPlayer", "properties": { "Volume": 0.6 } }]
+      "children": [
+        {
+          "name": "Opening",
+          "className": "AudioPlayer",
+          "properties": { "Asset": "rbxassetid://72379374375536", "Volume": 0.45 },
+          "children": [
+            { "name": "Reach", "className": "AudioEmitter", "properties": { "DistanceAttenuationMode": "InverseTapered", "DistanceAttenuationBounds": [20, 200] } }
+          ]
+        },
+        {
+          "name": "Closing",
+          "className": "AudioPlayer",
+          "properties": { "Asset": "rbxassetid://72379374375536", "Volume": 0.35, "PlaybackSpeed": 0.85 },
+          "children": [
+            { "name": "Reach", "className": "AudioEmitter", "properties": { "DistanceAttenuationMode": "InverseTapered", "DistanceAttenuationBounds": [20, 200] } }
+          ]
+        }
+      ]
     },
     {
       "name": "Scene",

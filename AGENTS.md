@@ -18,7 +18,7 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
 - When the compiler refuses a line, write what it says instead. If a line comes out as Luau that does something else than the Blood,
   that is the worst fault there is here: make the smallest function that shows it, and put it among `compiler/checks`.
 - Written by the build, never by hand: `games/*/build.blood`, `games/*/placed_tests.blood`, `games/*/.out`, `.cache`. And by gate:
-  `games/*/place.txt`. Never land a build made with `checks`.
+  `games/*/place.txt` and `games/*/gate-uploads.json`. Never land a build made with `checks`.
 - Whoever changes `framework/` or `compiler/` plays the gym's tests; `blood run start.checks.main` checks the compiler, and
   `blood run start.checks.main -- only hard/odd` plays one group of these checks, in seconds.
 - `framework/repo`, `command/fetch.blood` and `command/sys.blood` go into the repos of games as they are; those two may use nothing else

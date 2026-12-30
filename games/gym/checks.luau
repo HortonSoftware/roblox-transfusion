@@ -32,7 +32,7 @@ local function troubles()
 	local out = {}
 	for _, l in LogService:GetLogHistory() do
 		local bad = l.messageType == Enum.MessageType.MessageError or (l.messageType == Enum.MessageType.MessageWarning and string.find(l.message, "^Blood"))
-		if bad and not string.find(l.message, "planted") and not string.find(l.message, "Asset type does not match") and not string.find(l.message, "GateProps", 1, true) then table.insert(out, string.sub(l.message, 1, 300)) end
+		if bad and not string.find(l.message, "planted") and not string.find(l.message, "Asset type does not match") and not string.find(l.message, "attribute 'Gate", 1, true) then table.insert(out, string.sub(l.message, 1, 300)) end
 	end
 	return out
 end
