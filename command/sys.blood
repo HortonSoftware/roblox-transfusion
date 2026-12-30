@@ -56,6 +56,9 @@ pub fn upwards(one_of: [str]) -> Option<str> needs { std.sys.Fs } fails { Stop }
     }
 }
 
+/// The first `n` bytes of a text, or a little less where a letter would be cut in two.
+pub fn beginning(text: str, n: u64) -> str { if text.len() <= n { text.clone() } else { text[0..text.floor_char_boundary(n)].clone() } }
+
 /// Writes a file and makes the folders for it. It leaves a file alone that says the same already, and answers whether it changed.
 pub fn write(path: str, text: str) -> bool needs { std.sys.Fs } fails { Stop } {
     let same = try { std.sys.Fs.read_text(path)? == text } catch { _ => false }
@@ -76,6 +79,9 @@ pub fn remove(path: str) needs { std.sys.Fs } fails { Stop } {
 pub fn shared() -> str needs { std.sys.Env } {
     slash(std.sys.Env.var("ROBLOX_BLOOD_SHARED") ?? "${std.sys.Env.var("USERPROFILE") ?? "."}/.cache/roblox-blood")
 }
+
+/// How the command is called here, for every line that tells somebody to call it: `transfusion` says so to what it starts, else Blood does it.
+pub fn call() -> str needs { std.sys.Env } { std.sys.Env.var("TRANSFUSION_CALL") ?? "blood run --" }
 
 pub fn say(line: str) needs { std.sys.Stdio } { try { std.sys.Stdio.write_out("$line\n")? } catch { _ => () } }
 

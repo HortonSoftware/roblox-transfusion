@@ -24,3 +24,44 @@ test "what a game's repo has in lib/start needs nothing else of the command" {
         }
     }
 }
+test "the number of the command's sources: a test and line ends do not count, and everything else does" {
+    provide { std.sys.MemFs } {
+        let files = [("package.blood", "Package {}\n"), ("command/a.blood", "one\ntwo\n"), ("start/main.blood", "ä\n"), ("command/a.txt", "?")]
+        for (f, text) in files { let _ = sys.write("at/$f", text)? }
+        // games that are out reckon it in this way
+        let was = number_of("at")?
+        assert was == "786bcdac6c7d7151"
+        let _ = sys.write("at/command/a_tests.blood", "more")?
+        let _ = sys.write("at/command/a.blood", "one\r\ntwo\r\n")?
+        assert number_of("at")? == was
+        let _ = sys.write("at/start/main.blood", "o\n")?
+        assert number_of("at")? != was
+    }
+}
+/// A zip as a release has it, by Windows' own tar. Answers its address and its sha256, as programs.txt has them.
+priv fn zip(at: str, files: [(str, str)]) -> str needs { sys.Here } fails { sys.Stop } {
+    let words: Vec<str> = ["$SYSTEM/tar.exe", "-a", "-cf", "../it.zip"]
+    for f in files { let _ = sys.write("$at/in/${f.0}", f.1)?; words.push(f.0.clone()) }
+    let r = sys.run(sys.Call { words, at: "$at/in", env: [] })?
+    if r.ok { "file:///$at/it.zip ${sha_of("$at/it.zip")?}" } else { sys.stop<str>(r.out)? }
+}
+test "a finished program is taken by the number of its sources, only what is named, and only when it is the file that it was" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("finished")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let at = sys.slash(dir.path())
+        let row = zip(at, [("command.exe", "program"), ("LICENSE.txt", "ours")])?
+        assert !finished(at, "command", "a1", "$at/none", ["command.exe"])
+        let _ = sys.write("$at/programs.txt", "# NAME NUMBER ADDRESS SHA256\ncompiler a1 $row\ncommand b2 $row\n")?
+        assert !finished(at, "command", "a1", "$at/none", ["command.exe"]) && !sys.is_there("$at/none")
+        assert finished(at, "command", "b2", "$at/out", ["command.exe"])
+        assert sys.names("$at/out") == ["command.exe"] && sys.read("$at/out/command.exe")? == "program" && !sys.is_there("$at/out.zip")
+        let _ = sys.write("$at/programs.txt", "command b2 ${row}0\n")?
+        assert !finished(at, "command", "b2", "$at/other", ["command.exe"]) && sys.names("$at/other").is_empty()
+    }
+}
+test "what Blood says where it finds no Clang" {
+    assert lacks_clang("error: [lower] could not start clang.exe; hint: .. Blood requires Clang 16+ and Windows SDK / MSVC libraries: install LLVM ..")
+    assert lacks_clang("refused it rains: .. To run tests without Clang, try `blood test --engine vm`. (compiler identity)")
+    assert lacks_clang("Windows SDK or MSVC CRT libraries were not found") && !lacks_clang("failed it rains (depth 0, Direct) native")
+}

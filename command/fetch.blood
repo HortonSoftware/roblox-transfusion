@@ -1,6 +1,6 @@
-/// What comes from other repos: a version of one is fetched once for this computer, by the user's own git, and stays as it is. And how the repo of a
-/// game starts the command: its lib/start is this file, sys.blood and start.blood, and lib/from.txt names the version of the framework. So these
-/// files may use nothing else of the command.
+/// What comes from other repos: a version of one is fetched once for this computer, by the user's own git, and stays as it is. And how the command of
+/// a version is started, fetched as a finished program or built: `transfusion` (program.blood) does that, and so does the repo of a game, whose
+/// lib/start is this file, sys.blood and start.blood. So these files may use nothing else of the command.
 namespace fetch
 
 /// A row of lib/from.txt: `framework` or the name of a tool, the git address, the tag and the commit that it came from, and the number of what was
@@ -10,7 +10,7 @@ pub struct From { name: str, address: str, tag: str, commit: str, laid: str = "-
 
 const HEAD: str = """
     # What stands beside this file came from other repos: its name, the git address, the tag, the commit, and the number of what was laid here.
-    # Written by `blood run -- take` and `drop`.
+    # Written by `transfusion take` and `drop`.
     """
 
 pub fn rows(home: str) -> Vec<From> needs { std.sys.Fs } fails { sys.Stop } {
@@ -39,12 +39,17 @@ pub fn framework(home: str) -> From needs { std.sys.Fs } fails { sys.Stop } {
     rows(home)?.find { f => f.name == "framework" } ?? sys.stop<From>("lib/from.txt has no row `framework`")?
 }
 
+/// How sys.blood begins what it says of a program that is not there.
+const NO_START: str = "cannot start "
+
 /// What git answers. It uses the user's own settings, so it may read what they may read.
 pub fn git(words: Vec<str>, at: str) -> str needs { sys.Here } fails { sys.Stop } {
     let all: Vec<str> = ["git"]
     for w in words { all.push(w.clone()) }
     // where it lacks a password it shall say so, and not wait for one
-    let r = sys.run(sys.Call { words: all, at: at.clone(), env: [sys.var("GIT_TERMINAL_PROMPT", "0")] })?
+    let r = try { sys.run(sys.Call { words: all, at: at.clone(), env: [sys.var("GIT_TERMINAL_PROMPT", "0")] })? } catch {
+        sys.Stop { why } => sys.stop<sys.Ran>(if why.starts_with(NO_START) { "this needs git; to have it: winget install Git.Git" } else { why })?
+    }
     if r.ok { r.out } else { sys.stop<str>("git ${words[0]} says: ${r.out.trim()}")? }
 }
 
@@ -73,7 +78,7 @@ priv fn tags_in(said: str) -> Vec<Tag> {
     }
     all
 }
-priv fn is_numbered(tag: str) -> bool {
+pub fn is_numbered(tag: str) -> bool {
     let n = tag.strip_prefix("v") ?? tag.clone()
     n != "" && std.text.skip_bytes(n, 0, { b => std.text.is_ascii_digit(b) || b == '.' }) == n.len()
 }
@@ -106,11 +111,76 @@ pub fn have_from(f: From, address: str) -> str needs { sys.Here } fails { sys.St
     at
 }
 
-/// `blood run -- WORDS` in a game's repo: the command of the version that lib/from.txt names does it.
+/// Windows has curl and tar of its own; this tar opens zip too.
+pub const SYSTEM: str = "C:/Windows/System32"
+
+/// Fetches an archive, holds it against its sha256 if there is one, and opens it in the new folder `to`: the parts that `only` names, or all of it.
+/// `tell` gets the line that says so.
+pub fn unpack(url: str, sha: str, to: str, only: [str], tell: str -> ()) needs { sys.Here } fails { sys.Stop } {
+    tell("fetching $url")
+    sys.folder(to)?
+    let packed = "$to${if url.ends_with(".zip") { ".zip" } else { ".tar.gz" }}"
+    defer { let _ = try sys.remove(packed) }
+    download(url, packed, to)?
+    if sha != "" {
+        let is = sha_of(packed)?
+        if is != sha { fail sys.Stop { why: "$url is not the file it was: sha256 $is" } }
+    }
+    let words: Vec<str> = ["$SYSTEM/tar.exe", "-xf", sys.win(packed), "-C", sys.win(to)]
+    for part in only { words.push(part.clone()) }
+    let r = sys.run(sys.Call { words, at: to.clone(), env: [] })?
+    if !r.ok { fail sys.Stop { why: "cannot unpack $url: ${sys.beginning(r.out, 500)}" } }
+}
+priv fn download(url: str, file: str, at: str) needs { sys.Here } fails { sys.Stop } {
+    // the first line is the server's number, or 000; after it stands what went wrong on the way
+    let words: Vec<str> = ["$SYSTEM/curl.exe", "-sSL", "-w", "%{http_code}\n", "-o", sys.win(file), url.clone()]
+    let r = sys.run(sys.Call { words, at: at.clone(), env: [] })?
+    let status = r.out.split("\n")[0].clone()
+    if !r.ok {
+        let why = r.out[status.len()..].trim()
+        fail sys.Stop { why: "cannot fetch $url: $why\nIt is fetched once and then kept, so only a first run needs the internet." }
+    }
+    // a file of this computer has no server that could answer
+    if !status.starts_with("2") && !url.starts_with("file:///") { fail sys.Stop { why: "$url answers $status" } }
+}
+pub fn sha_of(file: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    std.enc.hex_32(std.crypto.sha256(std.sys.Fs.read(file) ?? fail sys.Stop { why: "cannot read $file" }))
+}
+
+/// The number of the command's sources in `root`. The repos of games that are out ask every newer version for it in just this way, so neither this
+/// rule nor the folders can ever change.
+pub fn number_of(root: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    let h = std.crypto.Sha256.new()
+    h.update(sys.read("$root/package.blood")?)
+    for d in ["command", "start"] {
+        for f in sys.names("$root/$d") {
+            if !f.ends_with(".blood") || f.ends_with("_tests.blood") { continue }
+            h.update("$d/$f\n")
+            h.update(sys.read("$root/$d/$f")?)
+        }
+    }
+    std.enc.hex_32(h.finish())[0..16].clone()
+}
+/// Fetches a finished program of a release: these files of it into the new folder `to`. programs.txt in `root` has rows NAME NUMBER ADDRESS SHA256,
+/// and one counts only for the sources with its number. Answers whether it is there; if not, it has to be built.
+pub fn finished(root: str, name: str, number: str, to: str, files: [str]) -> bool needs { sys.Here } {
+    for line in (sys.read("$root/programs.txt") ?? "").split("\n") {
+        let w = line.split(" ")
+        if w.len() != 4 || w[0] != name || w[1] != number { continue }
+        if (try unpack(w[2], w[3], to, files, { l => std.sys.Stdio.eprintln(l) })) is .Err(stop) {
+            std.sys.Stdio.eprintln(stop.why)
+            return false
+        }
+        return true
+    }
+    false
+}
+
+/// `blood run -- WORDS` in a game's repo: the command of the framework does it.
 pub fn run(words: [str]) -> u8 needs { sys.Here } {
     try {
         let home = sys.upwards(["lib/from.txt"])? ?? sys.stop<str>("no folder from here upwards has a lib/from.txt")?
-        start(framework(home)?, words, ".")?
+        start(who_does(home, words)?, words, ".")?
     } catch {
         sys.Stop { why } => {
             std.sys.Stdio.eprintln(why)
@@ -118,15 +188,25 @@ pub fn run(words: [str]) -> u8 needs { sys.Here } {
         }
     }
 }
-/// Starts the command of a version in the folder `at`, and answers its exit code. The first time on this computer it is built. It has no limit of
-/// time: what it starts itself has one.
-pub fn start(f: From, words: [str], at: str) -> u8 needs { sys.Here } fails { sys.Stop } {
-    let root = have(f)?
-    let program = "$root/command.exe"
-    if !sys.is_there(program) { build(root)? }
+/// The version whose command does this in the repo of a game: the one that lib/from.txt names. But another framework is laid by the newest, for only
+/// that is sure to be there as a finished program.
+pub fn who_does(home: str, words: [str]) -> From needs { sys.Here } fails { sys.Stop } {
+    let f = framework(home)?
+    if words.is_empty() || words[0] != "take" || (words.len() > 1 && words[1] != "framework") { return f }
+    // whoever names a version may have an address without numbers in its tags
+    version("framework", f.address, "") catch { stop => if words.len() > 2 { f } else { fail stop } }
+}
+/// Starts the command of a version in the folder `at`, and answers its exit code.
+pub fn start(f: From, words: [str], at: str) -> u8 needs { sys.Here } fails { sys.Stop } { start_in(have(f)?, words, at)? }
+/// The same with the framework in the folder `root`, a version or a clone. It has no limit of time: what it starts itself has one.
+pub fn start_in(root: str, words: [str], at: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+    let program = command_of(root)?
     let cmd = std.sys.command(program)
     for w in words { std.sys.arg(mut cmd, w) }
     std.sys.in_dir(mut cmd, at)
+    let env: Vec<str> = []
+    for (name, value) in std.sys.Env.vars() { env.push("$name=$value") }
+    cmd.env = .Some(env)
     cmd.stdout = .Inherit
     cmd.stderr = .Inherit
     let r = try { std.sys.Process.run_status(cmd)? } catch { _ => sys.stop<std.sys.Output>("cannot start $program")? }
@@ -137,16 +217,41 @@ pub fn is_this(f: From) -> bool needs { sys.Here } {
     let program = try { std.sys.Process.self_path()? } catch { _ => return false }
     sys.slash(program).starts_with("${folder_of(f)}/")
 }
-/// In the folder of its sources, by the Blood that the framework brought to this computer, else by the one that runs this.
-priv fn build(root: str) needs { sys.Here } fails { sys.Stop } {
+/// The program of the command whose sources stand in `root`: finished as its release has it, else built. It stands below `root`: is_this() asks for
+/// that.
+pub fn command_of(root: str) -> str needs { sys.Here } fails { sys.Stop } {
+    let (all, number) = ("$root/.cache/command", number_of(root)?)
+    let program = "$all/$number/command.exe"
+    if sys.is_there(program) { return program }
+    sys.folder(all)?
     // of two starts at the same moment the second waits here, and then finds it done
-    let lock = std.sys.Fs.lock_path("$root/building") catch { _ => fail sys.Stop { why: "cannot lock $root/building" } }
+    let lock = std.sys.Fs.lock_path("$all/making") catch { _ => fail sys.Stop { why: "cannot lock $all/making" } }
     defer std.sys.Fs.Lock.release(move lock)
-    if sys.is_there("$root/command.exe") { return }
-    sys.say("building the command of this version, once for this computer")
+    if sys.is_there(program) { return program }
+    // whole in a folder of its own, and moved to its place then
+    let making = "$number.${std.sys.Process.pid()}.new"
+    defer { let _ = try sys.remove("$all/$making") }
+    if !finished(root, "command", number, "$all/$making", ["command.exe"]) { build(root, "$all/$making")? }
+    // those of other sources go; one that runs right now stays until the next time
+    for old in sys.names(all) { if !old.starts_with(".") && old != making { let _ = try sys.remove("$all/$old") } }
+    try { std.sys.Fs.rename("$all/$making", "$all/$number")? } catch { _ => sys.stop<()>("cannot write $program")? }
+    program
+}
+/// By the Blood that the framework brought to this computer, else by the one that is installed.
+priv fn build(root: str, to: str) needs { sys.Here } fails { sys.Stop } {
+    sys.say("building this command from its sources, once")
+    sys.folder(to)?
     let own = "${sys.shared()}/tools/blood-0.0.25/bin/blood.exe"
-    let words: Vec<str> = [if sys.is_there(own) { own } else { "blood" }, "build", "start.main", "--dev", "-o", "making.exe"]
-    let r = sys.run(sys.Call { words, at: root.clone(), env: [] })?
-    if !r.ok { fail sys.Stop { why: "the command does not build:\n${r.out.trim()}" } }
-    try { std.sys.Fs.rename("$root/making.exe", "$root/command.exe")? } catch { _ => sys.stop<()>("cannot write $root/command.exe")? }
+    let words: Vec<str> = [if sys.is_there(own) { own } else { "blood" }, "build", "start.main", "--dev", "-o", sys.win("$to/command.exe")]
+    let brings = "In the repo of a game `${sys.call()} take` brings a version that has it finished."
+    let by_hand = "This command has to be built from its sources here, which needs Blood and Clang: $README. $brings"
+    let r = try { sys.run(sys.Call { words, at: root.clone(), env: [] })? } catch {
+        sys.Stop { why } => sys.stop<sys.Ran>(if why.starts_with(NO_START) { by_hand } else { why })?
+    }
+    if !r.ok { fail sys.Stop { why: if lacks_clang(r.out) { by_hand } else { "the command does not build:\n${r.out.trim()}" } } }
+}
+const README: str = "https://github.com/HortonSoftware/roblox-transfusion#without-our-programs"
+/// Whether Blood says that it finds no Clang, or no Windows SDK for it.
+pub fn lacks_clang(said: str) -> bool {
+    ["requires Clang", "blood test --engine vm", "Windows SDK or MSVC CRT libraries were not found"].any { t => said.contains(t) }
 }

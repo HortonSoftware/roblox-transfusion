@@ -10,6 +10,7 @@ test "a file is written once, with its folders, and read without carriage return
         assert (try read("a/b/c.txt")).is_err()
     }
 }
+test "a text is cut between letters" { assert beginning("aäb", 2) == "a" && beginning("aäb", 3) == "aä" && beginning("ab", 9) == "ab" }
 test "paths" { assert win("C:/a/../b/c.txt") == "C:\\b\\c.txt" && slash("C:\\b\\c") == "C:/b/c" }
 test "a program runs in its folder, with what its environment is given and without what it is not" {
     provide { std.sys.Host } {

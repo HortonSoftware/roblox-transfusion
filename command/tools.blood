@@ -27,9 +27,6 @@ const RELEASES: [Release; 2] = [
         has: "luau.exe"
     }
 ]
-/// Windows has curl and tar of its own; this tar opens zip too.
-const SYSTEM: str = "C:/Windows/System32"
-
 /// Blood and Luau themselves, as they were released, once for this computer.
 pub fn need_tools(root: str) needs { sys.Here } fails { sys.Stop } {
     if !(std.os.target() is .Windows) {
@@ -37,7 +34,7 @@ pub fn need_tools(root: str) needs { sys.Here } fails { sys.Stop } {
     }
     for r in RELEASES { need_release(r)? }
     // both ask for the runtime of Microsoft's C++, and without it they stop and say nothing
-    let lacks = !sys.is_there("$SYSTEM/vcruntime140.dll") || !sys.is_there("$SYSTEM/vcruntime140_1.dll") || !sys.is_there("$SYSTEM/msvcp140.dll")
+    let lacks = ["vcruntime140", "vcruntime140_1", "msvcp140"].any({ f => !sys.is_there("${fetch.SYSTEM}/$f.dll") })
     if lacks && !sys.run(sys.Call { words: [luau(), "--help"], at: root.clone(), env: [] })?.ok { fail sys.Stop { why: NO_RUNTIME } }
 }
 const NO_RUNTIME: str = """
@@ -53,7 +50,7 @@ priv fn need_release(r: Release) needs { sys.Here } fails { sys.Stop } {
     let making = "$at.${std.sys.Process.pid()}.new"
     sys.remove(making)?
     defer { let _ = try sys.remove(making) }
-    unpack(r.url, r.sha, making, [], { line => sys.say(line) })?
+    fetch.unpack(r.url, r.sha, making, [], { line => sys.say(line) })?
     // a release may hold everything in one folder of its own
     let inside = if sys.is_there("$making/${r.has}") { making.clone() } else { "$making/${std.text.join(sys.names(making), "")}" }
     if !sys.is_there("$inside/${r.has}") { fail sys.Stop { why: "${r.name} has no ${r.has}" } }
@@ -71,38 +68,7 @@ pub fn copy(from: str, to: str) needs { std.sys.Fs } fails { sys.Stop } {
 /// Whether both files are there and say the same, byte for byte.
 pub fn same(one: str, other: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.read(one) ?? return false) == (std.sys.Fs.read(other) ?? return false) }
 
-/// Fetches an archive, holds it against its sha256 if there is one, and opens it in the new folder `to`: the parts that `only` names, or all of it.
-/// `tell` gets the line that says so.
-pub fn unpack(url: str, sha: str, to: str, only: [str], tell: str -> ()) needs { sys.Here } fails { sys.Stop } {
-    tell("fetching $url")
-    sys.folder(to)?
-    let packed = "$to${if url.ends_with(".zip") { ".zip" } else { ".tar.gz" }}"
-    defer { let _ = try sys.remove(packed) }
-    fetch(url, packed, to)?
-    if sha != "" {
-        let is = std.enc.hex_32(std.crypto.sha256(std.sys.Fs.read(packed) ?? fail sys.Stop { why: "cannot read $packed" }))
-        if is != sha { fail sys.Stop { why: "$url is not the file it was: sha256 $is" } }
-    }
-    let words: Vec<str> = ["$SYSTEM/tar.exe", "-xf", sys.win(packed), "-C", sys.win(to)]
-    for part in only { words.push(part.clone()) }
-    let r = sys.run(sys.Call { words, at: to.clone(), env: [] })?
-    if !r.ok { fail sys.Stop { why: "cannot unpack $url: ${beginning(r.out, 500)}" } }
-}
-priv fn fetch(url: str, file: str, at: str) needs { sys.Here } fails { sys.Stop } {
-    // the first line is the server's number, or 000; after it stands what went wrong on the way
-    let words: Vec<str> = ["$SYSTEM/curl.exe", "-sSL", "-w", "%{http_code}\n", "-o", sys.win(file), url.clone()]
-    let r = sys.run(sys.Call { words, at: at.clone(), env: [] })?
-    let status = r.out.split("\n")[0].clone()
-    if !r.ok {
-        let why = r.out[status.len()..].trim()
-        fail sys.Stop { why: "cannot fetch $url: $why\nIt is fetched once and then kept, so only a first run needs the internet." }
-    }
-    if !status.starts_with("2") { fail sys.Stop { why: "$url answers $status" } }
-}
-/// The first `n` bytes of a text, or a little less where a letter would be cut in two.
-pub fn beginning(text: str, n: u64) -> str { if text.len() <= n { text.clone() } else { text[0..text.floor_char_boundary(n)].clone() } }
-
-/// Sees to it that compiler/bin is the build of the sources beside it: as it is, else one of this computer's finished builds, else built now.
+/// Sees to it that compiler/bin is the build of the sources beside it.
 pub fn need_compiler(root: str) needs { sys.Here } fails { sys.Stop } {
     need_tools(root)?
     compiler.need(root)?

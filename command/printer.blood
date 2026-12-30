@@ -139,7 +139,7 @@ priv fn print(root: str, j: Job, project: str, from: str, making: str) -> Printe
     for n in j.native { words.push("--native"); words.push(n.clone()) }
     for h in j.host { words.push("--host"); words.push(h.clone()) }
     let r = sys.run(sys.Call { words, at: project.clone(), env: tools.env_for("$root/.cache")? })?
-    if !r.ok { return failed("print.exe stopped with exit code ${r.code}: ${tools.beginning(r.out, 2000)}") }
+    if !r.ok { return failed("print.exe stopped with exit code ${r.code}: ${sys.beginning(r.out, 2000)}") }
     tools.copy("$from/rt.luau", "$making/rt.luau")?
     Printed { code: 0, said: r.out }
 }
@@ -207,7 +207,7 @@ priv fn load(root: str, j: Job, making: str, made: Vec<str>) -> Printed needs { 
     sys.folder(aside)?
     for f in made { tools.copy("$making/$f", "$aside/$f")? }
     let whose = if limits > 0 && limits == said.len() { "" } else { "That is a mistake in the compiler. " }
-    if said.is_empty() { said.push(tools.beginning(r.out, 2000)) }
+    if said.is_empty() { said.push(sys.beginning(r.out, 2000)) }
     refused("${std.text.join(said, "\n")}\nNothing is written to ${j.out}. ${whose}What it made is in $aside.")
 }
 /// `door.luau(12,5): CompileError: ..`, as luau-compile says it.
@@ -234,4 +234,4 @@ priv fn put_in_place(making: str, out: str) needs { sys.Here } fails { sys.Stop 
         if !tools.moved("$making/$f", "$out/$f") { fail sys.Stop { why: "cannot write $out/$f" } }
     }
 }
-priv fn is_ours(file: str) -> bool needs { std.sys.Fs } { tools.beginning(sys.read(file) ?? "", 200).contains("-- Written by the Blood back end") }
+priv fn is_ours(file: str) -> bool needs { std.sys.Fs } { sys.beginning(sys.read(file) ?? "", 200).contains("-- Written by the Blood back end") }

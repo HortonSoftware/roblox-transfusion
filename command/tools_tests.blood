@@ -8,4 +8,3 @@ test "a line of Luau leads back to Blood by the rows of its .map" {
         assert blood_line("door.map", 900)? == .Some("game/lamp.blood:5")
     }
 }
-test "a text is cut between letters" { assert beginning("aäb", 2) == "a" && beginning("aäb", 3) == "aä" && beginning("ab", 9) == "ab" }

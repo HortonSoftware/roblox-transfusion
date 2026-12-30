@@ -43,7 +43,7 @@ pub fn sources_say(root: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
 }
 
 /// The files of a finished build. built.txt, the number of its sources, comes last: where it stands, the others are whole.
-priv const FILES: [str; 5] = ["print.exe", "front.exe", "kept.txt", "rt.luau", "built.txt"]
+pub const FILES: [str; 5] = ["print.exe", "front.exe", "kept.txt", "rt.luau", "built.txt"]
 priv fn is_built(dir: str, say: str) -> bool needs { std.sys.Fs } {
     for f in FILES { if !sys.is_there("$dir/$f") { return false } }
     (sys.read("$dir/built.txt") ?? "").trim() == say
@@ -51,7 +51,8 @@ priv fn is_built(dir: str, say: str) -> bool needs { std.sys.Fs } {
 /// The finished builds of this computer, each in a folder with the number of its sources as the name.
 priv fn builds() -> str needs { std.sys.Env } { "${sys.shared()}/compiler" }
 
-/// Sees to it that compiler/bin is the build of the sources beside it: as it is, else one of this computer's finished builds, else built now.
+/// Sees to it that compiler/bin is the build of the sources beside it: as it is, else one of this computer's finished builds, else the one of a
+/// release, else built now.
 pub fn need(root: str) needs { sys.Here } fails { sys.Stop } {
     let bin = tools.bin(root)
     let say = sources_say(root)?
@@ -61,6 +62,13 @@ pub fn need(root: str) needs { sys.Here } fails { sys.Stop } {
         bring(kept, bin)?
         // used today, so not the next one to go
         let _ = try std.sys.Fs.set_times("$kept/built.txt", .Now, .Now)
+        return
+    }
+    let fetched = "$root/.cache/fetched.${std.sys.Process.pid()}"
+    defer { let _ = try sys.remove(fetched) }
+    if fetch.finished(root, "compiler", say, fetched, FILES) && is_built(fetched, say) {
+        keep(fetched, say)?
+        bring(fetched, bin)?
         return
     }
     std.sys.Stdio.eprintln("The compiler from Blood to Luau is built now, out of its sources. $HOW_LONG")
@@ -94,7 +102,7 @@ pub fn build(root: str, out: str, tell: str -> ()) needs { sys.Here } fails { sy
         tell("${p.name}.exe (${took(from)})")
     }
     let kept = sys.run(sys.Call { words: ["$making/print.exe", "--kept"], at: making.clone(), env: [] })?
-    if !kept.ok || !kept.out.contains("std.") { fail sys.Stop { why: "print.exe --kept says: ${tools.beginning(kept.out, 500)}" } }
+    if !kept.ok || !kept.out.contains("std.") { fail sys.Stop { why: "print.exe --kept says: ${sys.beginning(kept.out, 500)}" } }
     let _ = sys.write("$making/kept.txt", "${kept.out.trim_end()}\n")?
     tools.copy("$root/compiler/runtime/rt.luau", "$making/rt.luau")?
     if sources_say(root)? != say { fail sys.Stop { why: "the sources changed while they were built; build again" } }
@@ -110,7 +118,7 @@ priv fn build_one(p: Program, at: str, making: str, env: Vec<sys.Var>) needs { s
     words.push(sys.win("$making/${p.name}.exe"))
     // front.exe takes a quarter of an hour on a quick computer
     let r = sys.run(sys.Call { words, at: at.clone(), env: env.clone(), minutes: 180.0 })?
-    if !r.ok { fail sys.Stop { why: "${p.what} does not build:\n${tools.beginning(r.out, 6000)}" } }
+    if !r.ok { fail sys.Stop { why: "${p.what} does not build:\n${sys.beginning(r.out, 6000)}" } }
 }
 priv fn took(from: u64) -> str { "${std.text.fmt_f64_fixed((std.sync.wait_clock_ns() - from).to_f64() / 1000000000.0, 0)} s" }
 
@@ -144,7 +152,7 @@ priv fn blood_sources(root: str, tell: str -> ()) -> str needs { sys.Here } fail
         let making = "$ws.new"
         let top = "blood-$BLOOD_SOURCES"
         for old in [making.clone(), ws.clone()] { sys.remove(old)? }
-        tools.unpack("https://codeload.github.com/anomalyco/blood/tar.gz/$BLOOD_SOURCES", "", making, ["$top/$p" for p in blood_parts()], tell)?
+        fetch.unpack("https://codeload.github.com/anomalyco/blood/tar.gz/$BLOOD_SOURCES", "", making, ["$top/$p" for p in blood_parts()], tell)?
         if !tools.moved("$making/$top", ws) { fail sys.Stop { why: "cannot put Blood's sources into $ws" } }
         sys.remove(making)?
         let members = blood_parts()
