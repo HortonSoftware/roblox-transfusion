@@ -54,7 +54,7 @@ local function wall(kit)
 	for i = 0, 3 do
 		local x = 10 + i * 2.8
 		kit:rod("Bottle", L.glass, V(x, 2.3, WALL + 1.9), V(x, 4.9, WALL + 1.9), 1.6, STILL)
-		kit:rod("Coolant", L.cold, V(x, 2.3, WALL + 1.9), V(x, 4.5, WALL + 1.9), 1.1, STILL)
+		kit:rod("Coolant", L.cold, V(x, 2.3, WALL + 1.9), V(x, 4.5, WALL + 1.9), 1.1, Parts.IN_GLASS)
 		kit:rod("BottleFoot", L.black, V(x, 2, WALL + 1.9), V(x, 2.3, WALL + 1.9), 1.8, STILL)
 		kit:rod("BottleCap", L.black, V(x, 4.9, WALL + 1.9), V(x, 5.4, WALL + 1.9), 1.7, STILL)
 	end

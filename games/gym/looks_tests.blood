@@ -66,3 +66,18 @@ test "a kaiju on a mech's own spot looks at the mech, though the game turns it r
     // it came from -Z
     for _ in 0..30 { s.draw(ada, 0.02); assert faces_z(s, ada) > 0.9 }
 }
+
+/// How far behind its body the kaiju is drawn, half a second after it was stunned for so long.
+fn hangs(mut s: Stage<World>, p: u64, seconds: f64) -> f32 needs { std.test.Asserts } {
+    holds_still(mut s, seconds); s.draw(p, 0.5)
+    s.joint(p, "Kaiju", "Hips").shift.z
+}
+
+test "a kaiju that a wall has stunned is drawn back from the wall, and one that blows have stunned is not" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let ada = facing(mut s, 60.0)
+    s.draw(ada, 0.2)
+    let by_blows = hangs(mut s, ada, blow.STUNS)
+    let back = hangs(mut s, ada, 3.0) - by_blows
+    assert back > 9.0 && back < 10.0
+}

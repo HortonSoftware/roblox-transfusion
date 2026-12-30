@@ -95,7 +95,7 @@ local function dock(parent: Instance)
 	local x, wet = far - 2.6, { CanCollide = false, CanQuery = false }
 	kit:rod("GlassFoot", L.iron, V(x, 0, 0), V(x, 1.6, 0), 4.4)
 	kit:rod("Glass", L.glass, V(x, 1.6, 0), V(x, 15, 0), 3.6, { CastShadow = false })
-	kit:rod("Blood", Coat.Blood, V(x, 1.6, 0), V(x, 13.2, 0), 3, wet)
+	kit:rod("Blood", Coat.Blood, V(x, 1.6, 0), V(x, 13.2, 0), 3, Parts.IN_GLASS)
 	kit:rod("GlassHead", L.iron, V(x, 15, 0), V(x, 16.2, 0), 4.2)
 	kit:rod("GlassNeck", L.steel, V(x, 16.2, 0), V(x, 18.8, 0), 1.1, wet)
 	for _, y in { 5, 9.5 } do kit:box("GlassHold", L.steel, x + 1.7, far, y, y + 0.5, -0.4, 0.4, AIR) end
@@ -123,7 +123,7 @@ return function()
 	buildDoor(doorSpot, DOOR)
 
 	local shopSpot = stand("ShopSpot", SHOP, 30)
-	board(shopSpot, "SUPPLY", "Power fists hit twice as hard. With Coolant you boost every 2 seconds.", 13.4, 7.6, V(SHOP.X - 14, 7.4, SHOP.Z - 7),
+	board(shopSpot, "SUPPLY", "Power fists hit twice as hard. With Coolant you boost every 2 seconds.", 11.4, 6.6, V(SHOP.X - 15.4, 7.6, SHOP.Z - 7),
 		Z, false)
 	buildTerminal(shopSpot, SHOP)
 

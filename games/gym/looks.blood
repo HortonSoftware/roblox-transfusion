@@ -9,12 +9,16 @@ pub fn ScoutLook.new() -> ScoutLook {
 }
 
 /// The same of a kaiju. The game does not say when it was hit; its health does, when it falls. It is drawn `at` this place, turned to `faces`, and
-/// all of it hangs on its `hips`.
-pub struct BeastLook { names: Vec<str>, moves: shapes.BeastMoves, hips: shapes.At, health: f64, hurt: Moment, at: Vector3, faces: Option<f32> }
+/// all of it hangs on its `hips`. A wall holds it so far `back`.
+pub struct BeastLook {
+    names: Vec<str>, moves: shapes.BeastMoves, hips: shapes.At
+    health: f64, hurt: Moment
+    at: Vector3, faces: Option<f32>, back: f64
+}
 pub fn BeastLook.new() -> BeastLook {
     let limbs = shapes.beast()
     let (names, hips) = ([l.name.clone() for l in limbs], limbs[0].hinge)
-    BeastLook { names, moves: shapes.BeastMoves.new(), hips, health: 0.0, hurt: Moment {}, at: Vector3 {}, faces: .None }
+    BeastLook { names, moves: shapes.BeastMoves.new(), hips, health: 0.0, hurt: Moment {}, at: Vector3 {}, faces: .None, back: 0.0 }
 }
 
 namespace looks
@@ -27,6 +31,10 @@ const APART: f64 = 17.0
 /// How fast it runs around a mech that is in its way, and how fast it turns: radians a second.
 const AROUND: f64 = 5.0
 const TURNS: f64 = 6.0
+/// A wall stops its body, which reaches 4 studs ahead, and so long it is stunned then. Its horn reaches 13 studs: as long as it hangs there it is
+/// drawn so far back, or its head would be in the wall.
+const WALL_STUNS: f64 = 3.0
+const HORN: f64 = 9.5
 
 pub fn scout(mech: Mech, kaiju: Things<Kaiju>, mut joints: Joints, mut look: ScoutLook, frame: Frame) {
     let at = mech.body.at
@@ -81,9 +89,12 @@ fn stands(mut look: BeastLook, k: Kaiju, mechs: Things<Mech>, dt: f64) -> f32 {
     let faces = look.faces ?? turned(body.facing)
     if k.mood.is(.Dead) && look.faces.is_some() { return faces }
     let (to, charges) = (turned(body.facing), k.mood.is(.Charging))
-    look.at = body.at
+    let hangs = k.mood.is(.Stunned) && k.dazed == WALL_STUNS
+    // It bounces off in a tenth of a second, and comes forward again in one.
+    look.back = if hangs { (look.back + 10.0 * HORN * dt).min(HORN) } else { (look.back - HORN * dt).max(0.0) }
+    look.at = body.at.sub(body.facing.mul(look.back))
     if mechs.nearest(body.at, { m => true }) is .Some(m) {
-        let way = flat(body.at.sub(m.body.at))
+        let way = flat(look.at.sub(m.body.at))
         let (far, round) = (way.magnitude(), turned(was.sub(m.body.at)))
         // In a charge it runs around to where it leaves the mech behind, else it stays on the side on which it is.
         let there = if charges && far < APART { way.add(body.facing.mul(APART)) } else { way }
