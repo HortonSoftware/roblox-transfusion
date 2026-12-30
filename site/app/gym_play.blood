@@ -463,12 +463,13 @@ priv fn GymState.over_near(s: GymState, l: arena.Look) -> press.V3 {
     press.v3(0.0, -99999.0, 0.0)
 }
 
-/// When pictures come too late for half a second the dots grow a little.
+/// When pictures come too late for half a second the dots grow a little. They grow large only for a computer that shows fewer than 30 a second.
 priv fn GymState.eases(mut s: GymState, dt: f32) {
-    s.late = if dt > 0.024 { s.late + dt } else { std.f32.max(0.0, s.late - dt) }
-    if s.late < 0.5 || s.sheet.most < 130_000.0 { return }
+    let fine = s.sheet.most > 130_000.0
+    s.late = if dt > (if fine { 0.024 } else { 0.04 }) { s.late + dt } else { std.f32.max(0.0, s.late - dt) }
+    if s.late < 0.5 || s.sheet.most < 65_000.0 { return }
     s.late = 0.0
-    s.sheet.most *= 0.85
+    s.sheet.most *= if fine { 0.85 } else { 0.75 }
     s.sheet.cut()
 }
 
