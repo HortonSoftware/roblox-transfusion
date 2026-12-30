@@ -67,3 +67,11 @@ test "a failure keeps those of its lines that begin with a number" {
     let (none, _) = sentence_and_callers(["played.luau:812: trap: assertion_failed", "played.luau:900"])
     assert none == "this did not hold"
 }
+test "a line of a failure that tells where something stopped is no caller" {
+    let err: Vec<str> = [
+        "./played.luau:812: two stopped", "mech.move: ./played.luau:55: trap: divide_by_zero", "./played.luau:66: trap: unwrap"
+        "./played.luau:900 function run_test", "./played.luau:901"
+    ]
+    let (said, at) = sentence_and_callers(err)
+    assert said == "two stopped\nmech.move: ./played.luau:55: trap: divide_by_zero\n./played.luau:66: trap: unwrap" && at == [812, 900, 901]
+}
