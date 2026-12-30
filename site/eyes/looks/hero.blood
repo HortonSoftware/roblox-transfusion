@@ -58,12 +58,12 @@ priv fn commands(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.run("navigator.clipboard.writeText = async t => { window.__copied = t }")?
     let before: f64 = p.eval(keys)?
     p.click("#start-tab-1")?
-    let clone = "git clone https://github.com/HortonSoftware/roblox-transfusion"
-    p.until("$SHOWN.includes('$clone cd roblox-transfusion blood run -- begin ../harbour')")?
+    let install = "irm https://hortonsoftware.github.io/roblox-transfusion/install.ps1 | iex"
+    p.until("$SHOWN.includes('$install transfusion begin harbour')")?
     p.equal(p.eval<f64>(keys)?, before, "the place of the keys")
     p.click(".x-hero .one-of > :not(.away) .box")?
     p.until("document.querySelector('.x-hero .one-of > :not(.away) .copied').checkVisibility({ visibilityProperty: true })")?
-    p.equal(p.eval<str>("window.__copied ?? 'nothing'")?, "$clone\ncd roblox-transfusion\nblood run -- begin ../harbour", "what was copied")
+    p.equal(p.eval<str>("window.__copied ?? 'nothing'")?, "$install\ntransfusion begin harbour", "what was copied")
     eyes.rest(330)
     p.picture("copied", ".x-hero .start")?
     p.run("document.querySelector('#start-tab-1').focus()")?
