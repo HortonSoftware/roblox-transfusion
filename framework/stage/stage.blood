@@ -286,12 +286,12 @@ fn Stage.tick<G: Place + Game>(mut s: Stage<G>) needs { std.test.Asserts } {
     while !one_step(mut s.server, step, mut s.stopped) { put_back(mut s.server, before) }
     if !s.may_stop { for one in s.stopped { std.test.fail_msg("${one.what} stopped after ${s.now()} seconds: ${one.why}") } }
     moved_by_engine(mut s.server, s.walls, step.hands, 1.0 / hz, Who.none())
-    if s.inside.len() > 0 { carry(mut s.server, before, s.inside) }
+    if s.inside.len() > 0 { carry(mut s.server, .All, before, s.inside) }
     for said in Game.broken(s.server, step) { std.test.fail_msg("a law is broken after ${s.now()} seconds: $said") }
 
     s.tell(move step)
     for d in mut s.devices {
-        if d.on { let news = d.receive(at, at + ahead, s.kinds, s.walls, s.prompts, hz, s.started); d.frame(move news, s.kinds, s.cues) }
+        if d.on { let news = d.receive(at, at + ahead, s.kinds, s.walls, s.prompts, s.inside, hz, s.started); d.frame(move news, s.kinds, s.cues) }
         if d.dark > PULSE + ahead * 2 { std.test.fail_msg("the device of ${d.name} was wrong for ${d.dark} steps and nothing told it:${d.off}") }
     }
     s.none_stopped()
@@ -314,9 +314,9 @@ priv fn arrived(up: Vec<Input>, last: Hand, stands: Vector3, at: u32) -> Hand {
     hand
 }
 /// What stands inside a model goes where the model goes, unless a rule has put it somewhere itself.
-priv fn carry<G: Place>(mut place: G, before: Vec<Rec>, inside: Vec<(u64, u64)>) {
+priv fn carry<G: Place>(mut place: G, which: Which, before: Vec<Rec>, inside: Vec<(u64, u64)>) {
     let now: Vec<Rec> = []
-    Place.rows(place, .All, mut now)
+    Place.rows(place, which, mut now)
     for (child, model) in inside {
         let way = spot_in(now, model).sub(spot_in(before, model))
         if way.magnitude() == 0.0 || spot_in(now, child) != spot_in(before, child) { continue }
@@ -508,7 +508,8 @@ priv fn Device.look_around<G: Place>(mut d: Device<G>, kinds: Vec<Kind>, mut new
 /// device had guessed for that step, the device goes back to that step and runs those since then again. What did not come
 /// stays as the device had guessed it. What a player keeps is never guessed: it comes from the server alone.
 priv fn Device.receive<G: Place + Game>(
-    mut d: Device<G>, at: u32, step: u32, kinds: Vec<Kind>, walls: Vec<Wall>, prompts: Vec<(u64, str)>, hz: f64, started: f64,
+    mut d: Device<G>, at: u32, step: u32, kinds: Vec<Kind>, walls: Vec<Wall>, prompts: Vec<(u64, str)>, inside: Vec<(u64, u64)>, hz: f64,
+    started: f64,
 ) -> Vec<Rec> {
     let news: Vec<Rec> = []
     let confirmed = 0u32
@@ -567,7 +568,7 @@ priv fn Device.receive<G: Place + Game>(
             d.guesses.push(guess_of(d.place, back))
             for one in d.done {
                 if one.step > back && one.step < step {
-                    predict(mut d.place, one, kinds, walls, prompts, hz, started, mut d.stopped)
+                    predict(mut d.place, one, kinds, walls, prompts, inside, hz, started, mut d.stopped)
                     d.guesses.push(guess_of(d.place, one.step))
                 }
             }
@@ -580,14 +581,15 @@ priv fn Device.receive<G: Place + Game>(
     d.down.retain { p => p.arrives > at }
     d.look_around(kinds, mut news)
     d.owns()
-    for one in d.done { if one.step == step { predict(mut d.place, one, kinds, walls, prompts, hz, started, mut d.stopped) } }
+    for one in d.done { if one.step == step { predict(mut d.place, one, kinds, walls, prompts, inside, hz, started, mut d.stopped) } }
     d.guesses.push(guess_of(d.place, step))
     for r in d.guesses[d.guesses.len() - 1].recs { news.push(r.same()) }
     if confirmed > 0 { d.done.retain { one => one.step > confirmed }; d.guesses.retain { g => g.step > confirmed } }
     news
 }
 priv fn predict<G: Place + Game>(
-    mut place: G, one: Input, kinds: Vec<Kind>, walls: Vec<Wall>, prompts: Vec<(u64, str)>, hz: f64, started: f64, mut stopped: Vec<Stop>,
+    mut place: G, one: Input, kinds: Vec<Kind>, walls: Vec<Wall>, prompts: Vec<(u64, str)>, inside: Vec<(u64, u64)>, hz: f64, started: f64,
+    mut stopped: Vec<Stop>,
 ) {
     let hands = Hands { all: [one.hand.same()], prompts: [(i, a.clone()) for (i, a) in prompts] }
     let step = Step { now: one.step.to_f64() / hz, dt: 1.0 / hz, hands, started }
@@ -596,6 +598,7 @@ priv fn predict<G: Place + Game>(
     while !one_step(mut place, step, mut stopped) { put_back(mut place, before) }
     keep_kept(mut place, before, kinds)
     moved_by_engine(mut place, walls, step.hands, 1.0 / hz, one.hand.who)
+    if inside.len() > 0 { carry(mut place, .Mine, before, inside) }
 }
 /// The row with what the player keeps as `from` has it.
 priv fn with_kept(row: Rec, from: Rec, kinds: Vec<Kind>) -> Rec {
