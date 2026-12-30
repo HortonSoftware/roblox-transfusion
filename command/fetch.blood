@@ -126,7 +126,8 @@ pub fn unpack(url: str, sha: str, to: str, only: [str], tell: str -> ()) needs {
         let is = sha_of(packed)?
         if is != sha { fail sys.Stop { why: "$url is not the file it was: sha256 $is" } }
     }
-    let words: Vec<str> = ["$SYSTEM/tar.exe", "-xf", sys.win(packed), "-C", sys.win(to)]
+    // from inside of `to`: this tar opens no path with a letter that the code page of its Windows lacks, and a user may be called so
+    let words: Vec<str> = ["$SYSTEM/tar.exe", "-xf", "../${std.path.file_name(packed) ?? ""}"]
     for part in only { words.push(part.clone()) }
     let r = sys.run(sys.Call { words, at: to.clone(), env: [] })?
     if !r.ok { fail sys.Stop { why: "cannot unpack $url: ${sys.beginning(r.out, 500)}" } }

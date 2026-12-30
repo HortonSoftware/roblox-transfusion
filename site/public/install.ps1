@@ -10,7 +10,10 @@
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         New-Item -ItemType Directory -Force "$dir\new" | Out-Null
         Invoke-WebRequest -UseBasicParsing $from -OutFile "$dir\new.zip"
-        & "$env:SystemRoot\System32\tar.exe" -xf "$dir\new.zip" -C "$dir\new"
+        # from inside: this tar opens no path with letters that the code page lacks, and a user may be called so
+        Push-Location "$dir\new"
+        & "$env:SystemRoot\System32\tar.exe" -xf ..\new.zip
+        Pop-Location
         if ($LASTEXITCODE -ne 0) { throw 'what came is not the zip of a release.' }
         # Windows writes over no running program, but lets it have another name
         if (Test-Path $exe) { Rename-Item $exe "$([guid]::NewGuid()).old" }
