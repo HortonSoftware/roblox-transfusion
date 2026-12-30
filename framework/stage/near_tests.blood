@@ -151,6 +151,13 @@ test "the leaf of a thing that stands across lies as the thing does" {
     let across = Stage.open<Lane>(other, Net { delay: 5 }, 1).walls[0]
     assert across.half.x < 0.3 && across.half.z.to_f64().round() == 20.0
 }
+test "a leaf that names no place of its own stands where its thing does, and as that does" {
+    let bare = LANE.replace("Leaf Part @0,3,-20 ", "Leaf Part ")
+    for place in [bare, bare.replace("#Hatch @0,3,-20", "#Hatch @0,3,-20 :Orientation=0,90,0")] {
+        let leaf = Stage.open<Lane>(place, Net { delay: 5 }, 1).walls[0]
+        assert leaf.at == Vector3 {} && leaf.half.x == 20.0 && leaf.half.y == 4.0 && leaf.half.z == 0.2
+    }
+}
 test "whoever wanders about stays on the ground on the way to a thing over them, and goes up to one on another floor" (seed: u64) {
     let shelf = Stage.open<Lane>("$LANE\n  Shelf Model #Hatch @0,13,-20\n    Prompt ProximityPrompt Asks=\"Ring\"", Net.good(), seed)
     let _ = shelf.join("Ada")

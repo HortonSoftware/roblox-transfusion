@@ -116,6 +116,8 @@ priv fn wall_in(nodes: Vec<Node>, kinds: Vec<Kind>, i: u64, size: Vector3) -> Wa
         let facing = look_of(Vector3 { y: turn.y })
         return Wall { at: nodes[i].at, half: half_along(size, turn, facing), facing }
     }
+    // without a place of its own it stands as its thing does, as in the grey place
+    if j != i && nodes[i].at.magnitude() == 0.0 { return Wall { at: Vector3 {}, half: size.mul(0.5), of: FIRST_THING + j } }
     let (off, facing) = (nodes[i].at.sub(nodes[j].at), if nodes[j].get(":LookVector") is .Spot(to) { to } else { Vector3 { z: -1.0 } })
     Wall { at: Vector3.new(off.dot(right_of(facing)), off.y.to_f64(), off.dot(facing)), half: half_along(size, turn, facing), of: FIRST_THING + j }
 }
