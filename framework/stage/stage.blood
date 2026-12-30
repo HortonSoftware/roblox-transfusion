@@ -474,7 +474,10 @@ priv fn place_among(all: Vec<Rec>, r: Rec) -> u64 {
 priv fn Device.take_hand<G: Place>(mut d: Device<G>) -> Hand {
     if d.goal is .Some(goal) {
         let at = d.at()
-        if at.distance(goal) < 1.0 {
+        if !(d.seen.any { r => r.id == d.who.user_id() }) {
+            // They have only just joined, and their device does not know yet where they stand.
+            d.wish.push = Vector3 {}
+        } else if at.distance(goal) < 1.0 {
             d.goal = .None
             d.wish.push = Vector3 {}
         } else {

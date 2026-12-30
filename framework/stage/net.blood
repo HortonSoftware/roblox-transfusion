@@ -44,13 +44,13 @@ fn Wall.met(w: Wall, from: Vector3, to: Vector3) -> Option<Vector3> {
     }
     if enter < leave || w.has(to) { .Some(side) } else { .None }
 }
-/// How much of the push against a wall goes off the speed along it, as with Roblox's plastic.
+/// How much of the push against a wall goes off a person's speed along it, as with Roblox's plastic. The root of a thing is smooth: it loses nothing.
 const RUBS: f64 = 0.3
-/// What a wall whose side looks there leaves of a speed: who comes at a slant goes on along it, and who comes nearly straight stands.
-priv fn along(side: Vector3, vel: Vector3) -> Vector3 {
+/// What a wall whose side looks there leaves of a speed: who comes at a slant goes on along it, and a person who comes nearly straight stands.
+priv fn along(side: Vector3, vel: Vector3, rubs: f64) -> Vector3 {
     let against = 0.0 - vel.dot(side)
     let rest = vel.add(side.mul(against))
-    rest.unit().mul((rest.magnitude() - against * RUBS).max(0.0))
+    rest.unit().mul((rest.magnitude() - against * rubs).max(0.0))
 }
 /// The side of the first wall that this one meets on such a way. Nothing is stopped by itself, and whoever a leaf has come upon can walk out of it.
 priv fn first_met(walls: Vec<Wall>, leaves: Vec<Wall>, id: u64, from: Vector3, to: Vector3) -> Option<Vector3> {
@@ -77,7 +77,8 @@ fn half_along(size: Vector3, turn: Vector3, facing: Vector3) -> Vector3 {
 }
 /// The box of a thing where that stands now. Here a person is only a point, so a thin leaf is a stud thicker on both sides.
 fn Wall.on(w: Wall, b: Body) -> Wall {
-    Wall { at: b.at.add(way_of(b.facing, w.at)), half: w.half.add(Vector3 { z: 1.0 }), of: w.of, facing: way_of(b.facing, w.facing) }
+    let thicker = if w.half.x < w.half.z { Vector3 { x: 1.0 } } else { Vector3 { z: 1.0 } }
+    Wall { at: b.at.add(way_of(b.facing, w.at)), half: w.half.add(thicker), of: w.of, facing: way_of(b.facing, w.facing) }
 }
 priv fn way_of(facing: Vector3, seen: Vector3) -> Vector3 {
     right_of(facing).mul(seen.x.to_f64()).add(facing.mul(seen.z.to_f64())).add(Vector3 { y: seen.y })
@@ -104,7 +105,7 @@ pub fn physics(mut all: Vec<Moving>, walls: Vec<Wall>, hands: Hands, dt: f64, me
         if v.x == 0.0 && v.y == 0.0 && v.z == 0.0 { continue }
         let (at, to) = (m.body.at, m.body.at.add(v.mul(dt)))
         let .Some(side) = first_met(walls, leaves, m.id, at, to) else { m.body.at = to; continue }
-        let rest = along(side, v)
+        let rest = along(side, v, if m.id < FIRST_THING { RUBS } else { 0.0 })
         let next = at.add(rest.mul(dt))
         if first_met(walls, leaves, m.id, at, next) is .None { m.body.at = next; m.body.vel = rest } else { m.body.vel = Vector3 {} }
     }
