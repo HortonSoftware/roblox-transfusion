@@ -178,6 +178,23 @@ test "a project file has to map each of the services, and may say more" {
     unsaid(want, .Some(value(r#"{"Workspace":{"$className":"Folder"}}"#)), "", mut out)
     assert out == [r#"Workspace: "$className": "Workspace""#, r#"Workspace.$properties: "Level": 5"#]
 }
+test "a new project file has gate call the command as it was called here" {
+    provide { std.sys.MemFs, std.sys.Env.Empty } {
+        let tree: Map<str, Map<str, std.json.Value>> = []
+        map(mut tree, "ReplicatedStorage", "Blood", one("$$path", ".out/Blood"))
+        assert unmapped("games/isle", "isle", tree)?.is_empty()
+        let said = sys.read("games/isle/default.project.json")?
+        assert said.contains("\"build\": \"cd ../.. && blood run -- build isle\"") && !said.contains("\"test\"")
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("TRANSFUSION_CALL", "transfusion")?) } {
+            // one that is there stays
+            let _ = unmapped("games/isle", "isle", tree)?
+            assert sys.read("games/isle/default.project.json")? == said
+            let _ = unmapped("games/dale", "dale", tree)?
+        }
+        let gate = std.json.Value.parse(sys.read("games/dale/default.project.json")?)?.get_view("gate")
+        assert gate is .Some(g) && std.json.encode(g).ends_with(r#""land":{"build":"cd ../.. && transfusion build dale"},"test":{"command":"cd ../.. && transfusion test dale"}}"#)
+    }
+}
 
 namespace deliver
 

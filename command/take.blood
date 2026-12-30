@@ -39,18 +39,18 @@ priv fn said_of(c: Change) -> str {
     if c.was == "" { "${c.f.name}: ${c.f.tag}, $files" }
         else { "${c.f.name}: ${c.was} -> ${c.f.tag}, ${if n == 0 { "and nothing in it is different" } else { "$files changed" }}" }
 }
-priv fn need_repo_of_game(w: parts.Where) fails { sys.Stop } {
-    if w.root == w.home { fail sys.Stop { why: "`take` and `drop` work in the repo of a game; `blood run -- begin ../harbour` makes one" } }
+priv fn need_repo_of_game(w: parts.Where) needs { std.sys.Env } fails { sys.Stop } {
+    if w.root == w.home { fail sys.Stop { why: "`take` and `drop` work in the repo of a game; `${sys.call()} begin ../harbour` makes one" } }
 }
 /// Which version of what the words of the call mean. A word with `/` or `:` in it is an address, and any other a tag.
 priv fn wished(name: str, words: [str], was: Option<fetch.From>) -> fetch.From needs { sys.Here } fails { sys.Stop } {
-    if name != "framework" && starter.unfit(name) != "" { fail sys.Stop { why: "blood run -- take ${starter.unfit(name)}" } }
+    if name != "framework" && starter.unfit(name) != "" { fail sys.Stop { why: "${sys.call()} take ${starter.unfit(name)}" } }
     let rest = if words.len() > 2 { words[2..] } else { [] }
     let is_address = rest.len() > 0 && (rest[0].contains("/") || rest[0].contains(":") || rest[0].contains("\\"))
     let tags = if is_address { rest[1..] } else { rest }
     let tag = if tags.len() > 0 { tags[0].clone() } else { "" }
     let address = if is_address { rest[0].clone() } else if was is .Some(r) { r.address.clone() } else {
-        sys.stop<str>("lib/from.txt has no $name yet: blood run -- take $name ADDRESS [TAG]. ADDRESS is a git repo that has it in lib/$name")?
+        sys.stop<str>("lib/from.txt has no $name yet: ${sys.call()} take $name ADDRESS [TAG]. ADDRESS is a git repo that has it in lib/$name")?
     }
     // a folder of this computer
     if address.contains("\\") || !address.contains(":") { address = sys.full(address)? }
@@ -211,7 +211,7 @@ priv fn joined(home: str, path: str, c: Change, old: Vec<u8>, mine: Vec<u8>, the
 
 /// A game names all its tools in its package.blood, also those that only another tool needs. This is written for the games that name this one
 /// already, or for the only game. Answers what there is to say.
-priv fn named_in_game(w: parts.Where, name: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+priv fn named_in_game(w: parts.Where, name: str) -> str needs { std.sys.Fs, std.sys.Env } fails { sys.Stop } {
     let all = lib.with_deps(w.home, name)
     let games = [g.clone() for g in w.games() if lib.deps_of(w.game(g)).contains(name)]
     if games.is_empty() && w.games().len() == 1 { games = w.games() }
@@ -226,7 +226,7 @@ priv fn named_in_game(w: parts.Where, name: str) -> str needs { std.sys.Fs } fai
         let _ = sys.write(file, "${two.before}$PLACE, ${deps(new)}${two.after}")?
         said = "games/$g/package.blood has ${std.text.join(new, " and ")} now;"
     }
-    "$said `blood run -- check` says what the game still lacks"
+    "$said `${sys.call()} check` says what the game still lacks"
 }
 priv fn deps(names: Vec<str>) -> str { std.text.join(["Dep { name: \"$n\" }" for n in names], ", ") }
 const PLACE: str = "Dep { name: \"place\" }"
@@ -236,7 +236,7 @@ pub fn drop(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop
     need_repo_of_game(w)?
     let rows = fetch.rows(w.home)?
     let tools = [r.name.clone() for r in rows if r.name != "framework"]
-    if !tools.contains(name) { fail sys.Stop { why: "blood run -- drop TOOL. The tools from other repos are: ${std.text.join(tools, ", ")}" } }
+    if !tools.contains(name) { fail sys.Stop { why: "${sys.call()} drop TOOL. The tools from other repos are: ${std.text.join(tools, ", ")}" } }
     let (users, had) = (users_of(w.home, name), lib.with_deps(w.home, name))
     if !users.is_empty() { fail sys.Stop { why: "lib/${users[0]} needs $name; drop ${users[0]} first" } }
     let f = rows.find { r => r.name == name }
@@ -256,10 +256,10 @@ pub fn drop(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop
 /// The tools that need this one.
 priv fn users_of(home: str, name: str) -> Vec<str> needs { std.sys.Fs } { [t.clone() for t in sys.names("$home/lib") if lib.deps_of("$home/lib/$t").contains(name)] }
 /// `had`: a tool and what it needed until now. What came along with it and is needed by none any more is said; the game may use it all the same.
-priv fn say_unused(home: str, had: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn say_unused(home: str, had: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
     for t in had[1..had.len()] {
         if !sys.is_there("$home/lib/$t") || !users_of(home, t).is_empty() { continue }
-        sys.say("no tool needs lib/$t any more; when your game does not either, `blood run -- drop $t` takes it out")
+        sys.say("no tool needs lib/$t any more; when your game does not either, `${sys.call()} drop $t` takes it out")
     }
 }
 

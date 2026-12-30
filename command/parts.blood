@@ -7,7 +7,7 @@ pub struct Where { root: str, home: str }
 
 pub fn where_we_are() -> Where needs { sys.Here } fails { sys.Stop } {
     let home = sys.upwards(["lib/from.txt", "framework/place/package.blood"])? ??
-        sys.stop<str>("this folder is not in the framework's repo, and not in one of a game that begins with `blood run -- begin FOLDER` there")?
+        sys.stop<str>("this folder is not in the framework's repo, and not in one of a game that begins with `${sys.call()} begin FOLDER`")?
     let root = if sys.is_there("$home/lib/from.txt") { fetch.have(fetch.framework(home)?)? } else { home.clone() }
     Where { root, home }
 }

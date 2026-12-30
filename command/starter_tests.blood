@@ -20,6 +20,6 @@ test "a repo begins only in a folder with nothing in it" {
         defer std.test.TempDir.close_quiet(move dir)
         let to = "${sys.slash(dir.path())}/harbour"
         let _ = sys.write("$to/notes.txt", "mine")?
-        assert begin(parts.Where { root: "nowhere", home: "nowhere" }, to)? == 2 && sys.names(to) == ["notes.txt"]
+        assert begin(["begin", to.clone()])? == 2 && sys.names(to) == ["notes.txt"]
     }
 }

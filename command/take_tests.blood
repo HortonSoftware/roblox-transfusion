@@ -69,3 +69,20 @@ test "a tool is taken with what it needs, changed here, joined with a newer vers
         }
     }
 }
+test "another framework is laid by the newest version, and all else is done by the one that the repo has" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("newest")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let at = sys.slash(dir.path())
+        let box = repo("$at/box")?
+        for tag in ["v0.9.0", "v0.10.0", "nightly"] { commit(box, [("a.txt", "$tag")], tag)? }
+        fetch.write(at, [fetch.version("framework", "file:///$box", "v0.9.0")?])?
+        let newest: Vec<Vec<str>> = [["take"], ["take", "framework"], ["take", "framework", "v0.9.0"]]
+        for words in newest { assert fetch.who_does(at, words)?.tag == "v0.10.0" }
+        let own: Vec<Vec<str>> = [[], ["quick", "take"], ["take", "doors"], ["take", "doors", "C:/box", "v2"]]
+        for words in own { assert fetch.who_does(at, words)?.tag == "v0.9.0" }
+        // whoever names a version needs no tags with numbers
+        for tag in ["v0.9.0", "v0.10.0"] { let _ = fetch.git(["tag", "-d", tag.clone()], box)? }
+        assert fetch.who_does(at, ["take", "framework", "nightly"])?.tag == "v0.9.0" && (try fetch.who_does(at, ["take"])).is_err()
+    }
+}

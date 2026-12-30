@@ -1,4 +1,5 @@
-/// `blood run -- WHAT GAME ["words"]`: the one command of this repo. GAME is a folder in games/. What is made on the way stands in .cache/games/GAME.
+/// `transfusion WHAT GAME ["words"]`, or `blood run -- WHAT GAME` with Blood and Clang: the one command of this repo. GAME is a folder in games/. What
+/// is made on the way stands in .cache/games/GAME.
 namespace transfusion
 
 const USAGE: str = """
@@ -36,10 +37,11 @@ pub fn run(words: [str]) -> u8 needs { sys.Here } {
 
 fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
     let what = word(words, 0)
+    // it makes a repo, and needs none around it
+    if what == "begin" { return starter.begin(words)? }
     let w = parts.where_we_are()?
     match what {
         "new" => return starter.make(w, word(words, 1))?
-        "begin" => return starter.begin(w, word(words, 1))?
         "take" => return take.run(w, words)?
         "drop" => return take.drop(w, word(words, 1))?
         _ => ()
@@ -48,11 +50,11 @@ fn go(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
     let (name, more) = meant(words, if itself { ["framework"] } else { w.games() })
     if what == "test" { plays.none_played()? }
     if what == "" || !KNOWN.contains(" $what ") || !(itself || w.games().contains(name)) {
-        std.sys.Stdio.eprintln("${USAGE.trim()}\nthe games are: ${std.text.join(w.games(), ", ")}")
+        std.sys.Stdio.eprintln("${USAGE.trim().replace("blood run --", sys.call())}\nthe games are: ${std.text.join(w.games(), ", ")}")
         return 2
     }
     if what == "diff" && (more == "" || !sys.is_there("${sys.full(more)?}/games/$name")) {
-        std.sys.Stdio.eprintln("blood run -- diff $name OLD\nOLD is a folder with the old version of this repo; `git worktree add --detach ../old` makes one of the last commit")
+        std.sys.Stdio.eprintln("${sys.call()} diff $name OLD\nOLD is a folder with the old version of this repo; `git worktree add --detach ../old` makes one of the last commit")
         return 2
     }
     let g = plays.Game { at: if itself { "framework" } else { "games/$name" }, cache: w.cache(name), name: name.clone(), w: w.clone() }

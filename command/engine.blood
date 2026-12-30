@@ -15,7 +15,7 @@ pub fn run(words: [str]) -> u8 needs { sys.Here } {
 priv fn visit(name: str) -> u8 needs { sys.Here } fails { sys.Stop } {
     let w = parts.where_we_are()?
     let (made, rows) = ("${w.cache(name)}/build", "${w.game(name)}/.out/Blood/game/rows.luau")
-    if !sys.is_there("$made/printed") || !sys.is_there(rows) { return sys.stop<u8>("first: blood run -- build $name")? }
+    if !sys.is_there("$made/printed") || !sys.is_there(rows) { return sys.stop<u8>("first: ${sys.call()} build $name")? }
     let (tools_at, engine_at) = ("${w.root}/framework/tools", "${w.root}/framework/engine")
     let all: Vec<str> = [sys.read("$tools_at/roblox.luau")?]
     all.append_move(parts.in_one("$made/printed")?)

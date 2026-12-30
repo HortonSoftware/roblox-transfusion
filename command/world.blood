@@ -262,12 +262,15 @@ priv fn same(a: std.json.Value, b: std.json.Value) -> bool {
 }
 
 /// The project file of a game says to gate what goes where. When there is none yet it is made; else this answers what it has to say and does not.
-pub fn unmapped(game: str, name: str, tree: Map<str, Map<str, std.json.Value>>) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } {
+pub fn unmapped(game: str, name: str, tree: Map<str, Map<str, std.json.Value>>) -> Vec<str> needs { std.sys.Fs, std.sys.Env } fails { sys.Stop } {
     let file = "$game/default.project.json"
     let services = std.json.encode(tree)
     let want = "{\"$$className\":\"DataModel\",${services[1..services.len()]}"
     if !sys.is_there(file) {
-        let gate = "{\"world\":\"world\",\"requireCopy\":true,\"land\":{\"build\":\"cd ../.. && blood run -- build $name\"}}"
+        let call = "cd ../.. && ${sys.call()}"
+        // gate finds `blood run --` by itself, and any other call has to be named
+        let played = if sys.call() == "blood run --" { "" } else { ",\"test\":{\"command\":\"$call test $name\"}" }
+        let gate = "{\"world\":\"world\",\"requireCopy\":true,\"land\":{\"build\":\"$call build $name\"}$played}"
         let all = "{\"name\":\"$name\",\"servePlaceIds\":[0],\"gate\":$gate,\"tree\":$want}"
         let _ = sys.write(file, "${std.json.format_pretty(all) ?? all}\n")?
         // git keeps no empty folder, and gate wants the one that the file names

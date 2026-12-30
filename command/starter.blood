@@ -10,7 +10,7 @@ const TAKEN: str = " framework place stage start play game border test tests "
 /// Makes the game and lets Blood check it. Answers the exit code; what there is to say it has said.
 pub fn make(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop } {
     tools.need_tools(w.root)?
-    let why = if unfit(name) != "" { "blood run -- new ${unfit(name)}" }
+    let why = if unfit(name) != "" { "${sys.call()} new ${unfit(name)}" }
         else if sys.is_there(w.game(name)) { "games/$name is there already" }
         else { "" }
     if why != "" {
@@ -25,8 +25,8 @@ pub fn make(w: parts.Where, name: str) -> u8 needs { sys.Here } fails { sys.Stop
     sys.say("""
 
         games/$name is a game: a lamp that players switch, and a count that is saved.
-          blood run -- quick $name    plays its tests, seconds after an edit
-          blood run -- build $name    makes it into a project for Studio
+          ${sys.call()} quick $name    plays its tests, seconds after an edit
+          ${sys.call()} build $name    makes it into a project for Studio
         Begin with games/$name/lamp.blood. How everything is written: ${w.own("GUIDE.md")}
         """)
     0
@@ -56,20 +56,25 @@ priv fn copied(from: str, to: str, name: str) needs { std.sys.Fs } fails { sys.S
 }
 
 /// A git repo with one game, that needs nothing beside it: lib has the framework's words, and a small program that brings the commands. What the repo
-/// itself begins with is framework/repo.
-pub fn begin(w: parts.Where, folder: str) -> u8 needs { sys.Here } fails { sys.Stop } {
+/// itself begins with is framework/repo. `begin FOLDER ADDRESS TAG COMMIT` makes it with this version of the framework and needs no repo around: so
+/// `transfusion` calls the newest one (program.blood), and programs that are out there go on calling it so.
+pub fn begin(words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
+    let folder = if words.len() > 1 { words[1].clone() } else { "" }
     let to = sys.full(folder)?
     let name = std.path.file_name(to) ?? ""
-    let why = if folder == "" || unfit(name) != "" { "blood run -- begin FOLDER, like ../harbour. The game is named like the folder. ${unfit(name)}" }
+    let why = if folder == "" || unfit(name) != "" { "${sys.call()} begin FOLDER, like ../harbour. The game is named like the folder. ${unfit(name)}" }
         else if sys.names(to).any({ f => f != ".git" }) { "$folder has something in it; `begin` wants a new folder, or an empty git repo" }
         else { "" }
     if why != "" {
         std.sys.Stdio.eprintln(why)
         return 2
     }
-    tools.need_tools(w.root)?
-    let f = version_of(w)?
-    let root = fetch.have_from(f, "file:///${w.root}")?
+    let named = words.len() == 5 && words[4].len() == 40
+    let f = if !named { version_here()? } else {
+        fetch.From { name: "framework", address: words[2].clone(), tag: words[3].clone(), commit: words[4].clone() }
+    }
+    let root = fetch.have(f)?
+    tools.need_tools(root)?
     sys.folder(to)?
     if !sys.is_there("$to/.git") { let _ = fetch.git(["init", "-q"], to)? }
     copied("$root/framework/repo", to, name)?
@@ -80,21 +85,24 @@ pub fn begin(w: parts.Where, folder: str) -> u8 needs { sys.Here } fails { sys.S
     sys.say("""
 
         $folder is a git repo with a game, games/$name, and all that it needs. In it:
-          blood run -- quick          plays its tests, seconds after an edit
-          blood run -- build          makes it into a project for Studio
-          blood run -- take           brings a newer framework, and `take doors ADDRESS` a tool of others
+          ${sys.call()} quick          plays its tests, seconds after an edit
+          ${sys.call()} build          makes it into a project for Studio
+          ${sys.call()} take           brings a newer framework, and `take doors ADDRESS` a tool of others
         Commit it, then begin with games/$name/lamp.blood. How everything is written: lib/GUIDE.md
         """)
     0
 }
-/// The version of the framework that is the ground of a new repo. In the framework's own repo it is the last commit.
-priv fn version_of(w: parts.Where) -> fetch.From needs { sys.Here } fails { sys.Stop } {
+/// The version of the framework that is the ground of a new repo, fetched from here. In the framework's own repo it is the last commit.
+priv fn version_here() -> fetch.From needs { sys.Here } fails { sys.Stop } {
+    let w = parts.where_we_are()?
     if w.root != w.home { return fetch.framework(w.home)? }
     let address = git(w, ["remote", "get-url", "origin"]) ?? "file:///${w.root}"
     if git(w, ["status", "--porcelain"])? != "" { sys.say("what is not committed here is not in the framework that the new repo gets") }
     if !address.starts_with("file:") && git(w, ["branch", "-r", "--contains", "HEAD"])? == "" {
         sys.say("the last commit is not at $address yet; until it is, the new repo works on this computer only")
     }
-    fetch.From { name: "framework", address, tag: git(w, ["describe", "--tags", "--always"])?, commit: git(w, ["rev-parse", "HEAD"])? }
+    let f = fetch.From { name: "framework", address, tag: git(w, ["describe", "--tags", "--always"])?, commit: git(w, ["rev-parse", "HEAD"])? }
+    let _ = fetch.have_from(f, "file:///${w.root}")?
+    f
 }
 priv fn git(w: parts.Where, words: Vec<str>) -> str needs { sys.Here } fails { sys.Stop } { fetch.git(words, w.root)?.trim() }
