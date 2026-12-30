@@ -457,7 +457,6 @@ priv fn swung(from: At, up_was: At, to: At, up: At) -> Turned {
 /// The same way, one stud long.
 priv fn one(a: At) -> At { a.mul(1.0 / std.f32.max(a.length(), 0.000_01)) }
 
-
 /// The tail comes after everything: each stone follows the one before it, late, and none goes into the floor.
 priv fn BeastMoves.trails(mut m: BeastMoves, below: BeastStand, hips: Bend, walks: f32, dt: f32) {
     let place = below.of(m.rest[TAIL])

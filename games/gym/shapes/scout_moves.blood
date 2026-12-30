@@ -204,15 +204,14 @@ priv fn ScoutMoves.walk(mut m: ScoutMoves, now: ScoutSeen, way: f32, dt: f32) {
     if m.feet[0].up || m.feet[1].up { on = std.f32.max(on, dt * (if m.feet[0].up && m.feet[1].up { 2.4 } else { 1.35 })) }
     m.stride = std.f32.fract(m.stride + std.f32.min(on, 0.45))
     for side in 0u64..2 {
-        let (f, part) = (m.feet[side], std.f32.fract(m.stride + side.to_f32() * 0.5))
-        let off = f.now.far(m.home(now, side))
-        let late = part >= gait.part && (m.vel.length() > 0.6 || off > 0.3)
-        if !f.up && (late || off > std.f32.min(gait.carries * 0.5 + 1.3, 3.1)) { f = ScoutFoot { now: f.now, up: true, from: f.now, left: part } }
-        if f.up { m.feet[side] = f; m.swing_foot(now, side, part, gait); continue }
+        let (sole, part) = (m.feet[side].now, std.f32.fract(m.stride + side.to_f32() * 0.5))
+        let off = sole.far(m.home(now, side))
+        let late = off > std.f32.min(gait.carries * 0.5 + 1.3, 3.1) || part >= gait.part && (m.vel.length() > 0.6 || off > 0.3)
+        if !m.feet[side].up && late { m.feet[side] = ScoutFoot { now: sole, up: true, from: sole, left: part } }
+        if m.feet[side].up { m.swing_foot(now, side, part, gait); continue }
         // It rolls over its toes before it goes.
-        let ahead = std.f32.clamp(-scout_own(f.now.faces, m.vel).z / SCOUT_RUN, 0.0, 1.0)
-        f.now.heel = 0.66 * ahead * smooth_step(2.0 * part / gait.part - 1.0)
-        m.feet[side] = f
+        let ahead = std.f32.clamp(-scout_own(sole.faces, m.vel).z / SCOUT_RUN, 0.0, 1.0)
+        m.feet[side].now.heel = 0.66 * ahead * smooth_step(2.0 * part / gait.part - 1.0)
     }
 }
 /// Standing, a foot that is not at home goes there, the worse one first: the stride is put to where that one leaves.
@@ -355,17 +354,18 @@ priv struct ScoutFelt {
     /// How far its left leg is ahead, from -1 to 1. The hips turn with that; the chest and the arms turn against it.
     swing: f32 = 0.0
     /// The blow of each arm, and what both together do to the body.
-    arms: [ScoutBlow; 2] = [ScoutBlow {}; 2]
+    claw: ScoutBlow = ScoutBlow {}
+    fist: ScoutBlow = ScoutBlow {}
     blow: ScoutBlow = ScoutBlow {}
 }
 /// Works that out, when all that moves has moved.
 priv fn ScoutMoves.feel(mut m: ScoutMoves) {
     let (kneel, calm) = (scout_fallen(m.down, 0.12, 0.58), (1.0 - m.pace) * std.f32.clamp(m.awake.x, 0.0, 1.0))
-    let (left, right) = (m.arms[0].pose(), m.arms[1].pose())
+    let (claw, fist) = (m.arms[0].pose(), m.arms[1].pose())
     m.felt = ScoutFelt {
         kneel, slump: scout_fallen(m.down, 0.42, 1.0), calm, breath: std.f32.sin(m.time * 1.75) * calm
         jolt: 1.6 * std.f32.exp(-6.5 * m.now.hurt) * std.f32.sin(17.0 * std.f32.min(m.now.hurt, 10.0))
-        swing: std.f32.cos(m.stride * std.f32.TAU) * m.pace * (1.0 - kneel), arms: [left, right], blow: left.plus(right)
+        swing: std.f32.cos(m.stride * std.f32.TAU) * m.pace * (1.0 - kneel), claw, fist, blow: claw.plus(fist)
     }
     m.hips = m.sways()
     m.stands = [m.stand(0), m.stand(1)]
@@ -527,7 +527,7 @@ priv fn ScoutPose.leg(mut p: ScoutPose, rig: ScoutRig, to: ScoutStand, yaw: f32)
 priv fn ScoutMoves.put_claw(m: ScoutMoves, mut p: ScoutPose) {
     let rig = m.rig
     let f = m.felt
-    let (i, blow, slack) = (p.turns.len(), f.arms[0], 1.0 - m.awake.x)
+    let (i, blow, slack) = (p.turns.len(), f.claw, 1.0 - m.awake.x)
     let flare = smooth_step(m.now.flared / 0.16) * (1.0 - std.f32.smoothstep(0.75, 1.35, m.now.flared))
     let lag = 0.7 * f.jolt - 0.5 * m.nod.x - 0.03 * m.nod.v + 0.04 * f.breath
     let nod = blow.arm / DEGREE - 0.5 * f.swing + lag + 2.75 * flare + 0.2 * f.slump
@@ -550,7 +550,7 @@ priv fn ScoutMoves.grip(m: ScoutMoves) -> f32 {
 priv fn ScoutMoves.put_fist(m: ScoutMoves, mut p: ScoutPose) {
     let rig = m.rig
     let f = m.felt
-    let (i, blow) = (p.turns.len(), f.arms[1])
+    let (i, blow) = (p.turns.len(), f.fist)
     let lag = 0.45 * f.jolt - 0.6 * m.nod.x - 0.05 * m.nod.v + 0.035 * f.breath
     let nod = blow.arm / DEGREE + 0.32 * f.swing + lag + 0.75 * f.slump
     p.hang(rig, Turned.of_nod(0.36 * nod))

@@ -125,7 +125,10 @@ pub fn d5_rounded_once_in_each_part() -> str {
     "${v.x.to_f64() * 3.0} ${v.y.to_f64() * 3.0} ${v.z.to_f64() * 3.0}, ${w.x.to_f64()} ${w.y.to_f64()} ${w.z.to_f64()}"
 }
 
-pub fn d6_from_wide_numbers() -> str { "${Vector3.of(0.1, 1.0 / 3.0, 16_777_217.0).say()}, ${A.by_wide(0.1).say()}, ${B.by_wide(1.0 / 3.0).say()}, ${Vector3.of(1.0e39, -1.0e39, 1.0e-50).say()}" }
+pub fn d6_from_wide_numbers() -> str {
+    let (near, much) = (Vector3.of(0.1, 1.0 / 3.0, 16_777_217.0), Vector3.of(1.0e39, -1.0e39, 1.0e-50))
+    "${near.say()}, ${A.by_wide(0.1).say()}, ${B.by_wide(1.0 / 3.0).say()}, ${much.say()}"
+}
 
 fn step(mut n: u64) -> Vector3 { n += 1; v3(n.to_f32(), 0.1, n.to_f32() * 0.1) }
 pub fn d7_each_in_its_turn() -> str {
@@ -165,6 +168,12 @@ pub fn e1_another_struct() -> str {
 
 pub fn e2_with_a_part_lent() -> str { let a = Loose { x: 0.1, y: 0.7 }; let b = a; half(mut b.y); let c = a.add(b); c.z = 1.0; "$a $b $c ${a == b}" }
 
-pub fn e3_wide_ones_and_another_order() -> str { let a = Wide { x: 0.1, y: 0.7 }; let b = a.add(Wide { x: 0.2 }); let c = Other { x: 0.1, y: 0.2, z: 0.3 }; let d = c; d.y = 9.0; "$a $b $c $d" }
+pub fn e3_wide_ones_and_another_order() -> str {
+    let a = Wide { x: 0.1, y: 0.7 }
+    let c = Other { x: 0.1, y: 0.2, z: 0.3 }
+    let d = c
+    d.y = 9.0
+    "$a ${a.add(Wide { x: 0.2 })} $c $d"
+}
 
 test "all" { assert "${a1_one_part()}; ${a2_inside_a_struct()}; ${a3_falls_as_before()}; ${a4_with_a_sum()}; ${a5_the_copy_stays()}; ${a6_in_a_list()}; ${a7_each_of_a_list()}; ${a8_until_it_ends()}; ${a9_each_body()}; ${b1_lent_whole()}; ${b2_the_place_is_found_once()}; ${b3_the_value_changes_it_too()}; ${b4_one_inside_another()}; ${b5_part_of_a_pair()}; ${b6_from_a_block()}; ${b7_a_tuple()}; ${b8_a_fixed_list()}; ${b9_a_plain_struct_around_it()}; ${c1_none_or_some()}; ${c2_swapped_whole()}; ${c3_with_the_rest_kept()}; ${d1_in_one_step()}; ${d2_written_out()}; ${d3_only_alike()}; ${d4_quotients_and_a_number()}; ${d5_rounded_once_in_each_part()}; ${d6_from_wide_numbers()}; ${d7_each_in_its_turn()}; ${d8_as_a_value()}; ${d9_what_is_no_number()}; ${e1_another_struct()}; ${e2_with_a_part_lent()}; ${e3_wide_ones_and_another_order()}" == "Vector3 { x: 1.0, y: 2.5, z: 0.0 }; Body { at: Vector3 { x: 0.0, y: 0.0, z: 0.0 }, vel: Vector3 { x: 3.0, y: 6.0, z: 0.0 }, id: 0 }; Body { at: Vector3 { x: 0.0, y: 0.0, z: 0.0 }, vel: Vector3 { x: 4.0, y: -9.5, z: 4.0 }, id: 0 }; Body { at: Vector3 { x: 9.5, y: 6.5, z: 0.5 }, vel: Vector3 { x: 0.0, y: 0.0, z: 0.0 }, id: 0 }; Vector3 { x: 1.0, y: 2.0, z: 3.0 } Vector3 { x: 9.0, y: 2.0, z: 3.0 } Vector3 { x: 1.0, y: 2.0, z: 3.0 } Vector3 { x: 1.0, y: 2.0, z: 7.0 }; Vector3 { x: 1.0, y: 0.0, z: 0.0 } Vector3 { x: 2.0, y: 4.0, z: 1.0 }; Vector3 { x: 1.0, y: 0.0, z: 2.0 } Vector3 { x: 2.0, y: 0.0, z: 3.0 }; 5.0 5.0 1.0; Body { at: Vector3 { x: -2.0, y: 0.0, z: 0.0 }, vel: Vector3 { x: 0.0, y: 0.0, z: -1.0 }, id: 1 } Vector3 { x: -2.0, y: 0.0, z: 0.0 }; Vector3 { x: 0.0, y: -1.0, z: 0.0 } Vector3 { x: 0.0, y: -2.0, z: 0.0 } Vector3 { x: 0.0, y: -1.0, z: 0.0 }; 2 Vector3 { x: 0.0, y: 5.0, z: 0.0 } Vector3 { x: 6.0, y: 0.0, z: 0.0 } Vector3 { x: 0.0, y: 0.0, z: 0.0 }; Vector3 { x: 5.0, y: 2.0, z: 0.0 }; Pose { at: Vector3 { x: 0.0, y: 3.0, z: 0.0 }, turn: 1.5 } Pose { at: Vector3 { x: 1.0, y: 4.0, z: 0.0 }, turn: 1.5 }; 2 Vector3 { x: 2.0, y: 0.0, z: 0.0 } 3 Vector3 { x: 3.0, y: 1.0, z: 1.0 }; Vector3 { x: 0.0, y: 4.5, z: 0.0 }; Vector3 { x: 1.0, y: 1.0, z: 1.0 } Vector3 { x: 1.0, y: 1.0, z: 1.0 } Vector3 { x: 1.0, y: 2.0, z: 1.0 }; 0.0 1.0 4.0 5.0; 0.0 5.0 6.0; Vector3 { x: 1.0, y: 1.0, z: 0.0 } Vector3 { x: 1.0, y: 1.0, z: 1.0 }; Vector3 { x: 3.0, y: 1.0, z: 1.0 } Vector3 { x: 0.0, y: 0.0, z: 0.0 }; Vector3 { x: 1.0, y: 2.0, z: 3.0 } Vector3 { x: 12.0, y: 9.0, z: 3.0 } false true; 0.8 16777220.0 -3.2999876, -0.59999996 16777213.0 -3.3000124, 0.17999999 -5033164.0 0.99000376, 0.49999997 1677723.8 -0.3299914; 0.17 28521268.0 -5.61, 1.19 5.1000004 2.091e-5, 0.07 50331650.0 -4.059e-5; 0.8 16777213.0 -3.2999876, 16777216.0 3.1 -3.2999876, -0.59999996 16777213.0 0.0, 0.17 28521268.0 -0.99; 0.033333335 5592405.5 -1.1, 3.1 16777220.0 -0.29999995, 2.3 0.0 2.9999876; 0.23999999463558197 0.4285714477300644 1.7999998927116394, 0.04899999871850014 0.0010000000474974513 1.0899999141693115; 0.1 0.33333334 16777216.0, 0.010000001 1677721.6 -0.33, 0.23333333 1.0 4.1000003e-6, inf -inf 0.0; 7 0.0 1.0 2.0, -5.0 0.0 -0.49999997; 0.90000004 33554436.0 -6.5999875, 0.069 -167771.86 0.033001233; NaN inf NaN, false, -0.0 0.0 -0.0, true, NaN inf NaN; At { x: 0.1, y: 0.0, z: 0.0 } At { x: 0.1, y: 0.0, z: 0.3 } At { x: 0.70000005, y: 0.7, z: 0.3 } false; Loose { x: 0.1, y: 0.7, z: 0.0 } Loose { x: 0.1, y: 0.35, z: 0.0 } Loose { x: 0.2, y: 1.05, z: 1.0 } false; Wide { x: 0.1, y: 0.7, z: 0.0 } Wide { x: 0.30000000000000004, y: 0.7, z: 0.0 } Other { x: 0.1, z: 0.3, y: 0.2 } Other { x: 0.1, z: 0.3, y: 9.0 }" }
