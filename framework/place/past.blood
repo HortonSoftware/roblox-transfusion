@@ -147,7 +147,7 @@ priv fn Past.rows_before(p: Past, n: u64, now: Vec<Rec>) -> Vec<Rec> {
     rows
 }
 /// A game that holds these rows.
-priv fn Past.game<G: Place>(p: Past, rows: Vec<Rec>) -> G {
+priv fn Past.game<G: Place + std.Storable>(p: Past, rows: Vec<Rec>) -> G {
     let g = Place.empty<G>()
     for r in p.home { Place.load(mut g, r, true); if place_in(rows, r.id, 0) == rows.len() { Place.lose(mut g, r.tag, r.id) } }
     for r in rows { Place.load(mut g, r, false) }
@@ -180,7 +180,7 @@ priv fn vals_now<G: Place>(g: G, path: str, at: Spotted, wide: u64) -> Vec<Val> 
 /// Why this value is what it is: when it became so, who did it, and what that took. What it took is found by trying:
 /// an earlier change belongs here if the same step comes out differently without it. In Blood itself nobody tries: without
 /// that change the game may stop with a mistake, and there that would be the end of everything.
-pub fn Past.why<G: Place + Game>(p: Past, now: Vec<Rec>, thing: str, key: str, upto: u64 = 1000000000) -> str {
+pub fn Past.why<G: Place + Game + std.Storable>(p: Past, now: Vec<Rec>, thing: str, key: str, upto: u64 = 1000000000) -> str {
     let kinds: Vec<Kind> = []
     Place.kinds<G>(mut kinds)
     let n = if upto < p.steps.len() { upto } else { p.steps.len() }
@@ -196,7 +196,7 @@ pub fn Past.why<G: Place + Game>(p: Past, now: Vec<Rec>, thing: str, key: str, u
     "there is no `$thing`"
 }
 /// One line for a value as it was before step `n`, and below it, further in, what it took.
-priv fn Past.tell<G: Place + Game>(p: Past, now: Vec<Rec>, kinds: Vec<Kind>, at: Spotted, n: u64, deep: u64, mut told: Vec<(u64, Spotted)>, mut out: str) {
+priv fn Past.tell<G: Place + Game + std.Storable>(p: Past, now: Vec<Rec>, kinds: Vec<Kind>, at: Spotted, n: u64, deep: u64, mut told: Vec<(u64, Spotted)>, mut out: str) {
     let after = p.rows_before(n, now)
     let row = place_in(after, at.id, 0)
     if row == after.len() { return }

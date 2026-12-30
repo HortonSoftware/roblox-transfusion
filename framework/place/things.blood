@@ -163,9 +163,9 @@ priv fn all_in<T: Thing>(it: T) -> Vec<Who> { let out: Vec<Who> = []; it.riders(
 /// Whether this player sits in it, wherever.
 pub fn sits_in<T: Thing>(it: T, who: Who) -> bool { all_in(it).contains(who) }
 
-impl<T: Thing> Part for Things<T> {
+impl<T: Thing + std.Storable> Part for Things<T> {
     fn empty() -> Self { Things<T> { its: [], slots: [] } }
-    fn tag() -> str { T.tag() }
+    fn tag() -> str { Thing.tag<T>() }
     fn kind(field: str) -> Kind { kind_of<T>(field, false) }
     fn load(mut p: Self, rec: Rec, home: bool) {
         // They mostly come in the order they stand in, so it looks first behind the last one it found.
@@ -174,7 +174,7 @@ impl<T: Thing> Part for Things<T> {
             let i = (p.next + step) % n
             if p.slots[i].id == rec.id {
                 let from = Reader { vals: [v.clone() for v in rec.vals], mine: p.slots[i].mine, id: rec.id, of: rec.of }
-                p.its[i] = T.take(mut from, p.its[i]); p.next = i + 1
+                p.its[i] = Thing.take<T>(mut from, p.its[i]); p.next = i + 1
                 return
             }
         }
@@ -183,7 +183,7 @@ impl<T: Thing> Part for Things<T> {
         // In the order of the numbers, whenever they come: every side walks the things in the same order.
         let at = p.its.len()
         while at > 0 && p.slots[at - 1].id > rec.id { at -= 1 }
-        let _ = try p.its.insert(at, T.take(mut from, T.blank()))
+        let _ = try p.its.insert(at, Thing.take<T>(mut from, Thing.blank<T>()))
         let _ = try p.slots.insert(at, Placed { id: rec.id, path: rec.path.clone(), mine: false, home: kept, of: rec.of })
     }
     fn lose(mut p: Self, id: u64) {
@@ -196,12 +196,12 @@ impl<T: Thing> Part for Things<T> {
             if which.takes(p.slots[i], p.its[i].here()) {
                 let vals: Vec<Val> = []
                 p.its[i].put(mut vals)
-                out.push(Rec { tag: T.tag(), id: p.slots[i].id, path: p.slots[i].path.clone(), vals, of: p.slots[i].of })
+                out.push(Rec { tag: Thing.tag<T>(), id: p.slots[i].id, path: p.slots[i].path.clone(), vals, of: p.slots[i].of })
             }
         }
     }
     fn own(mut p: Self, me: Who) {
-        let people = T.tag() == "Player"
+        let people = Thing.tag<T>() == "Player"
         for i in 0..p.its.len() {
             p.slots[i].mine = me.is_none() || p.its[i].rider() == me || (people && p.slots[i].id == me.user)
         }
@@ -224,7 +224,7 @@ impl<T: Thing> Part for Things<T> {
         }
     }
     fn homes(mut p: Self, spot: str) { p.home_in(spot) }
-    fn people(p: Self, mut out: Vec<Who>) { if T.tag() == "Player" { for s in p.slots { out.push(who_from(s.id)) } } }
+    fn people(p: Self, mut out: Vec<Who>) { if Thing.tag<T>() == "Player" { for s in p.slots { out.push(who_from(s.id)) } } }
     fn leave_out(mut p: Self, ids: Vec<u64>) { p.without = ids.clone() }
     fn stopped_at(mut p: Self, mut out: Vec<u64>) { if p.at != 0 { out.push(p.at); p.at = 0 } }
 }

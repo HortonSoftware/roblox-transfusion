@@ -638,7 +638,8 @@ fn Page.field(mut o: Page, p: tree.Program, mut s: Shop, base: u32, name: str) -
         .Named { def, .. } => {
             if s.stands_for(p, def) is .Some { return t }
             if s.natives.get_view(def) is .Some { return atom("${t.base()}.${pascal(name)}") }
-            // A map has its keys and its values as two lists on both sides, and in the same order.
+            // A map has its keys and its values as two lists on both sides, in the same order, and beside them where each key stands.
+            if p.defs[def.to_u64()].name == "std.Map" && name == "table" { return atom("${t.base()}.at") }
             let known = p.defs[def.to_u64()].name == "std.Map" && (name == "keys" || name == "values")
             if !known && (is_closed(p.defs[def.to_u64()].name) || p.defs[def.to_u64()].item is .Opaque { .. }) { s.gap("the inside of a `${p.defs[def.to_u64()].name}`") }
             atom("${t.base()}.${field_name(name)}")
@@ -648,7 +649,7 @@ fn Page.field(mut o: Page, p: tree.Program, mut s: Shop, base: u32, name: str) -
 }
 
 /// Library types that are something else in Luau, so that nobody may look inside.
-pub fn is_closed(name: str) -> bool { name == "std.Map" || name == "std.OrderedMap" || name == "std.Vec" || name == "std.bytes.Bytes" || name == "std.Box" }
+pub fn is_closed(name: str) -> bool { name == "std.Map" || name == "std.MapIndex" || name == "std.OrderedMap" || name == "std.Vec" || name == "std.bytes.Bytes" || name == "std.Box" }
 
 fn Text.bare(t: Text) -> Text { Text { text: t.text[1..t.text.len() - 1].clone(), tight: LITERAL, fixed: true } }
 

@@ -52,7 +52,7 @@ pub struct Stage<G> {
 }
 
 /// Opens a place from its text, as a server does.
-pub fn Stage.open<G: Place + Game>(text: str, net: Net, seed: u64) -> Stage<G> {
+pub fn Stage.open<G: Place + Game + std.Storable>(text: str, net: Net, seed: u64) -> Stage<G> {
     let nodes = nodes_of(text)
     let kinds: Vec<Kind> = []
     Place.kinds<G>(mut kinds)
@@ -129,7 +129,7 @@ priv fn things_in(nodes: Vec<Node>, n: Node, kinds: Vec<Kind>, id: u64) -> Vec<R
     [Rec { tag: k.tag.clone(), id, path: n.path.clone(), vals: vals_of(nodes, n, k.keys) } for k in kinds if n.tags.contains(k.tag)]
 }
 /// The place as the builder left it, with what its procedural models have grown.
-priv fn built<G: Place + Game>(nodes: Vec<Node>, kinds: Vec<Kind>) -> G {
+priv fn built<G: Place + Game + std.Storable>(nodes: Vec<Node>, kinds: Vec<Kind>) -> G {
     let server = Place.empty<G>()
     for i in 0..nodes.len() {
         if nodes[i].tags.len() == 0 { continue }
@@ -155,13 +155,13 @@ priv fn built<G: Place + Game>(nodes: Vec<Node>, kinds: Vec<Kind>) -> G {
     server
 }
 /// This moment of the game as text: the time, and everything that is not as the builder left it.
-pub fn Stage.moment<G: Place + Game>(s: Stage<G>) -> str {
+pub fn Stage.moment<G: Place + Game + std.Storable>(s: Stage<G>) -> str {
     let (left, now): (Vec<Rec>, Vec<Rec>) = ([], [])
     Place.rows(built<G>(s.nodes, s.kinds), .All, mut left); Place.rows(s.server, .All, mut now)
     "Workspace Time=${s.now()}\n${changes(s.kinds, left, now)}"
 }
 /// Goes on from such a moment, with the same players in it.
-pub fn Stage.resume<G: Place + Game>(text: str, moment: str, net: Net, seed: u64) -> Stage<G> {
+pub fn Stage.resume<G: Place + Game + std.Storable>(text: str, moment: str, net: Net, seed: u64) -> Stage<G> {
     let s = Stage.open<G>(text, net, seed)
     let lines = changes_in(moment)
     let new = FIRST_THING * 2
@@ -194,7 +194,7 @@ pub fn Stage.resume<G: Place + Game>(text: str, moment: str, net: Net, seed: u64
 
 /// New code goes into the running game: everything the old code had in memory is gone, on the server and on every
 /// device, and the new code starts from what the place holds. Only the saves that are open are handed over.
-pub fn Stage.swap<G: Place + Game>(mut s: Stage<G>) {
+pub fn Stage.swap<G: Place + Game + std.Storable>(mut s: Stage<G>) {
     s.server = kept_by_place(built<G>(s.nodes, s.kinds), s.server)
     Place.own(mut s.server, Who.none())
     s.stopped = []

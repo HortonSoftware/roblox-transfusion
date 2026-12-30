@@ -32,6 +32,7 @@ priv fn groups() -> Vec<Group> {
         Group { what: "queues, maps and sets that are equal, and pairs in a map", folders: ["marks", "pairs"] }
         Group { what: "bit functions of small numbers, a division that can fail, and numbers read from text", folders: ["bits"] }
         Group { what: "types that are shown, equal or in order in their own way", folders: ["shares", "ways"] }
+        Group { what: "number functions of the library", folders: ["numbers"] }
         // By four writers who never saw the compiler. They were its exams; now they are checks like the others, and a new exam needs new programs.
         // tool4 is tool3 after its writer did what the compiler said at every refusal.
         Group { what: "programs and scenes of the exams", folders: ["exam/small", "exam/small3", "exam/tool", "exam/tool3", "exam/tool4"] }
@@ -41,6 +42,21 @@ priv fn groups() -> Vec<Group> {
 /// What is known to be wrong: whole numbers past 2^53 stop in Luau where Blood goes on, and Luau's own atan2 differs in the last digits (CANNOT.md).
 const KNOWN: Vec<str> = ["p4.t33", "p4.t34", "p4.t40", "p4.t41", "tool4.c2_sums_and_names", "odd.o3_atan2"]
 pub fn is_known(name: str) -> bool { KNOWN.contains(name) }
+/// What the compiler refuses in words (CANNOT.md). Whatever else it refuses is something it could print before: then a newer Blood works out a
+/// function of its library in a way that Luau has not, and the function wants a line of its own in compiler/luau/swaps.blood.
+const REFUSED: str = """
+    p1.wide_hash forms.l6_byte things.b2_timers_fire_in_order values.a5_floats_as_text values.a6_seed_from_name values.a8_big_totals
+    values.b8_chat_filter small3.b2_event_dates small3.b3_spans_of_time small3.c3_cheapest_way small3.d3_name_filter small3.d4_case_blind_names
+    small3.e3_strongest_seconds small3.e4_plan_of_a_day small3.e5_lift_stops small3.f3_league_table small3.f5_badge_flags
+    tool.c1_same_seed_same_loot tool.c2_tables_in_tables tool.d2_a_long_day tool.d3_how_rare_is_rare tool3.a1_map_reads_back
+    tool3.a3_way_round_the_mud tool3.a4_gate_asks_for_keys tool3.a5_no_way_at_all tool3.a6_rooms_and_their_doors tool3.a7_wall_parts_the_yard
+    tool3.a9_names_are_one_word tool3.b4_hours_past_midnight tool3.b5_needs_sink_and_stop tool3.b6_mood_of_many_things
+    tool3.b7_rules_then_needs_then_time tool3.b8_best_job_for_everybody tool3.b9_walks_works_and_learns tool3.c2_sums_and_names
+    tool3.c6_a_rule_posts_once tool3.c8_stores_fill_up tool3.c9_teams_and_their_rights tool3.d1_a_diary_for_everybody
+    tool3.d2_log_replays_to_the_same tool3.d3_saves_and_broken_saves numbers.c1_f32_fma numbers.c2_f64_fma numbers.i3_f64_erf numbers.i4_f64_erfc
+    numbers.i5_f32_erf numbers.i6_f32_erfc numbers.j3_f64_sin_cos
+    """
+pub fn is_refused(name: str) -> bool { " ${REFUSED.replace("\n", " ")} ".contains(" $name ") }
 
 /// Which compiler is tried. `other` is a folder with another build, or empty for the one of this checkout.
 pub struct Bench { root: str, other: str }
@@ -126,13 +142,18 @@ priv fn played(b: Bench, only: Vec<str>, all: bool) -> bool needs { sys.Here, st
         let rows = side_by_side(b, g.folders.filter({ f => wanted.contains(f) }))?
         if rows.is_empty() { continue }
         checks.judge.tell(g.what, rows, all)
-        bad += rows.filter({ r => (r.how == .Wrong || r.how == .NotLoaded) && !is_known(r.name) }).len()
+        bad += rows.filter({ r => is_news(r) }).len()
     }
     let calls = checks.calls.NAMES.filter({ n => wanted.contains(n) })
     if !calls.is_empty() { bad += checks.calls.play(b, calls)? }
     let seconds = (std.sys.Clock.now() - from).to_f64() / 1000000000.0
-    sys.say("${if bad > 0 { "$bad wrong" } else { "nothing wrong but what is known" }} (${std.text.fmt_f64_fixed(seconds, 0)} s)")
+    sys.say("${if bad > 0 { "$bad wrong, or refused and printed before" } else { "nothing wrong but what is known" }} (${std.text.fmt_f64_fixed(seconds, 0)} s)")
     bad == 0
+}
+
+/// Whether nobody expects this of a function: that it does something else than Blood, or that it is refused.
+priv fn is_news(r: checks.judge.Row) -> bool {
+    match r.how { .Right => false, .Refused => !is_refused(r.name), .Wrong | .NotLoaded => !is_known(r.name) }
 }
 
 /// Judges some folders beside each other, and answers all their rows in the order of the folders.

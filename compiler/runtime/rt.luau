@@ -1271,6 +1271,63 @@ function rt.maximum(a: number, b: number): number
 	return if a > b then a else b
 end
 
+--- The length of two f32 in f32. Where it lies half way between two of those, what the root lost says which one is nearer.
+function rt.hypot32(x: number, y: number): number
+	x, y = math.abs(x), math.abs(y)
+	if x == math.huge or y == math.huge then
+		return math.huge
+	end
+	if x < y then
+		x, y = y, x
+	end
+	local r = math.sqrt(x * x + y * y)
+	local near = f32(r)
+	local other = 2 * r - near
+	if other ~= near and f32(other) == other then
+		local lost = y * y - (r * r - x * x)
+		if lost > 0 then
+			return f32(r * (1 + 2 ^ -52))
+		elseif lost < 0 then
+			return f32(r * (1 - 2 ^ -53))
+		end
+	end
+	return near
+end
+
+--- From 0 at the one edge to 1 at the other, with no corner at either. With `narrow` every step of the way is an f32.
+function rt.smoothstep(a: number, b: number, x: number, narrow: boolean): number
+	if a ~= a or b ~= b or x ~= x then
+		return 0 / 0
+	elseif a == b then
+		return if x < a then 0 else 1
+	elseif (if a < b then x <= a else x >= a) then
+		return 0
+	elseif (if a < b then x >= b else x <= b) then
+		return 1
+	end
+	local span = if narrow then f32(b - a) else b - a
+	local t
+	if math.abs(span) < math.huge then
+		t = if narrow then f32(f32(x - a) / span) else (x - a) / span
+	elseif math.abs(a) == math.huge then
+		return if math.abs(b) == math.huge then 0 / 0 else 1
+	elseif math.abs(b) == math.huge then
+		return 0
+	else
+		-- the edges are so far apart that only their halves have a difference
+		local up, all = x * 0.5 - a * 0.5, b * 0.5 - a * 0.5
+		t = if narrow then f32(f32(up) / f32(all)) else up / all
+	end
+	if t <= 0 then
+		return 0
+	elseif not narrow then
+		return if t < 2 ^ -511 then t * 3 * t else t * t * (3 - 2 * t)
+	elseif t < 2 ^ -63 then
+		return f32(t * t * 3 * (1 - 2 ^ -53))
+	end
+	return f32(f32(t * t) * f32(3 - 2 * t))
+end
+
 function rt.sin_cos32(x: number): { number }
 	return { f32(math.sin(x)), f32(math.cos(x)) }
 end

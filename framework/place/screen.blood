@@ -23,8 +23,8 @@ pub fn screen_kind<S: Screen>() -> Kind {
 /// A list on a screen. In the place it is a frame that holds one card, laid out by hand; every row shows a copy of it.
 pub struct Cards<T> { its: Vec<T> = [] }
 /// One more card, filled in by `f`. The list starts empty in every step.
-pub fn Cards.card<T: Cell>(mut c: Cards<T>, f: |mut T| -> ()) {
-    let one = T.blank()
+pub fn Cards.card<T: Cell + std.Storable>(mut c: Cards<T>, f: |mut T| -> ()) {
+    let one = Cell.blank<T>()
     f(mut one)
     c.its.push(move one)
 }

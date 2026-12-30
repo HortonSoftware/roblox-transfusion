@@ -155,7 +155,8 @@ fn Shop.fitted(mut s: Shop, p: tree.Program, name: str, types: [u32], proofs: [u
         "std.num.clamp" => if s.order_of(p, types[0], proofs) is .Some(order) { if order != "rt.compare" { let seen: Set<u32> = Set.new(); if s.may_be_odd(p, types[0], mut seen) || for h in proofs { if s.says_unordered(p, h) { break true } } else { false } { s.gap("std.num.clamp of values that can hold a float that is no number") }; text = "rt.clamp($0, $1, $2, $order)" } } else if s.types.at(types[0]) is .Str { text = "rt.clamp($0, $1, $2)" }
         "std.Vec.append_copy" | "std.Vec.append_cloned" => if !s.is_fixed(p, types[0]) { text = "rt.append($0, rt.copy($1))" }
         "std.slice.cmp" => if s.order_of(p, types[0], proofs) is .Some(order) { text = "rt.compare_lists($0, $1, $order)" }
-        "std.Map.index_of" | "std.Map.index_of_opt" | "std.seek" => if !bare { text = text.replace("$1", key) }
+        "std.Map.index_of" | "std.Map.index_of_opt" => if !bare { text = text.replace("$1", key) }
+        "std.seek" => if !bare { text = text.replace("$2", key.replace("$1", "$2")) }
         "std.Map.ensure" => if !bare { text = "rt.ensure($0, @1, @2, $key)" }
         "std.Map.put" => if !bare { text = "rt.put_in($0, @1, @2, $key)" }
         "std.Map.with_value_mut" => if s.comes_back(p, types[1]) { text = "rt.change_at($0, $1, $2, true)" }

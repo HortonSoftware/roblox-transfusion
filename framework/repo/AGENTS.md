@@ -6,7 +6,7 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
    writers get wrong. The words that a game is written with are in `lib/place`, the pretend Roblox for its tests in `lib/stage`.
    `games/gym`, from which the guide takes its examples, is in the framework's repo. That stands on this computer as well:
    `~/.cache/roblox-blood/repos/COMMIT`, with the first twelve digits of the framework's commit in `lib/from.txt`.
-2. For the language itself: `~/.cache/roblox-blood/tools/blood-0.0.25/share/blood/skill/SKILL.md`, there since the first command on
+2. For the language itself: `~/.cache/roblox-blood/tools/blood-0.0.28/share/blood/skill/SKILL.md`, there since the first command on
    this computer, and what the library has: `std.sig` beside it (search it, it is long).
 
 `transfusion` is the program that starts the commands; `README.md` says how it comes onto a computer. A shell that was open before that

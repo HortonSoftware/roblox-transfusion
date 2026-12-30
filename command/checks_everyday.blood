@@ -87,7 +87,7 @@ priv fn outcome(j: Job, printed: sys.Ran, there: bool, played: sys.Ran) -> Outco
     let told = "    ${j.full()}: $how"
     if how != IN_WORDS { told.push("\n        Blood ${checks.cut(j.want, 200)}\n        Luau  ${checks.cut(checks.first_line(got), 200)}") }
     if !gaps.is_empty() { told.push("\n        ${checks.cut(gaps[0], 240)}") }
-    let fault = how != IN_WORDS && !(how == "stops, where Blood runs on" && checks.is_known(j.full()))
+    let fault = if how == IN_WORDS { !checks.is_refused(j.full()) } else { !(how == "stops, where Blood runs on" && checks.is_known(j.full())) }
     Outcome { how, fault, told }
 }
 

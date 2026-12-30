@@ -8,7 +8,7 @@ test "a game begins with the version that the words name and its finished comman
         provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("ROBLOX_BLOOD_SHARED", "$at/shared")?) } {
             // stands for what is fetched from afar otherwise
             let blood = ["bin/blood.exe", "LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"]
-            for f in blood { let _ = sys.write("$at/shared/tools/blood-0.0.25/$f", f)? }
+            for f in blood { let _ = sys.write("${sys.blood_at()}/$f", f)? }
             let _ = sys.write("$at/shared/tools/luau-0.751/luau.exe", "")?
 
             // a framework of a few files, whose command is a program that every Windows has: it says yes to all words

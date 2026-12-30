@@ -81,6 +81,9 @@ pub fn shared() -> str needs { std.sys.Env } {
     let at = std.sys.Env.var("ROBLOX_BLOOD_SHARED") ?? "${std.sys.Env.var("USERPROFILE") ?? "."}/.cache/roblox-blood"
     slash(std.path.normalize_in(.Windows, at))
 }
+/// The version of Blood that checks, tests and prints every game, whatever is installed, and its folder on this computer.
+pub const BLOOD: str = "0.0.28"
+pub fn blood_at() -> str needs { std.sys.Env } { "${shared()}/tools/blood-$BLOOD" }
 
 /// How the command is called here, for every line that tells somebody to call it: `transfusion` says so to what it starts, else Blood does it.
 pub fn call() -> str needs { std.sys.Env } { std.sys.Env.var("TRANSFUSION_CALL") ?? "blood run --" }

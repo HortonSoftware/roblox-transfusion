@@ -217,13 +217,13 @@ pub fn Stage.set<G: Place>(mut s: Stage<G>, thing: str, key: str, move to: Val) 
     std.test.fail_msg("nothing to set at `$thing` `$key`")
 }
 /// Why a value on the server is what it is: since when, who did it, and, where the test runs as Luau, what it took.
-pub fn Stage.why<G: Place + Game>(s: Stage<G>, thing: str, key: str) -> str {
+pub fn Stage.why<G: Place + Game + std.Storable>(s: Stage<G>, thing: str, key: str) -> str {
     let now: Vec<Rec> = []
     Place.rows(s.server, .All, mut now)
     s.past.why<G>(now, thing, key)
 }
 /// The same for the value it had when so many steps were done, new code and next servers counted in.
-pub fn Stage.why_then<G: Place + Game>(s: Stage<G>, thing: str, key: str, steps: u64) -> str {
+pub fn Stage.why_then<G: Place + Game + std.Storable>(s: Stage<G>, thing: str, key: str, steps: u64) -> str {
     let first = 0u64
     for page in s.pages {
         if steps <= first + page.past.steps.len() { return page.past.why<G>(page.end, thing, key, steps - first) }
@@ -248,7 +248,7 @@ pub fn Stage.lines<G: Place + Game>(s: Stage<G>) -> Vec<str> {
 /// things, use prompts, click what is not grey, press controls, push the stick, and now and then leave and come back.
 /// Nobody says what should come of it. The laws say what must not, and no rule may stop. `cheats`: the one who came last
 /// has a changed client. They go where the others go, and from there they send what no button of theirs offers.
-pub fn Stage.wild<G: Place + Game>(mut s: Stage<G>, seconds: f64, cheats: bool = false) needs { std.test.Asserts } {
+pub fn Stage.wild<G: Place + Game + std.Storable>(mut s: Stage<G>, seconds: f64, cheats: bool = false) needs { std.test.Asserts } {
     let (steps, asks) = ((seconds * s.hz.to_f64() + 0.5).to_u32(), Game.asks<G>())
     for _ in 0u32..steps {
         for p in 0..s.devices.len() { if s.devices[p].on && s.devices[p].inside && s.dice.roll(8) == 0 { s.whim(p) } }

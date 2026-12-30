@@ -25,8 +25,8 @@ priv fn programs() -> Vec<Program> {
         Program { what: "front.main", name: "front", flags: ["--dev", "--opt", "2"] }
     ]
 }
-/// Blood's own sources at the tag v0.0.25, and the packages in them that front.exe is made of.
-const BLOOD_SOURCES: str = "427981f4d5a53da52eaa1f70b75170bd23c2de46"
+/// Blood's own sources at the tag of the same version (sys.BLOOD), and the packages in them that front.exe is made of.
+const BLOOD_SOURCES: str = "c3b7430d145ebedb7248e0b92a86780d14c8c211"
 priv fn blood_parts() -> Vec<str> { ["std", "compiler", "pkg/core", "pkg/binfmt", "pkg/diff", "pkg/verify"] }
 
 /// Everything a build is made of, as one number: our sources, the version of Blood, and how it is built. Line ends do not count.

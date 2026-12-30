@@ -23,7 +23,7 @@ setTimeout(() => { throw new Error("on purpose") })
 """
 
 test "every verb does what it says, for every kind of visitor, and a page with faults is told of" {
-    provide { std.sys.Host, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.tasks.PoolTasks, tls.Disabled } {
         let dir = std.test.TempDir.with_prefix("eyes")?
         defer std.test.TempDir.close_quiet(move dir)
         for (name, text) in [("index.html", TRIAL), ("faults.html", FAULTS), ("404.html", "gone")] { std.sys.write_text(dir.join(name)?, text)? }

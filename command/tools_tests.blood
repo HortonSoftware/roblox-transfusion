@@ -8,3 +8,19 @@ test "a line of Luau leads back to Blood by the rows of its .map" {
         assert blood_line("door.map", 900)? == .Some("game/lamp.blood:5")
     }
 }
+
+test "every text that sends a reader to Blood names the version that is fetched" {
+    provide { std.sys.Host } {
+        let root = parts.where_we_are()?.root
+        for f in ["AGENTS.md", "README.md", "compiler/README.md", "framework/repo/AGENTS.md", "site/eyes/README.md", "site/eyes/workspace.blood"] {
+            let text = sys.read("$root/$f")?
+            if !text.contains(sys.BLOOD) { std.test.fail_msg("$f names no version") }
+            for word in ["Blood ", "blood-", "tag v", "toolchain: \""] {
+                let after = text.split("${word}0.0.")
+                for i in 1..after.len() {
+                    if !"0.0.${after[i]}".starts_with(sys.BLOOD) { std.test.fail_msg("$f: ${word}0.0.${after[i].split("\n")[0]}") }
+                }
+            }
+        }
+    }
+}

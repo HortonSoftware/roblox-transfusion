@@ -2,8 +2,8 @@
 /// computer, Blood and Luau as they were released, and the last finished builds of the compiler (compiler.blood).
 namespace tools
 
-pub fn blood() -> str needs { std.sys.Env } { "${sys.shared()}/tools/blood-0.0.25/bin/blood.exe" }
-pub fn std_store() -> str needs { std.sys.Env } { "${sys.shared()}/tools/blood-0.0.25/share/blood/std-store" }
+pub fn blood() -> str needs { std.sys.Env } { "${sys.blood_at()}/bin/blood.exe" }
+pub fn std_store() -> str needs { std.sys.Env } { "${sys.blood_at()}/share/blood/std-store" }
 pub fn luau() -> str needs { std.sys.Env } { "${sys.shared()}/tools/luau-0.751/luau.exe" }
 pub fn luau_compile() -> str needs { std.sys.Env } { "${sys.shared()}/tools/luau-0.751/luau-compile.exe" }
 /// The finished compiler of this checkout.
@@ -12,11 +12,11 @@ pub fn bin(root: str) -> str { "$root/compiler/bin" }
 /// Something as it was released: its folder here, where it is fetched from, the sha256 of that file, and a program that is in it.
 priv struct Release { name: str, url: str, sha: str, has: str }
 /// The sha256 of Blood's release: it is part of the number of every compiler that is built with it.
-pub const BLOOD_SHA: str = "5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914"
+pub const BLOOD_SHA: str = "096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b"
 const RELEASES: [Release; 2] = [
     Release {
-        name: "blood-0.0.25"
-        url: "https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip"
+        name: "blood-${sys.BLOOD}"
+        url: "https://github.com/anomalyco/blood/releases/download/v${sys.BLOOD}/blood-${sys.BLOOD}-windows-x86_64.zip"
         sha: BLOOD_SHA
         has: "bin/blood.exe"
     }

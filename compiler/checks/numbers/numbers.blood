@@ -1,0 +1,165 @@
+/// Every number function of the library that a game can call with plain numbers. A newer Blood may work one of them out in a way that Luau has not:
+/// then this says which. Six digits are enough to see that it is the right one; the last ones, at the end, are held to the last digit.
+namespace numbers
+
+priv fn near(x: f64) -> str { let y = (x * 1.0e6).round() / 1.0e6; "$y" }
+priv fn f64s(all: [f64]) -> str { std.text.join([near(x) for x in all], " ") }
+priv fn f32s(all: [f32]) -> str { std.text.join([near(x.to_f64()) for x in all], " ") }
+
+pub fn a1_f32_copysign() -> str { f32s([std.f32.copysign(0.3, 2.5), std.f32.copysign(7.75, 0.5), std.f32.copysign(1.0, 1.0), std.f32.copysign(-1.25, 3.0), std.f32.copysign(1.0e-12, 2.0)]) }
+pub fn a2_f64_copysign() -> str { f64s([std.f64.copysign(0.3, 2.5), std.f64.copysign(7.75, 0.5), std.f64.copysign(1.0, 1.0), std.f64.copysign(-1.25, 3.0), std.f64.copysign(1.0e-12, 2.0)]) }
+pub fn a3_f32_is_nan() -> str { std.text.join(["$x" for x in [std.f32.is_nan(0.3), std.f32.is_nan(0.9), std.f32.is_nan(1.0), std.f32.is_nan(7.75), std.f32.is_nan(0.0), std.f32.is_nan(-1.25), std.f32.is_nan(1.0e-12)]], " ") }
+pub fn a4_f32_is_infinite() -> str { std.text.join(["$x" for x in [std.f32.is_infinite(0.3), std.f32.is_infinite(0.9), std.f32.is_infinite(1.0), std.f32.is_infinite(7.75), std.f32.is_infinite(0.0), std.f32.is_infinite(-1.25), std.f32.is_infinite(1.0e-12)]], " ") }
+pub fn a5_f32_is_finite() -> str { std.text.join(["$x" for x in [std.f32.is_finite(0.3), std.f32.is_finite(0.9), std.f32.is_finite(1.0), std.f32.is_finite(7.75), std.f32.is_finite(0.0), std.f32.is_finite(-1.25), std.f32.is_finite(1.0e-12)]], " ") }
+pub fn a6_f64_is_nan() -> str { std.text.join(["$x" for x in [std.f64.is_nan(0.3), std.f64.is_nan(0.9), std.f64.is_nan(1.0), std.f64.is_nan(7.75), std.f64.is_nan(0.0), std.f64.is_nan(-1.25), std.f64.is_nan(1.0e-12)]], " ") }
+pub fn a7_f64_is_infinite() -> str { std.text.join(["$x" for x in [std.f64.is_infinite(0.3), std.f64.is_infinite(0.9), std.f64.is_infinite(1.0), std.f64.is_infinite(7.75), std.f64.is_infinite(0.0), std.f64.is_infinite(-1.25), std.f64.is_infinite(1.0e-12)]], " ") }
+pub fn a8_f64_is_finite() -> str { std.text.join(["$x" for x in [std.f64.is_finite(0.3), std.f64.is_finite(0.9), std.f64.is_finite(1.0), std.f64.is_finite(7.75), std.f64.is_finite(0.0), std.f64.is_finite(-1.25), std.f64.is_finite(1.0e-12)]], " ") }
+pub fn a9_f32_min() -> str { f32s([std.f32.min(0.3, 2.5), std.f32.min(7.75, 0.5), std.f32.min(1.0, 1.0), std.f32.min(-1.25, 3.0), std.f32.min(1.0e-12, 2.0)]) }
+pub fn b1_f32_max() -> str { f32s([std.f32.max(0.3, 2.5), std.f32.max(7.75, 0.5), std.f32.max(1.0, 1.0), std.f32.max(-1.25, 3.0), std.f32.max(1.0e-12, 2.0)]) }
+pub fn b2_f64_min() -> str { f64s([std.f64.min(0.3, 2.5), std.f64.min(7.75, 0.5), std.f64.min(1.0, 1.0), std.f64.min(-1.25, 3.0), std.f64.min(1.0e-12, 2.0)]) }
+pub fn b3_f64_max() -> str { f64s([std.f64.max(0.3, 2.5), std.f64.max(7.75, 0.5), std.f64.max(1.0, 1.0), std.f64.max(-1.25, 3.0), std.f64.max(1.0e-12, 2.0)]) }
+pub fn b4_f32_minimum() -> str { f32s([std.f32.minimum(0.3, 2.5), std.f32.minimum(7.75, 0.5), std.f32.minimum(1.0, 1.0), std.f32.minimum(-1.25, 3.0), std.f32.minimum(1.0e-12, 2.0)]) }
+pub fn b5_f32_maximum() -> str { f32s([std.f32.maximum(0.3, 2.5), std.f32.maximum(7.75, 0.5), std.f32.maximum(1.0, 1.0), std.f32.maximum(-1.25, 3.0), std.f32.maximum(1.0e-12, 2.0)]) }
+pub fn b6_f64_minimum() -> str { f64s([std.f64.minimum(0.3, 2.5), std.f64.minimum(7.75, 0.5), std.f64.minimum(1.0, 1.0), std.f64.minimum(-1.25, 3.0), std.f64.minimum(1.0e-12, 2.0)]) }
+pub fn b7_f64_maximum() -> str { f64s([std.f64.maximum(0.3, 2.5), std.f64.maximum(7.75, 0.5), std.f64.maximum(1.0, 1.0), std.f64.maximum(-1.25, 3.0), std.f64.maximum(1.0e-12, 2.0)]) }
+pub fn b8_f32_clamp() -> str { f32s([std.f32.clamp(0.3, 0.5, 2.5), std.f32.clamp(9.0, 0.5, 2.5), std.f32.clamp(1.0, 0.5, 2.5)]) }
+pub fn b9_f64_clamp() -> str { f64s([std.f64.clamp(0.3, 0.5, 2.5), std.f64.clamp(9.0, 0.5, 2.5), std.f64.clamp(1.0, 0.5, 2.5)]) }
+pub fn c1_f32_fma() -> str { f32s([std.f32.fma(0.3, 2.5, 0.25), std.f32.fma(1.0, 3.0, 2.0), std.f32.fma(-2.0, 2.0, 0.5), std.f32.fma(0.0, 1.0, 1.0e-12)]) }
+pub fn c2_f64_fma() -> str { f64s([std.f64.fma(0.3, 2.5, 0.25), std.f64.fma(1.0, 3.0, 2.0), std.f64.fma(-2.0, 2.0, 0.5), std.f64.fma(0.0, 1.0, 1.0e-12)]) }
+pub fn c3_f32_lerp() -> str { f32s([std.f32.lerp(0.3, 2.5, 0.25), std.f32.lerp(1.0, 3.0, 2.0), std.f32.lerp(-2.0, 2.0, 0.5), std.f32.lerp(0.0, 1.0, 1.0e-12)]) }
+pub fn c4_f64_lerp() -> str { f64s([std.f64.lerp(0.3, 2.5, 0.25), std.f64.lerp(1.0, 3.0, 2.0), std.f64.lerp(-2.0, 2.0, 0.5), std.f64.lerp(0.0, 1.0, 1.0e-12)]) }
+pub fn c5_f32_smoothstep() -> str { f32s([std.f32.smoothstep(0.3, 2.5, 0.25), std.f32.smoothstep(1.0, 3.0, 2.0), std.f32.smoothstep(-2.0, 2.0, 0.5), std.f32.smoothstep(0.0, 1.0, 1.0e-12)]) }
+pub fn c6_f64_smoothstep() -> str { f64s([std.f64.smoothstep(0.3, 2.5, 0.25), std.f64.smoothstep(1.0, 3.0, 2.0), std.f64.smoothstep(-2.0, 2.0, 0.5), std.f64.smoothstep(0.0, 1.0, 1.0e-12)]) }
+pub fn c7_f32_signum() -> str { f32s([std.f32.signum(0.3), std.f32.signum(0.9), std.f32.signum(1.0), std.f32.signum(7.75), std.f32.signum(0.0), std.f32.signum(-1.25), std.f32.signum(1.0e-12)]) }
+pub fn c8_f64_signum() -> str { f64s([std.f64.signum(0.3), std.f64.signum(0.9), std.f64.signum(1.0), std.f64.signum(7.75), std.f64.signum(0.0), std.f64.signum(-1.25), std.f64.signum(1.0e-12)]) }
+pub fn c9_f32_rem_euclid() -> str { f32s([std.f32.rem_euclid(0.3, 2.5), std.f32.rem_euclid(7.75, 0.5), std.f32.rem_euclid(1.0, 1.0), std.f32.rem_euclid(-1.25, 3.0), std.f32.rem_euclid(1.0e-12, 2.0)]) }
+pub fn d1_f64_rem_euclid() -> str { f64s([std.f64.rem_euclid(0.3, 2.5), std.f64.rem_euclid(7.75, 0.5), std.f64.rem_euclid(1.0, 1.0), std.f64.rem_euclid(-1.25, 3.0), std.f64.rem_euclid(1.0e-12, 2.0)]) }
+pub fn d2_f64_atan() -> str { f64s([std.f64.atan(0.3), std.f64.atan(0.9), std.f64.atan(1.0), std.f64.atan(7.75), std.f64.atan(0.0), std.f64.atan(-1.25), std.f64.atan(1.0e-12)]) }
+pub fn d3_f64_asin() -> str { f64s([std.f64.asin(0.3), std.f64.asin(0.9), std.f64.asin(1.0)]) }
+pub fn d4_f64_acos() -> str { f64s([std.f64.acos(0.3), std.f64.acos(0.9), std.f64.acos(1.0)]) }
+pub fn d5_f64_hypot() -> str { f64s([std.f64.hypot(0.3, 2.5), std.f64.hypot(7.75, 0.5), std.f64.hypot(1.0, 1.0), std.f64.hypot(-1.25, 3.0), std.f64.hypot(1.0e-12, 2.0)]) }
+pub fn d6_f64_atan2() -> str { f64s([std.f64.atan2(0.3, 2.5), std.f64.atan2(7.75, 0.5), std.f64.atan2(1.0, 1.0), std.f64.atan2(-1.25, 3.0), std.f64.atan2(1.0e-12, 2.0)]) }
+pub fn d7_f32_atan() -> str { f32s([std.f32.atan(0.3), std.f32.atan(0.9), std.f32.atan(1.0), std.f32.atan(7.75), std.f32.atan(0.0), std.f32.atan(-1.25), std.f32.atan(1.0e-12)]) }
+pub fn d8_f32_asin() -> str { f32s([std.f32.asin(0.3), std.f32.asin(0.9), std.f32.asin(1.0)]) }
+pub fn d9_f32_acos() -> str { f32s([std.f32.acos(0.3), std.f32.acos(0.9), std.f32.acos(1.0)]) }
+pub fn e1_f32_hypot() -> str { f32s([std.f32.hypot(0.3, 2.5), std.f32.hypot(7.75, 0.5), std.f32.hypot(1.0, 1.0), std.f32.hypot(-1.25, 3.0), std.f32.hypot(1.0e-12, 2.0)]) }
+pub fn e2_f32_atan2() -> str { f32s([std.f32.atan2(0.3, 2.5), std.f32.atan2(7.75, 0.5), std.f32.atan2(1.0, 1.0), std.f32.atan2(-1.25, 3.0), std.f32.atan2(1.0e-12, 2.0)]) }
+pub fn e3_f32_exp() -> str { f32s([std.f32.exp(0.3), std.f32.exp(0.9), std.f32.exp(1.0), std.f32.exp(7.75), std.f32.exp(0.0), std.f32.exp(-1.25), std.f32.exp(1.0e-12)]) }
+pub fn e4_f32_exp2() -> str { f32s([std.f32.exp2(0.3), std.f32.exp2(0.9), std.f32.exp2(1.0), std.f32.exp2(7.75), std.f32.exp2(0.0), std.f32.exp2(-1.25), std.f32.exp2(1.0e-12)]) }
+pub fn e5_f64_exp() -> str { f64s([std.f64.exp(0.3), std.f64.exp(0.9), std.f64.exp(1.0), std.f64.exp(7.75), std.f64.exp(0.0), std.f64.exp(-1.25), std.f64.exp(1.0e-12)]) }
+pub fn e6_f64_exp2() -> str { f64s([std.f64.exp2(0.3), std.f64.exp2(0.9), std.f64.exp2(1.0), std.f64.exp2(7.75), std.f64.exp2(0.0), std.f64.exp2(-1.25), std.f64.exp2(1.0e-12)]) }
+pub fn e7_f64_expm1() -> str { f64s([std.f64.expm1(0.3), std.f64.expm1(0.9), std.f64.expm1(1.0), std.f64.expm1(7.75), std.f64.expm1(0.0), std.f64.expm1(-1.25), std.f64.expm1(1.0e-12)]) }
+pub fn e8_f64_tanh() -> str { f64s([std.f64.tanh(0.3), std.f64.tanh(0.9), std.f64.tanh(1.0), std.f64.tanh(7.75), std.f64.tanh(0.0), std.f64.tanh(-1.25), std.f64.tanh(1.0e-12)]) }
+pub fn e9_f64_sinh() -> str { f64s([std.f64.sinh(0.3), std.f64.sinh(0.9), std.f64.sinh(1.0), std.f64.sinh(7.75), std.f64.sinh(0.0), std.f64.sinh(-1.25), std.f64.sinh(1.0e-12)]) }
+pub fn f1_f64_cosh() -> str { f64s([std.f64.cosh(0.3), std.f64.cosh(0.9), std.f64.cosh(1.0), std.f64.cosh(7.75), std.f64.cosh(0.0), std.f64.cosh(-1.25), std.f64.cosh(1.0e-12)]) }
+pub fn f2_f64_ln() -> str { f64s([std.f64.ln(0.3), std.f64.ln(0.9), std.f64.ln(1.0)]) }
+pub fn f3_f64_log1p() -> str { f64s([std.f64.log1p(0.3), std.f64.log1p(0.9), std.f64.log1p(1.0), std.f64.log1p(7.75), std.f64.log1p(0.0), std.f64.log1p(-1.25), std.f64.log1p(1.0e-12)]) }
+pub fn f4_f64_log2() -> str { f64s([std.f64.log2(0.3), std.f64.log2(0.9), std.f64.log2(1.0)]) }
+pub fn f5_f64_log10() -> str { f64s([std.f64.log10(0.3), std.f64.log10(0.9), std.f64.log10(1.0)]) }
+pub fn f6_f64_pow() -> str { f64s([std.f64.pow(0.3, 2.5), std.f64.pow(7.75, 0.5), std.f64.pow(1.0, 1.0), std.f64.pow(-1.25, 3.0), std.f64.pow(1.0e-12, 2.0)]) }
+pub fn f7_f64_cbrt() -> str { f64s([std.f64.cbrt(0.3), std.f64.cbrt(0.9), std.f64.cbrt(1.0), std.f64.cbrt(7.75), std.f64.cbrt(0.0), std.f64.cbrt(-1.25), std.f64.cbrt(1.0e-12)]) }
+pub fn f8_f32_pow() -> str { f32s([std.f32.pow(0.3, 2.5), std.f32.pow(7.75, 0.5), std.f32.pow(1.0, 1.0), std.f32.pow(-1.25, 3.0), std.f32.pow(1.0e-12, 2.0)]) }
+pub fn f9_f32_ln() -> str { f32s([std.f32.ln(0.3), std.f32.ln(0.9), std.f32.ln(1.0)]) }
+pub fn g1_f32_log2() -> str { f32s([std.f32.log2(0.3), std.f32.log2(0.9), std.f32.log2(1.0)]) }
+pub fn g2_f32_log10() -> str { f32s([std.f32.log10(0.3), std.f32.log10(0.9), std.f32.log10(1.0)]) }
+pub fn g3_f32_expm1() -> str { f32s([std.f32.expm1(0.3), std.f32.expm1(0.9), std.f32.expm1(1.0), std.f32.expm1(7.75), std.f32.expm1(0.0), std.f32.expm1(-1.25), std.f32.expm1(1.0e-12)]) }
+pub fn g4_f32_tanh() -> str { f32s([std.f32.tanh(0.3), std.f32.tanh(0.9), std.f32.tanh(1.0), std.f32.tanh(7.75), std.f32.tanh(0.0), std.f32.tanh(-1.25), std.f32.tanh(1.0e-12)]) }
+pub fn g5_f32_log1p() -> str { f32s([std.f32.log1p(0.3), std.f32.log1p(0.9), std.f32.log1p(1.0), std.f32.log1p(7.75), std.f32.log1p(0.0), std.f32.log1p(-1.25), std.f32.log1p(1.0e-12)]) }
+pub fn g6_f32_sinh() -> str { f32s([std.f32.sinh(0.3), std.f32.sinh(0.9), std.f32.sinh(1.0), std.f32.sinh(7.75), std.f32.sinh(0.0), std.f32.sinh(-1.25), std.f32.sinh(1.0e-12)]) }
+pub fn g7_f32_cosh() -> str { f32s([std.f32.cosh(0.3), std.f32.cosh(0.9), std.f32.cosh(1.0), std.f32.cosh(7.75), std.f32.cosh(0.0), std.f32.cosh(-1.25), std.f32.cosh(1.0e-12)]) }
+pub fn g8_f32_cbrt() -> str { f32s([std.f32.cbrt(0.3), std.f32.cbrt(0.9), std.f32.cbrt(1.0), std.f32.cbrt(7.75), std.f32.cbrt(0.0), std.f32.cbrt(-1.25), std.f32.cbrt(1.0e-12)]) }
+pub fn g9_f32_floor() -> str { f32s([std.f32.floor(0.3), std.f32.floor(0.9), std.f32.floor(1.0), std.f32.floor(7.75), std.f32.floor(0.0), std.f32.floor(-1.25), std.f32.floor(1.0e-12)]) }
+pub fn h1_f32_ceil() -> str { f32s([std.f32.ceil(0.3), std.f32.ceil(0.9), std.f32.ceil(1.0), std.f32.ceil(7.75), std.f32.ceil(0.0), std.f32.ceil(-1.25), std.f32.ceil(1.0e-12)]) }
+pub fn h2_f32_round() -> str { f32s([std.f32.round(0.3), std.f32.round(0.9), std.f32.round(1.0), std.f32.round(7.75), std.f32.round(0.0), std.f32.round(-1.25), std.f32.round(1.0e-12)]) }
+pub fn h3_f32_round_ties_even() -> str { f32s([std.f32.round_ties_even(0.3), std.f32.round_ties_even(0.9), std.f32.round_ties_even(1.0), std.f32.round_ties_even(7.75), std.f32.round_ties_even(0.0), std.f32.round_ties_even(-1.25), std.f32.round_ties_even(1.0e-12)]) }
+pub fn h4_f32_trunc() -> str { f32s([std.f32.trunc(0.3), std.f32.trunc(0.9), std.f32.trunc(1.0), std.f32.trunc(7.75), std.f32.trunc(0.0), std.f32.trunc(-1.25), std.f32.trunc(1.0e-12)]) }
+pub fn h5_f32_fract() -> str { f32s([std.f32.fract(0.3), std.f32.fract(0.9), std.f32.fract(1.0), std.f32.fract(7.75), std.f32.fract(0.0), std.f32.fract(-1.25), std.f32.fract(1.0e-12)]) }
+pub fn h6_f64_trunc() -> str { f64s([std.f64.trunc(0.3), std.f64.trunc(0.9), std.f64.trunc(1.0), std.f64.trunc(7.75), std.f64.trunc(0.0), std.f64.trunc(-1.25), std.f64.trunc(1.0e-12)]) }
+pub fn h7_f64_fract() -> str { f64s([std.f64.fract(0.3), std.f64.fract(0.9), std.f64.fract(1.0), std.f64.fract(7.75), std.f64.fract(0.0), std.f64.fract(-1.25), std.f64.fract(1.0e-12)]) }
+pub fn h8_f64_floor() -> str { f64s([std.f64.floor(0.3), std.f64.floor(0.9), std.f64.floor(1.0), std.f64.floor(7.75), std.f64.floor(0.0), std.f64.floor(-1.25), std.f64.floor(1.0e-12)]) }
+pub fn h9_f64_ceil() -> str { f64s([std.f64.ceil(0.3), std.f64.ceil(0.9), std.f64.ceil(1.0), std.f64.ceil(7.75), std.f64.ceil(0.0), std.f64.ceil(-1.25), std.f64.ceil(1.0e-12)]) }
+pub fn i1_f64_round() -> str { f64s([std.f64.round(0.3), std.f64.round(0.9), std.f64.round(1.0), std.f64.round(7.75), std.f64.round(0.0), std.f64.round(-1.25), std.f64.round(1.0e-12)]) }
+pub fn i2_f64_round_ties_even() -> str { f64s([std.f64.round_ties_even(0.3), std.f64.round_ties_even(0.9), std.f64.round_ties_even(1.0), std.f64.round_ties_even(7.75), std.f64.round_ties_even(0.0), std.f64.round_ties_even(-1.25), std.f64.round_ties_even(1.0e-12)]) }
+pub fn i3_f64_erf() -> str { f64s([std.f64.erf(0.3), std.f64.erf(0.9), std.f64.erf(1.0), std.f64.erf(7.75), std.f64.erf(0.0), std.f64.erf(-1.25), std.f64.erf(1.0e-12)]) }
+pub fn i4_f64_erfc() -> str { f64s([std.f64.erfc(0.3), std.f64.erfc(0.9), std.f64.erfc(1.0), std.f64.erfc(7.75), std.f64.erfc(0.0), std.f64.erfc(-1.25), std.f64.erfc(1.0e-12)]) }
+pub fn i5_f32_erf() -> str { f32s([std.f32.erf(0.3), std.f32.erf(0.9), std.f32.erf(1.0), std.f32.erf(7.75), std.f32.erf(0.0), std.f32.erf(-1.25), std.f32.erf(1.0e-12)]) }
+pub fn i6_f32_erfc() -> str { f32s([std.f32.erfc(0.3), std.f32.erfc(0.9), std.f32.erfc(1.0), std.f32.erfc(7.75), std.f32.erfc(0.0), std.f32.erfc(-1.25), std.f32.erfc(1.0e-12)]) }
+pub fn i7_f32_sin() -> str { f32s([std.f32.sin(0.3), std.f32.sin(0.9), std.f32.sin(1.0), std.f32.sin(7.75), std.f32.sin(0.0), std.f32.sin(-1.25), std.f32.sin(1.0e-12)]) }
+pub fn i8_f32_cos() -> str { f32s([std.f32.cos(0.3), std.f32.cos(0.9), std.f32.cos(1.0), std.f32.cos(7.75), std.f32.cos(0.0), std.f32.cos(-1.25), std.f32.cos(1.0e-12)]) }
+pub fn i9_f32_sin_cos() -> str { f32s([std.f32.sin_cos(0.3).0, std.f32.sin_cos(0.3).1, std.f32.sin_cos(0.9).0, std.f32.sin_cos(0.9).1, std.f32.sin_cos(1.0).0, std.f32.sin_cos(1.0).1, std.f32.sin_cos(7.75).0, std.f32.sin_cos(7.75).1]) }
+pub fn j1_f64_sin() -> str { f64s([std.f64.sin(0.3), std.f64.sin(0.9), std.f64.sin(1.0), std.f64.sin(7.75), std.f64.sin(0.0), std.f64.sin(-1.25), std.f64.sin(1.0e-12)]) }
+pub fn j2_f64_cos() -> str { f64s([std.f64.cos(0.3), std.f64.cos(0.9), std.f64.cos(1.0), std.f64.cos(7.75), std.f64.cos(0.0), std.f64.cos(-1.25), std.f64.cos(1.0e-12)]) }
+pub fn j3_f64_sin_cos() -> str { f64s([std.f64.sin_cos(0.3).0, std.f64.sin_cos(0.3).1, std.f64.sin_cos(0.9).0, std.f64.sin_cos(0.9).1, std.f64.sin_cos(1.0).0, std.f64.sin_cos(1.0).1, std.f64.sin_cos(7.75).0, std.f64.sin_cos(7.75).1]) }
+pub fn j4_f64_tan() -> str { f64s([std.f64.tan(0.3), std.f64.tan(0.9), std.f64.tan(1.0), std.f64.tan(7.75), std.f64.tan(0.0), std.f64.tan(-1.25), std.f64.tan(1.0e-12)]) }
+pub fn j5_f32_tan() -> str { f32s([std.f32.tan(0.3), std.f32.tan(0.9), std.f32.tan(1.0), std.f32.tan(7.75), std.f32.tan(0.0), std.f32.tan(-1.25), std.f32.tan(1.0e-12)]) }
+pub fn j6_f32_to_u8() -> str { std.text.join(["$x" for x in [std.f32.to_u8(0.3), std.f32.to_u8(7.75), std.f32.to_u8(0.0)]], " ") }
+pub fn j7_f32_to_u16() -> str { std.text.join(["$x" for x in [std.f32.to_u16(0.3), std.f32.to_u16(7.75), std.f32.to_u16(0.0)]], " ") }
+pub fn j8_f32_to_u32() -> str { std.text.join(["$x" for x in [std.f32.to_u32(0.3), std.f32.to_u32(7.75), std.f32.to_u32(0.0)]], " ") }
+pub fn j9_f32_to_u64() -> str { std.text.join(["$x" for x in [std.f32.to_u64(0.3), std.f32.to_u64(7.75), std.f32.to_u64(0.0)]], " ") }
+pub fn k1_f32_to_i8() -> str { std.text.join(["$x" for x in [std.f32.to_i8(0.3), std.f32.to_i8(0.9), std.f32.to_i8(1.0), std.f32.to_i8(7.75), std.f32.to_i8(0.0), std.f32.to_i8(-1.25), std.f32.to_i8(1.0e-12)]], " ") }
+pub fn k2_f32_to_i16() -> str { std.text.join(["$x" for x in [std.f32.to_i16(0.3), std.f32.to_i16(0.9), std.f32.to_i16(1.0), std.f32.to_i16(7.75), std.f32.to_i16(0.0), std.f32.to_i16(-1.25), std.f32.to_i16(1.0e-12)]], " ") }
+pub fn k3_f32_to_i32() -> str { std.text.join(["$x" for x in [std.f32.to_i32(0.3), std.f32.to_i32(0.9), std.f32.to_i32(1.0), std.f32.to_i32(7.75), std.f32.to_i32(0.0), std.f32.to_i32(-1.25), std.f32.to_i32(1.0e-12)]], " ") }
+pub fn k4_f32_to_i64() -> str { std.text.join(["$x" for x in [std.f32.to_i64(0.3), std.f32.to_i64(0.9), std.f32.to_i64(1.0), std.f32.to_i64(7.75), std.f32.to_i64(0.0), std.f32.to_i64(-1.25), std.f32.to_i64(1.0e-12)]], " ") }
+pub fn k5_f32_to_f64() -> str { std.text.join(["$x" for x in [std.f32.to_f64(0.3), std.f32.to_f64(0.9), std.f32.to_f64(1.0), std.f32.to_f64(7.75), std.f32.to_f64(0.0), std.f32.to_f64(-1.25), std.f32.to_f64(1.0e-12)]], " ") }
+pub fn k6_f64_to_u8() -> str { std.text.join(["$x" for x in [std.f64.to_u8(0.3), std.f64.to_u8(7.75), std.f64.to_u8(0.0)]], " ") }
+pub fn k7_f64_to_u16() -> str { std.text.join(["$x" for x in [std.f64.to_u16(0.3), std.f64.to_u16(7.75), std.f64.to_u16(0.0)]], " ") }
+pub fn k8_f64_to_u32() -> str { std.text.join(["$x" for x in [std.f64.to_u32(0.3), std.f64.to_u32(7.75), std.f64.to_u32(0.0)]], " ") }
+pub fn k9_f64_to_u64() -> str { std.text.join(["$x" for x in [std.f64.to_u64(0.3), std.f64.to_u64(7.75), std.f64.to_u64(0.0)]], " ") }
+pub fn l1_f64_to_i8() -> str { std.text.join(["$x" for x in [std.f64.to_i8(0.3), std.f64.to_i8(0.9), std.f64.to_i8(1.0), std.f64.to_i8(7.75), std.f64.to_i8(0.0), std.f64.to_i8(-1.25), std.f64.to_i8(1.0e-12)]], " ") }
+pub fn l2_f64_to_i16() -> str { std.text.join(["$x" for x in [std.f64.to_i16(0.3), std.f64.to_i16(0.9), std.f64.to_i16(1.0), std.f64.to_i16(7.75), std.f64.to_i16(0.0), std.f64.to_i16(-1.25), std.f64.to_i16(1.0e-12)]], " ") }
+pub fn l3_f64_to_i32() -> str { std.text.join(["$x" for x in [std.f64.to_i32(0.3), std.f64.to_i32(0.9), std.f64.to_i32(1.0), std.f64.to_i32(7.75), std.f64.to_i32(0.0), std.f64.to_i32(-1.25), std.f64.to_i32(1.0e-12)]], " ") }
+pub fn l4_f64_to_i64() -> str { std.text.join(["$x" for x in [std.f64.to_i64(0.3), std.f64.to_i64(0.9), std.f64.to_i64(1.0), std.f64.to_i64(7.75), std.f64.to_i64(0.0), std.f64.to_i64(-1.25), std.f64.to_i64(1.0e-12)]], " ") }
+pub fn l5_f64_to_f32() -> str { std.text.join(["$x" for x in [std.f64.to_f32(0.3), std.f64.to_f32(0.9), std.f64.to_f32(1.0), std.f64.to_f32(7.75), std.f64.to_f32(0.0), std.f64.to_f32(-1.25), std.f64.to_f32(1.0e-12)]], " ") }
+pub fn l6_f32_to_i32_sat() -> str { std.text.join(["$x" for x in [std.f32.to_i32_sat(0.3), std.f32.to_i32_sat(0.9), std.f32.to_i32_sat(1.0), std.f32.to_i32_sat(7.75), std.f32.to_i32_sat(0.0), std.f32.to_i32_sat(-1.25), std.f32.to_i32_sat(1.0e-12)]], " ") }
+pub fn l7_f32_to_u32_sat() -> str { std.text.join(["$x" for x in [std.f32.to_u32_sat(0.3), std.f32.to_u32_sat(7.75), std.f32.to_u32_sat(0.0)]], " ") }
+pub fn l8_f64_to_i32_sat() -> str { std.text.join(["$x" for x in [std.f64.to_i32_sat(0.3), std.f64.to_i32_sat(0.9), std.f64.to_i32_sat(1.0), std.f64.to_i32_sat(7.75), std.f64.to_i32_sat(0.0), std.f64.to_i32_sat(-1.25), std.f64.to_i32_sat(1.0e-12)]], " ") }
+pub fn l9_f64_to_u32_sat() -> str { std.text.join(["$x" for x in [std.f64.to_u32_sat(0.3), std.f64.to_u32_sat(7.75), std.f64.to_u32_sat(0.0)]], " ") }
+pub fn m1_f32_sqrt() -> str { f32s([std.f32.sqrt(0.3), std.f32.sqrt(0.9), std.f32.sqrt(1.0)]) }
+pub fn m2_f64_sqrt() -> str { f64s([std.f64.sqrt(0.3), std.f64.sqrt(0.9), std.f64.sqrt(1.0)]) }
+pub fn m3_f32_abs() -> str { f32s([std.f32.abs(0.3), std.f32.abs(0.9), std.f32.abs(1.0), std.f32.abs(7.75), std.f32.abs(0.0), std.f32.abs(-1.25), std.f32.abs(1.0e-12)]) }
+pub fn m4_f64_abs() -> str { f64s([std.f64.abs(0.3), std.f64.abs(0.9), std.f64.abs(1.0), std.f64.abs(7.75), std.f64.abs(0.0), std.f64.abs(-1.25), std.f64.abs(1.0e-12)]) }
+
+/// Lengths half way between two f32: whoever rounds the root of the squares twice is wrong in all but the last.
+pub fn x1_half_way() -> str {
+    let all: Vec<(f32, f32)> = [
+        (1.0000306367874146, 0.0007720523281022906), (1.000060796737671, 0.00034527748357504606), (1.0000684261322021, 0.0010358365252614021)
+        (-1.000077486038208, 0.0003452803648542613), (0.0003452847886364907, -1.0001031160354614), (3.0, 4.0)
+    ]
+    std.text.join(["${std.f32.hypot(x, y)}" for (x, y) in all], " ")
+}
+pub fn x2_next_to_the_edge() -> str {
+    let near: Vec<f32> = [1.0e-20, 3.3e-20, 1.0e-19, 1.1e-19, 2.0e-19, 0.001, 0.999, 1.0e-44]
+    let nearer: Vec<f64> = [1.0e-155, 3.0e-160, 1.0e-150, 0.001, 0.999]
+    "${std.text.join(["${std.f32.smoothstep(0.0, 1.0, x)}" for x in near], " ")} | ${std.text.join(["${std.f64.smoothstep(0.0, 1.0, x)}" for x in nearer], " ")}"
+}
+pub fn x3_edges_far_apart() -> str {
+    let far: f32 = 3.0e38
+    let farther: f64 = 1.7e308
+    let end = std.f32.INFINITY
+    let ends = [std.f32.smoothstep(-far, far, 1.0e38), std.f32.smoothstep(far, -far, 1.0e38), std.f32.smoothstep(-end, 1.0, 0.0), std.f32.smoothstep(-1.0, end, 0.0), std.f32.smoothstep(-end, end, 0.0)]
+    "${std.text.join(["$x" for x in ends], " ")} | ${std.f64.smoothstep(-farther, farther, 1.0e308)} ${std.f64.smoothstep(farther, -farther, 1.0e308)} ${std.f64.smoothstep(std.f64.NEG_INFINITY, 1.0, 0.0)}"
+}
+pub fn x4_backwards_and_flat() -> str {
+    "${std.f32.smoothstep(3.0, 1.0, 2.7)} ${std.f32.smoothstep(3.0, 1.0, 4.0)} ${std.f32.smoothstep(3.0, 1.0, 0.5)} ${std.f32.smoothstep(2.0, 2.0, 1.9)} ${std.f32.smoothstep(2.0, 2.0, 2.0)} ${std.f64.smoothstep(3.0, 1.0, 2.7)}"
+}
+pub fn x5_no_numbers() -> str {
+    let no = std.f32.NAN
+    let end = std.f32.INFINITY
+    "${std.f32.hypot(no, 1.0)} ${std.f32.hypot(no, -end)} ${std.f32.hypot(end, 1.0)} ${std.f32.hypot(3.0e38, 3.0e38)} ${std.f32.smoothstep(no, 1.0, 0.5)} ${std.f32.smoothstep(0.0, 1.0, no)} ${std.f32.smoothstep(0.0, 1.0, end)} ${std.f32.pow(no, 0.0)} ${std.f32.pow(1.0, no)} ${std.f32.pow(-1.0, end)}"
+}
+pub fn x6_powers() -> str {
+    let all: Vec<(f32, f32)> = [(2.0, 0.5), (-2.0, 3.0), (-2.0, 0.5), (0.0, 0.0), (0.0, -1.0), (0.85, 12.5), (10.0, 38.0), (10.0, 39.0), (10.0, -45.0), (1.0001, 9999.0)]
+    std.text.join(["${std.f32.pow(x, y)}" for (x, y) in all], " ")
+}
+/// Two thousand of each, to the last bit.
+priv fn mixed(all: Vec<f32>) -> str {
+    let h: u32 = 0
+    for x in all { h = h.rotate_left(5) ^ x.to_bits() }
+    "$h"
+}
+priv fn at(i: u64) -> f32 { ((i * 7919) % 10007).to_f32() / 97.0 - 50.0 }
+pub fn y1_many_lengths() -> str { mixed([std.f32.hypot(at(i), at(i * 3 + 1)) for i in 0u64..2000]) }
+pub fn y2_many_steps() -> str { mixed([std.f32.smoothstep(-40.0, 37.5, at(i)) for i in 0u64..2000]) }
+pub fn y3_many_powers() -> str { mixed([std.f32.pow(at(i).abs(), at(i * 5 + 2) / 25.0) for i in 0u64..2000]) }
+
+test "all" { assert "${a1_f32_copysign()}; ${a2_f64_copysign()}; ${a3_f32_is_nan()}; ${a4_f32_is_infinite()}; ${a5_f32_is_finite()}; ${a6_f64_is_nan()}; ${a7_f64_is_infinite()}; ${a8_f64_is_finite()}; ${a9_f32_min()}; ${b1_f32_max()}; ${b2_f64_min()}; ${b3_f64_max()}; ${b4_f32_minimum()}; ${b5_f32_maximum()}; ${b6_f64_minimum()}; ${b7_f64_maximum()}; ${b8_f32_clamp()}; ${b9_f64_clamp()}; ${c1_f32_fma()}; ${c2_f64_fma()}; ${c3_f32_lerp()}; ${c4_f64_lerp()}; ${c5_f32_smoothstep()}; ${c6_f64_smoothstep()}; ${c7_f32_signum()}; ${c8_f64_signum()}; ${c9_f32_rem_euclid()}; ${d1_f64_rem_euclid()}; ${d2_f64_atan()}; ${d3_f64_asin()}; ${d4_f64_acos()}; ${d5_f64_hypot()}; ${d6_f64_atan2()}; ${d7_f32_atan()}; ${d8_f32_asin()}; ${d9_f32_acos()}; ${e1_f32_hypot()}; ${e2_f32_atan2()}; ${e3_f32_exp()}; ${e4_f32_exp2()}; ${e5_f64_exp()}; ${e6_f64_exp2()}; ${e7_f64_expm1()}; ${e8_f64_tanh()}; ${e9_f64_sinh()}; ${f1_f64_cosh()}; ${f2_f64_ln()}; ${f3_f64_log1p()}; ${f4_f64_log2()}; ${f5_f64_log10()}; ${f6_f64_pow()}; ${f7_f64_cbrt()}; ${f8_f32_pow()}; ${f9_f32_ln()}; ${g1_f32_log2()}; ${g2_f32_log10()}; ${g3_f32_expm1()}; ${g4_f32_tanh()}; ${g5_f32_log1p()}; ${g6_f32_sinh()}; ${g7_f32_cosh()}; ${g8_f32_cbrt()}; ${g9_f32_floor()}; ${h1_f32_ceil()}; ${h2_f32_round()}; ${h3_f32_round_ties_even()}; ${h4_f32_trunc()}; ${h5_f32_fract()}; ${h6_f64_trunc()}; ${h7_f64_fract()}; ${h8_f64_floor()}; ${h9_f64_ceil()}; ${i1_f64_round()}; ${i2_f64_round_ties_even()}; ${i3_f64_erf()}; ${i4_f64_erfc()}; ${i5_f32_erf()}; ${i6_f32_erfc()}; ${i7_f32_sin()}; ${i8_f32_cos()}; ${i9_f32_sin_cos()}; ${j1_f64_sin()}; ${j2_f64_cos()}; ${j3_f64_sin_cos()}; ${j4_f64_tan()}; ${j5_f32_tan()}; ${j6_f32_to_u8()}; ${j7_f32_to_u16()}; ${j8_f32_to_u32()}; ${j9_f32_to_u64()}; ${k1_f32_to_i8()}; ${k2_f32_to_i16()}; ${k3_f32_to_i32()}; ${k4_f32_to_i64()}; ${k5_f32_to_f64()}; ${k6_f64_to_u8()}; ${k7_f64_to_u16()}; ${k8_f64_to_u32()}; ${k9_f64_to_u64()}; ${l1_f64_to_i8()}; ${l2_f64_to_i16()}; ${l3_f64_to_i32()}; ${l4_f64_to_i64()}; ${l5_f64_to_f32()}; ${l6_f32_to_i32_sat()}; ${l7_f32_to_u32_sat()}; ${l8_f64_to_i32_sat()}; ${l9_f64_to_u32_sat()}; ${m1_f32_sqrt()}; ${m2_f64_sqrt()}; ${m3_f32_abs()}; ${m4_f64_abs()}; ${x1_half_way()}; ${x2_next_to_the_edge()}; ${x3_edges_far_apart()}; ${x4_backwards_and_flat()}; ${x5_no_numbers()}; ${x6_powers()}; ${y1_many_lengths()}; ${y2_many_steps()}; ${y3_many_powers()}" == "0.3 7.75 1.0 1.25 0.0; 0.3 7.75 1.0 1.25 0.0; false false false false false false false; false false false false false false false; true true true true true true true; false false false false false false false; false false false false false false false; true true true true true true true; 0.3 0.5 1.0 -1.25 0.0; 2.5 7.75 1.0 3.0 2.0; 0.3 0.5 1.0 -1.25 0.0; 2.5 7.75 1.0 3.0 2.0; 0.3 0.5 1.0 -1.25 0.0; 2.5 7.75 1.0 3.0 2.0; 0.3 0.5 1.0 -1.25 0.0; 2.5 7.75 1.0 3.0 2.0; 0.5 2.5 1.0; 0.5 2.5 1.0; 1.0 5.0 -3.5 0.0; 1.0 5.0 -3.5 0.0; 0.85 5.0 0.0 0.0; 0.85 5.0 0.0 0.0; 0.0 0.5 0.683594 0.0; 0.0 0.5 0.683594 0.0; 1.0 1.0 1.0 1.0 1.0 -1.0 1.0; 1.0 1.0 1.0 1.0 1.0 -1.0 1.0; 0.3 0.25 0.0 1.75 0.0; 0.3 0.25 0.0 1.75 0.0; 0.291457 0.732815 0.785398 1.442473 0.0 -0.896055 0.0; 0.304693 1.11977 1.570796; 1.266104 0.451027 0.0; 2.517936 7.766112 1.414214 3.25 2.0; 0.119429 1.506369 0.785398 -0.394791 0.0; 0.291457 0.732815 0.785398 1.442473 0.0 -0.896055 0.0; 0.304693 1.119769 1.570796; 1.266104 0.451027 0.0; 2.517936 7.766112 1.414214 3.25 2.0; 0.119429 1.506369 0.785398 -0.394791 0.0; 1.349859 2.459603 2.718282 2321.572266 1.0 0.286505 1.0; 1.231144 1.866066 2.0 215.269485 1.0 0.420448 1.0; 1.349859 2.459603 2.718282 2321.572415 1.0 0.286505 1.0; 1.231144 1.866066 2.0 215.269482 1.0 0.420448 1.0; 0.349859 1.459603 1.718282 2320.572415 0.0 -0.713495 0.0; 0.291313 0.716298 0.761594 1.0 0.0 -0.848284 0.0; 0.30452 1.026517 1.175201 1160.785992 0.0 -1.601919 0.0; 1.045339 1.433086 1.543081 1160.786423 1.0 1.888424 1.0; -1.203973 -0.105361 0.0; 0.262364 0.641854 0.693147 2.169054 0.0 NaN 0.0; -1.736966 -0.152003 0.0; -0.522879 -0.045757 0.0; 0.049295 2.783882 1.0 -1.953125 0.0; 0.669433 0.965489 1.0 1.978946 0.0 -1.077217 0.0001; 0.049295 2.783882 1.0 -1.953125 0.0; -1.203973 -0.105361 0.0; -1.736966 -0.152003 0.0; -0.522879 -0.045758 0.0; 0.349859 1.459603 1.718282 2320.57251 0.0 -0.713495 0.0; 0.291313 0.716298 0.761594 1.0 0.0 -0.848284 0.0; 0.262364 0.641854 0.693147 2.169054 0.0 NaN 0.0; 0.30452 1.026517 1.175201 1160.786011 0.0 -1.601919 0.0; 1.045339 1.433086 1.543081 1160.786377 1.0 1.888424 1.0; 0.669433 0.965489 1.0 1.978946 0.0 -1.077217 0.0001; 0.0 0.0 1.0 7.0 0.0 -2.0 0.0; 1.0 1.0 1.0 8.0 0.0 -1.0 1.0; 0.0 1.0 1.0 8.0 0.0 -1.0 0.0; 0.0 1.0 1.0 8.0 0.0 -1.0 0.0; 0.0 0.0 1.0 7.0 0.0 -1.0 0.0; 0.3 0.9 0.0 0.75 0.0 -0.25 0.0; 0.0 0.0 1.0 7.0 0.0 -1.0 0.0; 0.3 0.9 0.0 0.75 0.0 -0.25 0.0; 0.0 0.0 1.0 7.0 0.0 -2.0 0.0; 1.0 1.0 1.0 8.0 0.0 -1.0 1.0; 0.0 1.0 1.0 8.0 0.0 -1.0 0.0; 0.0 1.0 1.0 8.0 0.0 -1.0 0.0; 0.328627 0.796908 0.842701 1.0 0.0 -0.9229 0.0; 0.671373 0.203092 0.157299 0.0 1.0 1.9229 1.0; 0.328627 0.796908 0.842701 1.0 0.0 -0.9229 0.0; 0.671373 0.203092 0.157299 0.0 1.0 1.9229 1.0; 0.29552 0.783327 0.841471 0.994599 0.0 -0.948985 0.0; 0.955337 0.62161 0.540302 0.103794 1.0 0.315322 1.0; 0.29552 0.955337 0.783327 0.62161 0.841471 0.540302 0.994599 0.103794; 0.29552 0.783327 0.841471 0.994599 0.0 -0.948985 0.0; 0.955336 0.62161 0.540302 0.103794 1.0 0.315322 1.0; 0.29552 0.955336 0.783327 0.62161 0.841471 0.540302 0.994599 0.103794; 0.309336 1.260158 1.557408 9.582397 0.0 -3.00957 0.0; 0.309336 1.260158 1.557408 9.582397 0.0 -3.00957 0.0; 0 7 0; 0 7 0; 0 7 0; 0 7 0; 0 0 1 7 0 -1 0; 0 0 1 7 0 -1 0; 0 0 1 7 0 -1 0; 0 0 1 7 0 -1 0; 0.30000001192092896 0.8999999761581421 1.0 7.75 0.0 -1.25 9.999999960041972e-13; 0 7 0; 0 7 0; 0 7 0; 0 7 0; 0 0 1 7 0 -1 0; 0 0 1 7 0 -1 0; 0 0 1 7 0 -1 0; 0 0 1 7 0 -1 0; 0.3 0.9 1.0 7.75 0.0 -1.25 1e-12; 0 0 1 7 0 -1 0; 0 7 0; 0 0 1 7 0 -1 0; 0 7 0; 0.547723 0.948683 1.0; 0.547723 0.948683 1.0; 0.3 0.9 1.0 7.75 0.0 1.25 0.0; 0.3 0.9 1.0 7.75 0.0 1.25 0.0; 1.0000309 1.0000609 1.000069 1.0000776 1.0001031 5.0; 3e-40 3.267e-39 2.9999998e-38 3.6300003e-38 1.1999999e-37 2.9980001e-6 0.999997 0.0 | 3e-310 2.7e-319 3e-300 2.998e-6 0.9999970020000001; 0.74074066 0.25925928 1.0 0.0 NaN | 0.8902910645226949 0.1097089354773051 1.0; 0.06074998 0.0 1.0 0.0 1.0 0.060749999999999936; NaN inf inf inf NaN NaN 1.0 1.0 1.0 1.0; 1.4142135 -8.0 NaN 1.0 inf 0.13114047 1e38 inf 1e-45 2.7183251; 3068428135; 160435352; 1297075835" }

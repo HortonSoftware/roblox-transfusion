@@ -91,14 +91,14 @@ pub fn Stage.shelved_version<G>(s: Stage<G>, name: str) -> u32 { if s.shelved(na
 
 /// This server closes: everybody leaves, and it waits until what they keep is written, 30 seconds at most, as Roblox does. So many seconds later another
 /// one starts, with the place as the builder left it, a clock of its own and the same data store.
-pub fn Stage.next_server<G: Place + Game>(mut s: Stage<G>, seconds: f64) needs { std.test.Asserts } {
+pub fn Stage.next_server<G: Place + Game + std.Storable>(mut s: Stage<G>, seconds: f64) needs { std.test.Asserts } {
     for p in 0..s.devices.len() { if s.devices[p].on { s.leave(p) } }
     let _ = s.run_until(30.0) { s => s.vault.quiet() }
     s.starts_again(seconds)
 }
 /// This server dies without a word: what was not written is lost. So many seconds later another one starts.
-pub fn Stage.crash<G: Place + Game>(mut s: Stage<G>, seconds: f64) { s.starts_again(seconds) }
-fn Stage.starts_again<G: Place + Game>(mut s: Stage<G>, seconds: f64) {
+pub fn Stage.crash<G: Place + Game + std.Storable>(mut s: Stage<G>, seconds: f64) { s.starts_again(seconds) }
+fn Stage.starts_again<G: Place + Game + std.Storable>(mut s: Stage<G>, seconds: f64) {
     s.started += s.now() + seconds
     s.servers += 1
     s.vault = new_vault("server ${s.servers}")

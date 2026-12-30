@@ -42,6 +42,11 @@ test "a text is written in quotes so that Blood reads the same, dollars too" {
     assert text_of(quoted("\"say \\\"hi\\\" \\\\\" } more \""))? == "say \"hi\" \\"
 }
 test "the first letters of a text, however many bytes they have" { assert cut("é☕ab", 3) == "é☕a" && cut("ab", 9) == "ab" }
+fn news(name: str, how: judge.How) -> bool { is_news(judge.Row { name: name.clone(), blood: "1", luau: "2", how }) }
+test "what is refused and was printed before counts like a wrong answer" {
+    assert !news("numbers.i3_f64_erf", .Refused) && news("numbers.e1_f32_hypot", .Refused) && news("i3_f64_erf", .Refused)
+    assert !news("odd.o3_atan2", .Wrong) && news("numbers.i3_f64_erf", .Wrong) && news("lent.a1_one", .NotLoaded) && !news("lent.a1_one", .Right)
+}
 test "a group goes by its name and by its folder's" {
     assert is_in("hard/odd", "hard") && is_in("hard/odd", "hard/odd")
     assert !is_in("hard/odd", "har") && !is_in("lent", "lost")

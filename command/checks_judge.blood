@@ -102,7 +102,7 @@ pub fn how_many(rows: [Row], how: How) -> u64 {
     for r in rows { if r.how == how { n += 1 } }
     n
 }
-/// Says how many came out how, and shows what is wrong; with `all` also what is refused.
+/// Says how many came out how, and shows what is wrong or was never refused before; with `all` everything that is refused.
 pub fn tell(what: str, rows: [Row], all: bool) needs { std.sys.Stdio } {
     let unloaded = how_many(rows, .NotLoaded)
     let in_a_bad_file = if unloaded > 0 { "$unloaded in a file that does not load, " } else { "" }
@@ -111,7 +111,7 @@ pub fn tell(what: str, rows: [Row], all: bool) needs { std.sys.Stdio } {
     let wrong = how_many(rows, .Wrong)
     sys.say("${rows.len()} $what: $right right, $refused refused in words, $in_a_bad_file$wrong WRONG WITHOUT A WORD")
     for r in rows {
-        if r.how == .Right || (r.how == .Refused && !all) { continue }
+        if r.how == .Right || (r.how == .Refused && !all && checks.is_refused(r.name)) { continue }
         sys.say("    ${r.name}: Blood ${checks.cut(r.blood, 160)} | Luau ${checks.cut(r.luau, 160)}")
     }
 }

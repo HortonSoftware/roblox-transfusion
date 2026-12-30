@@ -250,7 +250,7 @@ pub fn command_of(root: str) -> str needs { sys.Here } fails { sys.Stop } {
 priv fn build(root: str, number: str, to: str) needs { sys.Here } fails { sys.Stop } {
     sys.say("building this command from its sources, once")
     sys.folder(to)?
-    let own = "${sys.shared()}/tools/blood-0.0.25/bin/blood.exe"
+    let own = "${sys.blood_at()}/bin/blood.exe"
     let words: Vec<str> = [if sys.is_there(own) { own } else { "blood" }, "build", "start.main", "--dev", "-o", sys.win("$to/command.exe")]
     let r = try { sys.run(sys.Call { words, at: root.clone(), env: [] })? } catch {
         sys.Stop { why } => sys.stop<sys.Ran>(if why.starts_with(NO_START) { by_hand(root, "command", number) } else { why })?

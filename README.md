@@ -58,7 +58,7 @@ Windows 10 or 11 on a processor with AVX2, and [git](https://git-scm.com) (`wing
 runtime, the install line says so: `winget install Microsoft.VCRedist.2015+.x64`. To play a game in Roblox you also need Studio and
 [gate](https://github.com/StephenSHorton/gate). The programs are not signed: where Smart App Control is on, Windows blocks them.
 
-The first game fetches Blood 0.0.25, Luau, the framework and its programs, about 150 MB, into `~/.cache/roblox-blood`. Nothing else is
+The first game fetches Blood 0.0.28, Luau, the framework and its programs, about 150 MB, into `~/.cache/roblox-blood`. Nothing else is
 installed. To be rid of it all, delete that folder and `%LOCALAPPDATA%\Programs\roblox-transfusion`, and take the latter out of your PATH.
 
 ## Look at the gym

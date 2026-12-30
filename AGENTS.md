@@ -4,7 +4,7 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
 
 1. **Before you write a line of a game, read `framework/GUIDE.md` to its end.** It is short, and "Blood, where it surprises" at its
    end is what new writers get wrong. `games/hello` is the smallest whole game, `games/gym` has most of what the guide tells of.
-2. For the language itself: `~/.cache/roblox-blood/tools/blood-0.0.25/share/blood/skill/SKILL.md`, there since the first
+2. For the language itself: `~/.cache/roblox-blood/tools/blood-0.0.28/share/blood/skill/SKILL.md`, there since the first
    `transfusion check` on this computer, and what the library has: `std.sig` beside it (search it, it is long).
 
 `transfusion` is the program that starts the commands; `README.md` says how it comes onto a computer. A shell that was open before that
@@ -32,6 +32,21 @@ does not know the word yet. In Git Bash: `"$LOCALAPPDATA/Programs/roblox-transfu
   of the command. Such a repo gets a newer framework from a tag with a number, `v0.5.0`.
 - The commands are Blood too, in `command/`, and so is all that builds and tries the page. Never node, npm or bun. The one exception is
   `site/public/install.ps1`, which runs where there is nothing yet.
+
+## A newer Blood
+
+Blood has a new version every few days, and no promise yet that old code still fits. Every release of the framework goes with the newest
+one that passes all checks. A game stays on the version that it has until `transfusion take`.
+
+1. `BLOOD` in `command/sys.blood`, `BLOOD_SHA` in `command/tools.blood` (GitHub shows it beside the zip), and `BLOOD_SOURCES` in
+   `command/compiler.blood`: the commit of the tag.
+2. `blood run -- check gym`, then `blood run start.compiler.main`. What no longer fits stands in `framework/` or `compiler/front`. What a
+   game has to change as well goes into the notes of the release.
+3. `blood test command` names every text that still tells of the version before. `site/eyes` has its own `workspace.blood`, and
+   `blood pkg update` there; the notices of Blood go into `site/public/licences-of-blood.txt`.
+4. Every check of a release, `blood run start.checks.main` among them: it holds the printed Luau against the answers of Blood. What it calls
+   refused and printed before is mostly a function of the library that Blood has written anew in a way that Luau has not. It gets a line of its
+   own in `compiler/luau/swaps.blood`, and what stands there in `compiler/runtime/rt.luau`.
 
 ## A release
 

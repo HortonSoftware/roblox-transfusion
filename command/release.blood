@@ -58,7 +58,7 @@ priv fn packed(root: str, at: str, name: str, files: Vec<str>) -> str needs { sy
     sys.folder("$making/blood")?
     for f in files { tools.copy(f, "$making/${std.path.file_name(f) ?? ""}")? }
     tools.copy("$root/LICENSE", "$making/LICENSE.txt")?
-    for f in ["LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"] { tools.copy("${sys.shared()}/tools/blood-0.0.25/$f", "$making/blood/$f")? }
+    for f in ["LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"] { tools.copy("${sys.blood_at()}/$f", "$making/blood/$f")? }
     let words: Vec<str> = ["${fetch.SYSTEM}/tar.exe", "-a", "-cf", sys.win("$at/$zip")]
     words.append_move(sys.names(making))
     let r = sys.run(sys.Call { words, at: making, env: [] })?
