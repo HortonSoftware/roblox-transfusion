@@ -212,7 +212,7 @@ footer a { color:#a5a5a5; transition:color .15s } footer a:hover { color:#e6e6e6
 .box { position:relative; display:block; width:100%; height:100%; padding:1.1em 1.4em; background:var(--box) }
 .box .said { display:block; height:100% }
 .box .said > span { display:block; padding-left:2ch; text-indent:-2ch; overflow-wrap:anywhere }
-.box .url { color:var(--hot); white-space:nowrap } .box .url wbr { white-space:normal } /* it breaks behind a slash, never at the hyphen */
+.box .url { color:var(--hot); white-space:nowrap } .box .url wbr { white-space:normal } .box .pipe { white-space:nowrap } /* it breaks behind a slash, never at the hyphen or in `| iex` */
 .box .copy { position:absolute; right:1.4em; bottom:1.1em; color:var(--quiet); transition:color .15s }
 .box:hover .copy, .box:focus-visible .copy { color:#fff }
 .box .copied { position:absolute; right:1.1em; bottom:1.1em; visibility:hidden; rotate:-2deg }
