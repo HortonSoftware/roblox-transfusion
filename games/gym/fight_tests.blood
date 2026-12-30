@@ -73,6 +73,17 @@ test "who gets out at the roar has it walk on: with nobody to charge at, nothing
     assert s.text("Kaiju", "Mood") == "Walking"
 }
 
+test "small ones in its way do not slow a charge down" {
+    let s = Stage.open<World>(gym(), Net.good(), 1)
+    let _ = facing(mut s, 50.0)
+    begins(mut s, "Kaiju", "Roaring"); s.run(1.1)
+    assert s.text("Kaiju", "Mood") == "Charging" && s.num("Mech", "Health") == 100.0
+    // It has bumped into some, and they took most of its speed.
+    let from = s.spot("Kaiju")
+    s.set("Kaiju", ":AssemblyLinearVelocity", .Spot(Vector3.new(0.0, 0.0, 6.0))); s.run(0.7)
+    assert s.spot("Kaiju").distance(from) > 30.0 && s.num("Mech", "Health") == 75.0
+}
+
 test "a dead kaiju lies still, however often one hits it" {
     let s = Stage.open<World>(gym(), Net.good(), 1)
     let p = facing(mut s, 8.0)

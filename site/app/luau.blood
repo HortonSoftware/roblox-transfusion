@@ -51,7 +51,7 @@ pub fn luau_new(_init: str) -> LuauState {
     let hunt: Vec<str> = []
     let all = luau_of("hunt")
     let from = all.find_index({ l => l.contains("k.mood.now ==") }) ?? 0
-    for i in from..std.num.min(from + 20, all.len()) { hunt.push(if all[i].starts_with("    ") { all[i][4..all[i].len()].clone() } else { all[i].clone() }) }
+    for i in from..std.num.min(from + 22, all.len()) { hunt.push(if all[i].starts_with("    ") { all[i][4..all[i].len()].clone() } else { all[i].clone() }) }
     let mood = luau_lines(LUAU_HUNT)
     let _ = mood.pop() ?? ""
     LuauState {
@@ -66,7 +66,7 @@ pub fn luau_new(_init: str) -> LuauState {
             }
             LuauTab {
                 file: "kaiju.blood", blood: mood, luau: hunt
-                pairs: [luau_pair(0, 2, 0, 1), luau_pair(2, 1, 1, 1), luau_pair(3, 2, 2, 4), luau_pair(5, 1, 6, 3), luau_pair(6, 1, 9, 2), luau_pair(7, 1, 11, 2), luau_pair(8, 3, 13, 7)]
+                pairs: [luau_pair(0, 2, 0, 1), luau_pair(2, 1, 1, 1), luau_pair(3, 2, 2, 4), luau_pair(5, 1, 6, 3), luau_pair(6, 1, 9, 2), luau_pair(7, 1, 11, 2), luau_pair(8, 3, 13, 3), luau_pair(11, 4, 16, 6)]
             }
         ]
         at: 0, lit: [5, 2, 6], spots: [], turn: false, narrow: false

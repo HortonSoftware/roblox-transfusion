@@ -65,8 +65,8 @@ const WHY_TEST: str = "a mech that stands still keeps its health\nthis did not h
 priv struct WhyDid { file: str, line: u32, board: bool, part: str, stamp: str }
 priv fn why_did(link: u32) -> WhyDid {
     match link {
-        0 => WhyDid { file: "kaiju.blood", line: 36, board: false, part: "m.health - 25.0", stamp: "25.0" }
-        1 => WhyDid { file: "kaiju.blood", line: 35, board: false, part: "mechs.near(k.body.at, 8.0)", stamp: "8.0" }
+        0 => WhyDid { file: "kaiju.blood", line: 39, board: false, part: "m.health - 25.0", stamp: "25.0" }
+        1 => WhyDid { file: "kaiju.blood", line: 38, board: false, part: "mechs.near(k.body.at, 8.0)", stamp: "8.0" }
         2 => WhyDid { file: "kaiju.blood", line: 32, board: false, part: "k.mood.go(.Charging", stamp: ".Charging" }
         3 => WhyDid { file: "kaiju.blood", line: 30, board: false, part: "k.mood.go(.Roaring", stamp: ".Roaring" }
         4 => WhyDid { file: "mech.blood", line: 34, board: true, part: "mech.seat.who = by.who", stamp: "by.who" }
@@ -194,7 +194,7 @@ pub fn why_draw(s: WhyState, mut v: web.View<WhyMsg>) {
                         v.class("by")
                         v.aria("live", "polite")
                         v.text(if s.link == 1 { "the engine moved it." } else { "games/gym/${did.file}:${did.line}" })
-                        v.span { v => v.class("near"); v.text(if s.link == 1 { " games/gym/kaiju.blood:35 asks how near it is." } else { "" }) }
+                        v.span { v => v.class("near"); v.text(if s.link == 1 { " games/gym/${did.file}:${did.line} asks how near it is." } else { "" }) }
                     }
                 }
                 one_of(mut v, if did.board { 1 } else { 0 }, 2) { v, k =>

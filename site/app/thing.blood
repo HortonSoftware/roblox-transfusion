@@ -109,7 +109,7 @@ priv fn thing_bits() -> Vec<Vec<ThingBit>> {
         bit("throw", "Thrown", false, "when it was last thrown back. for half a second it flies, wherever its pilot pushes.", f, 0.3, "throw.is_on(step)", THING_FLY)
         bit("swung", "Swung", false, "when it last swung a fist. again after 0.4 seconds.", f, 0.3, "mech.swung.again(step, 0.4)?", punched)
         bit("swing", "Swing", false, "which blow that was. every third is worth double.", f, 0.3, "mech.is_heavy()", thing_cut(THING_PUNCH, ["pub fn", "mech.is_heavy()"]))
-        bit("hurt", "Hurt", false, "when something last hurt it. a charge does that once.", -0.6, 0.3, "m.hurt.mark(step)", thing_cut(THING_HUNT, ["pub fn", ".Charging => mechs", "m.hurt"]))
+        bit("hurt", "Hurt", false, "when something last hurt it. a charge does that once.", -0.6, 0.3, "m.hurt.mark(step)", thing_cut(THING_HUNT, ["pub fn", "mechs.near(", "m.hurt"]))
         bit("ringed", "Ringed", false, "when the last ring began that has reached it. each one hurts it once.", -0.6, 0.3, "m.ringed = k.stomp.stomped", thing_cut(THING_RING, ["pub fn", "m.ringed ="]))
     ]
     let kaiju: Vec<ThingBit> = [
