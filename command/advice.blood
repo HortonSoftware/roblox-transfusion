@@ -30,6 +30,7 @@ priv fn all() -> Vec<Advice> {
             reasons: ["a part of an engine value*"]
             write: "take it out, change it and put it back: `let y = v.y; lower(mut y); v.y = y`. In a loop, name the whole item: `for v in mut all { v.y = 0.0 }`"
         }
+        Advice { reasons: ["an engine value as a failure*"], write: "put it in a struct of your own: `fail Blocked { at: v }`" }
         Advice { reasons: ["an enum taken apart to be changed*"], write: "give the item a new value: `for x in mut all { x = .. }`" }
         Advice {
             reasons: ["a whole number past 2^53*", "*past 2^53"]

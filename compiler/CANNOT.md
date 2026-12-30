@@ -20,6 +20,8 @@ With it, the rest is printed, and such a function stops with `not printed from B
 - A part of a list lent `mut` (`f(mut xs[1..3])`). Lend the whole list and the two places. All of it (`xs.slice_mut(0, xs.len())`) prints.
 - A part of an engine value (`--native`) lent `mut`: `lower(mut v.y)`, `std.mem.swap(mut a.x, mut b.x)`, `for Vector3 { x, .. } in mut all { x += 1.0 }`.
   Take it out, change it, put it back: `let y = v.y; lower(mut y); v.y = y`. A plain `v.y = 1.0` or `v.y += 1.0` prints, and so does `lower(mut b.vel)`.
+- An engine value you `fail` with, where a handler has to tell it from other failures: it has no name to ask for. Put it in a struct of your own:
+  `fail Blocked { at: v }`. As the only failure it prints.
 - A map or set whose key has an `Eq` you wrote yourself. Derive `Eq` and `Hash`, and make the key what counts (`word.lower()`).
 - A guard on a match arm that itself needs statements (a block, a loop, a call that can fail). Work it out before the `match`.
 - A struct you `fail` with that has a field called `tag`, where the same function can fail with another type too. Name the field something else.
@@ -48,6 +50,8 @@ With it, the rest is printed, and such a function stops with `not printed from B
 ## Stops when it runs
 
 - A negative number turned into a u64. Luau has no such number.
+- An engine value (`--native`) that is the only failure of a service's operation or of a trait's method, in a `catch` that asks for another failure and
+  has `_` for the rest. The printer refuses this only where a function fails with one. Fail with a struct of your own.
 - `std.num.parse_u64` and `parse_i64` of a number past 2^53 that Blood would still read. For what a player types use `parse_u32`: too big is an
   ordinary error there, in both.
 - A float past 2^53 turned into a u64 or an i64, infinity too. Blood holds it at the last number of the type. `to_u32` and `to_i32` do that here as well.

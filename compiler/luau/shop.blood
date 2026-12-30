@@ -135,23 +135,30 @@ pub fn is_vector(p: tree.Program, def: u32) -> bool {
 
 fn Shop.is_native_vector(s: Shop, p: tree.Program, def: u32) -> bool { s.natives.contains(def) && is_vector(p, def) }
 
-/// Where the engine has such a value (`--native`), the program's other structs of these three parts are held as that one too. One stays a table: that
-/// of which a part is lent to be changed.
+/// Where the engine has such a value (`--native`), the program's other structs of these three parts are held as that one too. Two sorts stay tables:
+/// those of which a part is lent to be changed, and those that the program fails with, because a handler asks a failure for its name.
 pub fn Shop.more_vectors(mut s: Shop, p: tree.Program) {
     let name = for (def, luau) in s.natives.entries() { if is_vector(p, def) { break luau.clone() } } else { return }
+    let failing = s.failing(p)
     for i in 0..p.defs.len() {
         let def = i.to_u32()
-        if s.natives.contains(def) || !is_vector(p, def) { continue }
+        if s.natives.contains(def) || failing.contains(def) || !is_vector(p, def) { continue }
         s.natives.insert(def, name.clone())
         if for d in p.defs { if !s.parts_lent(d).is_empty() { break true } } else { false } { let _ = s.natives.remove(def) }
     }
 }
 
-/// Refuses what would have to change an engine value from inside. A plain `v.y = 1.0` is fine: `Page.renew`.
-pub fn Shop.keep_engine_whole(mut s: Shop, d: tree.Def) {
+/// Refuses what would have to change an engine value from inside, or to give it a name. A plain `v.y = 1.0` is fine: `Page.renew`.
+pub fn Shop.keep_engine_whole(mut s: Shop, p: tree.Program, d: tree.Def) {
     for line in s.parts_lent(d) {
         if line > 0 { s.at = line }
         s.gap("a part of an engine value that is lent to be changed")
+    }
+    for x in d.exprs {
+        // Said where the failure begins, and not again at each call that hands it on.
+        if x.node is .Call { .. } || !s.failures_at(p, d, x).any({ def => s.natives.contains(def) && s.mixed.contains(def) }) { continue }
+        if x.line > 0 { s.at = x.line }
+        s.gap("an engine value as a failure, where a handler has to tell it from others")
     }
 }
 /// The lines where that happens.
@@ -402,19 +409,7 @@ pub fn Shop.word(s: Shop, p: tree.Program, def: u32, variant: Option<u32>) -> st
 /// may meet both. Then the second type puts its name before its words. The library's own words stay,
 /// for the runtime writes them too.
 fn Shop.part_words(mut s: Shop, p: tree.Program) {
-    let failing: Set<u32> = Set.new()
-    for d in p.defs {
-        let sets: Vec<Vec<u32>> = [f.fails.clone() for f in funcs_in(d)]
-        if d.item is .Layer { fails, .. } { sets.push(fails.clone()) }
-        for all in sets { for t in all { if s.types.at(t) is .Named { def, .. } { let _ = failing.insert(def) } } }
-        for x in d.exprs {
-            match x.node {
-                .Fail { value } => { if p.types[d.exprs[value.to_u64()].ty.to_u64()] is .Named { def, .. } { let _ = failing.insert(def) } }
-                .Try { arms, .. } => { for a in arms { let known: Vec<u32> = []; failures_in(d, a.pat, mut known); for def in known { let _ = failing.insert(def) } } }
-                _ => {}
-            }
-        }
-    }
+    let failing = s.failing(p)
     for def in failing.items_view() { if s.stands_for(p, def) is .Some { let _ = s.mixed.insert(def) } }
     let order: Vec<u32> = []
     for own in [false, true] { for i in 0..p.defs.len() { if failing.contains(i.to_u32()) && p.defs[i].name.starts_with("std.") != own { order.push(i.to_u32()) } } }
@@ -434,6 +429,37 @@ fn Shop.part_words(mut s: Shop, p: tree.Program) {
     }
 }
 
+/// Every type that the program fails with.
+fn Shop.failing(s: Shop, p: tree.Program) -> Set<u32> {
+    let failing: Set<u32> = Set.new()
+    for d in p.defs {
+        let sets: Vec<Vec<u32>> = [f.fails.clone() for f in funcs_in(d)]
+        if d.item is .Layer { fails, .. } { sets.push(fails.clone()) }
+        for all in sets { for t in all { if s.types.at(t) is .Named { def, .. } { let _ = failing.insert(def) } } }
+        for x in d.exprs {
+            let known = s.failures_at(p, d, x)
+            if x.node is .Try { arms, .. } { for a in arms { failures_in(d, a.pat, mut known) } }
+            for def in known { let _ = failing.insert(def) }
+        }
+    }
+    failing
+}
+
+/// What can come out of `x` as a failure: that of `fail v`, of `r?` on a `Result` that somebody holds, and those of a function that is called.
+fn Shop.failures_at(s: Shop, p: tree.Program, d: tree.Def, x: tree.Expr) -> Vec<u32> {
+    let types: Vec<u32> = match x.node {
+        .Fail { value } => [d.exprs[value.to_u64()].ty]
+        .Unwrap { value, raise: true, .. } => {
+            if s.types.at(d.exprs[value.to_u64()].ty) is .Named { args, .. } && args.len() == 2 { [args[1]] } else { [] }
+        }
+        .Call { callee: .Def { def }, .. } => if p.defs[def.to_u64()].item is .Fn { func } { func.fails.clone() } else { [] }
+        _ => []
+    }
+    let all: Vec<u32> = []
+    for t in types { if s.types.at(t) is .Named { def, .. } { all.push(def) } }
+    all
+}
+
 /// The types whose failures a pattern names.
 fn failures_in(d: tree.Def, pat: u32, mut out: Vec<u32>) {
     match d.pats[pat.to_u64()].node {
@@ -451,10 +477,14 @@ fn Shop.errors(mut s: Shop, p: tree.Program) {
     for d in p.defs {
         let funcs: Vec<tree.Func> = match d.item { .Fn { func } => [func.clone()], .Layer { ops, .. } => ops.clone(), .Impl { ops, .. } => ops.clone(), .Service { ops, .. } => ops.clone(), .Trait { bodies, .. } => [b.func.clone() for b in bodies], _ => [] }
         for f in funcs { if f.fails.len() > 1 { for t in f.fails { if s.types.at(t) is .Named { def, .. } && p.defs[def.to_u64()].item is .Struct { .. } { let _ = s.mixed.insert(def) } } } }
+        let asks = false
         for x in d.exprs {
             let .Try { arms, pass_on, .. } = x.node else { continue }
             if arms.len() < 2 && !pass_on { continue }
+            asks = true
             for a in arms { if d.pats[a.pat.to_u64()].node is .Struct { def, .. } { let _ = s.mixed.insert(def) } }
         }
+        // An engine value has no name at all: a handler stops at it, whichever failure it asks for.
+        if asks { for x in d.exprs { for def in s.failures_at(p, d, x) { if s.natives.contains(def) { let _ = s.mixed.insert(def) } } } }
     }
 }
