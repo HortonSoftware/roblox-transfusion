@@ -38,6 +38,9 @@ local Look = {
 	-- what gives light
 	lamp = { color = rgb(255, 250, 240), material = M.Neon, clear = 0.4, glows = true },
 	cold = { color = rgb(230, 236, 244), material = M.Neon, clear = 0.4, glows = true },
+	-- what stands in a glass: behind glass Roblox draws nothing that one can see through itself
+	coolant = { color = rgb(230, 236, 244), material = M.Neon, glows = true },
+	blood = { color = rgb(120, 0, 8), material = M.Neon, glows = true },
 	-- what acts when one uses it, and what waits for that
 	red = { color = RED, material = M.SmoothPlastic },
 	act = { color = rgb(220, 18, 32), material = M.Neon, clear = 0.4, glows = true },

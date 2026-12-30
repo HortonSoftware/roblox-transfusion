@@ -30,9 +30,6 @@ function Parts.free(part: BasePart)
 	part.Anchored, part.Massless = false, true
 	part.CanCollide, part.CanQuery, part.CanTouch = false, false, false
 end
--- For what stands in a glass. Roblox does not draw what one can see through when it is behind glass.
-Parts.IN_GLASS = { Transparency = 0, CanCollide = false, CanQuery = false, CastShadow = false }
-
 function Parts.weld(part: BasePart, to: BasePart)
 	Parts.free(part)
 	Parts.make("WeldConstraint", "Weld", part, { Part0 = to, Part1 = part })

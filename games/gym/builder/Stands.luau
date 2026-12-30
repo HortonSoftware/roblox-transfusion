@@ -6,7 +6,7 @@ local buildKaiju = require(script.Parent.Kaiju)
 local buildDoor = require(script.Parent.Door)
 local buildTerminal = require(script.Parent.Terminal)
 local buildDesk = require(script.Parent.Desk)
-local L, Coat, Ink = Looks.Look, Looks.Coat, Looks.Ink
+local L, Ink = Looks.Look, Looks.Ink
 local V = Vector3.new
 local Y, Z = Vector3.yAxis, Vector3.zAxis
 
@@ -95,7 +95,7 @@ local function dock(parent: Instance)
 	local x, wet = far - 2.6, { CanCollide = false, CanQuery = false }
 	kit:rod("GlassFoot", L.iron, V(x, 0, 0), V(x, 1.6, 0), 4.4)
 	kit:rod("Glass", L.glass, V(x, 1.6, 0), V(x, 15, 0), 3.6, { CastShadow = false })
-	kit:rod("Blood", Coat.Blood, V(x, 1.6, 0), V(x, 13.2, 0), 3, Parts.IN_GLASS)
+	kit:rod("Blood", L.blood, V(x, 1.6, 0), V(x, 13.2, 0), 3, STILL)
 	kit:rod("GlassHead", L.iron, V(x, 15, 0), V(x, 16.2, 0), 4.2)
 	kit:rod("GlassNeck", L.steel, V(x, 16.2, 0), V(x, 18.8, 0), 1.1, wet)
 	for _, y in { 5, 9.5 } do kit:box("GlassHold", L.steel, x + 1.7, far, y, y + 0.5, -0.4, 0.4, AIR) end
