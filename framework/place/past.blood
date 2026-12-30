@@ -7,8 +7,11 @@ pub struct Change { step: u64, id: u64, key: u64, was: Val }
 pub enum How { Came, Went, Put }
 pub struct Arrival { step: u64, how: How, rec: Rec }
 /// What happened lately, step by step. Whoever runs the game keeps it: the stage in a test, the engine's side in Studio.
-/// `home` are the things as they stood when it began, and `from` says how that was.
-pub struct Past { home: Vec<Rec> = [], from: str = "as the builder left it", steps: Vec<Step> = [], changes: Vec<Change> = [], rows: Vec<Arrival> = [] }
+/// `home` are the things as they stood when it began, and `from` says how that was. `stops`: everything that ever stopped.
+pub struct Past {
+    home: Vec<Rec> = [], from: str = "as the builder left it"
+    steps: Vec<Step> = [], changes: Vec<Change> = [], rows: Vec<Arrival> = [], stops: Vec<Stop> = []
+}
 
 /// Who can change something within a step: a player who asks, or a rule.
 pub enum Doer { Asks { hand: Hand, ask: str }, Rule(u32) }
@@ -96,8 +99,9 @@ pub fn act<G: Game>(mut g: G, step: Step, d: Doer) {
     }
 }
 
-/// Takes down what a step made of the things.
-pub fn Past.note(mut p: Past, move step: Step, before: Vec<Rec>, after: Vec<Rec>) {
+/// Takes down what a step made of the things, and which of these stops came in it.
+pub fn Past.note(mut p: Past, move step: Step, before: Vec<Rec>, after: Vec<Rec>, stopped: Vec<Stop>) {
+    for s in stopped { if s.at == step.now { p.stops.push(s.clone()) } }
     let n = p.steps.len()
     let from = 0u64
     for r in after {
@@ -211,9 +215,9 @@ priv fn Past.tell<G: Place + Game>(p: Past, now: Vec<Rec>, kinds: Vec<Kind>, at:
         let now = after[row].vals[at.key].clone()
         "${std.text.repeat("  ", deep)}$name = .. ${other_lines(now, was)} since ${seconds(moment.now)} (was .. ${other_lines(was, now)})"
     } else { "$line since ${seconds(moment.now)} (was ${short(before, keys[at.key], was)})" }
-    // The same step again, one after the other, until the one who did it. What stopped then stops again, and is left out again.
+    // The same step again, one after the other, until the one who did it. What rested then rests again, and what stopped stops again.
     let g = p.game<G>(before)
-    let (all, rules, stopped) = (doers<G>(moment), Game.rules<G>(), Vec.new<Stop>())
+    let (all, rules, stopped) = (doers<G>(moment), Game.rules<G>(), [s.clone() for s in p.stops if s.at < moment.now])
     let (value, did, then) = (vals_now(g, path, at, wide), all.len(), [r.same() for r in before])
     for i in 0..all.len() {
         let was = rows_of(g)

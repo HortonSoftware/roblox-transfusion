@@ -357,7 +357,7 @@ const PULSE: u32 = 20
 priv fn Stage.tell<G: Place>(mut s: Stage<G>, move step: Step) needs { std.test.Asserts } {
     let rows: Vec<Rec> = []
     Place.rows(s.server, .All, mut rows)
-    s.past.note(move step, s.last, rows)
+    s.past.note(move step, s.last, rows, s.stopped)
     // The same things as in the last step, unless somebody came or left.
     let steady = s.last.len() == rows.len()
     for i in 0..rows.len() { if steady && s.last[i].id != rows[i].id { steady = false } }
