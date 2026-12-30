@@ -8,8 +8,9 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
    `transfusion check` on this computer, and what the library has: `std.sig` beside it (search it, it is long).
 
 `transfusion` is the program that starts the commands; `README.md` says how it comes onto a computer. A shell that was open before that
-does not know the word yet: `"$LOCALAPPDATA/Programs/roblox-transfusion/transfusion.exe"`. With Blood and Clang of your own,
-`blood run -- quick` does the same as `transfusion quick`, and so with every command.
+does not know the word yet. In Git Bash: `"$LOCALAPPDATA/Programs/roblox-transfusion/transfusion.exe"`, in PowerShell:
+`& "$env:LOCALAPPDATA\Programs\roblox-transfusion\transfusion.exe"`. With Blood and Clang of your own, `blood run -- quick` does the same as
+`transfusion quick`, and so with every command.
 
 | While you work | |
 |---|---|
@@ -37,12 +38,14 @@ does not know the word yet: `"$LOCALAPPDATA/Programs/roblox-transfusion/transfus
 **The programs are built on our own computer with `blood run start.release.main -- v0.5.0` and attached to the release as files. GitHub
 builds nothing: no workflows.** In this order:
 
-1. Commit everything, and run every check once on that commit.
+1. Commit everything, and run every check once on that commit: `blood test`, `blood run -- quick framework`, `blood run -- test gym`,
+   `blood run -- test hello`, and `blood run start.checks.main`.
 2. `blood run start.release.main -- v0.5.0`. It refuses while something is not committed. It builds `transfusion`, the command and the
-   compiler, packs them with their licenses into three zips in `.cache/release/v0.5.0`, and writes `programs.txt`: where each zip will be,
-   its sha256, and the number of the sources that it was made of.
+   compiler, packs them with their licenses into three zips in `.cache/release/v0.5.0`, and writes `programs.txt`: for the command and
+   the compiler, where the zip will be, its sha256, and the number of the sources that it was made of.
 3. Commit `programs.txt`, and nothing after it.
 4. Push `main`. No tag yet: `take` and `begin` go by the tag, and would send people to programs that are not there.
-5. `gh release create v0.5.0 .cache/release/v0.5.0/*.zip --target COMMIT --title v0.5.0 --notes "what is new"`, with the commit of step 3.
-   GitHub makes the tag once the files are there. Neither a draft nor a prerelease: the install line fetches the latest release.
-6. The page last: `blood run start.page.main`, commit `docs/`, push.
+5. `gh release create v0.5.0 .cache/release/v0.5.0/*.zip --target COMMIT --title v0.5.0 --notes "what is new"`, with the full number of the
+   commit of step 3 (`git rev-parse HEAD`). GitHub makes the tag once the files are there. Neither a draft nor a prerelease: the install line
+   fetches the latest release.
+6. The page last: `blood run start.page.main`, then `blood run -- all` in `site/eyes`, commit `docs/`, push.

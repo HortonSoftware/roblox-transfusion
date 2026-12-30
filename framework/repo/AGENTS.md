@@ -10,8 +10,9 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
    this computer, and what the library has: `std.sig` beside it (search it, it is long).
 
 `transfusion` is the program that starts the commands; `README.md` says how it comes onto a computer. A shell that was open before that
-does not know the word yet: `"$LOCALAPPDATA/Programs/roblox-transfusion/transfusion.exe"`. With Blood and Clang of your own,
-`blood run -- quick` does the same as `transfusion quick`, and so with every command.
+does not know the word yet. In Git Bash: `"$LOCALAPPDATA/Programs/roblox-transfusion/transfusion.exe"`, in PowerShell:
+`& "$env:LOCALAPPDATA\Programs\roblox-transfusion\transfusion.exe"`. With Blood and Clang of your own, `blood run -- quick` does the same as
+`transfusion quick`, and so with every command.
 
 | While you work | |
 |---|---|

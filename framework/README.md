@@ -15,7 +15,7 @@ the same as `transfusion quick gym`, and so with every command.
 | `transfusion release gym` | writes down what saves look like from now on |
 | `transfusion diff gym ../old` | plays all tests on two versions and says where they first go another way. The old one is a folder: `git worktree add --detach ../old` makes it of the last commit |
 | `transfusion build gym` | writes `games/gym/.out`, a project that gate delivers into Studio |
-| `transfusion begin ../harbour` | a git repo of its own for a new game, with everything that it needs. Outside of this repo it takes the newest version of the framework |
+| `transfusion begin ../harbour` | a git repo of its own for a new game, with everything that it needs. Here it takes the last commit of this repo, in the repo of a game the framework of that game, and anywhere else the newest |
 | `transfusion take doors ADDRESS v0.1.0` | in such a repo: a tool from another git repo, into `lib/doors`. `take doors` brings its newest version, `drop doors` takes it out, `take` brings the newest framework |
 
 | Folder | What it is |
