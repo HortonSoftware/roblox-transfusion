@@ -82,7 +82,8 @@ pub fn Stage.open<G: Place + Game>(text: str, net: Net, seed: u64) -> Stage<G> {
     let keys: Vec<(str, str)> = []
     for a in nodes {
         if a.class == "InputAction" {
-            for b in nodes { if b.path == "${a.path}.Key" { keys.push((a.name.clone(), word(b.get(":KeyCode")))) } }
+            let at = "${a.path}.Key"
+            for b in nodes { if b.path == at { keys.push((a.name.clone(), word(b.get(":KeyCode")))) } }
         }
     }
     let past = Past { home: [r.same() for r in last] }
@@ -103,8 +104,9 @@ priv fn model_of(nodes: Vec<Node>, kinds: Vec<Kind>, i: u64) -> u64 {
 fn above(nodes: Vec<Node>, i: u64, fits: |Node| -> bool) -> Option<u64> {
     let (best, letters): (Option<u64>, u64) = (.None, 0)
     for j in 0..nodes.len() {
+        if !fits(nodes[j]) { continue }
         let path = nodes[j].path.clone()
-        if path.len() > letters && nodes[i].path.starts_with("$path.") && fits(nodes[j]) { best = .Some(j); letters = path.len() }
+        if path.len() > letters && nodes[i].path.starts_with("$path.") { best = .Some(j); letters = path.len() }
     }
     best
 }
