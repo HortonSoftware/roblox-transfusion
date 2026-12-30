@@ -160,6 +160,7 @@ To write one, put everything below `namespace doors`:
 - `by` is a part of whoever asks, and more of them may stand beside it: `open(by: Body, mut keys: Keys, ..)`. In `fn show(mut panel: Panel, me: Choices)` it is a part of whoever looks.
 - A scene is written for any world: `pub fn knock<W: Place>(mut s: Story<W>, step: Step) fails { Later }`. It plays where a place has `Knock Configuration #Scene`, and a scene of a game can call it: `doors.knock(mut s, step)?`. The buttons of its questions begin with the tool's name as well, `DoorsWayIn`.
 - Of a class of Roblox it writes down what it touches: `@derive(Cell) @Cell(class: "SpotLight") pub struct SpotLight { brightness: f64 }`. For a game the build does that.
+- What a screen of it looks like stands in its own `models`, `lib/doors/models/Panel.model.json`. A game has it from there until it makes one of this name itself.
 - Its tests stand in a game that takes it, where there is a place to play in. Those in the folder of the tool are not played with a game.
 - Tools do not name each other. What two of them share, like `Noise`, stands in a third one without a `namespace`, with `@Cell(under: true)`, and the package.blood of both names it: `doors` makes noises, `ears` hears them, and the game's own drum is heard too.
 
@@ -262,7 +263,7 @@ After every change: `blood run -- build harbour`, then `gate push --copy harbour
 
 No test needs Studio. From gate 1.14 on, `gate test` in the game's folder plays them all, like `blood run -- test`, and with `--json` it says what came of each. And when somebody has edited a script in Studio, gate names the line of Blood that it was made from: write the edit there.
 
-What a screen, a key or a sound looks like stands in `games/harbour/models/`: `Hud.model.json`, `Inputs.model.json`, `Cues.model.json`. While a file is missing, the build makes a plain one from the text of the place.
+What a screen, a key or a sound looks like stands in `games/harbour/models/`: `Hud.model.json`, `Inputs.model.json`, `Cues.model.json`. While a file is missing, the build takes that of a tool, or makes a plain one from the text of the place.
 
 In Studio saves stay in the memory of the server, so a test never touches a player's data. To try the real way there, give `ReplicatedStorage.Blood` the attribute `RealSaves`, ticked, before you press Play: they go to a data store for tests, `PlayersInStudio`, and never to that of your players. Studio needs "Enable Studio Access to API Services" for it (File, Experience Settings, Security). That opens the data stores to everything in Studio, so Roblox advises to do it in a game for tests and not in the live one.
 

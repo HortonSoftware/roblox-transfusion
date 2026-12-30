@@ -112,6 +112,23 @@ test "a model by hand has to have what the text names, and only what Roblox know
         ": Hud.Score.Text has to be a string, and it is 7"
     ]
 }
+test "a look that the game does not have comes from a tool" {
+    provide { std.sys.MemFs } {
+        let (w, roblox) = (parts.Where { root: "root", home: "home" }, api.of_text(ROBLOX))
+        let _ = sys.write("root/framework/tools/plain.luau", "")?
+        let _ = sys.write("home/games/town/package.blood", parts.package("town", ["place", "doors", "menu"]))?
+        for t in ["doors", "menu"] { let _ = sys.write("home/lib/$t/package.blood", parts.package(t, ["place"]))? }
+        let look = r#"{"className":"ScreenGui","children":[{"name":"Score","className":"TextLabel","attributes":{"Level":5}}]}"#
+        let _ = sys.write("home/lib/menu/models/Hud.model.json", look)?
+        let made = files(roblox, w, "town", screen(), .Null)?
+        assert made.of_tools == ["lib/menu/models/Hud.model.json"] && made.files.lookup("Hud.model.json") == .Some(look)
+        assert made.plain.is_empty() && made.wrong.is_empty()
+        // the game's own goes first, and what does not fit is said with the name of its file
+        let _ = sys.write("home/games/town/models/Hud.model.json", "{\"className\":\"ScreenGui\"}")?
+        let own = files(roblox, w, "town", screen(), .Null)?
+        assert own.of_tools.is_empty() && own.wrong == ["games/town/models/Hud.model.json: `Hud` has no TextLabel `Score` in it"]
+    }
+}
 test "nothing that a place says ends the text in which plain.luau carries it" {
     let said = in_luau(Plain { nodes: [node("Workspace.Sign", "TextLabel", r#"[[":Text",{"value":"a]==]==]b","tag":"Text"}]]"#)], grown: .Null })
     assert said.starts_with("[==[{") && said.find("]==]")? == said.len() - 4

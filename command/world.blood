@@ -1,6 +1,7 @@
 /// The place as gate and Studio take it. What stands in ReplicatedStorage and StarterGui becomes one model file for each instance directly below the
-/// service: the one that somebody made, games/GAME/models/NAME.model.json, or a plain one from the place's text. Of the Workspace there is only a
-/// plain one to try the game in, as a script for Studio's Edit mode; the real one is world units, and no code stands on the same path.
+/// service: the one that somebody made, games/GAME/models/NAME.model.json, else that of a tool, lib/TOOL/models/NAME.model.json, else a plain one
+/// from the place's text. Of the Workspace there is only a plain one to try the game in, as a script for Studio's Edit mode; the real one is world
+/// units, and no code stands on the same path.
 namespace world
 
 /// An instance of the place's text. Each of `vals` is a name and `{ value, tag }`; `:Name` is a property, `Name` an attribute.
@@ -17,11 +18,17 @@ pub struct Model {
 /// What the Workspace of the plain place is built from. `grown` is what its nests have grown, by their paths.
 @derive(std.Json) priv struct Plain { nodes: Vec<Node>, grown: std.json.Value }
 
-/// What becomes of the place: the files for .out, what the project file has to map, what does not fit the code, and the paths of the plain ones.
-pub struct Made { files: Map<str, str>, tree: Map<str, Map<str, std.json.Value>>, wrong: Vec<str>, plain: Vec<str> }
+/// What becomes of the place: the files for .out, what the project file has to map, what does not fit the code, the models that come from tools, and
+/// the paths of the plain ones.
+pub struct Made { files: Map<str, str>, tree: Map<str, Map<str, std.json.Value>>, wrong: Vec<str>, of_tools: Vec<str>, plain: Vec<str> }
 
-pub fn files(roblox: api.Classes, root: str, game: str, nodes: Vec<Node>, grown: std.json.Value) -> Made needs { std.sys.Fs } fails { sys.Stop } {
-    let made = Made { files: [], tree: [], wrong: [], plain: [] }
+pub fn files(
+    roblox: api.Classes, w: parts.Where, name: str, nodes: Vec<Node>, grown: std.json.Value,
+) -> Made needs { std.sys.Fs } fails { sys.Stop } {
+    let made = Made { files: [], tree: [], wrong: [], of_tools: [], plain: [] }
+    // the game's own look goes before that of a tool
+    let homes: Vec<str> = ["games/$name"]
+    for t in w.tools(name)? { homes.push("lib/${t.name}") }
     map(mut made.tree, "Workspace", "$$properties", one("AuthorityMode", "Server"))
     map(mut made.tree, "ReplicatedStorage", "Blood", one("$$path", ".out/Blood"))
     for service in nodes {
@@ -29,22 +36,24 @@ pub fn files(roblox: api.Classes, root: str, game: str, nodes: Vec<Node>, grown:
         if !service.vals.is_empty() { map(mut made.tree, service.name, "$$attributes", attributes(service)) }
         for n in below(nodes, service.path) {
             let file = "${n.name}.model.json"
-            let own = "$game/models/$file"
             map(mut made.tree, service.name, n.name, one("$$path", ".out/$file"))
-            if sys.is_there(own) {
-                // as it is, even with carriage returns
-                let text = try { std.sys.Fs.read_text(own)? } catch { _ => return sys.stop<Made>("cannot read $own")? }
-                for w in wrong_in(roblox, nodes, n, text) { made.wrong.push("models/$file$w") }
-                made.files.insert(file, text)
-            } else {
+            let found = ["$h/models/$file" for h in homes if sys.is_there("${w.home}/$h/models/$file")]
+            if found.is_empty() {
                 made.plain.push(n.path.clone())
                 made.files.insert(file, with_tabs(plain_model(nodes, n, "", 0)))
+                continue
             }
+            let look = found[0].clone()
+            // as it is, even with carriage returns
+            let text = try { std.sys.Fs.read_text("${w.home}/$look")? } catch { _ => return sys.stop<Made>("cannot read $look")? }
+            for why in wrong_in(roblox, nodes, n, text) { made.wrong.push("$look$why") }
+            if look.starts_with("lib/") { made.of_tools.push(look) }
+            made.files.insert(file, text)
         }
     }
     let inside = [n.clone() for n in nodes if n.path.starts_with("Workspace.")]
     let given = in_luau(Plain { nodes: inside, grown: grown.clone() })
-    let builder = sys.read("$root/framework/tools/plain.luau")?
+    let builder = sys.read("${w.root}/framework/tools/plain.luau")?
     made.files.insert("plain.luau", "$builder\nreturn build(game:GetService(\"HttpService\"):JSONDecode($given))\n")
     made
 }
