@@ -321,10 +321,11 @@ fn Page.stays(o: Page, p: tree.Program, mut s: Shop, slot: u32, ty: u32, from: u
         if r.loops > deep { until = NOWHERE }
         if r.when > until { until = r.when }
     }
-    // Whoever reads it last may change where it came from before they are done.
+    // Whoever reads it last may change where it came from before they are done, and a view that they answer lasts longer still.
     for i in 0..d.exprs.len() {
         let over = c.times.lookup(i.to_u32()) ?? continue
-        if over > until && o.looks_at(p, mut s, i.to_u32(), slot) { until = over }
+        if over <= from || !o.looks_at(p, mut s, i.to_u32(), slot) { continue }
+        if d.exprs[i].how is .Lent { until = NOWHERE } else if over > until { until = over }
     }
     let inside: Set<u32> = Set.new()
     s.made_of(p, ty, mut inside)
