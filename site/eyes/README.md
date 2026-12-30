@@ -13,9 +13,12 @@ no motion.
 | `blood run -- all` | every look, on `docs/` |
 | `blood run -- drip --keep` | plays it, and leaves the page up for a browser of your own: it says the address |
 
-It needs Chrome (or Edge; the variable `CHROME` names another one) and what `blood run -- test` needs. The page is served on 127.0.0.1 as GitHub
-Pages does it. Chrome has no window, no sound and a profile of its own, and only this one is ended. It ends too when somebody ends the program; then
-its profile stays in `site/.cache/chrome` and can be deleted.
+It needs Chrome (or Edge; the variable `CHROME` names another one) and what `blood run -- test` needs. It runs with Blood 0.0.25. When yours is
+newer, take the one that the first `blood run` brought, once with `pkg fetch` and then with `run -- drip`:
+`~/.cache/roblox-blood/tools/blood-0.0.25/bin/blood.exe`.
+
+The page is served on 127.0.0.1 as GitHub Pages does it. Chrome has no window, no sound and a profile of its own, and only this one is ended. It
+ends too when somebody ends the program; then its profile stays in `site/.cache/chrome` and can be deleted.
 
 It answers `ok` or `WRONG` for each look, and below it what is wrong. The exit code is 0 when all is well, 1 when something is wrong, and 2 when no
 look could be played. Pictures land in `site/.cache/looks`, as `drip-phone-end.png`: look at them, no test sees whether something is beautiful.
