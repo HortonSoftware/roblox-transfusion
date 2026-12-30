@@ -246,6 +246,10 @@ test "weave: what a tool wants and a game lacks is said with the line to write" 
         let lacks = refused_with(DOORS, PLAYER, "")?
         assert lacks.starts_with("player.blood:2: `Person` has no `doors.Keys`, which a player needs for `doors.open` and `doors.show`;")
         assert lacks.ends_with("; write the field `keys: doors.Keys` into it") && !lacks.contains("\n")
+        // and what the tool says of the part
+        let keys = "/// The keys that somebody has.\n/// More of them.\n@derive(Cell) pub struct Keys"
+        let told = refused_with(DOORS.replace("@derive(Cell) pub struct Keys", keys), PLAYER, "")?
+        assert told.ends_with("` into it. lib/doors/doors.blood:7 says of it: The keys that somebody has.")
         let twice = refused_with(DOORS, HAS_KEYS.replace("kept: Kept", "kept: Kept, spare: doors.Keys"), "")?
         assert twice.starts_with("player.blood:2: `Person` has 2 fields of the type `doors.Keys` (spare, kept.keys), and nothing says which one")
         assert twice.ends_with("keep one, or give the other a type of its own") && !twice.contains("\n")

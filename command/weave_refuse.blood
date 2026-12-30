@@ -341,7 +341,8 @@ fn check_player(g: Game, mut wrong: Wrong) -> Vec<str> {
     let out: Vec<str> = []
     for (part, names) in lacking.entries() {
         let what = std.text.join(names, " and ")
-        wrong.add(player.place(), ["`${player.name}` has no `$part`, which a player needs for $what; write the field ${field_for(part)} into it"])
+        let doc = if k.find(part) is .Some(t) && t.doc() != "" { ". ${t.place()} says of it: ${t.doc()}" } else { "" }
+        wrong.add(player.place(), ["`${player.name}` has no `$part`, which a player needs for $what; write the field ${field_for(part)} into it$doc"])
         out.push(part.clone())
     }
     out

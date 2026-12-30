@@ -144,7 +144,7 @@ A tool is a folder in `lib` with a package of its own, and one plural word is th
 
 - In the place its things have their tag, `Gate Model #Door`, and its asks begin with its name: `Asks="DoorsOpen"`. As with your own, each of them wants a prompt, a key or a button there.
 - In your code its types have its name in front: `fn guard(mut doors: Things<doors.Door>, step: Step)`. A `Door` of your own can stand beside them, with another tag: `@Thing(tag: "Plank", many: "planks")`.
-- **A tool does not know what a player is in your game.** What it needs of one is a part, and you give your player a field for it: `keys: doors.Keys`, in `Kept` when it shall be saved (and old saves are mended in your `upgrade`, also for the tool). Its attributes stand under the name of the field, `KeysRing`. When a part is missing, the build says which line to write.
+- **A tool does not know what a player is in your game.** What it needs of one is a part, and you give your player a field for it: `keys: doors.Keys`, in `Kept` when it shall be saved (and old saves are mended in your `upgrade`, also for the tool). Its attributes stand under the name of the field, `KeysRing`. When a part is missing, the build says which line to write, and then the first line that stands above the part in the tool.
 
 To write one, put everything below `namespace doors`:
 
