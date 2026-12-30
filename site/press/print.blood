@@ -28,9 +28,9 @@
 //!     p.floor_under(x, y)                 // Option<V3>: which place on the floor somebody clicked
 //!
 //! `space` has places and turns, `blocks` what a model is made of, `fill` how a face becomes cells, `floor` the floors and what lies on them,
-//! `light` how much light falls on a cell, `glow` what comes from things that glow and from the polished floor, `smoke` what lives for a
-//! moment, `beam` light on its way, `finish` the last step to bytes, `made` the models that move and the gym as a whole, `models` its
-//! blocks. After `new` nothing is allocated.
+//! `light` how much light falls on a cell, `shadow` where the strong light does not reach, `glow` what comes from things that glow and from
+//! the polished floor, `smoke` what lives for a moment, `beam` light on its way, `finish` the last step to bytes, `made` the models that
+//! move and the gym as a whole, `models` its blocks. After `new` nothing is allocated.
 namespace press
 
 /// Where one looks from and to. `fov` is how many degrees one sees from top to bottom. What is nearer than `clear` studs
@@ -57,6 +57,7 @@ pub struct Print {
     priv cells: Layer
     priv veil: Layer
     priv sunny: Layer
+    priv hills: Hills
     /// Where one asks around a cell what stands close by, and how open the cells of the last row were.
     priv taps: Vec<Tap>
     priv shade: Vec<f32>
@@ -131,7 +132,7 @@ pub fn Print.new(w: u32, h: u32) -> Print {
     let cells = Layer.new(w, h, false, false)
     let taps = rings(cells)
     Print {
-        w, h, cells, taps, shade: zeros(w + 4), veil: Layer.new(w, h, true, false), sunny: Layer.new(side, side, true, true)
+        w, h, cells, taps, shade: zeros(w + 4), veil: Layer.new(w, h, true, false), sunny: Layer.new(side, side, true, true), hills: Hills.new(side)
         white: zeros(n), red: zeros(n)
         over: Vec.filled<u32>(n, 0), sparks: Soft.new(w, h, 4), air: Soft.new(w, h, 4), pool: Soft.new(w, h, 2), line_of: zeros((w / 2 + 4) * 4)
         haze: zeros(n), haze_red: zeros(n)
@@ -170,22 +171,17 @@ pub fn Print.begin(mut p: Print, eye: Eye) {
     p.filled = false
     if p.hazy {
         p.hazy = false
-        let haze = p.haze.view_of_mut()
-        haze.fill(0.0)
-        let haze = p.haze_red.view_of_mut()
-        haze.fill(0.0)
+        blank(mut p.haze, 0.0)
+        blank(mut p.haze_red, 0.0)
     }
     p.sparks.wipe()
     p.smoky = false
     p.flash_light = 0.0
-    let near = p.cells.near.view_of_mut()
-    near.fill(0.0)
-    let what = p.cells.what.view_of_mut()
-    what.fill(0)
+    blank(mut p.cells.near, 0.0)
+    blank_words(mut p.cells.what)
     if p.haunted {
         p.haunted = false
-        let over = p.over.view_of_mut()
-        over.fill(0)
+        blank_words(mut p.over)
     }
 }
 

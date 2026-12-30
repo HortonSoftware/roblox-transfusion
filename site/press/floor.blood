@@ -29,7 +29,7 @@ pub fn Print.floor(mut p: Print, pools: [Pool], across: [f32], along: [f32]) {
         let (sx, sz) = (far * dx, far * dz)
         let at = p.cells.row(r)
         let lit = p.lit.view_of_mut()
-        lit.fill(0.0)
+        blank(mut lit, 0.0)
         for pool in pools { shine(mut lit, pool, x0, z0, sx, sz) }
         // How far the next row is, so that a line between slabs is never thinner than a row.
         let deep = far * far * std.f32.abs(up_y) / p.eye.y * 0.5

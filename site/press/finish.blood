@@ -11,29 +11,26 @@ pub fn Print.finish(mut p: Print) -> [u8] {
     for f in mut p.cells.faces { f.light(k, ahead) }
     p.gather()
     p.spread()
-    let shade = p.shade.view_of_mut()
-    shade.fill(1.0)
+    p.hills.survey(p.sunny)
+    blank(mut p.shade, 1.0)
     for y in 0..h {
         // Groups of four; the border has room for the rest of the last one.
         let (looks, at) = (p.looks(y), p.cells.row(y))
         let to = at + (w + 3) / 4 * 4
         let air = p.line_of.view_of_mut()
-        if p.air.over(y) { p.air.line(y, mut air) } else { air = air[..0] }
+        let lit = p.air.line(y, mut air)
         let (white, red) = (p.white.slice_mut(at, to), p.red.slice_mut(at, to))
-        light_row(looks, p.sunny, p.cells, p.taps, y, p.clear, air, mut p.shade, mut white, mut red)
+        light_row(looks, p.sunny, p.hills, p.cells, p.taps, y, p.clear, air, lit, mut p.shade, mut white, mut red)
     }
     p.mirror()
     let small = 1.0 / (p.cells.sharp * p.cells.sharp)
     for y in 0..h {
-        let lit = p.air.over(y)
-        if lit {
-            let air = p.line_of.view_of_mut()
-            p.air.line(y, mut air)
-        }
+        let air = p.line_of.view_of_mut()
+        let lit = p.air.line(y, mut air)
         let climb = p.cells.ahead.y + (y.to_f32() + 0.5 - p.cells.my) * p.cells.down_way.y * small
         let x: u64 = 0
         while x < w {
-            std.simd.u32x4.store(four(p, x, y, climb, lit), mut p.rgba, (y * w + x) * 4)
+            std.simd.u32x4.store(four(p, x, y, climb, x >= lit.0 && x < lit.1), mut p.rgba, (y * w + x) * 4)
             x += 4
             if x < w && x + 4 > w { x = w - 4 }
         }
@@ -65,7 +62,8 @@ fn Layer.border(mut l: Layer) {
 @inline(always) @overflow(wrap)
 priv fn four(p: Print, x: u64, y: u64, climb: f32, lit: bool) -> simd<u32, 4> {
     let (i, wide, none) = (p.cells.row(y) + x, p.cells.wide, u4(0))
-    let near = load(p.cells.near, i)
+    let (near, what, ruby) = (load(p.cells.near, i), load_u(p.cells.what, i), load(p.red, i))
+    let light = load(p.white, i) + ruby
     // Light on its way lies over everything.
     let (pale, rose, airy) = (f4(0.0), f4(0.0), p.hazy || lit)
     if lit {
@@ -79,15 +77,13 @@ priv fn four(p: Print, x: u64, y: u64, climb: f32, lit: bool) -> simd<u32, 4> {
         pale = pale + load(p.haze, i)
         rose = rose + load(p.haze_red, i)
     }
-    let what = load_u(p.cells.what, i)
+    // Nothing stands here, or only a floor without light, and nothing lies over it: that is most of a picture.
+    let some = (light > f4(0.0)) | ((what != none) & ((what & u4(FLAT | RED | FILL)) != u4(FLAT)))
+    if !any(some) && !(airy && any(pale + rose > f4(0.002))) && !(p.haunted && any(load_u(p.over, i) != none)) { return u4(OPAQUE) }
     let (up, down) = (load_u(p.cells.what, i - wide), load_u(p.cells.what, i + wide))
     let (west, east) = (load_u(p.cells.what, i - 1), load_u(p.cells.what, i + 1))
     let apart = (up ^ what) | (down ^ what) | (west ^ what) | (east ^ what)
-    // Nothing is here, nothing beside, and nothing lies over it.
-    if !any((apart | what) != none) && !(airy && any(pale + rose > f4(0.002))) && !(p.haunted && any(load_u(p.over, i) != none)) { return u4(OPAQUE) }
     let fade = share((near - f4(p.cells.dark)) * f4(p.clear))
-    let ruby = load(p.red, i)
-    let light = load(p.white, i) + ruby
     // Ink grows a little slower than light: light ^ 1.12 * 1.06, near enough without a power.
     let (tone, kind) = (light * (f4(0.7738) + light * (f4(0.477) - light * f4(0.1908))), u4(OPAQUE))
     // Most cells lie in the middle of a face and have no other beside them.

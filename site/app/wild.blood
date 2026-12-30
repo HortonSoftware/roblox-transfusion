@@ -239,7 +239,7 @@ priv fn wild_panel(s: WildState, mut v: web.View<WildMsg>) {
 }
 priv fn wild_thousands(n: u64) -> str { if n < 1000 { "$n" } else { let low = "${n % 1000}"; while low.len() < 3 { low = "0$low" }; "${n / 1000},$low" } }
 
-pub fn wild_init(mut s: WildState, mut cmds: web.Cmds<WildMsg>) { s.sheet.still = true; s.sheet.begin(mut cmds) }
+pub fn wild_init(mut s: WildState, mut cmds: web.Cmds<WildMsg>) { s.sheet.still = true; s.sheet.film = true; s.sheet.begin(mut cmds) }
 
 pub fn wild_on(mut s: WildState, move msg: WildMsg, ev: web.Event, mut cmds: web.Cmds<WildMsg>) -> bool {
     match msg {

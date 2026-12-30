@@ -219,7 +219,7 @@ priv fn scenes_memory(s: ScenesState, mut v: web.View<ScenesMsg>) {
     v.p { v => v.class("result"); v.aria("live", "polite"); v.text(if s.renewed == "" || s.renewed != s.waits { "" } else { "the code came in anew. it goes on at the same line." }) }
 }
 
-pub fn scenes_init(mut s: ScenesState, mut cmds: web.Cmds<ScenesMsg>) { s.sheet.fade = (0.01, 0.01); s.sheet.begin(mut cmds) }
+pub fn scenes_init(mut s: ScenesState, mut cmds: web.Cmds<ScenesMsg>) { s.sheet.fade = (0.01, 0.01); s.sheet.film = true; s.sheet.begin(mut cmds) }
 
 pub fn scenes_on(mut s: ScenesState, move msg: ScenesMsg, ev: web.Event, mut cmds: web.Cmds<ScenesMsg>) -> bool {
     match msg {

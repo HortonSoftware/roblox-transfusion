@@ -37,7 +37,7 @@ fn Layer.new(w: u64, h: u64, bare: bool, even: bool) -> Layer {
     let (n, words): (u64, u64) = ((w + 8) * (h + 2), if bare { 0 } else { (w + 8) * (h + 2) })
     Layer {
         w, h, wide: w + 8, near: Vec.filled<f32>(n, if even { LOWEST } else { 0.0 }), what: Vec.filled<u32>(words, 0), bare, even,
-        left: Vec.filled<f32>(h, 0.0), right: Vec.filled<f32>(h, 0.0), eye: V3 {}, right_way: V3 {}, down_way: V3 {}, ahead: V3 {},
+        left: Vec.filled<f32>(h + 4, 0.0), right: Vec.filled<f32>(h + 4, 0.0), eye: V3 {}, right_way: V3 {}, down_way: V3 {}, ahead: V3 {},
         sharp: 1.0, mx: w.to_f32() / 2.0, my: h.to_f32() / 2.0, dark: 0.0, seen: [w, 0, h, 0]
         faces: Vec.with_capacity<Face>(if bare { 1 } else { MOST_FACES })
     }
@@ -46,7 +46,7 @@ fn Layer.new(w: u64, h: u64, bare: bool, even: bool) -> Layer {
 priv const LOWEST: f32 = -1_000_000.0
 
 /// Where a row begins in the buffers.
-@inline
+@inline @overflow(wrap)
 fn Layer.row(l: Layer, y: u64) -> u64 { (y + 1) * l.wide + 4 }
 
 /// Forgets what was touched in a bare layer.
@@ -57,7 +57,7 @@ fn Layer.wipe(mut l: Layer) {
         for y in y0..y1 {
             let at = l.row(y)
             let near = l.near.slice_mut(at + x0, at + x1)
-            near.fill(none)
+            blank(mut near, none)
         }
     }
     l.seen = [l.w, 0, l.h, 0]
@@ -123,14 +123,50 @@ priv fn corners() -> Corners { Corners { x: [0.0; 20], y: [0.0; 20], z: [0.0; 20
 @inline
 priv fn corner(mut s: Corners, v: V3) { s.x[s.n] = v.x; s.y[s.n] = v.y; s.z[s.n] = v.z; s.n += 1 }
 
-/// A face with four corners: its middle, and from there half its width and half its height.
+/// The plane of a face over the picture: in the middle of a cell a * x + b * y + c is 1 / distance, and in the light's layer how far ahead.
+@derive(Copy)
+priv struct Plane { a: f32, b: f32, c: f32 }
+/// `m` lies in the face, `u` and `v` are two ways in it. There is none where one looks along the face.
+@inline
+priv fn Layer.plane(l: Layer, m: V3, u: V3, v: V3, lift: f32) -> Option<Plane> {
+    let n = u.cross(v)
+    if l.even {
+        if std.f32.abs(n.z) < 0.000_01 { return .None }
+        let (a, b) = (-n.x / n.z, -n.y / n.z)
+        return .Some(Plane { a, b, c: m.z - a * (m.x + l.mx) - b * (m.y + l.my) })
+    }
+    let d = n.dot(m)
+    if std.f32.abs(d) < 0.000_001 { return .None }
+    let by = lift / d
+    let (a, b) = (n.x * by, n.y * by)
+    .Some(Plane { a, b, c: n.z * by - a * l.mx - b * l.my })
+}
+
+/// A face with four corners: its middle, and from there half its width and half its height. Nearly every face is one, so its corners are
+/// worked out all four at once.
 priv fn quad(mut l: Layer, m: V3, u: V3, v: V3, stamp: Stamp) {
-    let s = corners()
-    corner(mut s, m.sub(u).sub(v))
-    corner(mut s, m.add(u).sub(v))
-    corner(mut s, m.add(u).add(v))
-    corner(mut s, m.sub(u).add(v))
-    face(mut l, mut s, m, u, v, stamp)
+    let .Some(plane) = l.plane(m, u, v, stamp.lift) else { return }
+    let (across, along) = (std.simd.f32x4.from_array([-1.0, 1.0, 1.0, -1.0]), std.simd.f32x4.from_array([-1.0, -1.0, 1.0, 1.0]))
+    let (x, y) = (f4(m.x) + across * f4(u.x) + along * f4(v.x), f4(m.y) + across * f4(u.y) + along * f4(v.y))
+    if !l.even {
+        let z = f4(m.z) + across * f4(u.z) + along * f4(v.z)
+        if any(z < f4(NEAR)) {
+            let s = corners()
+            corner(mut s, m.sub(u).sub(v))
+            corner(mut s, m.add(u).sub(v))
+            corner(mut s, m.add(u).add(v))
+            corner(mut s, m.sub(u).add(v))
+            face(mut l, mut s, m, u, v, stamp)
+            return
+        }
+        let by = f4(1.0) / z
+        x = x * by
+        y = y * by
+    }
+    y = y + f4(l.my)
+    let rows = std.simd.u32x4.to_array(firsts(y, f4(l.h.to_f32())))
+    let (r0, r1) = edges(mut l, std.simd.f32x4.to_array(x + f4(l.mx)), std.simd.f32x4.to_array(y), rows)
+    l.fill_rows(r0, r1, plane, stamp.word)
 }
 
 /// What is nearer than `NEAR` is cut off.
@@ -145,138 +181,143 @@ priv fn cut(s: Corners) -> Corners {
     out
 }
 
-/// Prints a face. `m` lies in its plane, `u` and `v` are two ways in it.
+/// Prints a face with any corners. `m` lies in its plane, `u` and `v` are two ways in it.
 priv fn face(mut l: Layer, mut s: Corners, m: V3, u: V3, v: V3, stamp: Stamp) {
-    let n = u.cross(v)
-    if l.even {
-        if std.f32.abs(n.z) < 0.000_01 { return }
-        for i in 0..s.n { s.x[i] = s.x[i] + l.mx; s.y[i] = s.y[i] + l.my }
-        let (a, b) = (-n.x / n.z, -n.y / n.z)
-        let (r0, r1) = edges(mut l, s)
-        fill_bare(mut l, r0, r1, a, b, m.z - a * (m.x + l.mx) - b * (m.y + l.my))
-        return
-    }
-    let d = n.dot(m)
-    if std.f32.abs(d) < 0.000_001 { return }
-    // 1 / distance is a plane over the picture: a * x + b * y + c.
-    let by = stamp.lift / d
-    let (a, b) = (n.x * by, n.y * by)
-    let c = n.z * by - a * l.mx - b * l.my
+    let .Some(plane) = l.plane(m, u, v, stamp.lift) else { return }
     let (r0, r1) = placed(mut l, mut s)
-    if l.bare { fill_bare(mut l, r0, r1, a, b, c) } else { fill_face(mut l, r0, r1, a, b, c, stamp) }
+    l.fill_rows(r0, r1, plane, stamp.word)
 }
 
 /// Brings corners from the world onto the picture and finds the rows between them.
 priv fn placed(mut l: Layer, mut s: Corners) -> (u64, u64) {
-    let least = s.z[0]
-    for i in 1..s.n { least = std.f32.min(least, s.z[i]) }
-    if least < NEAR {
+    let close = false
+    for i in 0..s.n { close = close || s.z[i] < NEAR }
+    if close && !l.even {
         s = cut(s)
         if s.n < 3 { return (0, 0) }
     }
+    let rows: [u32; 20] = [0; 20]
     for i in 0..s.n {
-        let by = 1.0 / s.z[i]
+        let by = if l.even { 1.0f32 } else { 1.0 / s.z[i] }
         s.x[i] = s.x[i] * by + l.mx
         s.y[i] = s.y[i] * by + l.my
+        rows[i] = first(s.y[i], l.h.to_f32()).to_u32()
     }
-    edges(mut l, s)
+    edges(mut l, s.x[..s.n], s.y[..s.n], rows[..s.n])
 }
 
 /// The first row (or column) whose middle lies at `x` or after it, no less than 0 and no more than `most`.
 @inline
-priv fn first(x: f32, most: f32) -> u64 { std.f32.min(std.f32.max(std.f32.ceil(x - 0.5), 0.0), most).to_u64() }
+priv fn first(x: f32, most: f32) -> u64 {
+    let at = std.f32.ceil(x - 0.5)
+    (if at >= most { most } else if at > 0.0 { at } else { 0.0 }).to_u32().to_u64()
+}
+/// The same for four at once. With so large a number added only whole numbers are left, each the nearest: one more where that lies before.
+@inline(always)
+priv fn firsts(x: simd<f32, 4>, most: simd<f32, 4>) -> simd<u32, 4> {
+    let at = larger(f4(0.0), x - f4(0.5))
+    let nearest = at + f4(8_388_608.0) - f4(8_388_608.0)
+    whole_of(smaller(most, pick(nearest < at, nearest + f4(1.0), nearest)))
+}
 
-/// Finds where a face begins and ends in each row, and gives its first row and the one after its last.
-priv fn edges(mut l: Layer, s: Corners) -> (u64, u64) {
-    let (top, bottom, west, east) = (s.y[0], s.y[0], s.x[0], s.x[0])
-    let area: f32 = 0.0
-    for i in 0..s.n {
-        let j = if i + 1 == s.n { 0 } else { i + 1 }
-        top = std.f32.min(top, s.y[i])
-        bottom = std.f32.max(bottom, s.y[i])
-        west = std.f32.min(west, s.x[i])
-        east = std.f32.max(east, s.x[i])
-        area += s.x[i] * s.y[j] - s.x[j] * s.y[i]
+/// Finds where a face begins and ends in each row, from its corners and the first row under each of them. Gives its first row and the one after
+/// its last.
+priv fn edges(mut l: Layer, x: [f32], y: [f32], rows: [u32]) -> (u64, u64) {
+    let n = x.len()
+    let (r0, r1, west, east, area) = (rows[0], rows[0], x[0], x[0], 0.0f32)
+    for i in 0..n {
+        let j = if i + 1 == n { 0 } else { i + 1 }
+        if rows[i] < r0 { r0 = rows[i] }
+        if rows[i] > r1 { r1 = rows[i] }
+        if x[i] < west { west = x[i] }
+        if x[i] > east { east = x[i] }
+        area += x[i] * y[j] - x[j] * y[i]
     }
-    let (w, h) = (l.w.to_f32(), l.h.to_f32())
-    let (r0, r1) = (first(top, h), first(bottom, h))
+    let w = l.w.to_f32()
     if r0 >= r1 || first(west, w) >= first(east, w) { return (0, 0) }
-    for i in 0..s.n {
-        let j = if i + 1 == s.n { 0 } else { i + 1 }
-        let down = s.y[j] > s.y[i]
-        let (xa, ya, xb, yb) = if down { (s.x[i], s.y[i], s.x[j], s.y[j]) } else { (s.x[j], s.y[j], s.x[i], s.y[i]) }
-        let (from, to) = (first(ya, h), first(yb, h))
-        if from >= to { continue }
-        let slope = (xb - xa) / (yb - ya)
-        let x = xa + (from.to_f32() + 0.5 - ya) * slope
+    for i in 0..n {
+        let j = if i + 1 == n { 0 } else { i + 1 }
+        if rows[i] == rows[j] { continue }
+        let down = rows[j] > rows[i]
+        let (a, b) = if down { (i, j) } else { (j, i) }
+        let slope = (x[b] - x[a]) / (y[b] - y[a])
+        let at = x[a] + (rows[a].to_f32() + 0.5 - y[a]) * slope
+        let (from, to) = (rows[a].to_u64(), rows[b].to_u64())
         // Going round with the clock, what goes down is the right edge.
         let side = if down == (area > 0.0) { l.right.slice_mut(from, to) } else { l.left.slice_mut(from, to) }
-        for r in 0..side.len() { side[r] = x; x += slope }
+        for r in 0..side.len() { side[r] = at; at += slope }
     }
-    (r0, r1)
+    (r0.to_u64(), r1.to_u64())
 }
 
-/// A piece of one row: whatever is farther than the face gives way.
+/// Fills the rows that `edges` found with a face.
 @overflow(wrap)
-priv fn span(mut near: [f32], mut what: [u32], from: f32, step: f32, word: u32) {
-    let n = near.len()
-    let i: u64 = 0
-    if n >= 4 {
-        let z = f4(from) + std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0]) * f4(step)
-        let on = f4(step * 4.0)
-        let words = u4(word)
-        while i + 4 <= n {
-            let old = load(near, i)
-            let nearer = z > old
-            store(pick(nearer, z, old), mut near, i)
-            std.simd.u32x4.store_slice(std.simd.u32x4.select(nearer, words, load_u(what, i)), mut what, i)
-            z = z + on
-            i += 4
-        }
-    }
-    while i < n {
-        let z = from + step * i.to_f32()
-        if z > near[i] { near[i] = z; what[i] = word }
-        i += 1
-    }
-}
-
-/// Fills the rows that `edges` found: 1 / distance is a * x + b * y + c.
-priv fn fill_face(mut l: Layer, r0: u64, r1: u64, a: f32, b: f32, c: f32, stamp: Stamp) {
-    let w = l.w.to_f32()
-    for r in r0..r1 {
-        let (x0, x1) = (first(l.left[r], w), first(l.right[r], w))
-        if x0 >= x1 { continue }
-        let at = l.row(r)
-        let near = l.near.slice_mut(at + x0, at + x1)
-        let what = l.what.slice_mut(at + x0, at + x1)
-        span(mut near, mut what, a * (x0.to_f32() + 0.5) + b * (r.to_f32() + 0.5) + c, a, stamp.word)
-    }
-}
-
-/// A bare layer knows only how near something is.
-@overflow(wrap)
-priv fn fill_bare(mut l: Layer, r0: u64, r1: u64, a: f32, b: f32, c: f32) {
+priv fn Layer.fill_rows(mut l: Layer, r0: u64, r1: u64, p: Plane, word: u32) {
     if r0 >= r1 { return }
-    let w = l.w.to_f32()
-    l.seen[2] = std.num.min(l.seen[2], r0)
-    l.seen[3] = std.num.max(l.seen[3], r1)
-    for r in r0..r1 {
-        let (x0, x1) = (first(l.left[r], w), first(l.right[r], w))
-        if x0 >= x1 { continue }
-        l.seen[0] = std.num.min(l.seen[0], x0)
-        l.seen[1] = std.num.max(l.seen[1], x1)
-        let at = l.row(r)
-        let near = l.near.slice_mut(at + x0, at + x1)
-        let from = a * (x0.to_f32() + 0.5) + b * (r.to_f32() + 0.5) + c
-        let i: u64 = 0
-        let z = f4(from) + std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0]) * f4(a)
-        while i + 4 <= near.len() {
-            store(larger(z, load(near, i)), mut near, i)
-            z = z + f4(a * 4.0)
-            i += 4
+    let (most, west, east) = (f4(l.w.to_f32()), l.w, 0u64)
+    let r = r0
+    while r < r1 {
+        // Where four rows begin and where they end.
+        let from = std.simd.u32x4.to_array(firsts(std.simd.f32x4.load_slice(l.left, r), most))
+        let to = std.simd.u32x4.to_array(firsts(std.simd.f32x4.load_slice(l.right, r), most))
+        for k in 0..std.num.min(r1 - r, 4) {
+            let (x0, x1) = (from[k].to_u64(), to[k].to_u64())
+            if x0 >= x1 { continue }
+            // Groups of four; the border has room for the rest of the last one.
+            let (at, groups) = (l.row(r + k) + x0, (x1 - x0 + 3) / 4 * 4)
+            let z = p.a * (x0.to_f32() + 0.5) + p.b * ((r + k).to_f32() + 0.5) + p.c
+            let near = l.near.slice_mut(at, at + groups)
+            if l.bare {
+                west = std.num.min(west, x0)
+                east = std.num.max(east, x1)
+                span_bare(mut near, x1 - x0, z, p.a)
+            } else {
+                let what = l.what.slice_mut(at, at + groups)
+                span(mut near, mut what, x1 - x0, z, p.a, word)
+            }
         }
-        while i < near.len() { near[i] = std.f32.max(near[i], from + a * i.to_f32()); i += 1 }
+        r += 4
+    }
+    if l.bare {
+        let s = l.seen
+        l.seen = [std.num.min(s[0], west), std.num.max(s[1], east), std.num.min(s[2], r0), std.num.max(s[3], r1)]
+    }
+}
+
+/// A piece of one row, `n` cells long: whatever is farther than the face gives way.
+@overflow(wrap)
+priv fn span(mut near: [f32], mut what: [u32], n: u64, from: f32, step: f32, word: u32) {
+    let four = std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    let (z, on) = (f4(from) + four * f4(step), f4(step * 4.0))
+    let i: u64 = 0
+    while i < n {
+        let old = std.simd.f32x4.load_slice(near, i)
+        let nearer = z > old
+        if i + 4 > n {
+            // The rest of a group belongs to nobody.
+            z = f4(from) + (f4(i.to_f32()) + four) * f4(step)
+            nearer = (z > old) & (four < f4((n - i).to_f32()))
+        }
+        if any(nearer) {
+            std.simd.f32x4.store_slice(pick(nearer, z, old), mut near, i)
+            std.simd.u32x4.store_slice(std.simd.u32x4.select(nearer, u4(word), std.simd.u32x4.load_slice(what, i)), mut what, i)
+        }
+        z = z + on
+        i += 4
+    }
+}
+/// The same in a bare layer, that knows only how near something is.
+@overflow(wrap)
+priv fn span_bare(mut near: [f32], n: u64, from: f32, step: f32) {
+    let four = std.simd.f32x4.from_array([0.0, 1.0, 2.0, 3.0])
+    let (z, on) = (f4(from) + four * f4(step), f4(step * 4.0))
+    let i: u64 = 0
+    while i < n {
+        let old = std.simd.f32x4.load_slice(near, i)
+        if i + 4 > n { z = pick(four < f4((n - i).to_f32()), f4(from) + (f4(i.to_f32()) + four) * f4(step), old) }
+        std.simd.f32x4.store_slice(larger(z, old), mut near, i)
+        z = z + on
+        i += 4
     }
 }
 
@@ -345,6 +386,21 @@ priv fn ball_rim(mut l: Layer, way: V3, q: V3, turn: Turn, half: V3) {
     let s = corners()
     for i in 0u64..16 { corner(mut s, q.add(u.mul(AROUND[i * 2])).add(v.mul(AROUND[i * 2 + 1]))) }
     face(mut l, mut s, q, u, v, Stamp { word: 0 })
+}
+
+/// Writes one number into all of them, four at a time: the library's own `fill` goes one by one in the browser.
+@overflow(wrap)
+priv fn blank(mut to: [f32], x: f32) {
+    let i: u64 = 0
+    while i + 4 <= to.len() { std.simd.f32x4.store_slice(f4(x), mut to, i); i += 4 }
+    while i < to.len() { to[i] = x; i += 1 }
+}
+/// And nothing into all of these.
+@overflow(wrap)
+priv fn blank_words(mut to: [u32]) {
+    let i: u64 = 0
+    while i + 4 <= to.len() { std.simd.u32x4.store_slice(u4(0), mut to, i); i += 4 }
+    while i < to.len() { to[i] = 0; i += 1 }
 }
 
 @inline(always)
