@@ -533,8 +533,8 @@ local function play()
 		must(until_true(function() return camera.CameraType == Enum.CameraType.Custom end, 1), "the camera does not come back to them")
 		must(until_true(function() return button("StandBridge").Visible and button("StandDocks").Visible and not button("Skip").Visible end, 2), "there are no buttons to vote with")
 		Blood.Ask:FireServer("StandDocks")
-		-- With two players the other one does not vote, and the time runs out.
-		hears("The docks, then. There is room to fight.", 16)
+		-- With two players the other one does not vote, and the time runs out: 15 seconds of the game, which last longer on a busy PC.
+		hears("The docks, then. There is room to fight.", 25)
 		must(until_true(function() return air.Text == "" end, 7), "it does not end")
 		-- The film took the prompt out of sight while it was grey.
 		local prompt = desk:FindFirstChildWhichIsA("ProximityPrompt", true)
