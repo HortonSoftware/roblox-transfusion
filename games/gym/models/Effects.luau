@@ -107,7 +107,7 @@ local function shake(at: Vector3, power: number)
 	push = math.max(push, power * math.clamp(1.3 - far / 100, 0, 1))
 end
 
--- The first piece of a limb.
+-- A piece of a limb. Which one is not said: on a device they need not stand in the order in which they were built.
 local function limb(body: Instance, name: string): BasePart?
 	local it = body:FindFirstChild(name)
 	return it and it:FindFirstChildWhichIsA("BasePart")
@@ -143,20 +143,19 @@ function Effects.swung(mech: Model)
 	if not (near and fist) then return end
 	local at = spot(CFrame.lookAlong(fist.Position + look * 1.5, -look))
 	burst(at, if heavy then { Sparks = 70, Splinters = 36, Dust = 10, Wave = 1 } else { Sparks = 26, Splinters = 12, Dust = 4, Wave = 1 })
-	flash(at, WHITE, if heavy then 9 else 5, if heavy then 40 else 26, if heavy then 0.35 else 0.2)
+	flash(at, WHITE, if heavy then 6 else 4, if heavy then 40 else 26, if heavy then 0.35 else 0.2)
 	shake(at.WorldPosition, if heavy then 1.1 else 0.4)
 end
 
 -- The ribbon between its nozzles, and what they blow out.
 function Effects.boosted(mech: Model)
-	local motor, root = limb(mech, "Motor"), mech.PrimaryPart :: BasePart
-	if not motor then return end
-	local ribbon = motor:FindFirstChild("Ribbon") :: Trail
+	local ribbon, root = mech:FindFirstChild("Ribbon", true) :: Trail?, mech.PrimaryPart :: BasePart
+	if not ribbon then return end
 	ribbon.Enabled = true
 	task.delay(0.35, function() ribbon.Enabled = false end)
 	local at = spot(root.CFrame * CFrame.new(0, 4, 6) * CFrame.Angles(math.rad(110), 0, 0))
 	burst(at, { Sparks = 40, Dust = 14 })
-	flash(motor, WHITE, 9, 36, 0.4)
+	flash(ribbon.Parent :: Instance, WHITE, 6, 36, 0.4)
 	shake(root.Position, 0.35)
 end
 
@@ -248,8 +247,8 @@ function Effects.stomped(kaiju: Model)
 	local fists = (seen(kaiju, "LeftHand") + seen(kaiju, "RightHand")) / 2 * V(1, 0, 1) + V(0, from.Y, 0)
 	cracks(fists - V(0, 0.12, 0))
 	burst(spot(CFrame.new(fists + V(0, 0.8, 0))), { Splinters = 50, Dust = 16 })
-	-- Above the dust: a light in the middle of it would make one white ball of it.
-	flash(spot(CFrame.new(fists + V(0, 7, 0))), COLD, 5, 45, 0.6)
+	-- High above the dust: a light in the middle of it would make one white ball of it.
+	flash(spot(CFrame.new(fists + V(0, 13, 0))), COLD, 4, 45, 0.6)
 	shake(fists, 1.5)
 end
 
