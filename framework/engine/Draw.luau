@@ -58,9 +58,11 @@ function Draw.step(draw: any, dt: number)
 	end
 	draw:bend(again)
 end
---- The rules, for the picture that comes next. In the tables every body stands where it will be then; the next step of the game reads them anew.
+--- The rules, for the picture that comes next. While they run, every body in the tables stands where it will be then, and afterwards
+--- where the game had it: a step that is played again does not read all of them anew.
 function Draw.rules(draw: any, dt: number)
 	local side = draw.side
+	local at: { [any]: Vector3 }, facing: { [any]: Vector3 } = {}, {}
 	for _, kind in side.list do
 		if kind.at == 0 then continue end
 		local its, slots = Side.table_of(side, kind)
@@ -69,6 +71,7 @@ function Draw.rules(draw: any, dt: number)
 			local part = row and not row.away and row.part
 			if not part then continue end
 			local b, place = it[kind.body], part.CFrame
+			at[b], facing[b] = b.at, b.facing
 			b.at, b.facing = place.Position, place.LookVector
 			-- The physics go on by one step before the player sees it.
 			if b.vel ~= Vector3.zero and not part.Anchored then b.at += b.vel * dt end
@@ -78,6 +81,7 @@ function Draw.rules(draw: any, dt: number)
 	step.now += draw.on
 	local frame = { step = step, dt = dt, me = { user = Key.user(side.me) }, eye = draw.eye }
 	side.code.draw(side.world, frame, side.stopped)
+	for b in at do b.at, b.facing = at[b], facing[b] end
 end
 --- Writes what the rules bent, and nothing else. All of it where a rollback put back what stood there before (`again`), and where
 --- an `Animator` writes too: there a joint that is not bent stays with the animation.
