@@ -80,7 +80,7 @@ priv fn light_row(
             let around = Around { near: all, at: at + i, taps: some, sharp: f4(l.sharp), above: f4(-1.0) }
             // In the middle of a face there is only that face.
             let others = none
-            for t in around.taps { others = others | (std.simd.u32x4.load_slice(what, at + i + t.at) ^ words) }
+            for t in around.taps { others = others | (load_u(what, at + i + t.at) ^ words) }
             if any(others > u4(0xFFFF)) {
                 around.above = pick((load_u(what, at + i - l.wide) ^ words) < u4(0x1_0000), load(shade, i), around.above)
             } else {
@@ -256,7 +256,7 @@ fn Around.open(a: Around, far: simd<f32, 4>, straight: simd<f32, 4>, nu: simd<f3
     let (one, sum) = (f4(1.0), f4(0.0))
     for t in a.taps {
         // Where the plane would be there, against what is there: how steeply one looks up at it. What stands far before it does not count.
-        let there = std.simd.f32x4.load_slice(a.near, a.at + t.at) * far
+        let there = load(a.near, a.at + t.at) * far
         let up = (nu * f4(t.x) + nv * f4(t.y) - straight * (there - one)) * f4(t.by) * a.sharp
         sum = sum + share(smaller(up - f4(0.08), f4(1.8) - up * f4(0.3)))
     }
