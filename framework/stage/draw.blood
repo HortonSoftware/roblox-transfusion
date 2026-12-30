@@ -15,7 +15,8 @@ pub fn Stage.draw<G: Place + Game>(mut s: Stage<G>, p: u64, seconds: f64) needs 
 /// One picture, `after` so many seconds of the last step. Bodies are drawn on the way from where they stood `before` that step, and this is how much
 /// of it they have behind them.
 fn Stage.picture<G: Place + Game>(mut s: Stage<G>, p: u64, before: Vec<Moving>, way: f64, after: f64, dt: f64) needs { std.test.Asserts } {
-    let step = Step { now: s.device_now() + after, dt: 1.0 / s.hz.to_f64(), hands: s.hands_of([]), started: s.started }
+    let last = [one.hand.same() for one in s.devices[p].done if one.step == s.step + s.net.delay + s.net.jitter]
+    let step = Step { now: s.device_now() + after, dt: 1.0 / s.hz.to_f64(), hands: s.hands_of(move last), started: s.started }
     let frame = Frame { step, dt, me: s.devices[p].who, eye: s.devices[p].at() }
     let now: Vec<Moving> = []
     Place.bodies(s.devices[p].place, mut now)

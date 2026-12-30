@@ -11,7 +11,7 @@ pub struct Album { at: Vec<f64> = [], now: Vec<f64> = [] }
 fn Album.add(mut a: Album, body: Body, frame: Frame) { a.at.push(body.at.x.to_f64()); a.now.push(frame.step.now) }
 fn bob(it: Float, mut joints: Joints, mut own: Album, frame: Frame) {
     own.add(it.body, frame)
-    joints.set("Mast", Joint { lean: own.at.len().to_f64() })
+    joints.set("Mast", Joint { lean: own.at.len().to_f64(), nod: frame.step.push(frame.me).x.to_f64() })
 }
 /// Floats and the boat.
 fn wave(body: Body, mut joints: Joints, mut own: Album, frame: Frame) {
@@ -112,6 +112,13 @@ test "a rule that stopped at some things draws all others, and is tried there ag
     s.draw(ada, 5.0)
     // What the rule remembered of them may be broken too, so it began anew.
     for name in ["Near", "Boat"] { let times = s.joint(ada, name, "Flag").lean; assert times > 50.0 && times < 70.0 }
+}
+
+test "in a picture a rule sees the hands of the step before it" {
+    let s = Stage.open<Pool>(POOL, Net.good(), 1)
+    let ada = s.join("Ada")
+    s.run(1.0); s.push(ada, Vector3 { x: 1.0 }); s.draw(ada, 0.1)
+    assert s.joint(ada, "Near", "Mast").nod == 1.0
 }
 
 test "people who play as they like look at a picture now and then" {
