@@ -707,7 +707,8 @@ fn Page.method(mut o: Page, p: tree.Program, mut s: Shop, of: u32, op: u32, proo
     }
     if asked == "std.Clone" { return plain(o.copy_of(p, mut s, args[0].value)) }
     if asked == "std.Eq" && !own {
-        let simple = row is .Str | .Int { .. } | .Float { .. } | .Bool || s.kind(p, on) is .Word { .. }
+        let vector = if row is .Named { def, .. } { s.is_native_vector(p, def) } else { false }
+        let simple = row is .Str | .Int { .. } | .Float { .. } | .Bool || s.kind(p, on) is .Word { .. } || vector
         if s.kind(p, on) is .List { item } {
             let pair = o.values(p, mut s, [args[0].value, args[1].value])
             let inner: Vec<u32> = if s.held[whole.to_u64()] is .Impl { inner: rows, .. } { rows.clone() } else { [] }

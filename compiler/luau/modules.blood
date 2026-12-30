@@ -977,8 +977,8 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
     for t in ["--!strict", "--!optimize 2", "-- Written by the Blood back end from $name.blood. Change that file, not this one.", ""] { head.push(Line { depth: 0, text: t.clone(), from: 0 }) }
     if r.runtime { head.push(Line { depth: 0, text: "local rt = require(\"./rt\")", from: 0 }) }
     for u in r.uses { if !modules.contains(u) { modules.push(u.clone()) }; head.push(Line { depth: 0, text: "local ${module_local(u)} = require(\"./$u\")", from: 0 }) }
-    // The engine rounds each part of a vector to a small float, and Luau puts a short function of the same file where it is called: a fifth of the time
-    // that a call and a buffer take.
+    // Each part of a vector is a small float to Luau, and it puts a short function of the same file where that is called: a quarter
+    // of the time that a call and a buffer take.
     if r.rounds { head.push(Line { depth: 0, text: "local function f32(x: number): number return (vector.one * x).x end", from: 0 }) }
     if r.runtime || r.rounds || r.uses.len() > 0 { head.push(blank()) }
     for l in move body { head.push(move l) }

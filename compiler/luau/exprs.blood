@@ -713,8 +713,8 @@ fn Page.record(mut o: Page, p: tree.Program, mut s: Shop, e: u32, def: u32, fiel
     for w in wanted {
         let at = for i in 0..fields.len() { if fields[i].name == w.name { break Option<u64>.Some(i) } } else { Option<u64>.None }
         // A value of the engine rounds its small floats by itself.
-        let rounds = native.is_some() && s.types.at(w.ty) is .Float { bits: 32 }
-        let text = if at is .Some(i) { if acts { continue }; o.told(p, mut s, fields[i].value, (if rounds { given[i].unchecked() } else { given[i].clone() }).text) }
+        if at is .Some(i) && native.is_some() && s.types.at(w.ty) is .Float { bits: 32 } { given[i] = given[i].unchecked() }
+        let text = if at is .Some(i) { if acts { continue }; o.told(p, mut s, fields[i].value, given[i].text) }
         else if from is .Some(b) {
             let part = "${b.at_least(ATOM)}.${if native is .Some { pascal(w.name) } else { field_name(w.name) }}"
             let inner = s.types.fill(w.ty, args)
@@ -732,7 +732,8 @@ fn Page.record(mut o: Page, p: tree.Program, mut s: Shop, e: u32, def: u32, fiel
 
 /// Two whole vectors of the engine with a sign between them, or one of them and a number.
 struct Sum { a: u32, op: tree.BinOp, b: u32 }
-/// `Vector3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }` is one `a + b` to the engine, which rounds each part as Blood does. So are `a - b` and `a * k`.
+/// `Vector3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }` is one `a + b` to the engine, which rounds each part as Blood does.
+/// So are `a - b` and `a * k`.
 fn Shop.sum_of(s: Shop, p: tree.Program, d: tree.Def, made: u32, fields: [tree.Init]) -> Option<Sum> {
     if !s.is_native_vector(p, made) { return .None }
     let (ops, left, right): (Vec<tree.BinOp>, Vec<u32>, Vec<u32>) = ([], [], [])

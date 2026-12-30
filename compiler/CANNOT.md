@@ -78,6 +78,9 @@ With it, the rest is printed, and such a function stops with `not printed from B
 
 - A list, struct or map lent `mut` is changed in place. A number, text, bool, enum or option lent `mut` comes back as an extra result, before the answer; a failure is always the last result.
 - `b.vel.y = 1.0` becomes `b.vel = Vector3.new(b.vel.X, 1, b.vel.Z)` when `Vector3` is the engine's: nobody can change a part of an engine value.
+- `V { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }` becomes `a + b` when `V` is a vector of the engine, and `-`, `*` and `==` go the same way. The
+  engine rounds each part to an f32, as Blood does.
+- `f32(..)` rounds to an f32. Nothing that goes straight into a vector of the engine has one: the engine rounds it there.
 - An `Option` is the value or nil. An `Option` of something that can itself be nothing is a table `{ value = x }`.
 - An `Option` whose type stands in a list, a map or a set somewhere in the program is a table everywhere, `{ tag = "Some", value = x }` or
   `{ tag = "None" }`, because a list in Luau ends at the first nil. Other types of `Option` stay as they are.

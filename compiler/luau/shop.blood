@@ -129,8 +129,8 @@ fn Shop.engine_names(s: Shop, d: tree.Def, pat: u32, mut out: Vec<u32>) {
 /// Whether a struct is three small floats x, y and z, which Luau has as one value: no table, and `a + b` is one step.
 pub fn is_vector(p: tree.Program, def: u32) -> bool {
     let .Struct { fields, .. } = p.defs[def.to_u64()].item else { return false }
-    let names = ["x", "y", "z"]
-    fields.len() == 3 && for i in 0u64..3 { if fields[i].name != names[i] || !(p.types[fields[i].ty.to_u64()] is .Float { bits: 32 }) { break false } } else { true }
+    let small = [f.name.clone() for f in fields if p.types[f.ty.to_u64()] is .Float { bits: 32 }]
+    fields.len() == 3 && small == ["x", "y", "z"]
 }
 
 fn Shop.is_native_vector(s: Shop, p: tree.Program, def: u32) -> bool { s.natives.contains(def) && is_vector(p, def) }

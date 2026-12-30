@@ -513,7 +513,8 @@ pub struct Text {
     fixed: bool = false
     /// Whether it is a call, and so may stand as a statement.
     call: bool = false
-    /// For a checked sum that can only grow: the sum without its check, and how tightly that holds. For a small float: the number before it is rounded.
+    /// For a checked sum that can only grow: the sum without its check, and how tightly that holds.
+    /// For a small float: the number before it is rounded.
     bare: str = ""
     loose: u8 = ATOM
     /// Whether it is a struct written out, whose type is worth a word on the local it goes to.
