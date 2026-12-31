@@ -145,7 +145,7 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
             panel(mut v, "start", s.at) { v => one_of(mut v, s.at, 2) { v, i => hero_box(mut v, i); v.p { v => v.class("does"); v.text(HERO_DOES[i.to_u64()]) } } }
             v.p { v =>
                 v.class("needs"); v.text("you need Windows and git. ")
-                v.a("https://github.com/StephenSHorton/gate") { v => v.class("red"); v.text("gate") }; v.text(" copies games to Studio.")
+                v.a("https://github.com/HortonSoftware/gate") { v => v.class("red"); v.text("gate") }; v.text(" copies games to Studio.")
             }
             v.p { v =>
                 v.class("keys")

@@ -13,7 +13,7 @@ Then, in this folder, `transfusion quick` plays the tests. The first command fet
 |---|---|
 | after an edit | `transfusion check`, then `transfusion quick "words"`: the tests with these words in their name |
 | before a commit | `transfusion test`: all tests, as the Luau that Roblox gets |
-| into Roblox | `transfusion build`, then [gate](https://github.com/StephenSHorton/gate), from `games/hello` |
+| into Roblox | `transfusion build`, then [gate](https://github.com/HortonSoftware/gate), from `games/hello` |
 | a newer framework | `transfusion take` |
 | a tool of others | `transfusion take doors ADDRESS v0.1.0`; later `take doors` for a newer one, `drop doors` to be rid of it |
 

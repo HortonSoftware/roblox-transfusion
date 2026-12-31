@@ -3,7 +3,7 @@
 [![The name in red bricks. Behind them a mech with a column of blood on its back, and the light of its lamp over the upper row.](site/public/card.png)](https://hortonsoftware.github.io/roblox-transfusion/)
 
 A free framework for writing Roblox games in [Blood](https://github.com/anomalyco/blood), a new programming language. Tests play your game in
-a small simulation of Roblox, seconds after an edit. A compiler turns it into Luau, and [gate](https://github.com/StephenSHorton/gate), a separate
+a small simulation of Roblox, seconds after an edit. A compiler turns it into Luau, and [gate](https://github.com/HortonSoftware/gate), a separate
 tool, copies it into Studio.
 
 **[See what it does, and play the demo game in your browser](https://hortonsoftware.github.io/roblox-transfusion/)**
@@ -49,7 +49,7 @@ game that works and all that it is written with. In it:
 | play its tests | `transfusion quick` |
 | change something | `games/mygame/lamp.blood`, then `transfusion quick` again, or `transfusion quick "lamp"` for the tests with that word |
 | play them as the Luau that Roblox gets | `transfusion test` |
-| make a project for Studio | `transfusion build`, then [gate](https://github.com/StephenSHorton/gate) (`lib/GUIDE.md`, "Into Roblox") |
+| make a project for Studio | `transfusion build`, then [gate](https://github.com/HortonSoftware/gate) (`lib/GUIDE.md`, "Into Roblox") |
 | get a newer framework | `transfusion take` |
 
 `lib/GUIDE.md` is how a game is written.
@@ -58,7 +58,7 @@ game that works and all that it is written with. In it:
 
 Windows 10 or 11 on a processor with AVX2, and [git](https://git-scm.com) (`winget install Git.Git`). Where Windows lacks Microsoft's C++
 runtime, the install line says so: `winget install Microsoft.VCRedist.2015+.x64`. To play a game in Roblox you also need Studio and
-[gate](https://github.com/StephenSHorton/gate). The programs are not signed: where Smart App Control is on, Windows blocks them.
+[gate](https://github.com/HortonSoftware/gate). The programs are not signed: where Smart App Control is on, Windows blocks them.
 
 The first game fetches Blood 0.0.28, Luau, the framework and its programs, about 150 MB, into `~/.cache/roblox-blood`. Nothing else is
 installed. To be rid of it all, delete that folder and `%LOCALAPPDATA%\Programs\roblox-transfusion`, and take the latter out of your PATH.

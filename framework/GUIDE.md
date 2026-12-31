@@ -251,7 +251,7 @@ A repo gives a tool by having it in its own `lib`: a folder with a `package.bloo
 
 ## Into Roblox
 
-[gate](https://github.com/StephenSHorton/gate) delivers a game like any other of your places; its README says how to get it. Once for a new game, here `mygame`:
+[gate](https://github.com/HortonSoftware/gate) delivers a game like any other of your places; its README says how to get it. Once for a new game, here `mygame`:
 
 1. **A place.** In Studio: Baseplate, then File, Save to Roblox. On Workspace set `AuthorityMode` to `Server` by hand. The number of the place goes into `games/mygame/default.project.json`, at `servePlaceIds`, once the build in step 2 has written that file.
 2. **gate.** `transfusion build mygame`, then `gate serve add games/mygame/default.project.json`.
