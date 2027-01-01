@@ -5,12 +5,16 @@
 > of Roblox, seconds after an edit. A compiler turns the game into Luau, and gate, a separate tool, copies it into Studio. Unofficial: not made by Roblox, nor by
 > Anomaly. Early: games made with it ran only in Roblox Studio so far, with one player and with two, never on a live server.
 
-Begin a game, in PowerShell on Windows 10 or 11 with git:
+Begin a game, with git. On a Mac with Apple's chip and macOS 26 or newer:
+
+    curl -fsSL https://hortonsoftware.github.io/roblox-transfusion/install.sh | sh -s begin mygame
+
+In PowerShell on Windows 10 or 11:
 
     irm https://hortonsoftware.github.io/roblox-transfusion/install.ps1 | iex
     transfusion begin mygame
 
-A shell that was open before the install does not know `transfusion` yet. In PowerShell: `& "$env:LOCALAPPDATA\Programs\roblox-transfusion\transfusion.exe"`,
+A shell that was open before the install does not know `transfusion` yet. On a Mac: `~/.local/share/roblox-transfusion/transfusion`. In PowerShell: `& "$env:LOCALAPPDATA\Programs\roblox-transfusion\transfusion.exe"`,
 in Git Bash: `"$LOCALAPPDATA/Programs/roblox-transfusion/transfusion.exe"`. From another shell the install line is `powershell -NoProfile -Command "irm ADDRESS | iex"`.
 `mygame` is then a git repo with a small game, and lib/GUIDE.md in it is the guide below.
 
