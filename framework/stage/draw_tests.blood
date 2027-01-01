@@ -88,7 +88,8 @@ test "between two steps a device draws three pictures, and time and what moves g
     assert s.albums(ada).is_empty()
     let before = s.now()
     s.draw(ada, 1.0)
-    assert (s.now() - before - 1.0).abs() < 0.0001 && s.joint(ada, "Near", "Mast").lean == 60.0
+    std.test.assert_close("the time that went by", s.now() - before, 1.0, 0.0001)
+    assert s.joint(ada, "Near", "Mast").lean == 60.0
     let albums = s.albums(ada)
     assert evenly(albums[0].now, 1.0 / 60.0) && evenly(albums[0].at, 6.0 / 60.0)
     // Nobody draws what is far from their camera, and nobody else hears of what somebody draws.

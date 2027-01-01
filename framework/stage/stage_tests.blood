@@ -69,7 +69,7 @@ test "a player walks as fast as their humanoid says" {
     s.set("Ada", "Humanoid:WalkSpeed", .Num(4.0)); s.run(0.5)
     let from = s.spot("Ada").x
     s.run(1.0)
-    assert (s.spot("Ada").x - from - 4.0).abs() < 0.01
+    std.test.assert_close("in one second", (s.spot("Ada").x - from).to_f64(), 4.0, 0.01)
 }
 
 test "a button is pressed by its own name, on the card that is meant" {

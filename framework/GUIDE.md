@@ -629,4 +629,5 @@ In Studio saves stay in the memory of the server, so a test never touches a play
 - A closure in the head of an `if`, `while` or `match` needs parentheses: `if mechs.any({ m => m.health > 0.0 }) {`. A beat that waits stands on a `let` line of its own.
 - `if x is .Some(m) { .. }` binds `m`; or `let .Some(m) = x else { return }` on a line of its own. Put the next question into an `if` of its own, not behind `&&`. There is no `is not`: `!(x is .Unset)`.
 - `match` names every case; the build does not let `_ =>` stand for names of a list, so that a new name is asked about. Text: `"${m.health.ceil().to_u32()} left"`. `if` and `match` are values. Two types cannot have the same name anywhere in the project, and the framework has some too (`Log`, `Key`, `Part`); one below a line `namespace` may, `shed.Log` for all others.
-- To see something else in a test: `std.test.fail_msg("${x}")`.
+- A number that is only nearly right: `std.test.assert_close("how far", far, 7.9, 0.01)`, for words in a text `std.test.assert_contains("why", s.why("MechA", "Health"), "Hurt")`. Both say what was there instead. To see something else in a test: `std.test.fail_msg("${x}")`.
+- In order of something: `let by_age = all.clone().sorted_by_key({ x => x.age })`, or `all.sort_by_key { x => x.age }` where it stands.

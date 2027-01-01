@@ -187,7 +187,8 @@ test "whoever walks at a slant against a wall goes along it, and whoever walks s
     s.run(0.5)
     let from = s.spot("Ada")
     s.run(1.0)
-    assert s.spot("Ada").z < 7.5 && (s.spot("Ada").x - from.x - 7.92).abs() < 0.01
+    std.test.assert_close("along the fence", (s.spot("Ada").x - from.x).to_f64(), 7.92, 0.01)
+    assert s.spot("Ada").z < 7.5
     s.run(1.0)
     assert s.spot("Ada").z > 9.0 && s.devices[ada].corrected == before
 }
@@ -225,7 +226,7 @@ test "a thin leaf stops people alike, whichever of its sides was written as the 
         // Past its end nothing stands.
         assert s.walk(ada, Vector3 { x: 20.5, y: 3.0, z: -10.0 }) && s.walk(ada, Vector3 { x: 20.5, y: 3.0, z: -26.0 })
     }
-    assert (stood[0] - stood[1]).abs() < 0.01
+    std.test.assert_close("where she stops", stood[1], stood[0], 0.01)
 }
 test "who sets off before their save is open stays on the ground, and cannot get over a crate" {
     let s = Stage.open<Lane>("$LANE\n  Crate Part @0,1.7,10 :Size=6,3.4,4", Net.good(), 1)
