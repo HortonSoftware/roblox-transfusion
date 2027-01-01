@@ -160,11 +160,7 @@ priv fn below(text: str) -> str needs { sys.Here } {
 priv fn explain(g: Game, s: Side, p: Play, seeds: bool) -> str needs { sys.Here } fails { sys.Stop, Over } {
     let (said, at) = sentence_and_callers(p.err)
     // the line itself, and which lines of the game called it
-    let places: Vec<str> = []
-    for n in at {
-        let place = blame(g, s, n)?
-        if places.is_empty() || (place.starts_with("${g.at}/") && !places.contains(place)) { places.push(place) }
-    }
+    let places = of_the_game("${g.at}/", [blame(g, s, n)? for n in at])
     let lines: Vec<str> = ["${if seeds { "seed ${p.seed}: " } else { "" }}$said", std.text.join(places, "\ncalled from ")]
     lines.append_cloned(p.stand)
     let said: Vec<str> = [below(std.text.join(lines, "\n"))]
@@ -190,6 +186,17 @@ priv fn sentence_and_callers(err: Vec<str>) -> (str, Vec<u64>) {
     }
     if said.len() > 0 && (said[0] == "trap: assertion_failed" || said[0] == "assertion failed!") { said[0] = "this did not hold" }
     (std.text.join(said, "\n"), at)
+}
+/// Of the lines that a failure went through: the one where it happened, and those of the game that called it. Where that one only says the sentence of
+/// `std.test.assert_close` and its kind, the game's line that asked comes first.
+priv fn of_the_game(game: str, places: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for place in places {
+        let of_game = place.starts_with(game)
+        if of_game && out.len() == 1 && out[0].starts_with("std: ") && out[0].contains("fail_msg_tag(") { out.clear() }
+        if out.is_empty() || (of_game && !out.contains(place)) { out.push(place.clone()) }
+    }
+    out
 }
 /// A line of played.luau as the line of Blood that it comes from, `games/gym/play_tests.blood:12: assert ..`; as it is when that is one of the
 /// framework.

@@ -1,0 +1,62 @@
+/// Functions that came to the library with Blood 0.0.29 and 0.0.30, and how a test says what it expects.
+namespace newer
+
+pub struct Row { name: str, at: f64, n: u32 }
+fn rows() -> Vec<Row> { [Row { name: "b", at: 2.5, n: 1 }, Row { name: "a", at: 1.5, n: 2 }, Row { name: "c", at: 1.5, n: 3 }, Row { name: "b", at: 0.5, n: 4 }] }
+fn names(v: [Row]) -> str { std.text.join(["${r.name}${r.n}" for r in v], " ") }
+
+pub fn c1_by_float() -> str { names(rows().sorted_by_key({ r => r.at })) }
+pub fn c2_by_text() -> str { names(rows().sorted_by_key({ r => r.name.clone() })) }
+pub fn c3_by_number() -> str { let v = rows(); names((move v).sorted_by_key({ r => 10 - r.n })) }
+pub fn c4_plain() -> str { let v: Vec<i32> = [3, -1, 2]; std.text.join(["$x" for x in v.sorted_by_key({ x => x.abs() })], ",") }
+pub fn c5_old_stays() -> str { let v = rows(); let w = v.clone().sorted_by_key({ r => r.at }); "${names(v)} | ${names(w)}" }
+@derive(Eq, Ord)
+enum Rank { Low, High }
+pub fn c6_by_two() -> str { names(rows().sorted_by_key({ r => (if r.at > 1.0 { Rank.High } else { Rank.Low }, r.name.clone()) })) }
+pub fn c7_one_needs_no_key() -> str { let asked = 0u32; let v: Vec<u32> = [4]; let w = (move v).sorted_by_key({ x => asked += 1; x }); "$asked ${w.len()}" }
+pub fn c8_its_own_list() -> str { let v = rows(); let all: Vec<Vec<Row>> = [v.clone(), v.clone().sorted_by_key({ r => r.n })]; all[1].push(Row { name: "z", at: 0.0, n: 9 }); "${names(all[0])} | ${names(all[1])} | ${names(v)}" }
+struct Book { rows: Vec<Row> }
+pub fn c9_out_of_a_field() -> str { let b = Book { rows: rows() }; b.rows = b.rows.clone().sorted_by_key({ r => r.at }); names(b.rows) }
+
+pub fn g1_count() -> str { let v = rows(); "${std.slice.count(v, { r => r.at > 1.0 })}" }
+pub fn g2_find() -> str { let v = rows(); if std.slice.find(v, { r => r.name == "a" }) is .Some(r) { "${r.n}" } else { "none" } }
+pub fn g3_ends() -> str { let v = rows(); let a = if std.slice.first(v) is .Some(r) { r.n } else { 0 }; let b = if std.slice.last(v) is .Some(r) { r.n } else { 0 }; "$a $b" }
+pub fn g4_fold() -> str { let v = rows(); "${std.slice.fold(v, 0.0, { s, r => s + r.at })}" }
+pub fn g5_best() -> str { let v = rows(); let a = if std.slice.max_by_key(v, { r => r.at }) is .Some(r) { r.n } else { 0 }; let b = if std.slice.min_by_key(v, { r => r.at }) is .Some(r) { r.n } else { 0 }; "$a $b" }
+pub fn g6_map() -> str { let v = rows(); std.text.join(std.slice.map(v, { r => "${r.n}" }), "-") }
+
+fn close(got: f64, want: f64, tol: f64) needs { std.test.Asserts } { std.test.assert_close("height", got, want, tol) }
+fn ask(which: u32) needs { std.test.Asserts } {
+    match which {
+        0 => close(1.0, 1.05, 0.1)
+        1 => close(1.0, 1.5, 0.1)
+        2 => close(1.0, 1.0, -1.0)
+        3 => close(std.f64.NAN, 1.0, 1.0)
+        4 => close(1.0, std.f64.NAN, 1.0)
+        5 => close(std.f64.INFINITY, std.f64.INFINITY, 0.0)
+        6 => close(std.f64.INFINITY, 1.0, 5.0)
+        7 => close(1.0, 1.0, std.f64.INFINITY)
+        8 => close(-0.0, 0.0, 0.0)
+        10 => std.test.assert_contains("says", "the red door", "red")
+        11 => std.test.assert_contains("says", "the red door", "blue")
+        12 => std.test.assert_contains("", "the red door", "")
+        13 => std.test.assert_contains("says", "100% (sure)", "% (")
+        20 => std.test.assert_ne("n", 3u32, 4u32)
+        21 => std.test.assert_ne("n", 3u32, 3u32)
+        22 => std.test.assert_ne("t", "a", "b")
+        23 => std.test.assert_ne("t", "a", "a")
+        24 => std.test.assert_ne("list", Vec<u32>.new(), Vec<u32>.new())
+        30 => std.test.assert_eq("n", 3u32, 3u32)
+        31 => std.test.assert_eq("n", 3u32, 4u32)
+        32 => std.test.assert_eq_str("t", "a", "b")
+        33 => std.test.assert_msg(false, "no")
+        34 => std.test.fail_msg("no")
+        _ => {}
+    }
+}
+/// Stops where one of them does not hold. A function that stops has no answer to hold against, so command/checks_calls.blood (`asserts`) plays these.
+pub fn holds(which: u32) { provide { Loud } { ask(which) } }
+layer Loud: std.test.Asserts { fn check(_site: u64, ok: bool) { told(ok) } }
+fn told(ok: bool) requires ok {}
+
+test "all" { assert "${c1_by_float()}; ${c2_by_text()}; ${c3_by_number()}; ${c4_plain()}; ${c5_old_stays()}; ${c6_by_two()}; ${c7_one_needs_no_key()}; ${c8_its_own_list()}; ${c9_out_of_a_field()}; ${g1_count()}; ${g2_find()}; ${g3_ends()}; ${g4_fold()}; ${g5_best()}; ${g6_map()}" == "b4 a2 c3 b1; a2 b1 b4 c3; b4 c3 a2 b1; -1,2,3; b1 a2 c3 b4 | b4 a2 c3 b1; b4 a2 b1 c3; 0 1; b1 a2 c3 b4 | b1 a2 c3 b4 z9 | b1 a2 c3 b4; b4 a2 c3 b1; 3; 2; 1 4; 6.0; 1 4; 1-2-3-4" }

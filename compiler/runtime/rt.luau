@@ -840,6 +840,10 @@ end
 
 --- Asks for each item's key once.
 function rt.sort_by_key<T, K>(list: { T }, key: (T) -> K, cmp: ((K, K) -> string)?)
+	-- Blood asks for no key where there is nothing to put in order.
+	if #list < 2 then
+		return
+	end
 	local rows = {} :: { { key: any, item: T } }
 	for i, item in list do
 		rows[i] = { key = key(item), item = item }
@@ -853,6 +857,11 @@ function rt.sort_by_key<T, K>(list: { T }, key: (T) -> K, cmp: ((K, K) -> string
 	for i, row in rows do
 		list[i] = row.item
 	end
+end
+
+function rt.sorted_by_key<T, K>(list: { T }, key: (T) -> K, cmp: ((K, K) -> string)?): { T }
+	rt.sort_by_key(list, key, cmp)
+	return list
 end
 
 function rt.need<K, V>(map: Map<K, V>, at: any): (V, any)

@@ -50,7 +50,7 @@ priv fn refusals() -> Vec<Refusal> {
 }
 
 /// Which calls there are, by the names that `only` knows them by.
-pub const NAMES: Vec<str> = ["refused", "names", "lines", "lost", "doubts"]
+pub const NAMES: Vec<str> = ["refused", "names", "lines", "lost", "doubts", "asserts"]
 
 /// Makes the calls of these names, says how many are as they should be, and shows the others. Answers how many those are.
 pub fn play(b: checks.Bench, names: Vec<str>) -> u64 needs { sys.Here, std.tasks.Tasks } fails { sys.Stop } {
@@ -67,6 +67,7 @@ pub fn play(b: checks.Bench, names: Vec<str>) -> u64 needs { sys.Here, std.tasks
         if names.contains("lines") { calls.push_linear(fork { arm_by_arm(b)? }) }
         if names.contains("lost") { calls.push_linear(fork { going_nowhere(b)? }) }
         if names.contains("doubts") { calls.push_linear(fork { trusted(b)? }) }
+        if names.contains("asserts") { calls.push_linear(fork { as_tests_ask(b)? }) }
         for c in move calls { done.push(std.tasks.Task.join(move c)) }
     }
     let all: Vec<Heard> = []
@@ -139,6 +140,22 @@ priv fn numbers_from_outside(b: checks.Bench) -> Vec<Heard> needs { sys.Here } f
     let stops = "false\ttrap: integer_overflow\n".repeat(3)
     let want = "true\t9007199254740991\n${stops}true\tover\ntrue\tbad\ntrue\t9000000000000000\ntrue\t-9\ntrue\t0\n$stops"
     played(b, "numbers past 2^53 from a text or a float", job, program, want)?
+}
+
+/// What the library's own questions of a test let through and where they stop, by their numbers in compiler/checks/newer.
+priv fn as_tests_ask(b: checks.Bench) -> Vec<Heard> needs { sys.Here } fails { sys.Stop } {
+    let job = b.job("${b.folder()}/newer", "${b.cache()}/checks/asserts", ["newer.holds"])
+    let program = """
+    local newer = require("./newer")
+    local stopped = {}
+    for i = 0, 34 do
+        local ok, said = pcall(newer.holds, i)
+        if not ok then table.insert(stopped, i) end
+        if not ok and not string.find(tostring(said), "trap: assertion_failed", 1, true) then print(i, said) end
+    end
+    print(table.concat(stopped, " "))
+    """
+    played(b, "assert_close and its kind", job, program, "1 2 3 4 6 7 11 21 23 24 31 32 33 34")?
 }
 
 /// `names`: a tool puts another function in the place of one, and the program uses it.

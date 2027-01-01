@@ -245,6 +245,7 @@ pub fn swap(name: str) -> Option<Swap> {
         "std.Vec.sort" | "std.slice.sort" => act("table.sort($0)")
         "std.Vec.sort_by" | "std.slice.sort_by" => act("rt.sort_by($0, $1)")
         "std.Vec.sort_by_key" | "std.slice.sort_by_key" => act("rt.sort_by_key($0, $1)")
+        "std.Vec.sorted_by_key" => value("rt.sorted_by_key(@0, $1)")
         "std.Map.get" | "std.Map.get_str" => value("rt.need($0, $1)")
         "std.Map.keys" => value("table.clone($0.keys)")
         "std.Map.values" => value("table.clone($0.values)")

@@ -26,6 +26,9 @@ wrap("Stage.resume", opened)
 wrap("mistake_in", function() return function(_, f) local fine, why = xpcall(f, function(e) return tostring(e) end) return if fine then "" else why end end)
 wrap("catches", function() return function() return true end end)
 wrap("std.test.fail_msg_tag", function() return function(words: string) error(words, 2) end end)
+wrap("std.test.assert_eq_str", function()
+	return function(label: string, got: string, want: string) if got ~= want then error(`{if label == "" then "" else label .. ": "}got "{got}", want "{want}"`, 2) end end
+end)
 -- what the tests have seen of the game: asks that were granted, what players were told, rules that changed something, beats of a scene
 local seen, scene, first = {}, "", true
 local function saw(what: string) if not seen[what] then seen[what] = true print("%% " .. what) end end

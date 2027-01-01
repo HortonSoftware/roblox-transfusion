@@ -170,6 +170,7 @@ fn Shop.fitted(mut s: Shop, p: tree.Program, name: str, types: [u32], proofs: [u
         "std.Set.append" => if !bare { text = "rt.union($0, $1, $place)" }
         "std.Set.symmetric_difference" => if !bare { text = "rt.either($0, $1, $place)" }
         "std.Vec.sort_by_key" | "std.slice.sort_by_key" => if types.len() > 1 && s.order_of(p, types[1], proofs) is .Some(order) { if order != "rt.compare" { text = "rt.sort_by_key($0, $1, $order)" } }
+        "std.Vec.sorted_by_key" => if types.len() > 1 && s.order_of(p, types[1], proofs) is .Some(order) { if order != "rt.compare" { text = "rt.sorted_by_key(@0, $1, $order)" } }
         "std.Map.insert" => if !bare { text = "rt.set($0, @1, @2, $key)" }
         "std.Map.remove" => if !bare { text = "rt.remove($0, $key, $place)" }
         "std.Map.contains" => if !bare { text = "$0.at[$key] ~= nil" }
