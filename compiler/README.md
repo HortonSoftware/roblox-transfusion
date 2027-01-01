@@ -75,6 +75,11 @@ the Luau and compares: right, refused in words, or wrong without a word. A set t
 After a change of the printer, sets that it has never seen say the most, best written by somebody who does not know what the printer
 gets wrong.
 
+Whether a fault that prints wrong Luau without a word has reached a game, a search through its Blood does not tell: one for the forms that
+print wrong missed 6 of 16 known places. What tells is the Luau itself. Build the game with the compiler from before the mend and with the
+one after it, keep `.cache/games/NAME/build/printed` of each, and read the difference. For four games that was 58 lines of about 63,000, and
+none of them changed what a game does.
+
 ## What is in here
 
 | Folder | What it is |

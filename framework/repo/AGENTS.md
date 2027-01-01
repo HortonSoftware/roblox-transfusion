@@ -23,5 +23,7 @@ does not know the word yet. In Git Bash: `"$LOCALAPPDATA/Programs/roblox-transfu
 - A test shows what the game decides. How it looks, sounds and feels you know only when you have seen it in the copy.
 - Written by the build, never by hand: `games/*/build.blood`, `games/*/placed_tests.blood`, `games/*/.out`, `.cache`, `lib/from.txt`. And
   by gate: `games/*/place.txt`.
+- When two branches clash in `games/*/build.blood`, do not join it by hand: take either side whole, and `transfusion build` writes it anew.
+  Then play the tests. One that fails may still expect what the other branch has changed.
 - `lib` came from other repos. It may be changed here: a newer version is joined with the changes. Commit a change there before you
   `take` a newer version, so that nothing of it can get lost.
