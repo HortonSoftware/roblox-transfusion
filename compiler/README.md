@@ -87,15 +87,15 @@ gets wrong.
 
 ## What it needs, and where that comes from
 
-To print a game, the finished compiler needs Blood 0.0.28 beside it, which is fetched. To build the compiler, your computer needs Blood,
+To print a game, the finished compiler needs Blood 0.0.30 beside it, which is fetched. To build the compiler, your computer needs Blood,
 Clang, and Microsoft's C++ build tools (`README.md` at the top, "Without our programs"). The rest comes by itself, and nothing is
 installed:
 
 | Where | What | From |
 |---|---|---|
-| `~/.cache/roblox-blood/tools` | Blood 0.0.28 and Luau 0.751, as released | GitHub |
+| `~/.cache/roblox-blood/tools` | Blood 0.0.30 and Luau 0.751, as released | GitHub |
 | `~/.cache/roblox-blood/compiler` | the last three finished builds | a release of this repo, or `blood run start.compiler.main` |
-| `.cache/ws` in this repo | Blood's own compiler, library and packages, for building the join. They must be of the same version as `blood.exe`: the commit of tag v0.0.28 (c3b7430) | GitHub |
+| `.cache/ws` in this repo | Blood's own compiler, library and packages, for building the join. They must be of the same version as `blood.exe`: the commit of tag v0.0.30 (c28f090) | GitHub |
 | the rest of `.cache` | what is made on the way. All of it can be thrown away | |
 
 Blood refuses a cache inside a git checkout, unless it is where this user keeps their app data. `parts.env_for` in `command/parts.blood`

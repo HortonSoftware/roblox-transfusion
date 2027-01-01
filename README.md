@@ -60,7 +60,7 @@ Windows 10 or 11 on a processor with AVX2, and [git](https://git-scm.com) (`wing
 runtime, the install line says so: `winget install Microsoft.VCRedist.2015+.x64`. To play a game in Roblox you also need Studio and
 [gate](https://github.com/HortonSoftware/gate). The programs are not signed: where Smart App Control is on, Windows blocks them.
 
-The first game fetches Blood 0.0.28, Luau, the framework and its programs, about 150 MB, into `~/.cache/roblox-blood`. Nothing else is
+The first game fetches Blood 0.0.30, Luau, the framework and its programs, about 150 MB, into `~/.cache/roblox-blood`. Nothing else is
 installed. To be rid of it all, delete that folder and `%LOCALAPPDATA%\Programs\roblox-transfusion`, and take the latter out of your PATH.
 
 ## Look at the demo game
@@ -87,7 +87,7 @@ games that their owner has allowed.
 
 With Blood and Clang on your computer, `blood run -- quick` does the same as `transfusion quick`, and so with every other command, in a clone
 and in the repo of a game. In a clone, `blood run -- begin ../mygame` begins a game beside it. It takes
-[Blood](https://github.com/anomalyco/blood) 0.0.25 or newer, tried up to 0.0.28, Clang, and Microsoft's C++ build tools. Blood finds the last
+[Blood](https://github.com/anomalyco/blood) 0.0.25 or newer, tried up to 0.0.30, Clang, and Microsoft's C++ build tools. Blood finds the last
 two where their installers put them:
 
 ```

@@ -4,7 +4,7 @@ Blood is a new language and not in your training. Do not guess it from Rust or T
 
 1. **Before you write a line of a game, read `framework/GUIDE.md` to its end.** It is short, and "Blood, where it surprises" at its
    end is what new writers get wrong. `games/hello` is the smallest whole game, `games/gym` has most of what the guide tells of.
-2. For the language itself: `~/.cache/roblox-blood/tools/blood-0.0.28/share/blood/skill/SKILL.md`, there since the first
+2. For the language itself: `~/.cache/roblox-blood/tools/blood-0.0.30/share/blood/skill/SKILL.md`, there since the first
    `transfusion check` on this computer, and what the library has: `std.sig` beside it (search it, it is long).
 
 `transfusion` is the program that starts the commands; `README.md` says how it comes onto a computer. A shell that was open before that
@@ -47,6 +47,10 @@ one that passes all checks. A game stays on the version that it has until `trans
 4. Every check of a release, `blood run start.checks.main` among them: it holds the printed Luau against the answers of Blood. What it calls
    refused and printed before is mostly a function of the library that Blood has written anew in a way that Luau has not. It gets a line of its
    own in `compiler/luau/swaps.blood`, and what stands there in `compiler/runtime/rt.luau`.
+5. "The compiler does not trust its own reading" means that Blood's graph has something that the tree does not say. `compiler/bin/print.exe TREE --doubts`
+   lists every such place, with the tree that `--tree` keeps. Find in Blood's sources what writes it, teach `compiler/luau/account.blood` exactly that
+   form and no more, and give it a check (`doubts` in `command/checks_calls.blood`). `print.exe TREE --break 1 400` puts mistakes into a tree and
+   counts how many are noticed: with the same program it may not be fewer than before.
 
 ## A release
 

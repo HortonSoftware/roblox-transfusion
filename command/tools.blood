@@ -12,7 +12,7 @@ pub fn bin(root: str) -> str { "$root/compiler/bin" }
 /// Something as it was released: its folder here, where it is fetched from, the sha256 of that file, and a program that is in it.
 priv struct Release { name: str, url: str, sha: str, has: str }
 /// The sha256 of Blood's release: it is part of the number of every compiler that is built with it.
-pub const BLOOD_SHA: str = "096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b"
+pub const BLOOD_SHA: str = "cd2afe5aeeb4a63d72cf7800b27bb349a99b069ddbae7592852778dbf9fddbec"
 const RELEASES: [Release; 2] = [
     Release {
         name: "blood-${sys.BLOOD}"
