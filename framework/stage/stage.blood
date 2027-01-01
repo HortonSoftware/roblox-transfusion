@@ -9,7 +9,7 @@ struct Input { arrives: u32, step: u32, hand: Hand }
 struct Guess { step: u32, recs: Vec<Rec> }
 
 /// One player's device: its own copy of the place, which runs ahead of the server and is corrected by it.
-pub struct Device<G> {
+@sealed pub struct Device<G> {
     who: Who, name: str, on: bool, inside: bool, outside: str = "", place: G, wish: Hand, goal: Option<Vector3> = .None
     // What they aim at: a thing, by its number, or else a point. And the last step of the server that they see.
     target: u64 = 0, point: Option<Vector3> = .None, sees: u32 = 0
@@ -260,7 +260,7 @@ priv fn note_once(mut all: Vec<str>, name: str) { if !all.any({ x => x == name }
 /// What the game lets a player do and nobody has got so far.
 pub fn Stage.never<G: Place + Game>(s: Stage<G>) -> Vec<str> { [a.clone() for a in Game.asks<G>() if !s.got.any({ x => x == a })] }
 /// One page of the record that is closed, and how everything stood at its end.
-pub struct Page { past: Past, end: Vec<Rec> }
+@sealed pub struct Page { past: Past, end: Vec<Rec> }
 priv fn put_back<G: Place>(mut place: G, rows: Vec<Rec>) { for r in rows { Place.load(mut place, r, false) } }
 priv fn kept_by_place<G: Place>(move fresh: G, old: G) -> G {
     let rows: Vec<Rec> = []

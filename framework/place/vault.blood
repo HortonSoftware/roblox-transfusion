@@ -7,7 +7,7 @@ pub struct Locker { saved: Saved = Saved { version: 0, vals: [] }, visit: str = 
 
 /// What a server wants of the store. It asks the same again, word for word, until there is an answer: a call that failed
 /// may have been written all the same. `knows`: the lists of which a save holds one name, for who wants to open it.
-pub struct Errand { user: u64, visit: str, no: u32, want: Want, saved: Saved, knows: Vec<(str, str)> = [] }
+@sealed pub struct Errand { user: u64, visit: str, no: u32, want: Want, saved: Saved, knows: Vec<(str, str)> = [] }
 @derive(Copy, Eq, Show) pub enum Want { Take, Keep, Give }
 /// What comes back. `Down`: no answer, so nobody knows whether it was written.
 pub enum Answer { Yes(Saved), Held, Lost, Newer, Unread, Down }

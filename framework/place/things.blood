@@ -3,7 +3,7 @@ pub struct Rec { tag: str, id: u64, path: str, vals: Vec<Val>, of: u64 = 0 }
 
 /// What the place needs to know about a kind of thing: its tag, its keys, what those hold when nobody said anything,
 /// the field of the place it stands in, whether there is at most one, and within how many studs a player's device runs it ahead.
-pub struct Kind { tag: str, keys: Vec<Key>, blank: Vec<Val>, field: str, one: bool, near: f64 = 0.0 }
+@sealed pub struct Kind { tag: str, keys: Vec<Key>, blank: Vec<Val>, field: str, one: bool, near: f64 = 0.0 }
 fn kind_of<T: Thing>(field: str, one: bool) -> Kind {
     let (keys, blank): (Vec<Key>, Vec<Val>) = ([], [])
     T.keys(mut keys)

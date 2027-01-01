@@ -11,7 +11,7 @@ const DRAWN_WITHIN: f64 = 300.0
 /// `CFrame.new(shift) * CFrame.fromEulerAnglesYXZ(nod, spin, lean)`.
 @derive(Copy, Eq, Show) pub struct Joint { nod: f64 = 0.0, spin: f64 = 0.0, lean: f64 = 0.0, shift: Vector3 = Vector3 {} }
 /// A joint as it was set last. `fresh`: the place does not have it yet.
-pub struct Bent { name: str, nod: f64, spin: f64, lean: f64, shift: Vector3, fresh: bool = true }
+@sealed pub struct Bent { name: str, nod: f64, spin: f64, lean: f64, shift: Vector3, fresh: bool = true }
 /// The joints of one thing.
 pub struct Joints { priv all: Vec<Bent> = [], priv next: u64 = 0 }
 pub fn Joints.new() -> Joints { Joints {} }
@@ -61,7 +61,7 @@ pub fn joints_of(m: Memory<Joints>, id: u64, mut out: Vec<Bent>) {
 }
 
 /// One rule that draws, once for all: at which thing it is, 0 for none, and which ones it leaves out because it stopped there.
-pub struct DrawPass { at: u64 = 0, without: Vec<u64> = [] }
+@sealed pub struct DrawPass { at: u64 = 0, without: Vec<u64> = [] }
 /// The loop of such a rule. `f` gets each one that is not put away and near enough, and which one it is.
 pub fn Things.draw_each<T: Thing>(t: Things<T>, frame: Frame, mut pass: DrawPass, f: |u64, T| -> ()) {
     for i in 0..t.its.len() {

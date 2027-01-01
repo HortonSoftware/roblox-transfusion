@@ -2,10 +2,10 @@
 //! the game can go back to any step, do it again, and try what would have become of it if one thing had been different.
 
 /// One value that a step changed. `key`: which one, in the order of the keys of its kind.
-pub struct Change { step: u64, id: u64, key: u64, was: Val }
+@sealed pub struct Change { step: u64, id: u64, key: u64, was: Val }
 /// A whole row that came or went in a step, or was put there from outside just before it.
 pub enum How { Came, Went, Put }
-pub struct Arrival { step: u64, how: How, rec: Rec }
+@sealed pub struct Arrival { step: u64, how: How, rec: Rec }
 /// What happened lately, step by step. Whoever runs the game keeps it: the stage in a test, the engine's side in Studio.
 /// `home` are the things as they stood when it began, and `from` says how that was. `stops`: everything that ever stopped.
 /// `parts`: what a line can meet, for a step that is done again.
