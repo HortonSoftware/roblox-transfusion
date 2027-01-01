@@ -7,19 +7,22 @@ test "a game begins with the version that the words name and its finished comman
         let at = sys.slash(dir.path())
         provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("ROBLOX_BLOOD_SHARED", "$at/shared")?) } {
             // stands for what is fetched from afar otherwise
-            let blood = ["bin/blood.exe", "LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"]
+            let blood = [if sys.on_windows() { "bin/blood.exe" } else { "blood" }, "LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"]
             for f in blood { let _ = sys.write("${sys.blood_at()}/$f", f)? }
-            let _ = sys.write("$at/shared/tools/luau-0.751/luau.exe", "")?
+            // a program that every computer has, and that says yes to all words
+            let yes = if sys.on_windows() { fetch.system("attrib") } else { "/usr/bin/true" }
+            sys.folder("$at/shared/tools/luau-0.751")?
+            tools.copy(yes, tools.luau())?
 
-            // a framework of a few files, whose command is a program that every Windows has: it says yes to all words
+            // a framework of a few files, whose command is this program
             let box = "$at/box"
             let hello: str = parts.package("hello", ["place"])
             for f in ["LICENSE", "package.blood", "command/fetch.blood", "command/sys.blood", "start/main.blood", "framework/place/package.blood",
                 "framework/GUIDE.md", "framework/repo/README.md", "framework/repo/lib/start/start.blood"] { let _ = sys.write("$box/$f", "$f\n")? }
             let _ = sys.write("$box/games/hello/package.blood", hello)?
-            tools.copy("${fetch.SYSTEM}/attrib.exe", "$at/command.exe")?
+            tools.copy(yes, "$at/command.exe")?
             let number = fetch.number_of(box)?
-            let _ = sys.write("$box/programs.txt", "command $number file:///$at/${packed(box, at, "command", ["$at/command.exe"])?}\n")?
+            let _ = sys.write("$box/programs.txt", "${fetch.named("command")} $number file:///$at/${packed(box, at, "command", ["$at/command.exe"])?}\n")?
             let calls: Vec<Vec<str>> = [["init", "-q"], ["add", "-A"], ["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-q", "-m", "all"]]
             for words in calls { let _ = fetch.git(words, box)? }
             let commit: str = fetch.git(["rev-parse", "HEAD"], box)?.trim()
@@ -34,5 +37,91 @@ test "a game begins with the version that the words name and its finished comman
             let made = "${fetch.have(f)?}/.cache/command"
             assert sys.names("$made/$number") == ["command.exe"] && sys.names(made).len() == 2
         }
+    }
+}
+test "the two kinds of computer each write their own rows, and leave those of the other while they fit the sources" {
+    let numbers: Vec<str> = ["c1", "p1"]
+    let mac = joined("# NAME\ncommand c0 a 0\ncompiler p1 b 0\n", ["command-mac c1 c 1", "compiler-mac p1 d 1"], numbers)
+    // the command has changed since the programs for Windows were made, and the compiler has not
+    assert mac == ["command-mac c1 c 1", "compiler p1 b 0", "compiler-mac p1 d 1"]
+    let both = joined(std.text.join(mac, "\n"), ["command c1 e 2", "compiler p1 f 2"], numbers)
+    assert both == ["command c1 e 2", "command-mac c1 c 1", "compiler p1 f 2", "compiler-mac p1 d 1"]
+    // and once more, on the computer that was first
+    assert joined(std.text.join(both, "\n"), ["command c1 e 2", "compiler p1 f 2"], numbers) == both
+}
+priv fn of(kind: str) -> Vec<str> { ["$z-$kind.zip" for z in ZIPS] }
+/// The rows of both kinds of computer, as a release with this tag writes them.
+priv fn rows(tag: str) -> Vec<str> {
+    let zips: Vec<str> = []
+    for z in ZIPS[1..3] { for k in KINDS { zips.push("$z-$k.zip") } }
+    ["name number $FROM/$tag/$z sha" for z in zips]
+}
+test "a release is sent when both have built, with all six zips" {
+    let half = what_next("v1", rows("v1")[0..3].to_vec(), of(KINDS[1]))
+    assert half.contains("run the same there") && !half.contains("gh release")
+    // where only the framework has changed, the programs of the release before still fit, and this one has none yet of the other kind
+    let before = what_next("v1", [rows("v1")[0].clone(), rows("v0")[1].clone(), rows("v1")[2].clone(), rows("v0")[3].clone()], of(KINDS[1]))
+    assert before == half
+    let far = what_next("v1", rows("v1"), of(KINDS[1]))
+    assert far.contains(".cache/release/v1/roblox-transfusion-windows-x86_64.zip .cache/") && far.contains("First bring these") && far.ends_with("roblox-transfusion-compiler-windows-x86_64.zip")
+    let all = of(KINDS[0])
+    all.append_move(of(KINDS[1]))
+    assert !what_next("v1", rows("v1"), all).contains("First bring")
+}
+test "the zips of the other computer stay while they are those that its rows name; of an earlier build none does" {
+    provide { std.sys.MemFs } {
+        let (own, other) = if sys.on_windows() { (KINDS[0], KINDS[1]) } else { (KINDS[1], KINDS[0]) }
+        let (mine, all) = (of(own), of(own))
+        mine.sort()
+        all.append_move(of(other))
+        all.sort()
+        for z in all { let _ = sys.write("at/$z", "first $z")? }
+        let named: Vec<str> = ["name number $FROM/v1/$z ${fetch.sha_of("at/$z")?}" for z in of(other)[1..3]]
+        assert !old_zips_gone("v1", "at", named)? && sys.names("at") == all
+        // only the compiler was built once more; the small program has no row, and was built with it
+        let _ = sys.write("at/${of(other)[2]}", "second")?
+        assert old_zips_gone("v1", "at", named)? && sys.names("at") == mine
+        // and none is there to go
+        assert !old_zips_gone("v1", "at", named)?
+        // without a row for it none can be right
+        let _ = sys.write("at/${of(other)[0]}", "first")?
+        assert old_zips_gone("v1", "at", [])? && sys.names("at") == mine
+    }
+}
+test "on a Mac one line brings transfusion, tells the shell of it once, and hands on the words" {
+    if sys.on_windows() { return }
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("install")?
+        defer std.test.TempDir.close_quiet(move dir)
+        // whoever is called so has their files in such a folder
+        let at = "${sys.slash(dir.path())}/Zoë O'Hara"
+        // stand for what is fetched, for the program in it, and for git: each says what it was called with
+        let _ = sys.write("$at/bin/curl", "#!/bin/sh\necho \"$$2\" >> \"$$HOME/fetched\"\ncp \"$at/it.zip\" \"$$4\"\n")?
+        let _ = sys.write("$at/bin/git", "#!/bin/sh\n")?
+        let _ = sys.write("$at/in/transfusion", "#!/bin/sh\n[ $$# = 0 ] && exit 2\necho \"$$*\" >> \"$$HOME/said\"\n[ \"$$2\" != bad ] || exit 3\n")?
+        let _ = sys.write("$at/in/LICENSE.txt", "ours")?
+        let _ = sys.write("$at/home/.zshenv", "A=1")?
+        let pack = "chmod +x ../bin/* transfusion && /usr/bin/tar -a -cf ../it.zip *"
+        assert sys.run(sys.Call { words: ["/bin/sh", "-c", pack], at: "$at/in", env: [] })?.ok
+
+        let script = "${parts.where_we_are()?.root}/site/public/install.sh"
+        let calls: Vec<(Vec<str>, u32)> = [([], 0), (["begin", "mygame"], 0), (["begin", "bad"], 3)]
+        let said: Vec<str> = []
+        for (words, code) in calls {
+            let call: Vec<str> = ["/bin/sh", script.clone()]
+            for w in words { call.push(w.clone()) }
+            let env: Vec<sys.Var> = [sys.var("HOME", "$at/home"), sys.var("PATH", "$at/bin:/usr/bin:/bin:/usr/sbin"), sys.var("SHELL", "/bin/zsh"), sys.without("ZDOTDIR")]
+            let r = sys.run(sys.Call { words: call, at: at.clone(), env })?
+            assert r.code == code
+            said.push(r.out)
+        }
+        let to = "$at/home/.local/share/roblox-transfusion"
+        assert sys.names(to) == ["LICENSE.txt", "transfusion"] && sys.read("$at/home/said")? == "begin mygame\nbegin bad\n"
+        assert said[0].contains("transfusion begin mygame") && said[1].contains("In this one, first:") && said[2] == said[1]
+        assert sys.read("$at/home/.zshenv")? == "A=1\n# Roblox Transfusion\nexport PATH=\"$$HOME/.local/share/roblox-transfusion:$$PATH\"\n"
+        // what it fetches is called as a release is
+        assert sys.read("$at/home/fetched")?.split("\n")[0].ends_with("/latest/download/${ZIPS[0]}-${KINDS[1]}.zip")
+        let known = sys.run(sys.Call { words: ["/bin/zsh", "-lc", "command -v transfusion"], at, env: [sys.var("HOME", "$at/home"), sys.without("ZDOTDIR")] })?
+        assert known.out == "$to/transfusion\n"
     }
 }

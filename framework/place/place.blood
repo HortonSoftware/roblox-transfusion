@@ -10,6 +10,7 @@ pub trait Place {
     fn own_too(mut p: Self, ids: Vec<u64>);
     fn bodies(p: Self, mut out: Vec<Moving>);
     fn moved(mut p: Self, to: Vec<Moving>, mut at: u64);
+    fn files(mut p: Self);
     fn home_in(mut p: Self, spot: str);
     fn people(p: Self, mut out: Vec<Who>);
     fn leave_out(mut p: Self, ids: Vec<u64>);
@@ -33,14 +34,27 @@ pub trait Game {
     fn asks() -> Vec<str>;
     /// With what those begin that the code can give to a button of a screen, `Buy` for `c.buy.asks(Ask.Buy(item))`.
     fn buttons() -> Vec<str> { [] }
+    /// The asks that go by a pick: they take one, or a button gives it to them. What any other ask is about a device cannot say.
+    fn picks() -> Vec<str> { [] }
     /// The tag of the thing that an ask is about; empty when it is about none but the player.
     fn about(ask: str) -> str;
-    /// Why a player cannot do this now, empty when they can. It is tried on copies, so nothing happens.
-    fn why(t: Self, hand: Hand, ask: str, step: Step) -> str;
+    /// Why a player cannot do this now, empty when they can. It is tried and undone, so nothing happens.
+    fn why(mut t: Self, hand: Hand, ask: str, step: Step) -> str;
+    /// Puts back what an ask did that was only tried. `why` does so itself, unless the ask stopped with a mistake.
+    fn undo(mut _t: Self) {}
     /// Brings what a player kept in shape `from` up to the shape after it.
     fn upgrade(from: u32, mut old: Saved);
     /// What a `ProceduralModel` of the place is made of. The engine calls it in Edit whenever a slider moves.
     fn grow(model: Rec, mut out: Vec<Rec>);
+    /// What of the framework the code writes that costs something, `aims`, `lines`. Nothing is done for what is not in it.
+    fn uses() -> Vec<str> { [] }
+    /// How many things lie in each store, as the server counts them, and the same for a device: a place that loads in pieces keeps some from it.
+    /// The build writes both for a game that asks for it with `asleep`.
+    fn stores(_t: Self) -> Vec<u64> { [] }
+    fn know_stores(mut _t: Self, _all: Vec<u64>) {}
+    /// What things wish for that no step can do, and the same wishes in the same order, with what came of them.
+    fn wishes(_t: Self, mut _out: Vec<wishes.Wish>) {}
+    fn granted(mut _t: Self, _all: Vec<wishes.Wish>, mut _at: u64) {}
     /// The rules that only draw, on every device, and one of them for all that this device has. Most games have none.
     fn draws() -> Vec<str> { [] }
     fn draw(mut _t: Self, _rule: u32, _frame: Frame, mut _pass: DrawPass) {}

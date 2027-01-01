@@ -1,0 +1,59 @@
+/// What somebody let fall. A store of them lies in the place, put away, and dropping wakes one: nothing is made while the game runs.
+@derive(Thing) pub struct Drop { body: Body, what: Ware, until: f64 }
+
+/// Some names carry one of another list, which may have a name there. In Properties: `What = Magazine`, `What = ScrapTin`, `What = TagOwl7`.
+@derive(Copy, Eq, Word, Cell) pub enum Ware { Magazine, Scrap(Metal), Tag { of: Mark } }
+@derive(Copy, Eq, Word) pub enum Metal { Iron, Copper, Tin }
+/// Two hundred names, and as many again cost no more.
+@derive(Copy, Eq, Word) pub enum Mark {
+    Oak1, Oak2, Oak3, Oak4, Oak5, Oak6, Oak7, Oak8, Oak9, Oak10,
+    Elm1, Elm2, Elm3, Elm4, Elm5, Elm6, Elm7, Elm8, Elm9, Elm10,
+    Ash1, Ash2, Ash3, Ash4, Ash5, Ash6, Ash7, Ash8, Ash9, Ash10,
+    Fir1, Fir2, Fir3, Fir4, Fir5, Fir6, Fir7, Fir8, Fir9, Fir10,
+    Yew1, Yew2, Yew3, Yew4, Yew5, Yew6, Yew7, Yew8, Yew9, Yew10,
+    Fox1, Fox2, Fox3, Fox4, Fox5, Fox6, Fox7, Fox8, Fox9, Fox10,
+    Owl1, Owl2, Owl3, Owl4, Owl5, Owl6, Owl7, Owl8, Owl9, Owl10,
+    Jay1, Jay2, Jay3, Jay4, Jay5, Jay6, Jay7, Jay8, Jay9, Jay10,
+    Lynx1, Lynx2, Lynx3, Lynx4, Lynx5, Lynx6, Lynx7, Lynx8, Lynx9, Lynx10,
+    Hare1, Hare2, Hare3, Hare4, Hare5, Hare6, Hare7, Hare8, Hare9, Hare10,
+    Iron1, Iron2, Iron3, Iron4, Iron5, Iron6, Iron7, Iron8, Iron9, Iron10,
+    Salt1, Salt2, Salt3, Salt4, Salt5, Salt6, Salt7, Salt8, Salt9, Salt10,
+    Clay1, Clay2, Clay3, Clay4, Clay5, Clay6, Clay7, Clay8, Clay9, Clay10,
+    Flint1, Flint2, Flint3, Flint4, Flint5, Flint6, Flint7, Flint8, Flint9, Flint10,
+    Amber1, Amber2, Amber3, Amber4, Amber5, Amber6, Amber7, Amber8, Amber9, Amber10,
+    North1, North2, North3, North4, North5, North6, North7, North8, North9, North10,
+    South1, South2, South3, South4, South5, South6, South7, South8, South9, South10,
+    East1, East2, East3, East4, East5, East6, East7, East8, East9, East10,
+    West1, West2, West3, West4, West5, West6, West7, West8, West9, West10,
+    Dusk1, Dusk2, Dusk3, Dusk4, Dusk5, Dusk6, Dusk7, Dusk8, Dusk9, Dusk10,
+}
+
+/// The store: slide `Count` in Properties, and so many lie in it.
+@derive(Thing) pub struct Shed { body: Body, count: u32 = 60 }
+
+namespace drops
+
+/// For how many seconds one lies there, and how near one has to be to pick it up.
+const LIES: f64 = 60.0
+const REACH: f64 = 8.0
+
+/// Lets something fall. Waking sets nothing back, so every field gets its value here.
+pub fn drop(by: Pilot, mut drops: Things<Drop>, step: Step) fails { No } {
+    if drops.asleep() == 0 { fail because("Too much lies around") }
+    drops.wake(1) { mut d =>
+        d.body.at = by.body.at.add(by.body.facing.mul(3.0))
+        d.body.stop()
+        // what it is goes by turns
+        d.what = Word.at<Ware>((d.body.id % Word.count<Ware>().to_u64()).to_u32())
+        d.until = step.now + LIES
+    }
+}
+/// The closest one goes back into the store.
+pub fn pick_up(by: Pilot, mut drops: Things<Drop>) fails { No } {
+    let id = if drops.nearest_within(by.body.at, REACH, { _ => true }) is .Some(d) { d.body.id } else { fail because("Nothing lies here") }
+    drops.near(by.body.at, REACH) { mut d => if d.body.id == id { d.body.here = false } }
+}
+/// What nobody wants goes back by itself.
+pub fn tidy(mut d: Drop, step: Step) { if step.now > d.until { d.body.here = false } }
+
+pub fn grow(shed: Shed) -> Vec<Drop> { [Drop { body: Body { at: shed.body.at, here: false }, ..blank<Drop>() } for _ in 0u32..shed.count] }

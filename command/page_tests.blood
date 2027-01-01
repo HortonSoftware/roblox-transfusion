@@ -9,7 +9,8 @@ test "what the words of the call ask for" {
         assert [m.name.clone() for m in bands.modules() if few.bands.any({ b => b.uses(m.name) })] == ["app", "fresh"]
         let whole = page_of(root, ["--check", "--only"])?
         assert whole.at == "$root/site/.cache/all" && whole.dist == "$root/docs" && whole.bands.len() == bands.all().len() && whole.check
-        assert page_of(root, ["--out", "C:/x/../y"])?.dist == "C:/y"
+        let top = if sys.on_windows() { "C:" } else { "" }
+        assert page_of(root, ["--out", "$top/x/../y"])?.dist == "$top/y"
         assert (try page_of(root, ["--only", "shop,shoop"])) is .Err(sys.Stop { why }) && why.starts_with("there is no band \"shoop\" in ")
     }
 }

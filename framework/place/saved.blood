@@ -9,6 +9,12 @@ pub fn Saved.same(s: Saved) -> Saved {
     Saved { version: s.version, vals: [(k.clone(), v.clone()) for (k, v) in s.vals] }
 }
 
+/// Mends every thing in a pack: `old.each_in("Bag") { mut one => one.put("Worn", .Num(0.0)) }`. `one` holds its fields as a save does. One from
+/// which everything is taken out, `one.vals = []`, is gone.
+pub fn Saved.each_in(mut s: Saved, pack: str, f: |mut Saved| -> ()) {
+    for (name, v) in mut s.vals { if name == pack { if v is .Text(t) { v = .Text(packs.mended(t, f)) } } }
+}
+
 /// Notes that a purchase was paid out; false when that is already noted. The note goes to the data
 /// store in the same write as the goods, so either both arrive or neither, and Roblox, which
 /// reports a purchase until it is answered, can report it as often as it likes. The last fifty stay.
@@ -40,6 +46,7 @@ pub fn saved_now<G: Place>(g: G, user: u64, old: Saved, started: f64) -> Saved {
         for i in 0..keys.len() {
             if keys[i].saved == 0 { continue }
             if r.vals[i] is .Num(x) { if x != x { continue } }
+            if r.vals[i] is .Text(t) { if keys[i].is_pack() { out.put(keys[i].name, .Text(packs.put_by(t))); continue } }
             out.put(keys[i].name, stored(keys[i], r.vals[i], started))
         }
     }
@@ -77,17 +84,41 @@ priv fn saved_keys<G: Place>() -> Vec<Key> {
 }
 /// What a save may hold at this key. The names of a list are a part of the shape: players have them in their saves.
 priv fn kept_as(k: Key) -> str {
+    if k.is_pack() { return "$PACK${std.text.join(["${f.name} ${kept_as(f)}" for f in k.card], ", ")}" }
     if k.words.len() == 0 { return type_name(k.zero) }
     "${k.how()} ${std.text.join(k.words, "/")}"
+}
+const PACK: str = "a pack of "
+/// What a pack in a save held: the names of its fields, and how each was kept.
+priv fn fields_in(was: str) -> Vec<(str, str)> {
+    if !was.starts_with(PACK) { return [] }
+    let out: Vec<(str, str)> = []
+    for f in was[PACK.len()..was.len()].clone().split(", ") { let at = f.find(" ") ?? continue; out.push((f[0..at].clone(), f[at + 1..f.len()].clone())) }
+    out
 }
 /// The names of the list in such a text, `any of A/B`, when it is kept in this way: `any of`.
 priv fn words_in(kept: str, how: str) -> Option<Vec<str>> {
     if !kept.starts_with("$how ") { return .None }
     .Some([w.clone() for w in kept[how.len() + 1..kept.len()].clone().split("/")])
 }
-/// Where the save holds one name of a list, and which names this code knows. Another name there was put by newer code.
+/// Where the save holds one name of a list, and which names this code knows. Another name there was put by newer code. `Bag Make`: in the things of
+/// that pack.
 pub fn known_words<G: Place>() -> Vec<(str, str)> {
-    [(k.name.clone(), listing(k.words)) for k in saved_keys<G>() if k.words.len() > 0 && k.how() == "one of"]
+    let (out, keys) = (Vec.new<(str, str)>(), saved_keys<G>())
+    for k in keys {
+        if k.words.len() > 0 && k.how() == "one of" { out.push((k.name.clone(), listing(k.words))) }
+        if k.is_pack() { for f in k.card { if f.words.len() > 0 && f.how() == "one of" { out.push(("${k.name} ${f.name}", listing(f.words))) } } }
+    }
+    out
+}
+/// All that a save holds under such a name.
+fn Saved.said(s: Saved, name: str) -> Vec<str> {
+    let words = name.split(" ")
+    let .Text(text) = s.get(words[0]) else { return [] }
+    if words.len() == 1 { return [text.clone()] }
+    let out: Vec<str> = []
+    for one in packs.loose(text) { if one.get(words[1]) is .Text(t) { out.push(t.clone()) } }
+    out
 }
 /// The shape of the save as text, which every release writes down: `2: Credits = a number; OwnsPower = a check box`.
 pub fn save_shape<G: Place>() -> str {
@@ -95,6 +126,19 @@ pub fn save_shape<G: Place>() -> str {
     let out = "${saved_version(keys)}: "
     for i in 0..keys.len() { if i > 0 { out.push("; ") }; out.push("${keys[i].name} = ${kept_as(keys[i])}") }
     out
+}
+/// What a value of a save of this version loses, `was` in every one of them, and now read at this key.
+priv fn lost(name: str, was: str, now: Option<Key>, then: u32) -> Vec<str> {
+    let how = "write `saved: ${then + 1}` and say in `upgrade` what becomes of it"
+    let .Some(k) = now else { return ["`$name` was $was in every save of version $then and is gone now; $how"] }
+    // A list may grow. A name that is gone from it still stands in somebody's save.
+    if k.words.len() > 0 {
+        if words_in(was, k.how()) is .Some(all) {
+            return ["`$name` can be `$w` in a save of version $then, and there is no `$w` now; $how" for w in all if !k.words.contains(w)]
+        }
+    }
+    let kept = kept_as(k)
+    if kept == was { [] } else { ["`$name` was $was in every save of version $then and is $kept now; $how"] }
 }
 /// What the code would lose of the saves that players have, one sentence
 /// each with what to do. A land with one of these is refused.
@@ -112,17 +156,37 @@ pub fn lost_saves<G: Place>(released: str) -> Vec<str> {
     for part in rest.split("; ") {
         let eq = part.find(" = ") ?? continue
         let (name, was) = (part[0..eq].clone(), part[eq + 3..part.len()].clone())
-        let (kept, how) = ("gone", "write `saved: ${then + 1}` and say in `upgrade` what becomes of it")
-        let gone: Option<Vec<str>> = .None
-        for k in keys {
-            if k.name != name { continue }
-            kept = kept_as(k)
-            // A list may grow. A name that is gone from it still stands in somebody's save.
-            if k.words.len() > 0 { if words_in(was, k.how()) is .Some(all) { gone = .Some([w.clone() for w in all if !k.words.contains(w)]) } }
+        let now: Option<Key> = .None
+        for k in keys { if k.name == name { now = .Some(k.clone()) } }
+        if now is .Some(k) { if k.is_pack() {
+            for (f, had) in fields_in(was) {
+                let field: Option<Key> = .None
+                for one in k.card { if one.name == f { field = .Some(one.clone()) } }
+                for why in lost("$f` in `$name", had, field, then) { out.push(why.clone()) }
+            }
+            if was.starts_with(PACK) { continue }
+        } }
+        for why in lost(name, was, now, then) { out.push(why.clone()) }
+    }
+    out
+}
+/// Every kind of value that stood in a save at something that was kept like this.
+priv fn could_be(was: str) -> Vec<Val> {
+    let could: Vec<Val> = []
+    for how in ["one of", "any of"] { if words_in(was, how) is .Some(all) { for w in all { could.push(.Text(w.clone())) } } }
+    if words_in(was, "how many of") is .Some(all) { for w in all { could.push(.Text("$w 7")) } }
+    if could.is_empty() { could.push(if was == "a number" { .Num(7.0) } else if was == "a check box" { .Flag(true) } else if was == type_name(.Spot(Vector3 {})) { .Spot(Vector3 {}) } else { .Text("x") }) }
+    could
+}
+/// What this code cannot read of the things in a pack.
+priv fn unread(k: Key, text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in packs.loose(text) {
+        for (name, v) in one.has.vals {
+            let why = "nothing reads it"
+            for f in k.card { if f.name == name { why = f.misfit(v) } }
+            if why != "" { out.push("`$name` in `${k.name}`, $why,") }
         }
-        if gone is .Some(words) {
-            for word in words { out.push("`$name` can be `$word` in a save of version $then, and there is no `$word` now; $how") }
-        } else if kept != was { out.push("`$name` was $was in every save of version $then and is $kept now; $how") }
     }
     out
 }
@@ -137,14 +201,17 @@ pub fn left_over<G: Place + Game>(released: str) -> Vec<str> {
         let eq = part.find(" = ") ?? continue
         let (name, was) = (part[0..eq].clone(), part[eq + 3..part.len()].clone())
         let could: Vec<Val> = []
-        for how in ["one of", "any of"] { if words_in(was, how) is .Some(all) { for w in all { could.push(.Text(w.clone())) } } }
-        if words_in(was, "how many of") is .Some(all) { for w in all { could.push(.Text("$w 7")) } }
-        if could.is_empty() { could.push(if was == "a number" { .Num(7.0) } else if was == "a check box" { .Flag(true) } else { .Text("x") }) }
+        for (f, had) in fields_in(was) { for v in could_be(had) { could.push(.Text(packs.made_up(f, v))) } }
+        if could.is_empty() { could = could_be(was) }
         for v in could {
             let now = upgraded<G>(Saved { version: then, vals: [(name.clone(), v.clone())] }, version_of<G>())
             for (n, x) in now.vals {
                 let (known, why) = (false, "")
-                for k in keys { if k.name == n && k.saved > 0 { known = true; why = k.misfit(x) } }
+                for k in keys {
+                    if k.name != n || k.saved == 0 { continue }
+                    known = true; why = k.misfit(x)
+                    if x is .Text(t) { if k.is_pack() { for w in unread(k, t) { out.push("$w of version $then after `upgrade`") } } }
+                }
                 if !known { out.push("`$n` of version $then is still in the save after `upgrade`, and nothing reads it") }
                 else if why != "" { out.push("`$n` of version $then after `upgrade`: $why") }
             }

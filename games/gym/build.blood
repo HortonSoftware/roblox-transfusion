@@ -254,9 +254,9 @@ impl Game for World {
         if ask == "Board" { let _ = try ask_mech_board(w.pilots, mut w.mechs, hand, step) }
         if ask == "Boost" { let _ = try ask_mech_boost(w.pilots, mut w.mechs, hand, step) }
         if ask == "Punch" { let _ = try ask_mech_punch(w.pilots, mut w.mechs, mut w.kaiju, mut w.plates, hand, step) }
-        for with in all_of<Item>() { if ask == name_of(Ask.Buy(with)) { let _ = try ask_shop_buy(mut w.pilots, w.terminals, w.mission, with, hand, step) } }
+        if word_behind<Item>("Buy", ask) is .Some(n) { let with = Word.at<Item>(n); let _ = try ask_shop_buy(mut w.pilots, w.terminals, w.mission, with, hand, step) }
         if ask == "PutBack" { let _ = try ask_stand_put_back(w.pilots, mut w.exhibits, w.mechs, hand, step) }
-        for with in all_of<Stand>() { if ask == name_of(Ask.Stand(with)) { let _ = try w.scenes.answer(hand.who, with) } }
+        if word_behind<Stand>("Stand", ask) is .Some(n) { let with = Word.at<Stand>(n); let _ = try w.scenes.answer(hand.who, with) }
         if ask == "Skip" { let _ = try w.scenes.skip(hand.who) }
     }
     fn broken(w: Self, step: Step) -> Vec<str> {
@@ -264,19 +264,20 @@ impl Game for World {
         law_mech_one_seat(w.pilots, w.mechs, step, mut out)
         out
     }
-    fn why(w: Self, hand: Hand, ask: str, step: Step) -> str {
-        if ask == "Begin" { let all_desks = w.desks.again(); return refusal(try ask_briefing_begin(w.pilots, mut all_desks, hand, step)) }
-        if ask == "Open" { let all_doors = w.doors.again(); return refusal(try ask_door_open(w.pilots, mut all_doors, w.mission, hand, step)) }
-        if ask == "Flare" { let all_pilots = w.pilots.again(); let all_mechs = w.mechs.again(); return refusal(try ask_mech_flare(mut all_pilots, mut all_mechs, hand, step)) }
-        if ask == "Board" { let all_mechs = w.mechs.again(); return refusal(try ask_mech_board(w.pilots, mut all_mechs, hand, step)) }
-        if ask == "Boost" { let all_mechs = w.mechs.again(); return refusal(try ask_mech_boost(w.pilots, mut all_mechs, hand, step)) }
-        if ask == "Punch" { let all_mechs = w.mechs.again(); let all_kaiju = w.kaiju.again(); let all_plates = w.plates.again(); return refusal(try ask_mech_punch(w.pilots, mut all_mechs, mut all_kaiju, mut all_plates, hand, step)) }
-        for with in all_of<Item>() { if ask == name_of(Ask.Buy(with)) { let all_pilots = w.pilots.again(); return refusal(try ask_shop_buy(mut all_pilots, w.terminals, w.mission, with, hand, step)) } }
-        if ask == "PutBack" { let all_exhibits = w.exhibits.again(); return refusal(try ask_stand_put_back(w.pilots, mut all_exhibits, w.mechs, hand, step)) }
-        for with in all_of<Stand>() { if ask == name_of(Ask.Stand(with)) { let scenes = w.scenes.again(); return refusal(try scenes.answer(hand.who, with)) } }
+    fn why(mut w: Self, hand: Hand, ask: str, step: Step) -> str {
+        if ask == "Begin" { w.desks.attempt(); let no = refusal(try ask_briefing_begin(w.pilots, mut w.desks, hand, step)); Game.undo(mut w); return no }
+        if ask == "Open" { w.doors.attempt(); let no = refusal(try ask_door_open(w.pilots, mut w.doors, w.mission, hand, step)); Game.undo(mut w); return no }
+        if ask == "Flare" { w.pilots.attempt(); w.mechs.attempt(); let no = refusal(try ask_mech_flare(mut w.pilots, mut w.mechs, hand, step)); Game.undo(mut w); return no }
+        if ask == "Board" { w.mechs.attempt(); let no = refusal(try ask_mech_board(w.pilots, mut w.mechs, hand, step)); Game.undo(mut w); return no }
+        if ask == "Boost" { w.mechs.attempt(); let no = refusal(try ask_mech_boost(w.pilots, mut w.mechs, hand, step)); Game.undo(mut w); return no }
+        if ask == "Punch" { w.mechs.attempt(); w.kaiju.attempt(); w.plates.attempt(); let no = refusal(try ask_mech_punch(w.pilots, mut w.mechs, mut w.kaiju, mut w.plates, hand, step)); Game.undo(mut w); return no }
+        if word_behind<Item>("Buy", ask) is .Some(n) { let with = Word.at<Item>(n); w.pilots.attempt(); let no = refusal(try ask_shop_buy(mut w.pilots, w.terminals, w.mission, with, hand, step)); Game.undo(mut w); return no }
+        if ask == "PutBack" { w.exhibits.attempt(); let no = refusal(try ask_stand_put_back(w.pilots, mut w.exhibits, w.mechs, hand, step)); Game.undo(mut w); return no }
+        if word_behind<Stand>("Stand", ask) is .Some(n) { let with = Word.at<Stand>(n); let scenes = w.scenes.again(); return refusal(try scenes.answer(hand.who, with)) }
         if ask == "Skip" { let scenes = w.scenes.again(); return refusal(try scenes.skip(hand.who)) }
         ""
     }
+    fn undo(mut w: Self) { w.desks.undo(); w.doors.undo(); w.pilots.undo(); w.mechs.undo(); w.kaiju.undo(); w.plates.undo(); w.exhibits.undo() }
     fn screen(w: Self, which: u32, me: Who, step: Step, mut out: Vec<Rec>) {
         match which {
             0 => out.push(show_hud(w, me, step))
@@ -287,6 +288,7 @@ impl Game for World {
     fn screen_kinds() -> Vec<Kind> { [screen_kind<Hud>(), screen_kind<Shop>()] }
     fn asks() -> Vec<str> { [name_of(a) for a in all_of<Ask>()] }
     fn buttons() -> Vec<str> { ["Buy"] }
+    fn uses() -> Vec<str> { ["lines"] }
     fn about(ask: str) -> str {
         if ask == "Begin" { return "Desk" }
         if ask == "Open" { return "Door" }

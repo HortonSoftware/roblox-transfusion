@@ -1,0 +1,99 @@
+namespace play
+
+test "a guard runs round the wall to the bell, and home again" {
+    let s = Stage.open<World>(yard(), Net.bad(), 1)
+    let (ada, bell, post) = (s.join("Ada"), s.spot("Bell"), s.spot("Guard"))
+    s.run(1.0)
+    assert s.walk(ada, bell.add(Vector3 { z: 3.0 })) && s.use(ada, "Bell") == ""
+    s.run(1.0)
+    // not through the wall, and no device hears where it wants to go
+    assert s.text("Guard", "Duty") == "Searching" && s.get_on(ada, "Guard", "WayGoal") == .Spot(Vector3 {}) && s.get("Guard", "WayGoal") == .Spot(bell)
+    assert s.run_until(12.0) { s => s.spot("Guard").distance(bell) < 4.0 }
+    assert s.run_until(30.0) { s => s.spot("Guard").distance(post) < 4.0 }
+}
+/// Every guard there, where it stands now.
+priv fn posts(s: Stage<World>, n: u64) -> Vec<Vector3> needs { std.test.Asserts } { [s.spot("Guard$i") for i in 0..n] }
+test "sixty guards come to one bell, four searches at a time, and nobody waits long" {
+    // three rows behind the wall, as far apart as they are wide
+    let guards: Vec<str> = []
+    for i in 0..60u64 { guards.push("  Guard$i Model #Guard @${(i % 20).to_f64() * 3.0 - 98.5},3,${45.0 + (i / 20).to_f64() * 3.0}") }
+    let s = Stage.open<World>(yard().replace("  Guard Model #Guard @-70,3,45", std.text.join(guards, "\n")), Net.good(), 1)
+    let (ada, bell) = (s.join("Ada"), s.spot("Bell"))
+    s.run(1.0)
+    assert s.walk(ada, bell.add(Vector3 { z: 3.0 })) && s.use(ada, "Bell") == ""
+    let post = posts(s, 60)
+    // fifteen rounds of four, a tenth of a second each
+    s.run(2.5)
+    let now = posts(s, 60)
+    for i in 0..60u64 { assert now[i].distance(post[i]) > 1.0 }
+    // whoever was there goes home after a while, so they are counted as they come
+    let came = [false for _ in 0..60u64]
+    for _ in 0..25u32 {
+        s.run(0.5)
+        let now = posts(s, 60)
+        for i in 0..60u64 { if now[i].distance(bell) < 6.0 { came[i] = true } }
+    }
+    assert came.all({ one => one })
+}
+/// The yard with a hound in the open that smells everybody, and a block behind it.
+priv fn hunting() -> str { yard().replace("  Hound Model #Hound @70,3,-70", "  Hound Model #Hound @60,3,20 Nose=900\n  Block Part @100,5,0 :Size=30,10,30") }
+test "a hound catches whoever walks away in the open, however long a search takes" {
+    for late in [0.1f64, 0.6] {
+        let s = Stage.open<World>(hunting(), Net.good(), 1)
+        s.ways_take = late
+        let ada = s.join("Ada")
+        s.run(1.0)
+        s.push(ada, Vector3.new(0.0, 0.0, 1.0))
+        assert s.run_until(20.0) { s => s.spot("Hound").distance(s.spot("Ada")) < 4.0 }
+        // and stays at her heels
+        for _ in 0..40u32 { s.run(0.25); assert s.spot("Hound").distance(s.spot("Ada")) < 5.0 }
+    }
+}
+test "a hound follows somebody round a block, and does not turn back on the way" {
+    for late in [0.1f64, 0.6] {
+        let s = Stage.open<World>(hunting(), Net.good(), 1)
+        s.ways_take = late
+        let ada = s.join("Ada")
+        s.run(1.0)
+        let (old, way, back, near) = (s.spot("Hound"), Vector3 {}, 0u32, 0u32)
+        for corner in [Vector3.new(75.0, 3.0, 25.0), Vector3.new(125.0, 3.0, 25.0), Vector3.new(125.0, 3.0, -25.0), Vector3.new(75.0, 3.0, -25.0), Vector3.new(75.0, 3.0, 25.0)] {
+            s.devices[ada].goal = .Some(corner)
+            for _ in 0..300u32 {
+                if s.devices[ada].goal is .None { break }
+                s.run(0.05)
+                let now = s.spot("Hound")
+                // both may walk towards each other once
+                if way.dot(now.sub(old)) < 0.0 { back += 1 }
+                if now != old { way = now.sub(old) }
+                old = now
+                if now.distance(s.spot("Ada")) < 5.0 { near += 1 }
+            }
+        }
+        assert back < 3 && near > 300
+    }
+}
+test "a guard whose bell moved a little gets there" {
+    for shift in [-1.9f64, 1.9] {
+        let (s, now) = (Stage.open<World>(yard(), Net.good(), 1), Vector3 {})
+        let bell = s.spot("Bell")
+        s.run(0.5)
+        s.set("Guard", "Heard", .Spot(bell)); s.set("Guard", "Duty", .Text("Searching"))
+        s.run(1.0)
+        now = bell.add(Vector3.new(shift, 0.0, 0.0))
+        s.set("Guard", "Heard", .Spot(now))
+        assert s.run_until(10.0) { s => s.text("Guard", "WayGoing") == "There" || s.text("Guard", "WayGoing") == "Lost" }
+        assert s.text("Guard", "WayGoing") == "There" && s.spot("Guard").distance(now) <= 3.0
+    }
+}
+test "a guard gives up at a shut door that nobody opens, and goes home" {
+    // the search goes through it, and no rule knows of it
+    let shut = yard().replace("  Wall Part @-70,5,30 :Size=40,10,2", "  Wall Part @-70,5,30 :Size=400,10,2\n    Pass PathfindingModifier :PassThrough=true")
+    let s = Stage.open<World>(shut, Net.good(), 1)
+    let (ada, bell, post) = (s.join("Ada"), s.spot("Bell"), s.spot("Guard"))
+    s.run(1.0)
+    assert s.walk(ada, bell.add(Vector3 { z: 3.0 })) && s.use(ada, "Bell") == ""
+    s.run(2.0)
+    assert s.text("Guard", "Duty") == "Searching" && s.spot("Guard").distance(post) > 10.0
+    assert s.run_until(10.0) { s => s.text("Guard", "Duty") == "Watching" }
+    assert s.run_until(10.0) { s => s.spot("Guard").distance(post) < 4.0 }
+}

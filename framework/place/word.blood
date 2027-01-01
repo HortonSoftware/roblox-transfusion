@@ -10,13 +10,22 @@ pub trait Word {
     fn name_at(i: u32) -> str;
     /// Number `i`; the first one past the end.
     fn at(i: u32) -> Self;
+    /// The number of the first one with this name. The derive writes a comparison for each name, which builds none.
+    fn named(name: str) -> Option<u32> {
+        for i in 0u32..Self.count() { if Self.name_at(i) == name { return .Some(i) } }
+        .None
+    }
 }
 pub fn name_of<W: Word>(w: W) -> str { W.name_at(w.index()) }
 pub fn all_of<W: Word>() -> Vec<W> { [W.at(i) for i in 0u32..W.count()] }
 pub fn names_of<W: Word>() -> Vec<str> { [W.name_at(i) for i in 0u32..W.count()] }
 /// The number of the one with this name.
-pub fn number_named<W: Word>(name: str) -> Option<u32> {
-    for i in 0u32..W.count() { if W.name_at(i) == name { return .Some(i) } }
-    .None
-}
+pub fn number_named<W: Word>(name: str) -> Option<u32> { W.named(name) }
+/// The number of the one in a list that `BuyArmor` speaks of, for `Buy(Item)`.
+pub fn word_behind<W: Word>(verb: str, name: str) -> Option<u32> { W.named(name.strip_prefix(verb) ?? return .None) }
+// for the derive, which has no words for an `Option`
+pub fn word_is_behind<W: Word>(verb: str, name: str) -> bool { word_behind<W>(verb, name).is_some() }
+pub fn word_behind_at<W: Word>(verb: str, name: str, before: u32) -> Option<u32> { if word_behind<W>(verb, name) is .Some(n) { .Some(before + n) } else { .None } }
+pub fn word_number(n: u32) -> Option<u32> { .Some(n) }
+pub fn word_none() -> Option<u32> { .None }
 pub fn joined(a: str, b: str) -> str { "$a$b" }

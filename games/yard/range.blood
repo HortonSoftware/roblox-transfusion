@@ -1,0 +1,47 @@
+/// A target on a rail. It runs to and fro, falls when it has had enough, and stands up again.
+@derive(Thing) pub struct Runner { body: Body, home: Home, health: f64 = 100.0, back: bool, fell: Moment }
+/// One drives it along the range and shoots from it. Whoever jumps gets out.
+@derive(Thing) pub struct Cart { body: Body, seat: Seat }
+
+/// The cross in the middle of the screen.
+@derive(Screen) pub struct Sight { mark: TextLabel }
+
+/// Somebody hit it.
+pub fn Runner.wound(mut r: Runner, by: f64, step: Step) {
+    if r.health <= 0.0 { return }
+    r.health = (r.health - by).max(0.0)
+    if r.health == 0.0 { r.fell.mark(step) }
+}
+
+namespace range
+
+/// How far to each side, and how fast: as a person runs.
+pub const ROOM: f64 = 12.0
+pub const SPEED: f64 = 16.0
+
+pub fn pace(mut r: Runner, step: Step) {
+    if r.health <= 0.0 {
+        r.body.stop()
+        if r.fell.ago(step) > 3.0 { r.health = 100.0 }
+        return
+    }
+    let off = r.body.at.x.to_f64() - r.home.at.x.to_f64()
+    if off > ROOM { r.back = true }
+    if off < 0.0 - ROOM { r.back = false }
+    r.body.run(Vector3.new(if r.back { -1.0 } else { 1.0 }, 0.0, 0.0), SPEED)
+}
+
+/// Get in.
+pub fn ride(by: Pilot, mut cart: Cart) fails { No } {
+    if cart.seat.who.is_some() { fail because("Taken") }
+    cart.seat.who = by.who
+}
+pub fn drive(mut cart: Cart, step: Step) { cart.body.run(step.push(cart.seat.who), 2.0 * SPEED) }
+
+/// It changes while one aims at a target, whatever stands between.
+pub fn show(mut sight: Sight, me: Pilot, runners: Things<Runner>, step: Step) {
+    let aim = step.aim(me.who)
+    sight.mark.text = if runners.any({ r => aim.off(r.body.at) < 2.0 }) { "[+]" } else { "+" }
+}
+
+pub fn whole(r: Runner) -> Law { must(r.health >= 0.0 && r.health <= 100.0, "a target has more or less than it can have") }

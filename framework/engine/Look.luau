@@ -6,6 +6,7 @@ local ContentProvider = game:GetService("ContentProvider")
 local Prompts = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SoundService = game:GetService("SoundService")
+local UserInputService = game:GetService("UserInputService")
 local Key = require(script.Parent.Key)
 
 --- As in place/cell.blood: two moments nearer than this are one and the same, moved a little by a rollback.
@@ -14,15 +15,18 @@ local SAME_MOMENT, NEVER = 0.3, -1e9
 local FAR_BELOW = -300
 --- A sound that never says that it is over goes after this many seconds.
 local LONGEST = 30
+--- A button that is in sight gets a new answer after so many seconds, as long as all of them together take no more than so many in a frame.
+local ANSWER_AFTER, ANSWERS_TAKE = 0.25, 0.002
 
 local Look = {}
 Look.__index = Look
 
---- `side`: this player's device. `ask`: sends what a button asks for on its way.
-function Look.new(side: any, ask: (string) -> ()): any
+--- `side`: this player's device. `ask`: sends what a button asks for on its way. `hold`: keeps the action of this name down, or lets it
+--- go; false when there is none.
+function Look.new(side: any, ask: (string) -> (), hold: (string, boolean) -> boolean): any
 	local look: any = setmetatable({
-		side = side, ask = ask, gui = side.me:WaitForChild("PlayerGui"), kinds = {}, rows = {}, nothing = {},
-		buttons = {}, order = {}, turn = 0, scan = true, prompts = {}, last = nil, words = nil,
+		side = side, ask = ask, hold = hold, holding = {}, gui = side.me:WaitForChild("PlayerGui"), kinds = {}, rows = {}, nothing = {},
+		buttons = {}, order = {}, turn = 0, more = 0, scan = true, prompts = {}, last = nil, words = nil,
 	}, Look)
 	look.gui.DescendantAdded:Connect(function(d) if d:IsA("GuiButton") then look.scan = true end end)
 	look.gui.DescendantRemoving:Connect(function(d) if d:IsA("GuiButton") then look.scan = true end end)
@@ -31,6 +35,9 @@ function Look.new(side: any, ask: (string) -> ()): any
 		look.prompts[p].hidden = nil
 	end)
 	Prompts.PromptHidden:Connect(function(p) if look.prompts[p] then look.prompts[p].hidden = true end end)
+	-- A finger or a mouse that goes up may long have left the button. One that Roblox lost sight of is up, too.
+	UserInputService.InputEnded:Connect(function(input) look:release(input) end)
+	UserInputService.WindowFocusReleased:Connect(function() look:release(nil) end)
 	look:learn()
 	-- So that the first roar is heard when it happens and not when it has been loaded. The modules are required here, for one may do something
 	-- all the time.
@@ -141,6 +148,25 @@ local function fade(b: any, had: any, no: boolean)
 	local prop = if b:IsA("ImageButton") then "ImageTransparency" else "BackgroundTransparency"
 	if no then had.solid = b[prop]; b[prop] = 1 - (1 - had.solid) * 0.35 else b[prop], had.solid = had.solid, nil end
 end
+--- A finger or the mouse is on a button. When its ask has an action, that is down from now until they let go: who shoots with a button can go
+--- on firing. Any other button asks once it was clicked.
+local function press(look: any, b: any, input: any)
+	local kind = input.UserInputType
+	if (kind ~= Enum.UserInputType.Touch and kind ~= Enum.UserInputType.MouseButton1) or input.UserInputState ~= Enum.UserInputState.Begin then return end
+	local name = b:GetAttribute("Asks")
+	if not name or name == "" or not b.Interactable or not look.hold(name, true) then return end
+	table.insert(look.holding, { on = b, input = input, name = name, over = false })
+end
+--- What this finger held goes up; without one, everything. The click that Roblox makes of it comes now or a moment later, and is no second press.
+function Look.release(look: any, input: any)
+	for _, one in look.holding do
+		local same = input == nil or one.input == input or (input.UserInputType == Enum.UserInputType.MouseButton1 and one.input.UserInputType == input.UserInputType)
+		if one.over or not same then continue end
+		one.over = true
+		look.hold(one.name, false)
+		task.delay(0.2, function() table.remove(look.holding, table.find(look.holding, one)) end)
+	end
+end
 local function find_buttons(look: any)
 	look.scan = false
 	table.clear(look.order)
@@ -149,7 +175,9 @@ local function find_buttons(look: any)
 		table.insert(look.order, d)
 		if look.buttons[d] then continue end
 		look.buttons[d] = {}
+		d.InputBegan:Connect(function(input) press(look, d, input) end)
 		d.Activated:Connect(function()
+			for _, one in look.holding do if one.on == d then return end end
 			local name = d:GetAttribute("Asks")
 			if name and name ~= "" then look.ask(name) end
 		end)
@@ -157,29 +185,57 @@ local function find_buttons(look: any)
 	for d in look.buttons do if not d:IsDescendantOf(look.gui) then look.buttons[d] = nil end end
 end
 local function why_of(look: any, hand: any, used: number, name: string, step: any): string
-	local side, one = look.side, table.clone(hand)
-	one.used = used
-	return side.code.why(side.world, one, name, step, side.stopped)
+	local side = look.side
+	local one = side.code.press(hand, name)
+	if used ~= 0 then one.used = used end
+	return side.code.why(side.world, one, one.wants, step, side.stopped)
 end
---- One button in a frame, the next one in the next: each has an answer several times a second.
+--- Whether the player can see where this button stands: nothing around it is hidden, and no list has moved it out of its window.
+local function in_sight(look: any, b: any): boolean
+	if not b.Visible and not look.buttons[b].hid then return false end
+	local at = b.Parent
+	while at and at ~= look.gui do
+		if at:IsA("GuiObject") and at.Visible == false or at:IsA("LayerCollector") and not at.Enabled then return false end
+		if at:IsA("ScrollingFrame") then
+			local from, to = at.AbsolutePosition, at.AbsolutePosition + at.AbsoluteSize
+			local p, size = b.AbsolutePosition, b.AbsoluteSize
+			if p.X > to.X or p.Y > to.Y or p.X + size.X < from.X or p.Y + size.Y < from.Y then return false end
+		end
+		at = at.Parent
+	end
+	return true
+end
+local function answer(look: any, b: any, name: string, hand: any, step: any)
+	local why, had = why_of(look, hand, 0, name, step), look.buttons[b]
+	had.name, had.at = name, os.clock()
+	local gone = look.nothing[why] == true
+	if gone then
+		if b.Visible then b.Visible, had.hid = false, true end
+	elseif had.hid then b.Visible, had.hid = true, nil end
+	local says = if why == "" or gone then nil else why
+	if b:IsA("TextButton") then reason(b, "Text", had, says) end
+	b.Interactable = says == nil
+	fade(b, had, says ~= nil)
+	b:SetAttribute("Why", says)
+end
+--- One button in a frame, the next one in the next, whether it is in sight or not. A list of things can have hundreds: so those in sight that have
+--- waited for long, or ask for something else than before, come beside that, as far as there is time.
 local function buttons(look: any, hand: any, step: any)
 	if look.scan then find_buttons(look) end
-	for _ = 1, #look.order do
-		look.turn = look.turn % #look.order + 1
-		local b = look.order[look.turn]
+	local order, began = look.order, os.clock()
+	for _ = 1, #order do
+		look.turn = look.turn % #order + 1
+		local b = order[look.turn]
 		local name = b:GetAttribute("Asks")
-		if not name or name == "" then continue end
-		local why, had = why_of(look, hand, 0, name, step), look.buttons[b]
-		local gone = look.nothing[why] == true
-		if gone then
-			if b.Visible then b.Visible, had.hid = false, true end
-		elseif had.hid then b.Visible, had.hid = true, nil end
-		local says = if why == "" or gone then nil else why
-		if b:IsA("TextButton") then reason(b, "Text", had, says) end
-		b.Interactable = says == nil
-		fade(b, had, says ~= nil)
-		b:SetAttribute("Why", says)
-		return
+		if name and name ~= "" then answer(look, b, name, hand, step); break end
+	end
+	for _ = 1, #order do
+		look.more = look.more % #order + 1
+		local b = order[look.more]
+		local name, had = b:GetAttribute("Asks"), look.buttons[b]
+		if not name or name == "" or had.name == name and began - had.at < ANSWER_AFTER or not in_sight(look, b) then continue end
+		if os.clock() - began > ANSWERS_TAKE then look.more -= 1; return end
+		answer(look, b, name, hand, step)
 	end
 end
 --- The prompts that are to be seen, usually none or one. One that is out of sight gets its caption back: when it comes into sight

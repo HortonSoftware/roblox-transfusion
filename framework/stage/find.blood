@@ -1,0 +1,189 @@
+//! Ways in a test: a search over the floor in cells of two studs, where Roblox has its PathfindingService. Here whoever walks is a point, and there
+//! are neither stairs nor ramps, so each floor is by itself. A gap has to be four studs wide, as for the narrowest body in Roblox.
+
+fn Wall.is_at(w: Wall, y: f64) -> bool { (w.at.y.to_f64() - y).abs() <= w.half.y.to_f64() }
+fn Wall.wider(w: Wall, by: f64) -> Wall { Wall { half: w.half.add(Vector3.new(by, 0.0, by)), ..w } }
+
+/// Before the rules: what came of the searches and of what devices load, and then the book's turn.
+fn Stage.know_ways<G>(mut s: Stage<G>, mut all: Vec<wishes.Wish>) {
+    let now = s.now()
+    for one in s.seeks { if one.lands <= now { s.ways.hear(one.no, one.corners, now) } }
+    s.seeks.retain { one => one.lands > now }
+    for i in 0..s.devices.len() {
+        let .Some(one) = s.devices[i].loads else { continue }
+        // it is there once the step has arrived in which it was sent
+        if s.devices[i].down.any({ p => p.step <= one.step }) { continue }
+        s.devices[i].loads = .None
+        s.ways.hear(one.no, [], now)
+    }
+    s.ways.before(mut all, now)
+}
+/// Another server, or new code: what was on its way is for nobody.
+fn Stage.forget_ways<G>(mut s: Stage<G>) { s.ways = ways.new_book(); s.seeks = []; for d in mut s.devices { d.loads = .None } }
+/// Whether it gets this thing because its player lands beside it.
+fn Device.is_loading<G>(d: Device<G>, r: Rec, reach: f64) -> bool {
+    if d.loads is .Some(one) { if first_spot(r) is .Some(_) { return r.tag != "Player" && spot_in([r.same()], r.id).distance(one.at) <= reach } }
+    false
+}
+/// After the step: every search is made at once, and its answer waits for `ways_take` seconds.
+fn Stage.seek_ways<G: Place + Game>(mut s: Stage<G>) {
+    let now = s.now()
+    for e in s.ways.errands(now, ways.AT_ONCE) {
+        match e {
+            .Search { no, thing, from, to } => { let corners = s.finds_way(thing, from, to) ?? []; s.seeks.push(ways.Seek { lands: now + s.ways_take, no, corners }) }
+            .Load { no, user, at } => for d in mut s.devices { if d.who.user_id() == user { d.loads = .Some(ways.Loads { no, at, step: s.step }) } }
+        }
+    }
+}
+/// A way for this thing, past the walls and the other things as they stand now. What walks by a way of its own is in nobody's way.
+fn Stage.finds_way<G: Place + Game>(mut s: Stage<G>, thing: u64, from: Vector3, to: Vector3) -> Option<Vec<Vector3>> {
+    let (still, moving, bodies, all): (Vec<Wall>, Vec<Wall>, Vec<Moving>, Vec<wishes.Wish>) = ([], [], [], [])
+    Place.bodies(s.server, mut bodies); Game.wishes(s.server, mut all)
+    let walkers = [w.id for w in all if w.what is .Way(_)]
+    for i in 0..s.walls.len() {
+        let w = s.walls[i]
+        if s.open_ways.contains(i) { continue }
+        if w.of == 0 { still.push(w); continue }
+        if w.of == thing || walkers.contains(w.of) { continue }
+        for m in bodies { if m.id == w.of { moving.push(w.on(m.body)) } }
+    }
+    // The walls of the place stay, so a floor is made once for each height.
+    let y = from.y.to_f64()
+    let i = s.floors.find_index({ f => f.y == y && f.holds(from) && f.holds(to) }) ?? s.floors.len()
+    if i == s.floors.len() {
+        s.floors.retain { f => f.y != y }
+        i = s.floors.len()
+        s.floors.push(ways.floor_of(still, y, [from, to]))
+    }
+    let taken: Vec<u64> = []
+    for w in moving { for n in s.floors[i].shuts(w) { taken.push(n) }; still.push(w) }
+    let way = ways.way_round(s.floors[i], still, from, to)
+    s.floors[i].opens(taken)
+    way
+}
+
+// A game may have a `Floor` of its own.
+namespace ways
+
+/// How long a side of a cell is, and how far a way keeps from the walls: so much that a gap of four studs has the middle of a cell in it.
+const CELL: f64 = 2.0
+const ROOM: f64 = 0.95
+/// So many searches at once, as the engine has it in `WaysAtOnce`.
+const AT_ONCE: u32 = 4
+/// The floor at the height `y`, and which of its cells a wall takes.
+struct Floor { x: f64, z: f64, y: f64, wide: u64, deep: u64, shut: Vec<bool> }
+/// An answer on its way: the number of its errand, and when it is there.
+struct Seek { lands: f64, no: u32, corners: Vec<Vector3> }
+/// What a device loads for a landing: the number of that errand, where, and since which step.
+@derive(Copy) struct Loads { no: u32, at: Vector3, step: u32 }
+
+/// The floor at this height with these walls and the points, and room to go round all of them.
+fn floor_of(walls: Vec<Wall>, y: f64, points: Vec<Vector3>) -> Floor {
+    let (x0, z0, x1, z1) = (1.0e9f64, 1.0e9f64, -1.0e9f64, -1.0e9f64)
+    let out: Vec<(Vector3, f64)> = [(p, 10.0) for p in points]
+    for w in walls { if w.is_at(y) { out.push((w.at, (w.half.x + w.half.z).to_f64() + 10.0)) } }
+    for (at, far) in out {
+        x0 = x0.min(at.x.to_f64() - far); z0 = z0.min(at.z.to_f64() - far)
+        x1 = x1.max(at.x.to_f64() + far); z1 = z1.max(at.z.to_f64() + far)
+    }
+    let (wide, deep) = (((x1 - x0) / CELL).ceil().to_u64(), ((z1 - z0) / CELL).ceil().to_u64())
+    let f = Floor { x: x0, z: z0, y, wide, deep, shut: Vec.filled(wide * deep, false) }
+    for w in walls { let _ = f.shuts(w) }
+    f
+}
+/// Takes the cells under a wall, and says which were free until now.
+fn Floor.shuts(mut f: Floor, w: Wall) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if !w.is_at(f.y) { return out }
+    let (thick, far) = (w.wider(ROOM), (w.half.x + w.half.z).to_f64() + 2.0)
+    let (a, b) = (f.cell(w.at.sub(Vector3.new(far, 0.0, far))), f.cell(w.at.add(Vector3.new(far, 0.0, far))))
+    for j in a.1..=b.1 {
+        for i in a.0..=b.0 {
+            let n = j * f.wide + i
+            if !f.shut[n] && thick.has(f.middle(n)) { f.shut[n] = true; out.push(n) }
+        }
+    }
+    out
+}
+fn Floor.opens(mut f: Floor, cells: Vec<u64>) { for n in cells { f.shut[n] = false } }
+fn Floor.holds(f: Floor, p: Vector3) -> bool {
+    let (i, j) = ((p.x.to_f64() - f.x) / CELL, (p.z.to_f64() - f.z) / CELL)
+    i >= 0.0 && j >= 0.0 && i < f.wide.to_f64() && j < f.deep.to_f64()
+}
+priv fn Floor.cell(f: Floor, p: Vector3) -> (u64, u64) {
+    let (i, j) = ((p.x.to_f64() - f.x) / CELL, (p.z.to_f64() - f.z) / CELL)
+    (i.max(0.0).min(f.wide.to_f64() - 1.0).to_u64(), j.max(0.0).min(f.deep.to_f64() - 1.0).to_u64())
+}
+priv fn Floor.middle(f: Floor, n: u64) -> Vector3 {
+    Vector3.new(f.x + ((n % f.wide).to_f64() + 0.5) * CELL, f.y, f.z + ((n / f.wide).to_f64() + 0.5) * CELL)
+}
+/// The free cell nearest to a point, with no wall between: who stands close to a wall is in a cell that it takes.
+priv fn Floor.free_by(f: Floor, walls: Vec<Wall>, p: Vector3) -> Option<u64> {
+    let ((i, j), best, near): ((u64, u64), Option<u64>, f64) = (f.cell(p), .None, 1.0e9)
+    for b in (if j > 2 { j - 2 } else { 0 })..std.num.min(j + 3, f.deep) {
+        for a in (if i > 2 { i - 2 } else { 0 })..std.num.min(i + 3, f.wide) {
+            let n = b * f.wide + a
+            let (to, off) = (f.middle(n), f.middle(n).distance(p))
+            if f.shut[n] || off >= near || walls.any({ w => w.met(p, to) is .Some(_) }) { continue }
+            best = .Some(n); near = off
+        }
+    }
+    best
+}
+
+/// The corners of a way from here to there, the last one is `to`; none when there is no way. `walls`: those that `f` was made of.
+fn way_round(f: Floor, walls: Vec<Wall>, from: Vector3, to: Vector3) -> Option<Vec<Vector3>> {
+    if (to.y - from.y).to_f64().abs() > ways.FLOOR || !f.holds(from) || !f.holds(to) { return .None }
+    let walls = [w for w in walls if w.is_at(f.y)]
+    let (here, there) = (Vector3.new(from.x.to_f64(), f.y, from.z.to_f64()), Vector3.new(to.x.to_f64(), f.y, to.z.to_f64()))
+    let .Some(start) = f.free_by(walls, here) else { return .None }
+    let .Some(goal) = f.free_by(walls, there) else { return .None }
+    // From the goal to the start, so that each cell knows the next one on the way: its number and 1, for 0 is not reached yet.
+    let (next, line, k): (Vec<u64>, Vec<u64>, u64) = (Vec.filled(f.wide * f.deep, 0), [goal], 0)
+    next[goal] = goal + 1
+    while k < line.len() && next[start] == 0 {
+        let n = line[k]
+        let (i, j) = (n % f.wide, n / f.wide)
+        if i > 0 { reach(f, mut next, mut line, n, n - 1) }
+        if i + 1 < f.wide { reach(f, mut next, mut line, n, n + 1) }
+        if j > 0 { reach(f, mut next, mut line, n, n - f.wide) }
+        if j + 1 < f.deep { reach(f, mut next, mut line, n, n + f.wide) }
+        k += 1
+    }
+    if next[start] == 0 { return .None }
+    // Only the corners: what can be seen from the last one is passed over.
+    let (out, at, n, last): (Vec<Vector3>, Vector3, u64, Vector3) = ([], here, start, f.middle(start))
+    while n != goal {
+        n = next[n] - 1
+        let p = f.middle(n)
+        if !passes(walls, at, p) { out.push(last); at = last }
+        last = p
+    }
+    if !passes(walls, at, there) { out.push(last) }
+    out.push(to)
+    .Some(out)
+}
+priv fn reach(f: Floor, mut next: Vec<u64>, mut line: Vec<u64>, from: u64, to: u64) {
+    if f.shut[to] || next[to] != 0 { return }
+    next[to] = from + 1
+    line.push(to)
+}
+/// Whether one can go straight there, with some room on both sides.
+priv fn passes(walls: Vec<Wall>, a: Vector3, b: Vector3) -> bool { !walls.any({ w => w.wider(ROOM - 0.1).met(a, b) is .Some(_) }) }
+
+/// Whether a search goes through this part: a `PathfindingModifier` with `PassThrough` is in it, or in a part around it that stops nobody.
+fn lets_through(nodes: Vec<Node>, i: u64) -> bool {
+    for n in nodes {
+        if n.class != "PathfindingModifier" || n.get(":PassThrough") != .Flag(true) { continue }
+        for p in nodes {
+            if n.path != "${p.path}.${n.name}" { continue }
+            if p.path == nodes[i].path { return true }
+            let .Spot(size) = p.get(":Size") else { continue }
+            if p.get(":CanCollide") != .Flag(false) { continue }
+            let turn = if p.get(":Orientation") is .Spot(by) { by } else { Vector3 {} }
+            let facing = look_of(Vector3 { y: turn.y })
+            if (Wall { at: p.at, half: half_along(size, turn, facing), facing }).has(nodes[i].at) { return true }
+        }
+    }
+    false
+}

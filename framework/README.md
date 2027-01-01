@@ -70,12 +70,18 @@ not load in Roblox or does not fit the place.
   `ReplicatedStorage.Blood.Checks.Lines` on the device. Never land such a build: build again without the word.
 - **The engine without Studio.** After `transfusion build gym`, `blood run start.engine.main -- gym` lets three people loose
   in the game for ten minutes, through the server's side of `engine/` and on a stand-in for Roblox in plain Luau
-  (`tools/roblox.luau`). It says what broke off, and where the tables and the instances do not agree. Whether it holds in
-  Roblox, only Studio says.
+  (`tools/roblox.luau`). Before that, `tools/hands.luau` tries what a device does with a player's hands: where they aim, and a button that
+  stays down. It says what broke off, where the tables and the instances do not agree, and whether an ask that was only tried left
+  something behind, also when it stopped in the middle. With `yard` two more servers run after that, and people sail from one to the
+  other (`tools/sail.luau`): which teleports are asked for, what stands in MemoryStore, and what becomes of it when both fail. Whether
+  it holds in Roblox, only Roblox says.
 - **What a player keeps** stands in `PlayerGui.BloodKept`, which Roblox sends to that player and to nobody else. A group with
-  `seen: "all"` stands on the `Player`.
+  `seen: "all"` stands on the `Player`, and so does a trip. What only the server may know, packs of things and groups with
+  `hidden: true`, stands in `ServerStorage.BloodHidden`, and the copy of a pack that is open for somebody in their `BloodKept`.
 - **Switches.** An attribute on `ReplicatedStorage.Blood` goes before the number in `engine/Settings.luau`, while it runs.
   Only `StepsASecond` and `RealSaves` are read once, at the start: with `RealSaves` a test in Studio uses a real data store, of its own.
+- **How full a store is.** The attribute `Stores` there says how many things lie in each, for a game that asks with `asleep`. What is put
+  away lies far below, and a device that loads the place in pieces may not have it.
 - **New code in a running game.** A folder like `Blood.game`, put beside it, with an attribute `Files` that says how many
   files are in it. Both sides take it between two steps.
 - **A look inside, only in Studio.** `Blood.Try:Invoke("cost")` on the server, `Blood.TryHere` on a device; also `"stopped"`.

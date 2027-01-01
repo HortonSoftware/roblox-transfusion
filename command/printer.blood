@@ -9,6 +9,7 @@
 ///   --native TYPE=LUAU    a Blood struct that is a value of the engine, by its Luau type
 ///   --host SERVICE.op=X   the Luau that answers an operation of a service that no layer answers
 ///   --names               also write names.luau: every printed function by its full Blood name, for tools (compiler/README.md)
+///   --cut N               no file longer than N letters: what is longer goes into several (compiler/README.md)
 ///   --tools DIR           another build than compiler/bin
 ///   --tree FILE           keep the typed tree
 /// The compiler itself comes from compiler/bin, from this computer's finished builds, or is built first when its sources have changed.
@@ -32,6 +33,7 @@ priv fn called(words: [str]) -> Printed needs { sys.Here } fails { sys.Stop } {
             "--host" => j.host.push(next)
             "--tools" => { j.tools = sys.full(next)? }
             "--tree" => { j.tree = sys.full(next)? }
+            "--cut" => { j.more.push(words[i].clone()); j.more.push(next) }
             w => {
                 takes_next = false
                 match w {

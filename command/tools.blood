@@ -2,18 +2,19 @@
 /// computer, Blood and Luau as they were released, and the last finished builds of the compiler (compiler.blood).
 namespace tools
 
-pub fn blood() -> str needs { std.sys.Env } { "${sys.blood_at()}/bin/blood.exe" }
-pub fn std_store() -> str needs { std.sys.Env } { "${sys.blood_at()}/share/blood/std-store" }
-pub fn luau() -> str needs { std.sys.Env } { "${sys.shared()}/tools/luau-0.751/luau.exe" }
-pub fn luau_compile() -> str needs { std.sys.Env } { "${sys.shared()}/tools/luau-0.751/luau-compile.exe" }
+pub fn blood() -> str needs { std.sys.Env } { fetch.blood() }
+pub fn std_store() -> str needs { std.sys.Env } { "${sys.blood_at()}/${if sys.on_windows() { "share/blood/std-store" } else { "std-store" }}" }
+pub fn luau() -> str needs { std.sys.Env } { luau_tool("luau") }
+pub fn luau_compile() -> str needs { std.sys.Env } { luau_tool("luau-compile") }
+priv fn luau_tool(name: str) -> str needs { std.sys.Env } { "${sys.shared()}/tools/luau-0.751/$name${if sys.on_windows() { ".exe" } else { "" }}" }
 /// The finished compiler of this checkout.
 pub fn bin(root: str) -> str { "$root/compiler/bin" }
 
 /// Something as it was released: its folder here, where it is fetched from, the sha256 of that file, and a program that is in it.
 priv struct Release { name: str, url: str, sha: str, has: str }
-/// The sha256 of Blood's release: it is part of the number of every compiler that is built with it.
-pub const BLOOD_SHA: str = "096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b"
-const RELEASES: [Release; 2] = [
+/// The sha256 of Blood's release for Windows: it is part of the number of every compiler that is built with this version, on a Mac too.
+pub const BLOOD_SHA: str = "cd2afe5aeeb4a63d72cf7800b27bb349a99b069ddbae7592852778dbf9fddbec"
+const FOR_WINDOWS: [Release; 2] = [
     Release {
         name: "blood-${sys.BLOOD}"
         url: "https://github.com/anomalyco/blood/releases/download/v${sys.BLOOD}/blood-${sys.BLOOD}-windows-x86_64.zip"
@@ -27,16 +28,34 @@ const RELEASES: [Release; 2] = [
         has: "luau.exe"
     }
 ]
+const FOR_MAC: [Release; 2] = [
+    Release {
+        name: "blood-${sys.BLOOD}"
+        url: "https://github.com/anomalyco/blood/releases/download/v${sys.BLOOD}/blood-${sys.BLOOD}-macos-arm64.tar.gz"
+        sha: "302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed"
+        has: "blood"
+    }
+    Release {
+        name: "luau-0.751"
+        url: "https://github.com/luau-lang/luau/releases/download/0.751/luau-macos.zip"
+        sha: "446153455a46a700fd7edecb3b73df98e773735d4fb8fee7bc50c6af308d7091"
+        has: "luau"
+    }
+]
 /// Blood and Luau themselves, as they were released, once for this computer.
 pub fn need_tools(root: str) needs { sys.Here } fails { sys.Stop } {
-    if !(std.os.target() is .Windows) {
-        fail sys.Stop { why: "this runs on Windows only so far: Blood and Luau are fetched for Windows, and the compiler is built for it" }
+    if std.os.target() is .MacOs {
+        for r in FOR_MAC { need_release(r)? }
+        if !sys.run(sys.Call { words: [luau(), "--help"], at: root.clone(), env: [] })?.ok { fail sys.Stop { why: OLD_MAC } }
+        return
     }
-    for r in RELEASES { need_release(r)? }
+    if !sys.on_windows() { fail sys.Stop { why: "this runs on Windows, and on a Mac with Apple's chip: Blood and Luau are fetched for these two" } }
+    for r in FOR_WINDOWS { need_release(r)? }
     // both ask for the runtime of Microsoft's C++, and without it they stop and say nothing
     let lacks = ["vcruntime140", "vcruntime140_1", "msvcp140"].any({ f => !sys.is_there("${fetch.SYSTEM}/$f.dll") })
     if lacks && !sys.run(sys.Call { words: [luau(), "--help"], at: root.clone(), env: [] })?.ok { fail sys.Stop { why: NO_RUNTIME } }
 }
+const OLD_MAC: str = "Luau does not start on this Mac. It is built for macOS 26 and newer: System Settings, General, Software Update"
 const NO_RUNTIME: str = """
     Blood and Luau need the runtime of Microsoft's C++, and this Windows does not have it:
         winget install Microsoft.VCRedist.2015+.x64

@@ -1,0 +1,99 @@
+//! The place as text. A part of the game puts its things behind the last one under Workspace, and its keys behind the last one under Inputs.
+namespace play
+
+pub fn yard() -> str { "$YARD\n$BESIDE" }
+/// The same code in the second place. What its text, place_island.txt, does not have is what both are delivered with.
+pub fn island() -> str { "$PLACED_ISLAND\n$BESIDE" }
+
+const YARD: str = """
+Workspace :AuthorityMode="Server"
+  Spawn SpawnLocation @0,3,0
+  Dummy Model #Dummy @40,3,0
+    Head Part @40,4.6,0 :Size=1.2,1.2,1.2 :Material="Fabric"
+    Trunk Part @40,2,0 :Size=1,4,2 :Material="Fabric"
+  Concrete Part @20,5,16 :Size=1,10,12 :Material="Concrete"
+  Board Part @20,5,-16 :Size=0.4,10,12 :Material="Wood"
+  Runner Model #Runner @0,3,-40
+    Board Part :Size=4,6,2
+  Bunker Part @-40,3,-10 :Size=12,12,1
+  Booth Model #Exhibit @0,3,40
+    Sign TextLabel :Text="Here they run to and fro."
+    Racer Model #Runner @0,3,40
+      Board Part :Size=2,6,1
+  Cart Model #Cart @0,3,10
+    Seat Seat
+    Prompt ProximityPrompt :ActionText="Get in" Asks="Ride"
+  Shed ProceduralModel #Shed @30,3,30 Count=60
+  Crate1 Model #Crate @10,3,0
+    Lid ProximityPrompt :ActionText="Search" Asks="Search"
+  Crate2 Model #Crate @10,3,40
+    Lid ProximityPrompt :ActionText="Search" Asks="Search"
+  Wall Part @-70,5,30 :Size=40,10,2
+  Bell Model #Bell @-70,3,20
+    Rope ProximityPrompt :ActionText="Ring" Asks="Ring"
+  Guard Model #Guard @-70,3,45
+  Hound Model #Hound @70,3,-70
+  Gate Model #Gate @-25,3,0 Leads=-15,3,400
+    Through ProximityPrompt :ActionText="Go through" Asks="Enter"
+  FarGate Model #Gate @-25,3,400 Leads=-15,3,0
+    Through ProximityPrompt :ActionText="Go through" Asks="Enter"
+  Trolley Model #Cart @-32,3,8
+    Seat Seat
+    Prompt ProximityPrompt :ActionText="Get in" Asks="Ride"
+  Ferry Model #Ferry @-20,3,0 To="Island"
+    Rope ProximityPrompt :ActionText="Cast off" Asks="Sail"
+"""
+const BESIDE: str = """
+ReplicatedStorage
+  Inputs Folder
+    Gun InputContext
+      Reload InputAction
+        Key InputBinding :KeyCode="R"
+      Shoot InputAction
+        Key InputBinding :KeyCode="MouseLeftButton"
+        Pad InputBinding :KeyCode="ButtonR2"
+      Fire InputAction
+        Key InputBinding :KeyCode="F"
+        Pad InputBinding :KeyCode="ButtonL2"
+      Drop InputAction
+        Key InputBinding :KeyCode="G"
+      PickUp InputAction
+        Key InputBinding :KeyCode="H"
+      GoBack InputAction
+        Key InputBinding :KeyCode="B"
+      GiveUp InputAction
+        Key InputBinding :KeyCode="N"
+  Ports Folder
+    Town Configuration Place=101
+    Island Configuration Place=102 Seats=4 Open=30
+StarterGui
+  Hud ScreenGui
+    Rounds TextLabel
+    Trip TextLabel
+    Shoot TextButton Asks="Shoot"
+    Fire TextButton Asks="Fire"
+  Sight ScreenGui
+    Mark TextLabel
+  Bag ScreenGui
+    Mine ScrollingFrame
+      Card Frame
+        Name TextLabel
+        Take TextButton
+        Turn TextButton
+        Halve TextButton
+        Heal TextButton
+    Loot ScrollingFrame
+      Card Frame
+        Name TextLabel
+        Take TextButton
+        Turn TextButton
+        Halve TextButton
+        Heal TextButton
+    All TextButton
+"""
+
+test "the place has all that the code needs" {
+    for wrong in misfits<World>(yard()) { std.test.fail_msg(wrong) }
+    // what nobody asks for on the island, somebody does in the yard
+    for wrong in misfits<World>(island()) { if !wrong.starts_with("nothing in the place asks for ") { std.test.fail_msg(wrong) } }
+}

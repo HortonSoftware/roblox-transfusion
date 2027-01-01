@@ -26,15 +26,16 @@ fn Stage.serve_saves<G: Place + Game>(mut s: Stage<G>) {
         if c.server == s.servers { s.vault.hear<G>(c.errand.no, answer, now) }
     }
     let zero = s.zero()
+    s.tray.append_move(s.book.errands(mut s.vault, s.server, now, zero))
     for e in s.vault.step(s.server, now, zero) { s.calls.push(StoreCall { lands: wall + ANSWER_TAKES, server: s.servers, errand: e.same() }) }
     for n in 0..s.devices.len() {
         if !s.devices[n].on { continue }
         let user = s.devices[n].who.user_id()
         let stay = s.vault.stay(user)
         s.devices[n].outside = s.vault.words(user)
-        if stay == .Open { s.enter(n) }
-        // The save was opened somewhere else: whatever they do here would be lost.
-        if stay == .Away && s.devices[n].inside { s.devices[n].inside = false; Place.lose(mut s.server, "Player", user) }
+        if stay == .Open && s.book.lets(mut s.vault, user, now) { s.enter(n) }
+        // The save was opened somewhere else, or they have set out: whatever they do here would be lost.
+        if stay is .Away | .Going | .Off && s.devices[n].inside { s.devices[n].inside = false; Place.lose(mut s.server, "Player", user) }
     }
 }
 /// Puts a player whose save is open into the place.
@@ -59,6 +60,8 @@ fn Stage.enter<G: Place + Game>(mut s: Stage<G>, n: u64) {
     let came: Vec<Rec> = []
     Place.rows(s.server, .Player(user), mut came)
     for r in came { s.past.put(r) }
+    let note = s.vault.note(user)
+    s.book.enters(user, note)
 }
 /// Where somebody is who comes in: a place written by gate says where the pad lies, and they stand on it. Typed by hand, without a size, it says
 /// where they are.
@@ -101,9 +104,11 @@ pub fn Stage.crash<G: Place + Game + std.Storable>(mut s: Stage<G>, seconds: f64
 fn Stage.starts_again<G: Place + Game + std.Storable>(mut s: Stage<G>, seconds: f64) {
     s.started += s.now() + seconds
     s.servers += 1
-    s.vault = new_vault("server ${s.servers}")
+    s.vault = new_vault(s.server_name())
+    s.book = trips.new_book("", [], 0, "")
     let end = [r.same() for r in s.last]
     s.step = 0; s.devices = []; s.last = []; s.stopped = []
+    s.forget_ways()
     s.server = built<G>(s.nodes, s.kinds)
     Place.rows(s.server, .All, mut s.last)
     let old = std.mem.replace(mut s.past, Past { home: [r.same() for r in s.last] })

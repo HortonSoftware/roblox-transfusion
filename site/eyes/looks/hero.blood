@@ -1,4 +1,4 @@
-/// Reads the name, looks at the top in windows of many sizes, takes both commands, presses the bricks and the bag, and reads on until the
+/// Reads the name, looks at the top in windows of many sizes, takes the commands, presses the bricks and the bag, and reads on until the
 /// level falls.
 namespace look.hero
 
@@ -52,12 +52,20 @@ priv fn fits(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     eyes.rest(900)
 }
 
-/// The two commands: the box and what is below it stay where they are.
+/// The three commands: the box and what is below it stay where they are.
 priv fn commands(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     let keys = "document.querySelector('.x-hero .keys').getBoundingClientRect().top + scrollY"
     p.run("navigator.clipboard.writeText = async t => { window.__copied = t }")?
     let before: f64 = p.eval(keys)?
     p.click("#start-tab-1")?
+    let mac = "curl -fsSL https://hortonsoftware.github.io/roblox-transfusion/install.sh | sh -s begin mygame"
+    p.until("$SHOWN.includes('$mac')")?
+    p.equal(p.eval<f64>(keys)?, before, "the place of the keys")
+    p.click(".x-hero .one-of > :not(.away) .box")?
+    p.until("window.__copied")?
+    p.equal(p.eval<str>("window.__copied ?? 'nothing'")?, mac, "what was copied for a Mac")
+    p.picture("mac", ".x-hero .start")?
+    p.click("#start-tab-2")?
     p.until("$SHOWN.includes('and read its guide.')")?
     p.equal(p.eval<f64>(keys)?, before, "the place of the keys")
     p.picture("agent", ".x-hero .start")?
@@ -71,7 +79,7 @@ priv fn commands(mut p: eyes.Page) needs { eyes.Here } fails { eyes.Stop } {
     p.picture("copied", ".x-hero .start")?
     p.run("document.querySelector('#start-tab-0').focus()")?
     p.key("ArrowRight")?
-    p.until("$SHOWN.includes('and read its guide.')")?
+    p.until("$SHOWN.includes('$mac')")?
     p.until("!document.querySelector('[data-copied]')")?
 }
 

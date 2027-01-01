@@ -1,0 +1,304 @@
+//! The book of ways by itself: a walker on a plane, and answers that a test writes.
+priv fn away(x: f64, z: f64) -> Vector3 { Vector3.new(x, 3.0, z) }
+/// One who wants to go somewhere, and stands or walks as the test says.
+struct Strider { way: ways.Way, body: Body, landing: ways.Landing, put: Option<Vector3> = .None }
+priv fn striders(n: u64) -> Vec<Strider> { [Strider { way: Cell.blank<ways.Way>(), body: Body { at: away(0.0, 0.0) }, landing: Cell.blank<ways.Landing>() } for _ in 0..n] }
+/// A step of the server with these walkers: the book first, and then the rule, which wants to go to `goal`. None is a rule that does not call `to`.
+priv fn stride(mut b: ways.Book, mut all: Vec<Strider>, goal: Option<Vector3>, now: f64) {
+    let out: Vec<wishes.Wish> = []
+    for i in 0..all.len() {
+        out.push(wishes.Wish { id: 11 + i, body: all[i].body, what: .Way(all[i].way) })
+        out.push(wishes.Wish { id: 11 + i, body: all[i].body, what: .Landing(all[i].landing) })
+    }
+    b.before(mut out, now)
+    for i in 0..all.len() {
+        if out[i * 2].what is .Way(way) { all[i].way = way }
+        if out[i * 2 + 1].what is .Landing(l) { all[i].landing = l }
+        all[i].put = out[i * 2 + 1].put
+        if goal is .Some(to) { let _ = all[i].way.to(to, all[i].body) }
+    }
+}
+/// The searches that the book wants now: their numbers, and whose they are.
+priv fn asks(mut b: ways.Book, now: f64, most: u32) -> Vec<(u32, u64)> {
+    let out: Vec<(u32, u64)> = []
+    for e in b.errands(now, most) { if e is .Search { no, thing, .. } { out.push((no, thing)) } }
+    out
+}
+
+test "ways: who asks for a way has it some steps later, and passes its corners" {
+    let (b, all, goal) = (ways.new_book(), striders(1), away(0.0, -40.0))
+    stride(mut b, mut all, .Some(goal), 1.0)
+    assert all[0].way.going == .Asking && asks(mut b, 1.0, 4).is_empty()
+    stride(mut b, mut all, .Some(goal), 1.1)
+    assert asks(mut b, 1.1, 4) == [(1, 11)]
+    // nothing is asked twice while it is on its way
+    stride(mut b, mut all, .Some(goal), 1.2)
+    assert asks(mut b, 1.2, 4).is_empty() && all[0].way.to(goal, all[0].body) == Vector3 {}
+    b.hear(1, [away(30.0, 0.0), away(30.0, -40.0), goal], 1.3)
+    stride(mut b, mut all, .Some(goal), 1.3)
+    assert all[0].way.going == .Walking && all[0].way.to(goal, all[0].body) == Vector3.new(30.0, 0.0, 0.0)
+    all[0].body.at = away(29.0, 0.0)
+    stride(mut b, mut all, .Some(goal), 1.4)
+    assert all[0].way.next == away(30.0, -40.0)
+    // below the corner is another floor
+    all[0].body.at = Vector3.new(30.0, -9.0, -40.0)
+    stride(mut b, mut all, .Some(goal), 1.5)
+    assert all[0].way.next == away(30.0, -40.0)
+    all[0].body.at = away(1.0, -38.0)
+    stride(mut b, mut all, .Some(goal), 1.6)
+    assert all[0].way.there() && asks(mut b, 9.0, 4).is_empty()
+}
+test "ways: a goal that moves is asked for again when that is much of what is left, and the old way holds until then" {
+    let (b, all) = (ways.new_book(), striders(1))
+    for now in [1.0f64, 1.1] { stride(mut b, mut all, .Some(away(0.0, -100.0)), now) }
+    assert asks(mut b, 1.1, 4).len() == 1
+    b.hear(1, [away(0.0, -100.0)], 1.2)
+    // ten studs of a hundred; it comes nearer all the time, or it would ask because it is stuck
+    for n in 0..20 {
+        all[0].body.at = away(0.0, 0.0 - n.to_f64())
+        stride(mut b, mut all, .Some(away(10.0, -100.0)), 1.2 + n.to_f64() * 0.1)
+        assert asks(mut b, 1.2 + n.to_f64() * 0.1, 4).is_empty()
+    }
+    for now in [3.3f64, 3.4] { stride(mut b, mut all, .Some(away(30.0, -100.0)), now) }
+    assert asks(mut b, 3.4, 4).len() == 1 && all[0].way.going == .Walking && all[0].way.next == away(0.0, -100.0)
+}
+test "ways: at most so many searches at once, the longest waiting first, and each twice a second at most" {
+    let (b, all): (ways.Book, Vec<Strider>) = (ways.new_book(), striders(10))
+    for now in [1.0f64, 1.1] { stride(mut b, mut all, .Some(away(0.0, -100.0)), now) }
+    assert asks(mut b, 1.1, 4) == [(1, 11), (2, 12), (3, 13), (4, 14)]
+    stride(mut b, mut all, .Some(away(0.0, -100.0)), 1.2)
+    assert asks(mut b, 1.2, 4).is_empty()
+    b.hear(2, [away(0.0, -100.0)], 1.3)
+    // the one that has its way already wants another goal: behind those who still wait
+    stride(mut b, mut all, .Some(away(90.0, -100.0)), 1.3)
+    assert asks(mut b, 1.3, 4) == [(5, 15)]
+    for no in [1u32, 3, 4, 5] { b.hear(no, [away(90.0, -100.0)], 1.4) }
+    stride(mut b, mut all, .Some(away(90.0, -100.0)), 1.4)
+    assert asks(mut b, 1.4, 4) == [(6, 16), (7, 17), (8, 18), (9, 19)]
+    for no in [6u32, 7, 8, 9] { b.hear(no, [away(90.0, -100.0)], 1.5) }
+    stride(mut b, mut all, .Some(away(90.0, -100.0)), 1.5)
+    // the second one asked at 1.1, so not before 1.6
+    assert asks(mut b, 1.5, 4) == [(10, 20)]
+}
+test "ways: where there is none it is lost, and asks again after five seconds or for another goal" {
+    let (b, all, goal) = (ways.new_book(), striders(1), away(0.0, -40.0))
+    for now in [1.0f64, 1.1] { stride(mut b, mut all, .Some(goal), now) }
+    assert asks(mut b, 1.1, 4).len() == 1
+    b.hear(1, [], 1.2)
+    for now in [1.2f64, 3.0, 6.1] { stride(mut b, mut all, .Some(goal), now); assert all[0].way.lost() && asks(mut b, now, 4).is_empty() }
+    stride(mut b, mut all, .Some(goal), 6.3)
+    assert all[0].way.lost() && asks(mut b, 6.3, 4).len() == 1
+    b.hear(2, [], 6.4)
+    stride(mut b, mut all, .Some(goal), 6.4)
+    // it says so at once, and a rule that gave up does not give up twice
+    let _ = all[0].way.to(away(50.0, 0.0), all[0].body)
+    assert !all[0].way.lost()
+    stride(mut b, mut all, .Some(away(50.0, 0.0)), 7.0)
+    assert !all[0].way.lost() && asks(mut b, 7.0, 4).len() == 1
+}
+test "ways: who comes no nearer for a second asks again, and who wants nowhere does not ask" {
+    let (b, all, goal) = (ways.new_book(), striders(1), away(0.0, -40.0))
+    for now in [1.0f64, 1.1] { stride(mut b, mut all, .Some(goal), now) }
+    assert asks(mut b, 1.1, 4).len() == 1
+    b.hear(1, [goal], 1.2)
+    for now in [1.2f64, 2.1] { stride(mut b, mut all, .Some(goal), now); assert asks(mut b, now, 4).is_empty() }
+    stride(mut b, mut all, .Some(goal), 2.3)
+    assert asks(mut b, 2.3, 4).len() == 1 && all[0].way.going == .Walking
+    // its rule does something else now: the answer is for nobody
+    for now in [2.4f64, 2.5] { stride(mut b, mut all, .None, now) }
+    b.hear(2, [goal], 2.6)
+    for now in [2.6f64, 4.0, 9.0] { stride(mut b, mut all, .None, now); assert all[0].way.going == .Nowhere && asks(mut b, now, 4).is_empty() }
+}
+test "ways: an answer that never comes does not stop the others, and one for who has gone is for nobody" {
+    let (b, all, goal) = (ways.new_book(), striders(2), away(0.0, -40.0))
+    for now in [1.0f64, 1.1] { stride(mut b, mut all, .Some(goal), now) }
+    assert asks(mut b, 1.1, 1) == [(1, 11)]
+    for now in [5.0f64, 11.0] { stride(mut b, mut all, .Some(goal), now); assert asks(mut b, now, 1).is_empty() }
+    stride(mut b, mut all, .Some(goal), 11.2)
+    assert asks(mut b, 11.2, 1) == [(2, 12)]
+    stride(mut b, mut all, .Some(goal), 11.3)
+    assert all[0].way.lost()
+    let gone = all.slice(0, 1)
+    stride(mut b, mut gone, .Some(goal), 11.4)
+    b.hear(2, [goal], 11.5)
+    stride(mut b, mut gone, .Some(goal), 11.6)
+    assert gone[0].way.lost()
+}
+test "ways: a goal high above the end of the way is lost, not asked for without end" {
+    let (b, all, goal) = (ways.new_book(), striders(1), Vector3.new(0.0, 30.0, -10.0))
+    for now in [1.0f64, 1.1] { stride(mut b, mut all, .Some(goal), now) }
+    assert asks(mut b, 1.1, 4).len() == 1
+    b.hear(1, [away(0.0, -10.0)], 1.2)
+    all[0].body.at = away(0.0, -9.5)
+    stride(mut b, mut all, .Some(goal), 1.2)
+    assert all[0].way.lost() && asks(mut b, 1.7, 4).is_empty()
+}
+test "ways: new code has an empty book, and who walks goes on while it asks" {
+    let (b, all, goal) = (ways.new_book(), striders(1), away(0.0, -40.0))
+    all[0].way = ways.Way { going: .Walking, goal, next: away(30.0, 0.0), wanted: true }
+    stride(mut b, mut all, .Some(goal), 5.0)
+    assert all[0].way.going == .Walking && all[0].way.next == away(30.0, 0.0) && asks(mut b, 5.0, 4).len() == 1
+}
+test "ways: a player is put there once it is loaded, after five seconds at most, and again until the field shows it" {
+    let (b, all, far) = (ways.new_book(), striders(1), away(900.0, 0.0))
+    // their own device is not told where
+    let there = Step { server: "server-1", ..at(2.0) }
+    let ahead = all[0].landing
+    ahead.go(far, at(2.0))
+    assert ahead.on_way() && ahead.to.at == Vector3 {}
+    all[0].landing.go(far, there)
+    assert refusal(try all[0].landing.free()) == "On the way already"
+    stride(mut b, mut all, .None, 2.0)
+    let errands = b.errands(2.0, 4)
+    assert errands.len() == 1 && errands[0] is .Load { no: 1, user: 11, at } && at == far && b.errands(2.1, 4).is_empty()
+    stride(mut b, mut all, .None, 2.1)
+    assert all[0].put is .None && all[0].landing.on_way()
+    b.hear(1, [], 2.2)
+    let before = all[0].landing
+    stride(mut b, mut all, .None, 2.2)
+    assert all[0].put is .Some(to) && to == far && !all[0].landing.on_way() && all[0].landing.landed.at == 2.2
+    // the step stopped with a mistake, and was done once more from the instances
+    all[0].landing = before
+    stride(mut b, mut all, .None, 2.3)
+    assert all[0].put is .Some(_) && !all[0].landing.on_way()
+    stride(mut b, mut all, .None, 2.4)
+    assert all[0].put is .None
+    // nobody says that it is there
+    all[0].landing.go(far, Step { server: "server-1", ..at(3.0) })
+    for now in [3.0f64, 7.9] { stride(mut b, mut all, .None, now); assert all[0].put is .None }
+    stride(mut b, mut all, .None, 8.0)
+    assert all[0].put is .Some(_)
+}
+test "ways: who dies on the way does not land" {
+    let (b, all) = (ways.new_book(), striders(1))
+    all[0].landing.go(away(900.0, 0.0), at(2.0))
+    stride(mut b, mut all, .None, 2.0)
+    assert b.errands(2.0, 4).len() == 1
+    all[0].body.here = false
+    stride(mut b, mut all, .None, 2.1)
+    assert !all[0].landing.on_way() && all[0].put is .None
+    b.hear(1, [], 2.2)
+    all[0].body.here = true
+    stride(mut b, mut all, .None, 2.3)
+    assert all[0].put is .None
+}
+/// Walks a step as its way says, and says whether it stood.
+priv fn walks(mut s: Strider, goal: Vector3, speed: f64, dt: f64) -> bool {
+    let way = s.way.to(goal, s.body)
+    s.body.run(way, speed)
+    s.body.at = s.body.at.add(s.body.vel.mul(dt))
+    s.body.stopped()
+}
+/// Answers on their way, each so many seconds after it was asked for, and the number of searches so far.
+struct Mail { late: f64, all: Vec<(f64, u32, Vector3)> = [], asked: u32 = 0 }
+/// The errands of this step, in the open: every way is a straight one.
+priv fn Mail.step(mut m: Mail, mut b: ways.Book, now: f64) {
+    for e in b.errands(now, 4) { if e is .Search { no, to, .. } { m.asked += 1; m.all.push((now + m.late - 0.001, no, to)) } }
+}
+priv fn Mail.comes(mut m: Mail, mut b: ways.Book, now: f64) {
+    for one in m.all { if one.0 <= now { b.hear(one.1, [one.2], now) } }
+    m.all.retain { one => one.0 > now }
+}
+test "ways: who runs after somebody in the open catches them, and does not stand or turn back" {
+    for late in [0.1f64, 0.3, 0.6, 1.0] {
+        for hz in [20.0f64, 60.0] {
+            let (b, all, goal, mail) = (ways.new_book(), striders(1), away(0.0, -40.0), Mail { late })
+            let (now, still, back) = (1.0f64, 0u32, 0u32)
+            for n in 0u32..(hz * 20.0).to_u32() {
+                now += 1.0 / hz
+                mail.comes(mut b, now)
+                stride(mut b, mut all, .None, now)
+                // walks away, a little to the side and back
+                goal = goal.add(Vector3.new(if n.to_f64() % (hz * 4.0) < hz * 2.0 { 5.0 / hz } else { -5.0 / hz }, 0.0, -15.0 / hz))
+                let was = all[0].body.at.z
+                let near = all[0].body.at.distance(goal) < 5.0
+                if walks(mut all[0], goal, 20.0, 1.0 / hz) && !near && now > 2.5 { still += 1 }
+                if all[0].body.at.z > was { back += 1 }
+                mail.step(mut b, now)
+            }
+            assert still == 0 && back == 0 && all[0].body.at.distance(goal) < 5.0 && mail.asked <= 41
+        }
+    }
+}
+test "ways: a goal that moved a little is reached, and is not lost" {
+    for speed in [7.0f64, 14.0, 20.0] {
+        for shift in [1.0f64, 1.9, 2.5, -1.9] {
+            for hz in [20.0f64, 60.0] {
+                let (b, all, goal, mail, now) = (ways.new_book(), striders(1), away(0.0, -20.0), Mail { late: 0.1 }, 1.0f64)
+                for _ in 0u32..400 {
+                    now += 1.0 / hz
+                    mail.comes(mut b, now)
+                    stride(mut b, mut all, .None, now)
+                    if now > 1.5 { goal = away(0.0, -20.0 - shift) }
+                    let _ = walks(mut all[0], goal, speed, 1.0 / hz)
+                    assert !all[0].way.lost()
+                    mail.step(mut b, now)
+                }
+                assert all[0].way.there()
+            }
+        }
+    }
+}
+test "ways: who does not get on is lost after four seconds, and goes when it can" {
+    let (b, all, goal, mail, now) = (ways.new_book(), striders(1), away(0.0, -40.0), Mail { late: 0.1 }, 1.0f64)
+    let lost = 0u32
+    // a step that is too high, and somebody behind it who walks up and down
+    for n in 0u32..1200 {
+        now += 0.05
+        mail.comes(mut b, now)
+        stride(mut b, mut all, .Some(if n > 600 { goal.add(Vector3.new((n % 40).to_f64() * 0.2, 0.0, 0.0)) } else { goal }), now)
+        if now < 4.9 { assert !all[0].way.lost() }
+        if now > 5.5 && now < 10.0 { assert all[0].way.lost() && mail.asked < 6 }
+        if n > 600 && all[0].way.lost() { lost += 1 }
+        mail.step(mut b, now)
+    }
+    assert lost > 100
+    for _ in 0u32..200 {
+        now += 0.05
+        mail.comes(mut b, now)
+        stride(mut b, mut all, .None, now)
+        let _ = walks(mut all[0], goal, 10.0, 0.05)
+        mail.step(mut b, now)
+    }
+    assert all[0].way.there()
+}
+test "ways: who goes on while the search runs does not turn back for a corner behind them" {
+    let (b, all, goal) = (ways.new_book(), striders(1), away(40.0, -40.0))
+    for now in [1.0f64, 1.1] { stride(mut b, mut all, .Some(goal), now) }
+    assert asks(mut b, 1.1, 4).len() == 1
+    b.hear(1, [away(0.0, -10.0), goal], 1.2)
+    stride(mut b, mut all, .Some(goal), 1.2)
+    // somebody moves on, and a second search begins before the corner
+    let on = away(40.0, -48.0)
+    all[0].body.at = away(0.0, -5.0)
+    for now in [1.7f64, 1.8] { stride(mut b, mut all, .Some(on), now) }
+    assert all[0].way.next == away(0.0, -10.0) && asks(mut b, 1.8, 4).len() == 1
+    all[0].body.at = away(6.0, -16.0)
+    b.hear(2, [away(0.0, -10.0), on], 2.3)
+    stride(mut b, mut all, .Some(on), 2.3)
+    assert all[0].way.next == on
+}
+test "ways: to another goal nobody goes straight, for there may be a wall" {
+    let (b, all, goal, home) = (ways.new_book(), striders(1), away(0.0, -10.0), away(0.0, 50.0))
+    for now in [1.0f64, 1.1] { stride(mut b, mut all, .Some(goal), now) }
+    assert asks(mut b, 1.1, 4).len() == 1
+    b.hear(1, [goal], 1.2)
+    stride(mut b, mut all, .Some(goal), 1.2)
+    // from the end of an old way
+    all[0].body.at = away(0.0, -6.0)
+    for now in [1.25f64, 1.3] {
+        stride(mut b, mut all, .Some(home), now)
+        assert all[0].way.going == .Walking && all[0].way.to(home, all[0].body) == Vector3.new(0.0, 0.0, -4.0)
+    }
+    all[0].body.at = away(0.0, -9.5)
+    stride(mut b, mut all, .Some(home), 1.4)
+    assert all[0].way.to(home, all[0].body) == Vector3 {} && asks(mut b, 1.6, 4).len() == 1
+    // and from a goal where it is
+    b.hear(2, [home], 1.7)
+    all[0].body.at = home
+    for now in [1.7f64, 1.8] { stride(mut b, mut all, .Some(home), now) }
+    assert all[0].way.there() && all[0].way.to(goal, all[0].body) == Vector3 {}
+    stride(mut b, mut all, .Some(goal), 1.9)
+    stride(mut b, mut all, .Some(goal), 2.0)
+    assert all[0].way.going == .Asking && asks(mut b, 2.2, 4).len() == 1
+}

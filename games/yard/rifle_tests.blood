@@ -1,0 +1,17 @@
+namespace play
+
+test "a magazine is filled once" {
+    let s = Stage.open<World>(yard(), Net.good(), 1)
+    let ada = s.join("Ada")
+    s.run(0.5)
+    s.set("Ada", "Rounds", .Num(3.0))
+    s.press(ada, "reload"); s.run(0.5)
+    assert s.num("Ada", "Rounds") == 30.0 && s.reads(ada, "Rounds") == "30"
+}
+test "an empty one is full again after two seconds" {
+    let s = Stage.open<World>(yard(), Net.good(), 1)
+    let ada = s.join("Ada")
+    s.run(3.0)
+    s.set("Ada", "Rounds", .Num(0.0)); s.run(0.5)
+    assert s.reads(ada, "Rounds") == "30"
+}

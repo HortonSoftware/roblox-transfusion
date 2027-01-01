@@ -14,6 +14,7 @@ priv fn plan_place(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let (kinds, rows): (Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [])
     let (load, lose): (Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [])
     let (own, bodies, moved): (Vec<std.meta.Expr>, Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [], [])
+    let files: Vec<std.meta.Expr> = []
     let (homes, people): (Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [])
     let (own_too, without, stopped): (Vec<std.meta.Expr>, Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [], [])
     for f in fields {
@@ -50,6 +51,7 @@ priv fn plan_place(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         own.push(quote { $part.own::<$ty>(mut $a.$field, $c) })
         homes.push(quote { $part.homes::<$ty>(mut $a.$field, $c) })
         bodies.push(quote { $part.bodies::<$ty>($a.$field, mut $c) })
+        files.push(quote { $part.files::<$ty>(mut $a.$field) })
         moved.push(quote { $part.moved::<$ty>(mut $a.$field, $c, mut $d) })
     }
     std.meta.emit(b, [
@@ -62,6 +64,7 @@ priv fn plan_place(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         method("own_too", std.meta.block_stmts(mut b, own_too))
         method("bodies", std.meta.block_stmts(mut b, bodies))
         method("moved", std.meta.block_stmts(mut b, moved))
+        method("files", std.meta.block_stmts(mut b, files))
         method("home_in", std.meta.block_stmts(mut b, homes))
         method("people", std.meta.block_stmts(mut b, people))
         method("leave_out", std.meta.block_stmts(mut b, without))

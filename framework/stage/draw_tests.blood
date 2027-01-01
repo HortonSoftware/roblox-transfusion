@@ -65,7 +65,7 @@ impl Game for Pool {
         out
     }
     fn ask(mut _b: Self, _hand: Hand, _ask: str, _: Step) {}
-    fn why(_b: Self, _hand: Hand, _ask: str, _: Step) -> str { "" }
+    fn why(mut _b: Self, _hand: Hand, _ask: str, _: Step) -> str { "" }
     fn broken(_b: Self, _: Step) -> Vec<str> { [] }
     fn screen(_b: Self, _which: u32, _me: Who, _: Step, mut _out: Vec<Rec>) {}
     fn screen_kinds() -> Vec<Kind> { [] }

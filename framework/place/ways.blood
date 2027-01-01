@@ -1,0 +1,48 @@
+//! A way round walls, and a far place that is loaded before somebody stands there.
+
+namespace ways
+
+/// How far somebody has got on a way.
+@derive(Copy, Eq, Show, Word, Cell) pub enum Going { Nowhere, Asking, Walking, There, Lost }
+/// A way round walls to a place, for a thing that the server moves. No device gets it: where a guard wants to go is mostly where somebody was seen.
+@derive(Copy, Cell) @Cell(hidden: true) pub struct Way { going: Going, goal: Vector3, next: Vector3, wanted: bool }
+/// How near to its goal somebody is there, and how far above or below it: more is another floor.
+pub const THERE: f64 = 3.0
+pub const FLOOR: f64 = 6.0
+/// How far a goal has to move before the way to it is another one.
+pub const MOVED: f64 = 2.0
+/// A goal that is farther from where it was a step ago is another one. Whoever runs has come less far.
+pub const JUMPED: f64 = 4.0
+/// Goes there from where this body stands, and says which way that is now; nowhere while there is no way yet. Call it in every step in which it
+/// should walk.
+pub fn Way.to(mut w: Way, goal: Vector3, from: Body) -> Vector3 {
+    let (off, moved) = (goal.sub(from.at), goal.distance(w.goal))
+    // To another goal there may be a way again.
+    if w.going is .Lost { if moved > MOVED { w.going = .Asking } }
+    w.goal = goal
+    w.wanted = true
+    if level(off) <= THERE && off.y.to_f64().abs() <= FLOOR { w.going = .There; return Vector3 {} }
+    // Whoever stood beside somebody goes after them at once. To another goal it needs a way first.
+    if w.going is .There { w.going = if moved > JUMPED { .Asking } else { .Walking }; w.next = goal }
+    if w.going is .Nowhere { w.going = .Asking }
+    if w.going is .Walking { w.next.sub(from.at) } else { Vector3 {} }
+}
+/// How long a way is along the ground.
+fn level(way: Vector3) -> f64 { (Vector3 { x: way.x, z: way.z }).magnitude() }
+pub fn Way.there(w: Way) -> bool { w.going is .There }
+/// There is no way, or it does not get on.
+pub fn Way.lost(w: Way) -> bool { w.going is .Lost }
+
+/// The far place of a landing. The server alone has it, or others could wait there.
+@derive(Copy, Cell) @Cell(hidden: true) pub struct Far { at: Vector3 }
+/// On a pilot: brings them to a far place in the same map, once that is loaded on their device.
+@derive(Copy, Cell) pub struct Landing { to: Far, asked: Moment, landed: Moment }
+/// Their own device, which does it ahead, is not told where either: what is hidden is blank there, and a guess would only be put right.
+pub fn Landing.go(mut l: Landing, to: Vector3, step: Step) {
+    if l.on_way() { return }
+    if step.server != "" { l.to.at = to }
+    l.asked.mark(step)
+}
+pub fn Landing.on_way(l: Landing) -> bool { l.asked.at > l.landed.at }
+/// Refuses while they are on the way.
+pub fn Landing.free(l: Landing) fails { No } { if l.on_way() { fail because("On the way already") } }

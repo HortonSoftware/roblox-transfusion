@@ -2,6 +2,9 @@
 /// here: a newer version is joined with the changes, as git joins two branches. lib/from.txt says where everything came from.
 namespace take
 
+/// Names, in the environment, the commit of the framework that was started to lay itself.
+const LAYS: str = "TRANSFUSION_LAYS"
+
 /// `take`: the newest framework. `take framework v0.5.0`: this one. `take doors ADDRESS v0.1.0`: a tool. `take doors`: the newest of it.
 pub fn run(w: parts.Where, words: [str]) -> u8 needs { sys.Here } fails { sys.Stop } {
     need_repo_of_game(w)?
@@ -13,8 +16,12 @@ pub fn run(w: parts.Where, words: [str]) -> u8 needs { sys.Here } fails { sys.St
         sys.say("$name is at ${r.tag} already")
         return 0
     } }
-    // every version of the framework lays itself: only it knows what belongs to it
-    if name == "framework" && !fetch.is_this(f) { return fetch.start(f, ["take", name, f.address.clone(), f.tag.clone()], w.home)? }
+    // every version of the framework lays itself: only it knows what belongs to it. One that was started for that starts no other, whatever it
+    // takes itself for: else they would start each other without end
+    if name == "framework" && std.sys.Env.var(LAYS) != .Some(f.commit.clone()) && !fetch.is_this(f) {
+        let env = std.sys.EnvPatch.new().set(LAYS, f.commit) catch { _ => std.sys.EnvPatch.new() }
+        provide { std.sys.Env.Overlay(env) } { return fetch.start(f, ["take", name, f.address.clone(), f.tag.clone()], w.home)? }
+    }
 
     let had = lib.with_deps(w.home, name)
     // whatever can be refused is refused before anything is written
@@ -131,6 +138,7 @@ priv fn in_lib(name: str) -> Vec<str> { if name == "framework" { ["place", "stag
 priv fn gather(dir: str, name: str, tests: bool, mut all: Map<str, Vec<u8>>) needs { std.sys.Fs } fails { sys.Stop } {
     let entries = try { std.sys.Fs.list(dir)? } catch { _ => return }
     for e in entries {
+        if e.name == sys.FINDER { continue }
         if e.kind is .Dir { gather("$dir/${e.name}", "$name/${e.name}", tests, mut all)? }
         else if tests || !e.name.ends_with("_tests.blood") { all.insert("$name/${e.name}", content("$dir/${e.name}")?) }
     }
@@ -156,7 +164,8 @@ priv fn number(files: Map<str, Vec<u8>>) -> str {
 }
 /// What somebody has changed here must be in git before this command touches it: then nothing of it can get lost.
 priv fn need_committed(home: str, name: str) needs { sys.Here } fails { sys.Stop } {
-    let words: Vec<str> = ["status", "--porcelain", "--"]
+    // every file by itself: of a new folder git names only the folder else
+    let words: Vec<str> = ["status", "--porcelain", "--untracked-files=all", "--", ":(exclude)*/${sys.FINDER}"]
     for part in in_lib(name) { words.push("lib/$part") }
     // `?? lib/doors/leaf.blood`
     let open = [l[3..].clone() for l in fetch.git(words, home)?.split("\n") if l.len() > 3]

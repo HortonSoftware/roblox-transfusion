@@ -85,6 +85,7 @@ fn call(f: Func, of: Whose, k: Kinds) -> str { "${f.full()}(${commas([given(f, i
 fn given(f: Func, i: u64, of: Whose, k: Kinds) -> str {
     let p = f.params[i].clone()
     if p.ty == "Step" { return "step" }
+    if p.ty == "packs.Pick" { return "packs.pick_of(hand)?" }
     let what = if takes_part(f, i, k) { "${of.name}.${k.ways(of.kind, p.ty).get(0) ?? ""}" }
         else if every(p.ty) is .Some(part) { every_name(part) }
         else if f.about == .Some(i) { "it" }
@@ -212,6 +213,9 @@ fn write_every(part: str, k: Kinds) -> str {
     """
 }
 
+/// What of the framework is only made ready for a game that writes one of these words. `.clear(` is a word of others too: that costs a test a
+/// little time, and in Roblox the engine goes by what is printed, `casts` in framework/engine/border.blood.
+const COSTS: str = "aims .aim(\nlines .meets( .clear( .shot("
 /// The implementation of `Game`: which function stands behind the number of a rule, the name of an ask, the number of a screen.
 fn write_game(g: Game) -> str {
     let k = g.kinds
@@ -221,6 +225,41 @@ fn write_game(g: Game) -> str {
     let laws = ["        ${in_a_block(on_world(f, k, "law", "step, mut out"))}\n" for f in g.of(.Law)]
     let upgrades = ["${f.ns}.upgrade(from, mut old)" for f in g.of(.Upgrade)]
     let buttons = if g.buttons.is_empty() { "" } else { "    fn buttons() -> Vec<str> { [${commas(["\"$b\"" for b in g.buttons])}] }\n" }
+    let picks = write_picks(with_picks(g))
+    let used: Vec<str> = []
+    for line in COSTS.split("\n") {
+        let words = line.split(" ")
+        if g.pages.any({ p => words[1..].any({ w => p.text.contains(w) }) }) { used.push("\"${words[0]}\"") }
+    }
+    let uses = if used.is_empty() { "" } else { "    fn uses() -> Vec<str> { [${commas(used)}] }\n" }
+    let tried = tried_in(g)
+    let undo = if tried.is_empty() { "" } else { "    fn undo(mut w: Self) { ${std.text.join(["w.$f.undo()" for f in tried], "; ")} }\n" }
+    // A device may not have all that lies in a store, so the server says how many do.
+    let stores = if !g.pages.any({ p => p.text.contains(".asleep(") }) { [] } else { ["w.${k.field(kind)}" for kind in k.all if !k.lone(kind) && kind != k.player && !k.fields(kind, "Body").is_empty()] }
+    let counts = if stores.is_empty() { "" } else {
+        """
+            fn stores(w: Self) -> Vec<u64> { [${commas(["$t.asleep()" for t in stores])}] }
+            fn know_stores(mut w: Self, all: Vec<u64>) { if all.len() == ${stores.len()} { ${std.text.join(["${stores[i]}.know_asleep(all[$i])" for i in 0..stores.len()], "; ")} } }
+
+        """
+    }
+    let wishing = [k.field(kind) for kind in k.all if !k.lone(kind) && ["ways.Way", "ways.Landing", "trips.Trip"].any({ part => !k.fields(kind, part).is_empty() })]
+    let asked = ["w.$f.wishes(mut out)" for f in wishing]
+    let seats: Vec<str> = []
+    for kind in k.all {
+        if k.fields(kind, "Seat").is_empty() || k.fields(k.player, "ways.Landing").is_empty() { continue }
+        let from = "w.${k.field(kind)}"
+        seats.push(if k.lone(kind) { "wishes.stays_in($from, mut out)" } else { "for it in $from.all() { wishes.stays_in(it, mut out) }" })
+    }
+    if !seats.is_empty() { asked.push("if wishes.some_land(out) { ${std.text.join(seats, "; ")} }") }
+    let given = ["w.$f.granted(all, mut at)" for f in wishing]
+    let wishes = if wishing.is_empty() { "" } else {
+        """
+            fn wishes(w: Self, mut out: Vec<wishes.Wish>) { ${std.text.join(asked, "; ")} }
+            fn granted(mut w: Self, all: Vec<wishes.Wish>, mut at: u64) { ${std.text.join(given, "; ")} }
+
+        """
+    }
     let grows: Vec<str> = []
     for f in g.of(.Grow) {
         let kind = f.params[0].ty.clone()
@@ -242,18 +281,18 @@ fn write_game(g: Game) -> str {
             let out: Vec<str> = []
     ${std.text.join(laws, "")}        out
         }
-        fn why(w: Self, hand: Hand, ask: str, step: Step) -> str {
+        fn why(mut w: Self, hand: Hand, ask: str, step: Step) -> str {
     ${lines(write_whys(g))}
             ""
         }
-        fn screen(w: Self, which: u32, me: Who, step: Step, mut out: Vec<Rec>) {
+    ${undo}    fn screen(w: Self, which: u32, me: Who, step: Step, mut out: Vec<Rec>) {
             match which {
     ${std.text.join(shows, "")}            _ => {}
             }
         }
         fn screen_kinds() -> Vec<Kind> { [${commas(["screen_kind<${f.params[0].ty}>()" for f in screens])}] }
         fn asks() -> Vec<str> { [name_of(a) for a in all_of<Ask>()] }
-    $buttons    fn about(ask: str) -> str {
+    $buttons$picks$uses$counts$wishes    fn about(ask: str) -> str {
     ${lines(write_abouts(g))}
             ""
         }
@@ -262,6 +301,14 @@ fn write_game(g: Game) -> str {
     ${write_drawing(g)}}
 
     """
+}
+/// The names of the asks that go by a pick. An ask with a list, `Load(Ammo)`, has as many.
+fn write_picks(asks: Vec<Func>) -> str {
+    if asks.is_empty() { return "" }
+    let plain = commas(["\"${f.verb}\"" for f in asks if f.list.is_none()])
+    let more = ["for with in all_of<${f.list ?? ""}>() { out.push(name_of(Ask.${f.verb}(with))) }; " for f in asks if f.list.is_some()]
+    if more.is_empty() { return "    fn picks() -> Vec<str> { [$plain] }\n" }
+    "    fn picks() -> Vec<str> { let out: Vec<str> = [$plain]; ${std.text.join(more, "")}out }\n"
 }
 fn write_runs(g: Game) -> Vec<str> {
     let out: Vec<str> = []
@@ -278,9 +325,9 @@ fn write_asking(g: Game) -> Vec<str> {
     out.append_move(asked_by_scenes(g, "let _ = try w.scenes.", ""))
     out
 }
-/// Why an ask would be refused, for the prompt that offers it: it happens to copies, and the words of the refusal are the answer.
+/// Why an ask would be refused, for the prompt that offers it: it is tried and undone, and the words of the refusal are the answer.
 fn write_whys(g: Game) -> Vec<str> {
-    let out = [when_asked(f.verb, f.list, on_copies(f, g.kinds)) for f in g.of(.Ask)]
+    let out = [when_asked(f.verb, f.list, on_trial(f, g.kinds)) for f in g.of(.Ask)]
     out.append_move(asked_by_scenes(g, "let scenes = w.scenes.again(); return refusal(try scenes.", ")"))
     out
 }
@@ -295,10 +342,23 @@ fn asked_by_scenes(g: Game, before: str, after: str) -> Vec<str> {
 }
 fn Func.with_hand(f: Func) -> str { if f.list.is_some() { "with, hand, step" } else { "hand, step" } }
 
+/// The tables that some ask changes, which `undo` puts back.
+fn tried_in(g: Game) -> Vec<str> {
+    let out: Vec<str> = []
+    for f in g.of(.Ask) {
+        for n in needs_of(f, g.kinds) {
+            let field = g.kinds.field(n.kind)
+            if n.changes && !g.kinds.lone(n.kind) && !out.any({ one => one == field }) { out.push(field) }
+        }
+    }
+    out
+}
+
 /// `if ask == "Boost" { .. }`. An ask with a list, `Buy(Item)`, is one ask for each name in it: `BuyPower`, `BuyCoolant`.
 fn when_asked(name: str, list: Option<str>, does: str) -> str {
     let .Some(names) = list else { return "        if ask == \"$name\" { $does }" }
-    "        for with in all_of<$names>() { if ask == name_of(Ask.$name(with)) { $does } }"
+    if !does.contains("with") { return "        if word_behind<$names>(\"$name\", ask).is_some() { $does }" }
+    "        if word_behind<$names>(\"$name\", ask) is .Some(n) { let with = Word.at<$names>(n); $does }"
 }
 /// Calls the function around `f` on the world. The only one of a kind is a value of its own there: `f` changes a copy, and it is kept where this
 /// side simulates it.
@@ -320,16 +380,20 @@ fn on_world(f: Func, k: Kinds, what: str, more: str) -> str {
     "$before${what}_${f.ns}_${f.name}($args$more)$after"
 }
 fn let_every(part: str) -> str { "let ${every_name(part)} = ${all_with(part)}(w); " }
-fn on_copies(f: Func, k: Kinds) -> str {
-    let (copies, args) = ("", "")
+/// Why this ask would be refused. It is tried on the things themselves. Only what there is one of is copied, as it is when an ask is done.
+fn on_trial(f: Func, k: Kinds) -> str {
+    let (before, args, undo) = ("", "", "")
     for n in needs_of(f, k) {
         let (field, local) = (k.field(n.kind), k.handed(n.kind))
-        if n.changes { copies.push("let $local = w.$field.${if k.lone(n.kind) { "clone" } else { "again" }}(); ") }
-        args.push(if n.changes { "mut $local, " } else { "w.$field, " })
+        let copied = n.changes && k.lone(n.kind)
+        if copied { before.push("let $local = w.$field.clone(); ") }
+        else if n.changes { before.push("w.$field.attempt(); "); undo = "Game.undo(mut w); " }
+        args.push("${mut_if(n.changes)}${if copied { local } else { "w.$field" }}, ")
     }
     for part in every_of(f) {
-        copies.push(let_every(part))
+        before.push(let_every(part))
         args.push("${every_name(part)}, ")
     }
-    "${copies}return refusal(try ask_${f.ns}_${f.name}($args${f.with_hand()}))"
+    let does = "refusal(try ask_${f.ns}_${f.name}($args${f.with_hand()}))"
+    if undo == "" { "${before}return $does" } else { "${before}let no = $does; ${undo}return no" }
 }

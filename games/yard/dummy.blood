@@ -1,0 +1,19 @@
+/// Somebody of straw to shoot at, who turns to whoever they can see.
+@derive(Thing) pub struct Dummy { body: Body, health: f64 = 100.0, hurt: Moment, sees: Who }
+
+namespace dummy
+
+/// How far a dummy sees.
+pub const FAR: f64 = 80.0
+/// How far over the middle of somebody their eyes are.
+const EYES: Vector3 = Vector3 { y: 1.5 }
+
+/// Five times a second, and not all of them in one step. What costs nothing is asked first, and the line last.
+pub fn look(mut d: Dummy, pilots: Things<Pilot>, step: Step) {
+    if !step.every(0.2, d.body) { return }
+    let (body, eye) = (d.body, d.body.at.add(EYES))
+    let seen = pilots.nearest_within(eye, FAR, { p => step.clear(eye, p.body.at, [body, p.body]) })
+    if seen is .Some(p) { d.sees = p.who; d.body.facing = (Vector3 { x: p.body.at.x - eye.x, z: p.body.at.z - eye.z }).unit() } else { d.sees = Who.none() }
+}
+/// Three seconds after the last hit it is as good as new.
+pub fn mend(mut d: Dummy, step: Step) { if d.health < 100.0 && d.hurt.ago(step) > 3.0 { d.health = 100.0 } }

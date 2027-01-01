@@ -21,7 +21,7 @@ pub struct HeroState {
 }
 
 priv const HERO_REPO: str = "https://github.com/HortonSoftware/roblox-transfusion"
-priv const HERO_INSTALL: str = "https://hortonsoftware.github.io/roblox-transfusion/install.ps1"
+priv const HERO_INSTALL: str = "https://hortonsoftware.github.io/roblox-transfusion/install"
 /// Requests of this island. 1 and 2 belong to the sheet.
 priv const HERO_READ: u32 = 10
 priv const HERO_QUIET: u32 = 12
@@ -82,13 +82,20 @@ priv fn hero_name(s: HeroState, mut v: web.View<HeroMsg>) {
 
 priv fn hero_stamp(mut v: web.View<HeroMsg>, word: str, to: str) { v.a(to) { v => v.class("stamp"); v.text(word) } }
 
-/// What goes into the clipboard: two lines for PowerShell, or one for an agent.
+/// What goes into the clipboard: two lines for PowerShell, one for a Mac, or one for an agent.
 priv fn hero_command(at: u32) -> str {
-    if at == 1 { return "Set up $HERO_REPO and read its guide." }
-    "irm $HERO_INSTALL | iex\ntransfusion begin mygame"
+    match at {
+        0 => "irm $HERO_INSTALL.ps1 | iex\ntransfusion begin mygame"
+        1 => "curl -fsSL $HERO_INSTALL.sh | sh -s begin mygame"
+        _ => "Set up $HERO_REPO and read its guide."
+    }
 }
 /// What it does, under the box.
-const HERO_DOES: [str; 2] = ["paste this into PowerShell, which is part of Windows. you get mygame, a folder with a small game in it.", "paste this into an AI that writes code for you."]
+const HERO_DOES: [str; 3] = [
+    "paste this into PowerShell, which is part of Windows. you get mygame, a folder with a small game in it."
+    "paste this into Terminal, on a Mac with Apple's chip. you get mygame, a folder with a small game in it."
+    "paste this into an AI that writes code for you."
+]
 
 /// An address in its parts. A narrow screen breaks it between them, behind a slash.
 priv fn hero_address(mut v: web.View<HeroMsg>, parts: [str]) { v.span { v => v.class("url"); for i in 0..parts.len() { if i > 0 { v.wbr() }; v.text(parts[i]) } } }
@@ -99,9 +106,14 @@ priv fn hero_box(mut v: web.View<HeroMsg>, at: u32) {
         v.type_attr("button"); v.class("box"); v.client_copy(hero_command(at), ""); v.on_click(.Copied)
         v.span { v =>
             v.class("said")
-            if at == 1 {
+            if at == 2 {
                 v.span { v => v.text("Set up "); hero_address(mut v, ["https://github.com/", "HortonSoftware/", "roblox-transfusion"]) }
                 v.span { v => v.text("and read its guide.") }
+            } else if at == 1 {
+                v.span { v =>
+                    v.text("curl -fsSL "); hero_address(mut v, ["https://hortonsoftware.github.io/", "roblox-transfusion/", "install.sh"]); v.text(" ")
+                    v.span { v => v.class("pipe"); v.text("| sh -s") }; v.text(" begin mygame")
+                }
             } else {
                 v.span { v =>
                     v.text("irm "); hero_address(mut v, ["https://hortonsoftware.github.io/", "roblox-transfusion/", "install.ps1"]); v.text(" ")
@@ -140,11 +152,11 @@ pub fn hero_draw(s: HeroState, mut v: web.View<HeroMsg>) {
             v.div { v =>
                 v.class("how")
                 v.h2 { v => v.text("make a game") }
-                tabs(mut v, "start", "How to make a game", ["with powershell", "with an ai agent"], s.at, { i => HeroMsg.Tab(i) }, .Key)
+                tabs(mut v, "start", "How to make a game", ["on windows", "on a mac", "with an agent"], s.at, { i => HeroMsg.Tab(i) }, .Key)
             }
-            panel(mut v, "start", s.at) { v => one_of(mut v, s.at, 2) { v, i => hero_box(mut v, i); v.p { v => v.class("does"); v.text(HERO_DOES[i.to_u64()]) } } }
+            panel(mut v, "start", s.at) { v => one_of(mut v, s.at, 3) { v, i => hero_box(mut v, i); v.p { v => v.class("does"); v.text(HERO_DOES[i.to_u64()]) } } }
             v.p { v =>
-                v.class("needs"); v.text("you need Windows and git. ")
+                v.class("needs"); v.text("you need git. ")
                 v.a("https://github.com/HortonSoftware/gate") { v => v.class("red"); v.text("gate") }; v.text(" copies games to Studio.")
             }
             v.p { v =>
@@ -169,7 +181,7 @@ pub fn hero_on(mut s: HeroState, move msg: HeroMsg, ev: web.Event, mut cmds: web
     let pressed = false
     match msg {
         .Tab(i) => { if i == s.at { return false }; s.at = i; return true }
-        .Key => { let to = tab_key("start", ev, s.at, 2, mut cmds); if to == s.at { return false }; s.at = to; return true }
+        .Key => { let to = tab_key("start", ev, s.at, 3, mut cmds); if to == s.at { return false }; s.at = to; return true }
         .Copied => { s.said = "copied."; cmds.timeout(HERO_QUIET, 1600); return true }
         .Down => {
             let p = web.PointerEvent.parse(ev.value)

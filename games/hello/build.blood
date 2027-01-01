@@ -53,10 +53,11 @@ impl Game for World {
         let out: Vec<str> = []
         out
     }
-    fn why(w: Self, hand: Hand, ask: str, step: Step) -> str {
-        if ask == "Switch" { let all_persons = w.persons.again(); let all_lamps = w.lamps.again(); return refusal(try ask_lamp_switch(mut all_persons, mut all_lamps, hand, step)) }
+    fn why(mut w: Self, hand: Hand, ask: str, step: Step) -> str {
+        if ask == "Switch" { w.persons.attempt(); w.lamps.attempt(); let no = refusal(try ask_lamp_switch(mut w.persons, mut w.lamps, hand, step)); Game.undo(mut w); return no }
         ""
     }
+    fn undo(mut w: Self) { w.persons.undo(); w.lamps.undo() }
     fn screen(w: Self, which: u32, me: Who, step: Step, mut out: Vec<Rec>) {
         match which {
             0 => out.push(show_hud(w, me, step))

@@ -98,11 +98,11 @@ fn written_by(f: Func, g: Game) -> Vec<str> fails { sys.Stop } {
         return [word_at(g.kinds.ways(g.kinds.player, p.ty).get(0) ?? "", 0) for p in parts_of(f, g.kinds) if p.changes]
     }
     let .Some(p) = page_of(g.pages, f.file) else { return [] }
-    let writes = pattern.of(r"\bby\.(\w+)(?:\.\w+)*?(?:\s*[-+*/]?=(?!=)|\.(?:go|mark|again|add|remove)\()")?
+    let writes = pattern.of(r"\bby\.(\w+)(?:\.\w+)*?(?:\s*[-+*/]?=(?!=)|\.(?:go|mark|again|add|remove|back|end)\()")?
     [w.all[1].clone() for w in writes.all(p.text[f.at..f.end(p.text)])]
 }
-/// The field of the player holds something that is saved.
+/// The field of the player holds something that only the server writes: what is saved, and a trip.
 fn Kinds.saves(k: Kinds, field: str) -> bool {
     let .Some(player) = k.find(k.player) else { return false }
-    player.fields.any { f => f.name == field && k.find(f.ty) is .Some(t) && t.marks.contains("saved:") }
+    player.fields.any { f => f.name == field && (f.ty == "trips.Trip" || k.find(f.ty) is .Some(t) && t.marks.contains("saved:")) }
 }

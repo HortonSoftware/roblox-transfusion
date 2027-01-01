@@ -1,0 +1,50 @@
+//! Packs in a test: what is in them, who has it, and what must hold of them in every step of every game.
+
+/// What is in a pack on the server: `s.pack("Ada", "Bag")[0].num("Rounds")`.
+pub fn Stage.pack<G: Place>(s: Stage<G>, thing: str, key: str) -> Vec<packs.Loose> needs { std.test.Asserts } { packs.loose(s.text(thing, key)) }
+/// Whether this value has come to a player's device. What lies in a crate has not until it is open for them.
+pub fn Stage.knows<G: Place>(s: Stage<G>, p: u64, thing: str, key: str) -> bool needs { std.test.Asserts } {
+    let v = s.get_on(p, thing, key)
+    for kind in s.kinds { for k in kind.keys { if k.name.lower() == key.lower() && k.zero == v { return false } } }
+    !(v is .Unset)
+}
+/// All packs in these rows: whose, which, and what is in it.
+priv fn packs_of(rows: Vec<Rec>, kinds: Vec<Kind>) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for r in rows {
+        let keys = keys_of(kinds, r.tag)
+        for i in 0..keys.len() { if keys[i].is_pack() { if r.vals[i] is .Text(t) { out.push(("`${keys[i].name}` of ${r.path}", t.clone())) } } }
+    }
+    out
+}
+priv fn has_packs(kinds: Vec<Kind>) -> bool { kinds.any({ kind => kind.keys.any({ k => k.is_pack() }) }) }
+/// No thing is in two packs, and none lies on another one. Looked at after every step in which something came or went.
+fn Stage.packs_hold<G>(s: Stage<G>, before: Vec<Rec>) needs { std.test.Asserts } {
+    if !has_packs(s.kinds) { return }
+    let (was, now) = (packs_of(before, s.kinds), packs_of(s.last, s.kinds))
+    if was.len() == now.len() {
+        let same = true
+        for i in 0..now.len() { if packs.lines_in(was[i].1) != packs.lines_in(now[i].1) { same = false } }
+        if same { return }
+    }
+    let whose: Map<str, str> = Map.new()
+    for (pack, text) in now {
+        for no in packs.numbers_in(text) {
+            if whose.lookup(no) is .Some(other) { std.test.fail_msg("after ${s.now()} seconds the thing $no is in $pack and in $other; move it with `give`") }
+            whose.insert(no.clone(), pack.clone())
+        }
+        let no = packs.piled(text)
+        if no != "" { std.test.fail_msg("after ${s.now()} seconds the thing $no lies on another one in $pack; was it taken in with another room?") }
+    }
+}
+/// What a changed client sends behind an ask: a thing of any pack, as if it were in any other, and a place that may be outside. Also in a game without
+/// packs, where nothing may come of it, and now and then the number of no thing at all.
+fn Stage.forged_pick<G>(mut s: Stage<G>) -> Option<str> {
+    if s.last.is_empty() || s.dice.roll(3) == 0 { return .None }
+    let all: Vec<str> = []
+    for (_, text) in packs_of(s.last, s.kinds) { all.append_move(packs.numbers_in(text)) }
+    let no = if all.is_empty() || s.dice.roll(10) == 0 { "x.1" } else { all[s.dice.roll(all.len().to_u32()).to_u64()].clone() }
+    let about = if s.dice.roll(20) == 0 { "18446744073709551615" } else { "${s.last[s.dice.roll(s.last.len().to_u32()).to_u64()].id}" }
+    let to = match s.dice.roll(4) { 0 => "", 1 => " 4294967295,1", _ => " ${s.dice.roll(12)},${s.dice.roll(8)}" }
+    .Some("$no $about$to${if s.dice.roll(4) > 0 { "" } else if to == "" { " t" } else { ",t" }}")
+}

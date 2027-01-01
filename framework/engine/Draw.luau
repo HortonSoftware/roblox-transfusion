@@ -83,9 +83,11 @@ function Draw.rules(draw: any, dt: number)
 	end
 	local step = table.clone(side.step)
 	step.now += draw.on
+	side.code.file(side.world)
 	local frame = { step = step, dt = dt, me = { user = Key.user(side.me) }, eye = draw.eye }
 	side.code.draw(side.world, frame, side.stopped)
 	for b in at do b.at, b.facing = at[b], facing[b] end
+	side.code.file(side.world)
 end
 --- Writes what the rules bent, and nothing else. All of it where a rollback put back what stood there before (`again`), and where
 --- an `Animator` writes too: there a joint that is not bent stays with the animation. An animation that plays has written there just

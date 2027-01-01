@@ -11,13 +11,15 @@ Everywhere but in the last, `--tools DIR` takes another build of the compiler th
 """
 
 /// Checks that are told in one line, and the folders that hold them.
-priv struct Group { what: str, folders: Vec<str> }
+priv struct Group { what: str, folders: Vec<str>, cut: u32 = 0 }
 priv fn groups() -> Vec<Group> {
     [
         Group {
             what: "functions chosen to hurt it"
             folders: ["hard/$u" for u in ["forms", "copies", "moved", "again", "loops", "tries", "saves", "odd", "muts"]]
         }
+        // as a game whose file would be too long for Studio
+        Group { what: "functions in files that are cut", folders: ["cuts", "hard/forms", "hard/tries", "hard/saves", "hard/odd", "lent", "slots", "shares", "exam/tool4"], cut: 800 }
         // By three writers who were told neither what they are for nor what the printer gets wrong. Do not mend the printer on them and count them
         // again: write new ones, let `answers` write what Blood says, and use `judge`.
         Group { what: "everyday functions written by three who never saw the printer", folders: ["unseen/things", "unseen/flow", "unseen/values"] }
@@ -30,6 +32,7 @@ priv fn groups() -> Vec<Group> {
         Group { what: "the parts of a record", folders: ["records"] }
         Group { what: "lists whose places can be empty", folders: ["slots", "places", "mixed"] }
         Group { what: "queues, maps and sets that are equal, and pairs in a map", folders: ["marks", "pairs"] }
+        Group { what: "lists that get all their room before a loop fills them", folders: ["room"] }
         Group { what: "bit functions of small numbers, a division that can fail, and numbers read from text", folders: ["bits"] }
         Group { what: "types that are shown, equal or in order in their own way", folders: ["shares", "ways"] }
         Group { what: "number functions of the library", folders: ["numbers"] }
@@ -139,7 +142,7 @@ priv fn played(b: Bench, only: Vec<str>, all: bool) -> bool needs { sys.Here, st
     let bad = 0u64
     if wanted.contains("everyday") { bad += checks.everyday.play(b, all)? }
     for g in groups() {
-        let rows = side_by_side(b, g.folders.filter({ f => wanted.contains(f) }))?
+        let rows = side_by_side(b, g.folders.filter({ f => wanted.contains(f) }), g.cut)?
         if rows.is_empty() { continue }
         checks.judge.tell(g.what, rows, all)
         bad += rows.filter({ r => is_news(r) }).len()
@@ -157,11 +160,11 @@ priv fn is_news(r: checks.judge.Row) -> bool {
 }
 
 /// Judges some folders beside each other, and answers all their rows in the order of the folders.
-priv fn side_by_side(b: Bench, folders: Vec<str>) -> Vec<checks.judge.Row> needs { sys.Here, std.tasks.Tasks } fails { sys.Stop } {
+priv fn side_by_side(b: Bench, folders: Vec<str>, cut: u32) -> Vec<checks.judge.Row> needs { sys.Here, std.tasks.Tasks } fails { sys.Stop } {
     let done: Vec<Result<Vec<checks.judge.Row>, sys.Stop>> = []
     scope(max_concurrency = 4) {
         let judges: Vec<std.tasks.Task<Vec<checks.judge.Row>, sys.Stop>> = Vec.new_linear()
-        for f in folders { judges.push_linear(fork { checks.judge.rows(b, "${b.folder()}/$f")? }) }
+        for f in folders { judges.push_linear(fork { checks.judge.rows(b, "${b.folder()}/$f", cut)? }) }
         for j in move judges { done.push(std.tasks.Task.join(move j)) }
     }
     let all: Vec<checks.judge.Row> = []

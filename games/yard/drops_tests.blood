@@ -1,0 +1,56 @@
+namespace play
+
+/// The same yard with a store of so many.
+fn with_store(n: u32) -> str { yard().replace("Count=60", "Count=$n") }
+
+test "what one lets fall lies there for all, and goes back into the store" {
+    let s = Stage.open<World>(yard(), Net.good(), 1)
+    let (ada, ben) = (s.join("Ada"), s.join("Ben"))
+    s.run(0.5)
+    assert s.server.drops.asleep() == 60
+    s.press(ada, "drop"); s.run(0.5)
+    s.press(ada, "drop"); s.run(0.5)
+    assert s.server.drops.asleep() == 58 && s.devices[ben].place.drops.asleep() == 58
+    s.press(ada, "PickUp"); s.run(0.5)
+    assert s.server.drops.asleep() == 59
+    s.press(ada, "PickUp"); s.run(0.5)
+    assert s.server.drops.asleep() == 60 && s.refuses(ada, 0, "PickUp") == "Nothing lies here"
+    s.press(ben, "drop"); s.run(0.5)
+    // nobody has to tidy up
+    s.run(61.0)
+    assert s.server.drops.asleep() == 60
+}
+test "an empty store refuses, and nothing that lies there goes away" {
+    let s = Stage.open<World>(with_store(3), Net.good(), 1)
+    let ada = s.join("Ada")
+    s.run(0.5)
+    for _ in 0..3 { s.press(ada, "drop"); s.run(0.3) }
+    assert s.server.drops.asleep() == 0 && s.never().contains("PickUp")
+    s.press(ada, "drop"); s.run(0.3)
+    assert s.server.drops.count({ _ => true }) == 3
+    assert s.refuses(ada, 0, "Drop") == "Too much lies around"
+}
+test "whoever is far from the store, and has not loaded it, is not told that it is empty" {
+    // Ada has nothing on her device that is further away than this, and what is put away lies in the shed.
+    let place = with_store(3).replace(":AuthorityMode", ":StreamingEnabled=true :StreamingTargetRadius=256 :AuthorityMode")
+    let s = Stage.open<World>(place, Net.good(), 1)
+    let ada = s.join("Ada")
+    s.run(0.5)
+    assert s.walk(ada, Vector3.new(0.0, 3.0, 400.0))
+    s.run(0.5)
+    assert s.devices[ada].place.drops.all().len() == 0
+    for left in [2u64, 1, 0] {
+        assert s.refuses(ada, 0, "Drop") == ""
+        s.press(ada, "drop"); s.run(0.5)
+        assert s.server.drops.asleep() == left && s.devices[ada].place.drops.asleep() == left
+    }
+    // Now it is, and she sees what she let fall.
+    assert s.refuses(ada, 0, "Drop") == "Too much lies around"
+    assert s.devices[ada].place.drops.count({ _ => true }) == 3
+}
+test "a long list with others in it is found by every name" {
+    let all = all_of<Ware>()
+    assert all.len() == 204
+    for w in all { assert number_named<Ware>(name_of(w)) == .Some(w.index()) }
+    assert name_of(Ware.Tag { of: .Owl7 }) == "TagOwl7" && number_named<Ware>("TagOwl") is .None
+}

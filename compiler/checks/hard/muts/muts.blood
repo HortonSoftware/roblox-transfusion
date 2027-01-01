@@ -30,5 +30,8 @@ fn Game.reset(mut g: Game) { g = Game { hp: 55 } }
 pub fn n3_method() -> str { let g = Game { hp: 1 }; g.reset(); "${g.hp}" }
 fn Game.next(mut g: Game) { g.phase = match g.phase { .Waiting => .Running(1), .Running(n) => if n > 1 { .Over } else { .Running(n + 1) }, .Over => .Waiting } }
 pub fn n4_phase() -> str { let g = Game {}; g.next(); g.next(); g.next(); match g.phase { .Waiting => "waiting", .Running(n) => "running $n", .Over => "over" } }
+/// What comes instead needs lines of its own, and the place still gets it.
+fn Bag.renew(mut b: Bag) -> u64 { let old = std.mem.replace(mut b.items, [n * 2 for n in b.items.clone() if n > 1]); old.len() }
+pub fn n5_replace() -> str { let b = Bag { items: [1, 2, 3] }; let had = b.renew(); "$had ${b.items.len()} ${b.items[0]}" }
 
-test "say" { assert "${m1_number()}; ${m2_list()}; ${m3_struct()}; ${m4_copy_struct()}; ${m5_enum()}; ${m6_text()}; ${m7_element()}; ${m8_in_loop()}; ${m9_option()}; ${n1_swap()}; ${n2_std_swap()}; ${n3_method()}; ${n4_phase()}" == "101; 0; 0 7; 5.0; running 3; ann; 9.0; 5.0 5.0; boss 4; 2 1; 2 1; 55; over" }
+test "say" { assert "${m1_number()}; ${m2_list()}; ${m3_struct()}; ${m4_copy_struct()}; ${m5_enum()}; ${m6_text()}; ${m7_element()}; ${m8_in_loop()}; ${m9_option()}; ${n1_swap()}; ${n2_std_swap()}; ${n3_method()}; ${n4_phase()}; ${n5_replace()}" == "101; 0; 0 7; 5.0; running 3; ann; 9.0; 5.0 5.0; boss 4; 2 1; 2 1; 55; over; 3 2 4" }

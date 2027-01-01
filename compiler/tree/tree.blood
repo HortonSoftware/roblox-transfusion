@@ -346,6 +346,7 @@ pub fn Program.save(program: Program) -> Vec<u8> {
 }
 
 pub fn Program.load(bytes: [u8]) -> Program fails { std.Malformed, bind.TooLarge } {
-    let r = bind.reader(bytes)?
+    // Half of a big place can be its text, and what the compiler wrote itself is never too long for it.
+    let r = bind.reader_with_limit(bytes, bytes.len())?
     bind.Pack.unpack(bytes, mut r)?
 }

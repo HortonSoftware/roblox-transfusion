@@ -1,5 +1,6 @@
-/// What one player does in this step. A press is a name and carries nothing else, so there is nothing in it to trust.
+/// What one player does in this step. A press is a name, and behind it may stand a pick, which the pack checks.
 /// `used`: the thing whose prompt they used, `wants`: what that prompt asks for. `at`: where this side knows them to be.
+/// `aim`: the way they aim, as long as 1 and the age of their picture in seconds; zero when they do not. `pick`: which thing of a pack, and where to.
 pub struct Hand {
     who: Who
     new: Vec<str> = []
@@ -8,6 +9,8 @@ pub struct Hand {
     used: u64 = 0
     wants: str = ""
     at: Vector3 = Vector3 {}
+    aim: Vector3 = Vector3 {}
+    pick: str = ""
 }
 
 /// What all players do in this step. On a player's device only their own hand is in it.
@@ -46,9 +49,28 @@ pub fn Hand.same(h: Hand) -> Hand {
         new: [n.clone() for n in h.new]
         down: [n.clone() for n in h.down]
         wants: h.wants.clone()
+        pick: h.pick.clone()
         ..h
     }
 }
+/// The hand that asks for what a key or a button said, `Boost`, or `Take a3.1 17 4,2`: behind the name stands which thing of a pack, whose pack that
+/// is, and where to. The name is `wants` then, and the ask is about the one whose pack it is.
+pub fn Hand.press(h: Hand, said: str) -> Hand {
+    let one = h.same()
+    let words = said.split(" ")
+    one.wants = words[0].clone()
+    one.used = if words.len() > 2 { number_said(words[2]) } else { 0 }
+    one.pick = if words.len() > 2 { said[words[0].len() + 1..said.len()].clone() } else { "" }
+    one
+}
+/// The same in a game. Only an ask that goes by a pick there may say what it is about: with any other one a changed device could use a machine in which
+/// somebody else sits.
+pub fn Hand.presses<G: Game>(h: Hand, said: str) -> Hand {
+    let name = said[0..said.find(" ") ?? said.len()].clone()
+    h.press(if name.len() == said.len() || Game.picks<G>().contains(name) { said } else { name })
+}
+/// The number of a thing, as a device sends it, and 0 for what cannot be one. Past 2^53 Luau has no whole numbers, and reading one would end the step.
+priv fn number_said(word: str) -> u64 { if word.len() > 15 { 0 } else { std.num.parse_u64(word) ?? 0 } }
 /// The key that presses this on a keyboard, as the place says; empty when none does.
 pub fn Hands.key<A: Word>(h: Hands, ask: A) -> str {
     for (name, key) in h.keys { if name == name_of(ask) { return key.clone() } }

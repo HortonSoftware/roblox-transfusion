@@ -1,0 +1,18 @@
+//! How a step is made in a test. Every step that the stage or a device runs comes from here, so a new field has one place.
+
+/// A step of this place. `stands` is filled only for a game that asks what a line meets.
+fn step_in<G: Place + Game>(place: G, parts: lines.Built, now: f64, hz: f64, move hands: Hands, started: f64) -> Step {
+    Step { now, dt: 1.0 / hz, hands, started, stands: if Game.uses<G>().contains("lines") { lines.standing(place, parts) } else { lines.Stands {} } }
+}
+/// Before the rules, on the server: what came of the wishes of things.
+fn Stage.grant<G: Game>(mut s: Stage<G>, step: Step) {
+    let (all, at): (Vec<wishes.Wish>, u64) = ([], 0)
+    Game.wishes(s.server, mut all)
+    s.know_ways(mut all)
+    if all.len() > 0 { s.book.before(mut all, step.now) }
+    if all.len() > 0 { Game.granted(mut s.server, all, mut at) }
+}
+/// No two servers of a test have the same, and it has no space in it.
+fn Stage.server_name<G>(s: Stage<G>) -> str { "${s.name}-${s.servers}" }
+/// What the server knows beside that: its name, and where others stood.
+fn Stage.on_server<G>(s: Stage<G>, move step: Step) -> Step { Step { server: s.server_name(), trail: s.trail.same(), ..step } }

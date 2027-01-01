@@ -32,16 +32,22 @@ once, the server has the last word, and the count is still there on the next ser
 
 ## Begin a game
 
-In PowerShell:
+On Windows, in PowerShell:
 
 ```
 irm https://hortonsoftware.github.io/roblox-transfusion/install.ps1 | iex
 transfusion begin mygame
 ```
 
-The first line puts one program, `transfusion`, into your user's own folder and on your PATH
-([what it does](site/public/install.ps1)). With [Rokit](https://github.com/rojo-rbx/rokit),
-`rokit add --global HortonSoftware/roblox-transfusion transfusion` brings it too. The second line makes `mygame`: a git repo with a small
+On a Mac, in Terminal:
+
+```
+curl -fsSL https://hortonsoftware.github.io/roblox-transfusion/install.sh | sh -s begin mygame
+```
+
+This puts one program, `transfusion`, into your user's own folder and on your PATH (what it does:
+[on Windows](site/public/install.ps1), [on a Mac](site/public/install.sh)). With [Rokit](https://github.com/rojo-rbx/rokit),
+`rokit add --global HortonSoftware/roblox-transfusion transfusion` brings it too. Then `begin` makes `mygame`: a git repo with a small
 game that works and all that it is written with. In it:
 
 | | |
@@ -56,12 +62,18 @@ game that works and all that it is written with. In it:
 
 ## What it needs
 
-Windows 10 or 11 on a processor with AVX2, and [git](https://git-scm.com) (`winget install Git.Git`). Where Windows lacks Microsoft's C++
-runtime, the install line says so: `winget install Microsoft.VCRedist.2015+.x64`. To play a game in Roblox you also need Studio and
-[gate](https://github.com/HortonSoftware/gate). The programs are not signed: where Smart App Control is on, Windows blocks them.
+One of these, and to play a game in Roblox also Studio and [gate](https://github.com/HortonSoftware/gate):
 
-The first game fetches Blood 0.0.28, Luau, the framework and its programs, about 150 MB, into `~/.cache/roblox-blood`. Nothing else is
-installed. To be rid of it all, delete that folder and `%LOCALAPPDATA%\Programs\roblox-transfusion`, and take the latter out of your PATH.
+- **Windows** 10 or 11 on a processor with AVX2, and [git](https://git-scm.com) (`winget install Git.Git`). Where Windows lacks Microsoft's
+  C++ runtime, the install line says so: `winget install Microsoft.VCRedist.2015+.x64`. The programs are not signed: where Smart App Control
+  is on, Windows blocks them.
+- **A Mac** with Apple's chip and macOS 26 or newer, for which Luau is built, and git (`xcode-select --install`, which brings Clang as well).
+  The programs are not signed by a developer that Apple knows: macOS lets them start when the line above has fetched them, and blocks a zip
+  that you fetched with your browser.
+
+The first game fetches Blood 0.0.30, Luau, the framework and its programs into `~/.cache/roblox-blood`: about 150 MB on Windows, and 175 MB on a
+Mac. Nothing else is installed. To be rid of it all, delete that folder and the one of the program, and take the latter out of your PATH: on Windows
+`%LOCALAPPDATA%\Programs\roblox-transfusion`, on a Mac `~/.local/share/roblox-transfusion`, which stands in `~/.zshenv`.
 
 ## Look at the demo game
 
@@ -87,8 +99,8 @@ games that their owner has allowed.
 
 With Blood and Clang on your computer, `blood run -- quick` does the same as `transfusion quick`, and so with every other command, in a clone
 and in the repo of a game. In a clone, `blood run -- begin ../mygame` begins a game beside it. It takes
-[Blood](https://github.com/anomalyco/blood) 0.0.25 or newer, tried up to 0.0.28, Clang, and Microsoft's C++ build tools. Blood finds the last
-two where their installers put them:
+[Blood](https://github.com/anomalyco/blood) 0.0.25 or newer, tried up to 0.0.30, and Clang. On a Mac `xcode-select --install` brings Clang. On Windows
+it takes Microsoft's C++ build tools too, and Blood finds both where their installers put them:
 
 ```
 winget install LLVM.LLVM
@@ -106,7 +118,7 @@ machine, and all of them as Luau.
 
 | Folder | What it is |
 |---|---|
-| `games/` | `gym`, the demo game; `hello`, the pattern for a new game |
+| `games/` | `gym`, the demo game; `yard`, where each newer part has a small example; `hello`, the pattern for a new game |
 | `framework/` | the words a game is written with, the small simulation of Roblox for its tests, and the side to the real Roblox |
 | `compiler/` | Blood to Luau. What it cannot translate it refuses, with the line and what to write instead |
 | `command/` | the commands, and `transfusion` itself, written in Blood as well |

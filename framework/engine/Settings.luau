@@ -12,6 +12,8 @@ local Settings = {
 	BulkMove = true,
 	--- So many asks by a button does the server take from one player in a second.
 	AsksASecond = 10,
+	--- So many searches for a way run at the same time. Who waits longest comes first.
+	WaysAtOnce = 4,
 	--- In Studio saves stay in the memory of the server. With this they go to Roblox's data store, but to one for tests alone,
 	--- never to the one with the saves of your players.
 	RealSaves = false,

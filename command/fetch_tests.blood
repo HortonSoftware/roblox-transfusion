@@ -38,9 +38,39 @@ test "the number of the command's sources: a test and line ends do not count, an
         assert number_of("at")? != was
     }
 }
-/// A zip as a release has it, by Windows' own tar. Answers its address and its sha256, as programs.txt has them.
+test "a program knows which version it is, also where the shared folder is reached through a link" {
+    // on Windows not everybody may make a link
+    if sys.on_windows() { return }
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("link")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let at = sys.slash(dir.path())
+        let mine = From { name: "framework", address: "-", tag: "v1", commit: std.text.repeat("a1", 20) }
+        let other = From { commit: std.text.repeat("b2", 20), ..mine.clone() }
+        sys.folder("$at/disk/repos/${other.commit[0..12]}")?
+        // the program that plays this test stands for the command
+        std.sys.Fs.symlink(std.path.parent(std.sys.Process.self_path()?) ?? "", "$at/disk/repos/${mine.commit[0..12]}")?
+        std.sys.Fs.symlink("$at/disk", "$at/shared")?
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("ROBLOX_BLOOD_SHARED", "$at/shared")?) } {
+            assert is_this(mine) && !is_this(other) && !is_this(From { commit: std.text.repeat("c3", 20), ..mine.clone() })
+        }
+    }
+}
+/// How `transfusion` of v0.3.1 and before looks for its row.
+priv fn old(text: str, name: str, number: str) -> Option<Vec<str>> {
+    [l.split(" ") for l in text.split("\n")].find { w => w.len() == 4 && w[0] == name && w[1] == number && w[3] != "" }
+}
+test "programs that are out find their row in programs.txt, whatever else stands in it" {
+    let text = "# For sources with\ncommand-mac c1 mac 1\ncommand c1 windows 2\ncompiler-mac p1 mac 3\ncompiler p1 windows 4\n"
+    assert old(text, "command", "c1") == .Some(["command", "c1", "windows", "2"]) && old(text, "compiler", "p1") == .Some(["compiler", "p1", "windows", "4"])
+    provide { std.sys.MemFs } {
+        let _ = sys.write("at/programs.txt", text)?
+        assert (row_of("at", "command", "c1") ?? [])[2] == if sys.on_windows() { "windows" } else { "mac" }
+    }
+}
+/// A zip as a release has it, by the computer's own tar. Answers its address and its sha256, as programs.txt has them.
 priv fn zip(at: str, files: [(str, str)]) -> str needs { sys.Here } fails { sys.Stop } {
-    let words: Vec<str> = ["$SYSTEM/tar.exe", "-a", "-cf", "../it.zip"]
+    let words: Vec<str> = [system("tar"), "-a", "-cf", "../it.zip"]
     for f in files { let _ = sys.write("$at/in/${f.0}", f.1)?; words.push(f.0.clone()) }
     let r = sys.run(sys.Call { words, at: "$at/in", env: [] })?
     if r.ok { "file:///$at/it.zip ${sha_of("$at/it.zip")?}" } else { sys.stop<str>(r.out)? }
@@ -52,20 +82,26 @@ test "a finished program is taken by the number of its sources, only what is nam
         let at = sys.slash(dir.path())
         let row = zip(at, [("command.exe", "program"), ("LICENSE.txt", "ours")])?
         assert !finished(at, "command", "a1", "$at/none", ["command.exe"])
-        let _ = sys.write("$at/programs.txt", "# NAME NUMBER ADDRESS SHA256\ncompiler a1 $row\ncommand b2 $row\n")?
+        let _ = sys.write("$at/programs.txt", "# NAME NUMBER ADDRESS SHA256\n${named("compiler")} a1 $row\n${named("command")} b2 $row\n")?
         assert !finished(at, "command", "a1", "$at/none", ["command.exe"]) && !sys.is_there("$at/none")
         // no code page has the letters of both names
         let out = "$at/Łukasz Дмитрий/out"
         assert finished(at, "command", "b2", out, ["command.exe"])
         assert sys.names(out) == ["command.exe"] && sys.read("$out/command.exe")? == "program" && !sys.is_there("$out.zip")
         // another file than it was, and a row without its sha256
-        let _ = sys.write("$at/programs.txt", "command b2 ${row}0\ncompiler b2 ${row.split(" ")[0]} \n")?
+        let _ = sys.write("$at/programs.txt", "${named("command")} b2 ${row}0\n${named("compiler")} b2 ${row.split(" ")[0]} \n")?
         for name in ["command", "compiler"] { assert !finished(at, name, "b2", "$at/other", ["command.exe"]) && sys.names("$at/other").is_empty() }
+        // the program for another kind of computer is none
+        let _ = sys.write("$at/programs.txt", "${if sys.on_windows() { "command-mac" } else { "command" }} b2 $row\n")?
+        assert !finished(at, "command", "b2", "$at/other", ["command.exe"]) && by_hand(at, "command", "b2").contains(" take` brings a version")
+        let _ = sys.write("$at/programs.txt", "${named("command")} b2 ${row}0\n")?
         assert by_hand(at, "command", "b2").contains("could not be fetched") && by_hand(at, "compiler", "b2").contains(" take` brings a version")
     }
 }
 test "what Blood says where it finds no Clang" {
     assert lacks_clang("error: [lower] could not start clang.exe; hint: .. Blood requires Clang 16+ and Windows SDK / MSVC libraries: install LLVM ..")
     assert lacks_clang("refused it rains: .. To run tests without Clang, try `blood test --engine vm`. (compiler identity)")
+    assert lacks_clang("error: .. could not start clang; hint: .. Blood requires Clang 16+: install Xcode Command Line Tools (`xcode-select --install`) or ..")
+    assert lacks_clang("xcode-select: note: No developer tools were found, requesting install.")
     assert lacks_clang("Windows SDK or MSVC CRT libraries were not found") && !lacks_clang("failed it rains (depth 0, Direct) native")
 }

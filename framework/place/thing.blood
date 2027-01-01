@@ -15,6 +15,8 @@ pub trait Thing {
     fn blank() -> Self;
     fn put(t: Self, mut out: Vec<Val>);
     fn take(mut from: Reader, or: Self) -> Self;
+    /// The same once more.
+    fn same(t: Self) -> Self;
     /// Where it stands; a blank one when it has no body.
     fn body(t: Self) -> Body;
     fn stands(t: Self) -> Vector3;
@@ -27,4 +29,7 @@ pub trait Thing {
     fn riders(t: Self, mut out: Vec<Who>);
     /// They jumped out, or they are gone.
     fn let_go(mut t: Self, who: Who);
+    /// What it wishes for, and the same wishes in the same order, with what came of them.
+    fn wishes(t: Self, mut out: Vec<wishes.What>);
+    fn granted(mut t: Self, all: Vec<wishes.Wish>, mut at: u64);
 }

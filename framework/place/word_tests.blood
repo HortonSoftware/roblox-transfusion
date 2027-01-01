@@ -1,5 +1,16 @@
 @derive(Copy, Eq, Show, Word) pub enum TryGood { Armor, Power, Legs }
 @derive(Copy, Eq, Show, Word) pub enum Press { Walk, Boost, Buy(TryGood), Leave }
+/// `BuyLegs` is there twice, and `BuyBack` begins like a good.
+@derive(Copy, Eq, Show, Word) pub enum Alike { Walk, BuyArmor, Buy(TryGood), BuyLegs, Sell(TryGood), BuyBack }
+/// By hand, as a game may have written it before there was a `named`.
+pub enum ByHand { One, Two }
+impl Word for ByHand {
+    fn list() -> str { "ByHand" }
+    fn count() -> u32 { 2 }
+    fn index(w: Self) -> u32 { match w { .One => 0, .Two => 1 } }
+    fn name_at(i: u32) -> str { if i == 0 { "One" } else { "Two" } }
+    fn at(i: u32) -> Self { if i == 1 { .Two } else { .One } }
+}
 
 test "names count through a list inside a list" {
     assert Press.count() == 6
@@ -7,4 +18,16 @@ test "names count through a list inside a list" {
     for i in 0u32..6u32 { assert Press.at(i).index() == i }
     assert number_named<Press>("BuyLegs") == .Some(4)
     assert number_named<Press>("nothing") is .None
+}
+
+/// Found one by one, as it was before the derive wrote it out.
+fn looked_for<W: Word>(name: str) -> Option<u32> { for i in 0u32..W.count() { if W.name_at(i) == name { return .Some(i) } }; .None }
+fn finds_all<W: Word>() -> bool {
+    let all = names_of<W>()
+    for odd in ["", "Buy", "BuyB", "buyArmor", "Nothing", "N", "N300", "SellBack"] { all.push(odd.clone()) }
+    all.all { name => W.named(name) == looked_for<W>(name) && number_named<W>(name) == W.named(name) }
+}
+test "a name is found as if the list were walked through, also when two read alike" {
+    assert finds_all<TryGood>() && finds_all<Press>() && finds_all<Alike>() && finds_all<ByHand>()
+    assert Alike.named("BuyArmor") == .Some(1) && Alike.named("BuyLegs") == .Some(4) && Alike.named("SellPower") == .Some(7) && Alike.named("BuyBack") == .Some(9)
 }

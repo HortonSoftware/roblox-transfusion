@@ -39,6 +39,10 @@ test "a tool is taken with what it needs, changed here, joined with a newer vers
             assert [f.name.clone() for f in fetch.rows(home)?] == ["doors", "words"] && tools(w)? == ["doors", "words"]
             commit(home, [(FILE, doors("Enter", "2.0"))], "")?
 
+            // what the Finder lays into a folder is no change of anybody's, also where git is not told to pass over it
+            let _ = fetch.git(["config", "core.excludesFile", ""], home)?
+            for f in ["lib/doors", "lib/doors/my models"] { let _ = sys.write("$home/$f/${sys.FINDER}", "")? }
+
             // v0.10.0 is newer than v0.9.0, and has changed something else than was changed here
             commit(box, [(FILE, doors("Open", "3.0"))], "v0.10.0")?
             assert run(w, ["take", "doors"])? == 0
@@ -66,6 +70,26 @@ test "a tool is taken with what it needs, changed here, joined with a newer vers
             assert (try drop(w, "words")) == .Err(sys.Stop { why: "lib/doors needs words; drop doors first" })
             assert drop(w, "doors")? == 0 && !sys.is_there("$home/lib/doors") && tools(w)? == ["words"]
             assert drop(w, "words")? == 0 && sys.read("$home/games/harbour/package.blood")? == bare
+        }
+    }
+}
+test "a version that was started to lay itself does so, and starts no other" {
+    provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("itself")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let at = sys.slash(dir.path())
+        let (box, home) = (repo("$at/box")?, repo("$at/harbour")?)
+        // it has no command that could be started
+        for (text, tag) in [("one", "v0.9.0"), ("two", "v0.10.0")] {
+            commit(box, [(f.clone(), "$text\n") for f in ["command/fetch.blood", "command/sys.blood", "framework/GUIDE.md", "framework/repo/lib/start/start.blood"]], tag)?
+        }
+        let w = parts.Where { root: "$at/framework", home: home.clone() }
+        provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("ROBLOX_BLOOD_SHARED", "$at/shared")?) } {
+            first(home, fetch.version("framework", "file:///$box", "v0.9.0")?)?
+            let to = fetch.version("framework", "file:///$box", "")?
+            assert (try run(w, ["take"])).is_err() && sys.read("$home/lib/GUIDE.md")? == "one\n"
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set(LAYS, to.commit)?) } { assert run(w, ["take"])? == 0 }
+            assert sys.read("$home/lib/GUIDE.md")? == "two\n" && fetch.framework(home)?.tag == "v0.10.0"
         }
     }
 }

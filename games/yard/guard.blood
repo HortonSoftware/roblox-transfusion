@@ -1,0 +1,53 @@
+@derive(Copy, Eq, Show, Word, Cell) pub enum Duty { Watching, Searching }
+
+/// Stands where the builder put it, until it hears something, or sees somebody. `sees`: how far; the one in the yard is blind.
+@derive(Thing)
+pub struct Guard { body: Body, home: Home, way: ways.Way, duty: Phase<Duty>, ears: Ears, sees: f64 }
+
+/// Where somebody rang, or was last seen. Hidden, because that says where somebody is.
+@derive(Copy, Cell) @Cell(hidden: true) pub struct Ears { heard: Vector3 }
+
+/// Every guard within its reach comes to see who rang.
+@derive(Thing)
+pub struct Bell { body: Body, rung: Moment, reach: f64 = 150.0 }
+
+/// Runs after whoever is so near, and knows nothing but the way.
+@derive(Thing)
+pub struct Hound { body: Body, home: Home, way: ways.Way, nose: f64 = 40.0 }
+
+namespace guard
+
+/// How far over the middle of it its eyes are.
+const EYES: Vector3 = Vector3 { y: 1.5 }
+const STAYS: f64 = 5.0
+const RUNS: f64 = 14.0
+const STROLLS: f64 = 7.0
+const CHASES: f64 = 20.0
+
+/// Once in two seconds.
+pub fn ring(by: Pilot, mut bell: Bell, step: Step) fails { No } { bell.rung.again(step, 2.0)? }
+
+/// Who hears a bell goes there.
+pub fn listen(mut g: Guard, bells: Things<Bell>, step: Step) {
+    let at = g.body.at
+    let rings = bells.nearest(at, { b => b.rung.just(step) && b.body.near(at, b.reach) })
+    if rings is .Some(b) { g.ears.heard = b.body.at; g.duty.go(.Searching, step) }
+}
+/// Goes where it sees a pilot, and from there it may see more. A wall between them hides everybody.
+pub fn look(mut g: Guard, pilots: Things<Pilot>, step: Step) {
+    if g.sees == 0.0 || !step.every(0.2, g.body) { return }
+    let (body, eye, far) = (g.body, g.body.at.add(EYES), g.sees)
+    let seen = pilots.nearest_within(eye, far, { p => step.clear(eye, p.body.at, [body, p.body]) })
+    if seen is .Some(p) { g.ears.heard = p.body.at; g.duty.go(.Searching, step) }
+}
+/// Runs to what it heard, looks around there for a while, and goes home.
+pub fn search(mut g: Guard, step: Step) {
+    let (to, speed) = if g.duty.is(.Searching) { (g.ears.heard, RUNS) } else { (g.home.at, STROLLS) }
+    g.body.run(g.way.to(to, g.body), speed)
+    if g.duty.is(.Searching) && (g.way.there() || g.way.lost()) && g.duty.age(step) > STAYS { g.duty.go(.Watching, step) }
+}
+/// After the nearest pilot, a little faster than they walk, and home again.
+pub fn hunt(mut h: Hound, pilots: Things<Pilot>, _step: Step) {
+    let (to, speed) = if pilots.nearest_within(h.body.at, h.nose, { _ => true }) is .Some(p) { (p.body.at, CHASES) } else { (h.home.at, STROLLS) }
+    h.body.run(h.way.to(to, h.body), speed)
+}

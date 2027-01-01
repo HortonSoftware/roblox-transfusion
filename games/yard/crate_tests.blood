@@ -1,0 +1,123 @@
+namespace play
+
+test "what lies in a crate is on no device that has not looked in" {
+    let s = Stage.open<World>(yard(), Net.bad(), 2)
+    let (ada, ben) = (s.join("Ada"), s.join("Ben"))
+    s.run(1.0)
+    assert s.walk(ada, Vector3.new(6.0, 3.0, 0.0)) && s.walk(ben, Vector3.new(6.0, 3.0, 3.0))
+    assert !s.knows(ada, "Crate1", "Loot")
+    assert s.use(ada, "Crate1", "Search") == ""; s.run(1.0)
+    assert s.knows(ada, "Crate1", "Loot") && !s.knows(ben, "Crate1", "Loot")
+    assert s.use(ada, "Crate1", "Search") == "Open"
+    // who goes away no longer has it
+    assert s.walk(ada, Vector3.new(-20.0, 3.0, 0.0)); s.run(1.0)
+    assert !s.knows(ada, "Crate1", "Loot")
+}
+
+test "a rifle goes into the bag with its rounds, and back" {
+    let s = Stage.open<World>(yard(), Net.good(), 1)
+    let (ada, ben) = (s.join("Ada"), s.join("Ben"))
+    s.run(1.0)
+    assert s.walk(ada, Vector3.new(6.0, 3.0, 0.0)) && s.walk(ben, Vector3.new(6.0, 3.0, 3.0))
+    assert s.use(ada, "Crate1", "Search") == "" && s.use(ben, "Crate1", "Search") == ""; s.run(0.5)
+    // both take it in the same step
+    assert s.click(ada, "Take", "Rifle 17") == "" && s.click(ben, "Take", "Rifle 17") == ""; s.run(0.5)
+    let (a, b) = (s.pack("Ada", "Bag"), s.pack("Ben", "Bag"))
+    assert a.len() + b.len() == 1 && s.pack("Crate1", "Loot").len() == 3
+    let (has, who) = if a.len() == 1 { (ada, "Ada") } else { (ben, "Ben") }
+    let one = s.pack(who, "Bag")
+    assert one[0].num("Rounds") == 17.0 && one[0].num("Worn") == 0.25 && one[0].get("Make") == .Text("Rifle") && one[0].size == packs.Size { wide: 5, high: 2 }
+    assert s.click(has, "Take", "Rifle 17") == ""; s.run(0.5)
+    assert s.pack(who, "Bag").len() == 0 && s.pack("Crate1", "Loot").len() == 4
+}
+
+test "what is in the bag is there on the next server" {
+    let s = Stage.open<World>(yard(), Net.good(), 1)
+    let ada = s.join("Ada")
+    s.run(1.0)
+    assert s.walk(ada, Vector3.new(6.0, 3.0, 0.0))
+    assert s.use(ada, "Crate1", "Search") == ""; s.run(0.5)
+    assert s.click(ada, "All") == ""; s.run(0.5)
+    assert s.pack("Ada", "Bag").len() == 4 && s.pack("Crate1", "Loot").len() == 0
+    assert s.click(ada, "Halve", "Magazine 30") == ""; s.run(0.5)
+    assert s.click(ada, "Halve", "Magazine 15") == ""; s.run(0.5)
+    assert s.click(ada, "Turn", "Magazine 7") == ""
+    assert s.click(ada, "Heal", "Bandage 1") == ""; s.run(0.5)
+    assert [p.num("Rounds") for p in s.pack("Ada", "Bag")] == [17.0, 8.0, 8.0, 15.0, 7.0]
+    let was = packs.lines_in(s.text("Ada", "Bag"))
+    s.next_server(60.0)
+    let _ = s.join("Ada"); s.run(1.0)
+    assert packs.lines_in(s.text("Ada", "Bag")) == was
+}
+
+test "a server that dies has given a rifle to one of two" {
+    let s = Stage.open<World>(yard(), Net.good(), 1)
+    let (ada, ben) = (s.join("Ada"), s.join("Ben"))
+    s.run(1.0)
+    assert s.walk(ada, Vector3.new(6.0, 3.0, 0.0)) && s.walk(ben, Vector3.new(6.0, 3.0, 3.0))
+    assert s.use(ada, "Crate1", "Search") == "" && s.use(ben, "Crate1", "Search") == ""; s.run(0.5)
+    assert s.click(ada, "Take", "Rifle 17") == ""
+    s.run(35.0)
+    assert s.click(ada, "Take", "Rifle 17") == ""; s.run(0.5)
+    assert s.click(ben, "Take", "Rifle 17") == ""; s.run(0.5)
+    // Ben leaves and is written at once, and Ada's old save had the rifle too
+    s.leave(ben); s.run(3.0)
+    // the lease on Ada's save runs for 90 seconds
+    s.crash(120.0)
+    let (ada, ben) = (s.join("Ada"), s.join("Ben"))
+    s.run(1.0)
+    assert s.outside(ada) == "" && s.outside(ben) == ""
+    assert s.pack("Ada", "Bag").len() == 0 && s.pack("Ben", "Bag").len() == 1
+}
+
+test "half of a magazine that somebody gave away is not there twice when the server dies" {
+    let s = Stage.open<World>(yard(), Net.good(), 1)
+    let (ada, ben) = (s.join("Ada"), s.join("Ben"))
+    s.run(1.0)
+    assert s.walk(ada, Vector3.new(6.0, 3.0, 0.0)) && s.walk(ben, Vector3.new(6.0, 3.0, 3.0))
+    assert s.use(ada, "Crate1", "Search") == "" && s.use(ben, "Crate1", "Search") == ""; s.run(0.5)
+    assert s.click(ada, "Take", "Magazine 30") == ""
+    // Ada is written with 30 rounds, and then halves it twice
+    s.run(35.0)
+    assert s.click(ada, "Halve", "Magazine 30") == ""; s.run(0.5)
+    assert s.click(ada, "Halve", "Magazine 15") == ""; s.run(0.5)
+    assert s.click(ada, "Take", "Magazine 7") == ""; s.run(0.5)
+    assert s.click(ben, "Take", "Magazine 7") == ""; s.run(0.5)
+    s.leave(ben); s.run(3.0)
+    s.crash(120.0)
+    let (_, _) = (s.join("Ada"), s.join("Ben"))
+    s.run(1.0)
+    let (a, b) = ([p.num("Rounds") for p in s.pack("Ada", "Bag")], [p.num("Rounds") for p in s.pack("Ben", "Bag")])
+    assert a == [8.0, 15.0] && b == [7.0]
+}
+
+test "an ask without a pick does not say what it is about" {
+    let s = Stage.open<World>(yard(), Net.good(), 1)
+    let eve = s.join("Eve")
+    s.run(1.0)
+    assert s.walk(eve, Vector3.new(6.0, 3.0, 0.0))
+    // else a changed device could use whatever is near, also a machine in which somebody else sits
+    for n in 0u64..20u64 { s.forge(eve, "Search x.1 ${FIRST_THING + n}", "") }
+    s.run(0.5)
+    assert !s.knows(eve, "Crate1", "Loot")
+}
+
+test "whatever a changed device sends for a pick, the others get what they ask for" {
+    let s = Stage.open<World>(yard(), Net.good(), 1)
+    let (ada, eve) = (s.join("Ada"), s.join("Eve"))
+    s.run(1.0)
+    assert s.walk(ada, Vector3.new(6.0, 3.0, 0.0)) && s.walk(eve, Vector3.new(6.0, 3.0, 3.0))
+    assert s.use(ada, "Crate1", "Search") == "" && s.use(eve, "Crate1", "Search") == ""; s.run(0.5)
+    let (no, big) = (s.pack("Crate1", "Loot")[0].no.clone(), "18446744073709551615")
+    for to in ["x $big", "$no $big", "$no 99999999999999999999999 1,1", "$no 9007199254740993", "$no -1", "$no 1e9", "$no x", "$no", "", " ", "  ", "$no ${FIRST_THING + 1} $big,$big", "$no ${FIRST_THING + 1} 1,t,2"] {
+        for ask in ["Take", "TakeAll", "Put", "Lay", "Reload", "Search"] { s.forge(eve, "$ask $to", "") }
+    }
+    assert s.click(ada, "Take", "Magazine 30") == ""; s.run(0.5)
+    assert s.pack("Ada", "Bag").len() == 1
+}
+
+test "people who do as they like, and one who cheats, double nothing" (seed: u64) {
+    let s = Stage.open<World>(yard(), Net.bad(), seed)
+    for name in ["Ada", "Ben", "Cleo", "Dee"] { let _ = s.join(name) }
+    s.wild(40.0, true)
+}

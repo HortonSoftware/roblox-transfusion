@@ -8,9 +8,10 @@ pub enum How { Came, Went, Put }
 pub struct Arrival { step: u64, how: How, rec: Rec }
 /// What happened lately, step by step. Whoever runs the game keeps it: the stage in a test, the engine's side in Studio.
 /// `home` are the things as they stood when it began, and `from` says how that was. `stops`: everything that ever stopped.
+/// `parts`: what a line can meet, for a step that is done again.
 pub struct Past {
     home: Vec<Rec> = [], from: str = "as the builder left it"
-    steps: Vec<Step> = [], changes: Vec<Change> = [], rows: Vec<Arrival> = [], stops: Vec<Stop> = []
+    steps: Vec<Step> = [], changes: Vec<Change> = [], rows: Vec<Arrival> = [], stops: Vec<Stop> = [], parts: lines.Built = lines.Built {}
 }
 
 /// Who can change something within a step: a player who asks, or a rule.
@@ -53,6 +54,7 @@ priv fn one_deed<G: Place + Game>(mut g: G, step: Step, d: Doer, rules: Vec<str>
     let why = mistake_in(name) { act(mut g, step, d) }
     if without.len() > 0 { Place.leave_out(mut g, []) }
     if why == "" { return true }
+    Game.undo(mut g)
     let ats: Vec<u64> = []
     Place.stopped_at(mut g, mut ats)
     // One that stops at a third thing in the same step would stop at all of them.
@@ -68,7 +70,7 @@ pub fn doers<G: Game>(step: Step) -> Vec<Doer> {
         let h = step.hands.all[(k + turn) % n]
         let by_prompt = step.hands.prompt(h)
         if h.used != 0 && by_prompt != "" { out.push(.Asks { hand: h.same(), ask: by_prompt }) }
-        for name in h.new { let hand = h.same(); hand.used = 0; out.push(.Asks { hand, ask: name.clone() }) }
+        for said in h.new { let hand = h.presses<G>(said); out.push(.Asks { ask: hand.wants.clone(), hand }) }
     }
     for i in 0u32..G.rules().len().to_u32() { out.push(.Rule(i)) }
     out
@@ -85,16 +87,17 @@ pub fn screens_of<G: Game>(g: G, me: Who, step: Step, mut stopped: Vec<Stop>) ->
     out
 }
 /// Why a player cannot do this now, empty when they can. An ask that stops with a mistake is one that nobody can do.
-pub fn why_not<G: Game>(g: G, hand: Hand, ask: str, step: Step, mut stopped: Vec<Stop>) -> str {
+pub fn why_not<G: Game>(mut g: G, hand: Hand, ask: str, step: Step, mut stopped: Vec<Stop>) -> str {
     let said = ""
-    let why = mistake_in(ask) { said = Game.why(g, hand, ask, step) }
+    let why = mistake_in(ask) { said = Game.why(mut g, hand, ask, step) }
     if why == "" { return said }
+    Game.undo(mut g)
     if !(stopped.any { s => s.what == ask }) { stopped.push(Stop { what: ask.clone(), why }) }
     "This does not work at the moment"
 }
 pub fn act<G: Game>(mut g: G, step: Step, d: Doer) {
     match d {
-        .Asks { hand, ask } => if Game.why(g, hand, ask, step) == "" { Game.ask(mut g, hand, ask, step) }
+        .Asks { hand, ask } => if Game.why(mut g, hand, ask, step) == "" { Game.ask(mut g, hand, ask, step) }
         .Rule(i) => Game.run(mut g, i, step)
     }
 }
@@ -153,6 +156,11 @@ priv fn Past.game<G: Place + std.Storable>(p: Past, rows: Vec<Rec>) -> G {
     for r in rows { Place.load(mut g, r, false) }
     Place.own(mut g, Who.none())
     g
+}
+/// What a line could meet in a step that began with these rows; nothing in a game that asks for no line.
+priv fn Past.stands<G: Place + Game + std.Storable>(p: Past, rows: Vec<Rec>) -> lines.Stands {
+    if !Game.uses<G>().contains("lines") { return lines.Stands {} }
+    lines.standing(p.game<G>(rows), p.parts)
 }
 /// Runs some of the game's own code, and says with which mistake it stopped; empty when it did not. In Luau this is
 /// `xpcall`, with the name for the profiler. Blood itself has no way to go on after a stop: there it ends the test, and
@@ -217,6 +225,7 @@ priv fn Past.tell<G: Place + Game + std.Storable>(p: Past, now: Vec<Rec>, kinds:
     } else { "$line since ${seconds(moment.now)} (was ${short(before, keys[at.key], was)})" }
     // The same step again, one after the other, until the one who did it. What rested then rests again, and what stopped stops again.
     let g = p.game<G>(before)
+    moment.stands = p.stands<G>(before)
     let (all, rules, stopped) = (doers<G>(moment), Game.rules<G>(), [s.clone() for s in p.stops if s.at < moment.now])
     let (value, did, then) = (vals_now(g, path, at, wide), all.len(), [r.same() for r in before])
     for i in 0..all.len() {
@@ -241,10 +250,13 @@ priv fn Past.tell<G: Place + Game + std.Storable>(p: Past, now: Vec<Rec>, kinds:
         // Within this very step only what others had done before counts.
         if one.step == step && vals_at(then, spot, many) == vals_at(before, spot, many) { continue }
         tried.push(spot)
-        let rows = [r.same() for r in then]
-        for w in 0..many { rows[i].vals[spot.key + w] = p.was(one.step, spot.key + w, spot.id, rows[i].vals[spot.key + w]) }
-        let other = p.game<G>(rows)
-        let stopped = mistake_in("why") { act(mut other, moment, all[did]) }
+        let other = p.game<G>(p.without(then, one.step, spot, many))
+        // Lines see where everything stood when the step began, so what moved within it changes nothing for them.
+        let what = keys_in(kinds, then[i].tag)[spot.key].name.clone()
+        let moved = one.step < step && (what == ":Position" || what == ":LookVector" || what == "Here")
+        let again = moment.same()
+        again.stands = if moved { p.stands<G>(p.without(before, one.step, spot, many)) } else { p.stands<G>(before) }
+        let stopped = mistake_in("why") { act(mut other, again, all[did]) }
         if stopped != "" || vals_now(other, path, at, wide) != value { p.tell<G>(now, kinds, spot, if one.step == step { step + 1 } else { step }, deep + 1, mut told, mut out) }
     }
 }
@@ -302,6 +314,13 @@ priv fn Past.was(p: Past, step: u64, key: u64, id: u64, or: Val) -> Val {
     for c in p.changes { if c.step == step && c.id == id && c.key == key { return c.was.clone() } }
     or.clone()
 }
+/// These rows as if this value had not changed in that step.
+priv fn Past.without(p: Past, rows: Vec<Rec>, step: u64, at: Spotted, wide: u64) -> Vec<Rec> {
+    let out = [r.same() for r in rows]
+    let i = place_in(out, at.id, 0)
+    if i < out.len() { for w in 0..wide { out[i].vals[at.key + w] = p.was(step, at.key + w, at.id, out[i].vals[at.key + w]) } }
+    out
+}
 priv fn said_of<G: Game>(d: Doer, rows: Vec<Rec>) -> str {
     match d { .Asks { hand, ask } => "${named(rows, hand.who.user_id())} asked for $ask", .Rule(i) => G.rules()[i.to_u64()].clone() }
 }
@@ -327,5 +346,5 @@ pub fn Step.same(s: Step) -> Step {
         all: [h.same() for h in s.hands.all], keys: [(a.clone(), k.clone()) for (a, k) in s.hands.keys],
         prompts: [(i, a.clone()) for (i, a) in s.hands.prompts]
     }
-    Step { now: s.now, dt: s.dt, started: s.started, hands }
+    Step { now: s.now, dt: s.dt, started: s.started, hands, server: s.server.clone(), trail: s.trail.same() }
 }

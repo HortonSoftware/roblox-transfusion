@@ -15,8 +15,12 @@ pub struct Made {
     gaps: Vec<str> = []
 }
 
-/// `uses`: the modules it requires.
-pub struct File { path: str, text: str, map: str, uses: Vec<str> = [] }
+/// `uses`: the modules it requires. `part`: a piece of another one that was too long.
+pub struct File { path: str, text: str, map: str, uses: Vec<str> = [], part: bool = false }
+
+/// Studio takes no script with more than 199,999 letters. A module that gets near that is cut, and its pieces have room to grow.
+pub const LONGEST: u64 = 195_000
+pub const PIECE: u64 = 150_000
 
 /// Prints one job.
 fn Shop.print(mut s: Shop, p: tree.Program, n: u64) -> Made {
@@ -393,7 +397,7 @@ fn marks(text: str) -> Vec<Part> {
 }
 
 /// One module while it is put together.
-struct Room { name: str, uses: Vec<str> = [], generics: Vec<str> = [], runtime: bool = false, rounds: bool = false }
+struct Room { name: str, uses: Vec<str> = [], generics: Vec<str> = [], runtime: bool = false, rounds: bool = false, part: bool = false }
 
 fn Room.need(mut r: Room, module: str) { if module != r.name && !r.uses.contains(module) { r.uses.push(module.clone()) } }
 
@@ -466,6 +470,8 @@ fn Shop.named_type(mut s: Shop, p: tree.Program, ty: u32, def: u32, args: Vec<u3
     for a in args { filled.push(s.type_text(p, a, mut r)) }
     let tail = if filled.len() == 0 { "" } else { "<${std.text.join(filled, ", ")}>" }
     let module = s.home_of(def)
+    // A piece cannot ask the module for its types: that one asks for the piece.
+    if r.part && module == r.name { return "any" }
     r.need(module)
     let name = flat(named.label)
     if module == r.name { "$name$tail" } else { "${module_local(module)}.$name$tail" }
@@ -645,6 +651,11 @@ pub fn Shop.files(mut s: Shop, p: tree.Program, roots: [u32]) -> Vec<File> {
         let starts = [s.home_of(r) for r in roots]
         let rings = rings(files, starts)
         if rings.is_empty() {
+            let long = [f.path.clone() for f in files if f.text.len() > s.longest && !f.part && !s.cut.contains(f.path) && !s.holds_state(p, same, place, f.path)]
+            if !long.is_empty() {
+                for m in long { let _ = s.cut.insert(m.clone()) }
+                continue
+            }
             if s.naming { files.push(s.directory(p, made, same, place)) }
             return files
         }
@@ -784,8 +795,12 @@ fn Shop.laid_out(mut s: Shop, p: tree.Program, roots: [u32], made: [Made], same:
     for m in modules {
         let count = 0u64
         for i in 0..made.len() { if same[i].to_u64() == i && place[i] == m { count += 1 } }
-        if !s.naming && count + modules.len() < 170 { continue }
+        if !s.naming && !s.cut.contains(m) && count + modules.len() < 170 { continue }
         for i in 0..made.len() { if place[i] == m && made[i].func is .Some { names[i] = "$OWN${names[i]}" } }
+        if !s.cut.contains(m) { continue }
+        // What calls a function to get its value is worked out once, in one piece, and the others read it there.
+        let plain = plain_consts(ordered(made, same, place, m).0, made, same, place, m)
+        for i in 0..made.len() { if place[i] == m && made[i].func is .None && made[i].lines.len() > 0 && !plain.contains(same[i]) { names[i] = "$OWN${names[i]}" } }
     }
     // `Bag_add` of the module `Bag` is `Bag.add` to everybody else.
     for i in 0..made.len() {
@@ -818,8 +833,7 @@ fn Shop.laid_out(mut s: Shop, p: tree.Program, roots: [u32], made: [Made], same:
     let i = 0u64
     while i < modules.len() {
         let name = modules[i].clone()
-        let file = s.module(p, name, made, same, place, names, asked, mut modules)
-        done.push(move file)
+        done.append_move(s.module(p, name, made, same, place, names, asked, mut modules))
         i += 1
     }
     done
@@ -879,7 +893,96 @@ fn visit(n: u32, made: [Made], same: [u32], place: [str], mut state: Map<u32, u3
     out.push(n)
 }
 
-fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32], place: [str], names: [str], asked: Set<u32>, mut modules: Vec<str>) -> File {
+/// The jobs of a module in the order they are printed, and those that need their name before their body.
+fn ordered(made: [Made], same: [u32], place: [str], name: str) -> (Vec<u32>, Vec<u32>) {
+    let (state, order, later): (Map<u32, u32>, Vec<u32>, Vec<u32>) = (Map.new(), [], [])
+    for i in 0..made.len() {
+        if same[i].to_u64() == i && place[i] == name && state.lookup(i.to_u32()) is .None { visit(i.to_u32(), made, same, place, mut state, mut order, mut later) }
+    }
+    (order, later)
+}
+
+/// The constants of a module that call no function of it to get their value.
+fn plain_consts(order: [u32], made: [Made], same: [u32], place: [str], name: str) -> Vec<u32> {
+    let consts: Vec<u32> = []
+    for n in order {
+        if made[n.to_u64()].func is .Some { continue }
+        let calls = for l in made[n.to_u64()].lines {
+            let one = for part in marks(l.text) { if part is .Job { n: raw } { let to = same[raw.to_u64()]; if place[to.to_u64()] == name && !consts.contains(to) { break true } } } else { false }
+            if one { break true }
+        } else { false }
+        if !calls { consts.push(n) }
+    }
+    consts
+}
+
+/// Whether the state of a layer stands in this module. It is a local that functions change, so they cannot be taken apart.
+fn Shop.holds_state(s: Shop, p: tree.Program, same: [u32], place: [str], name: str) -> bool {
+    for i in 0..same.len() {
+        if same[i].to_u64() != i || place[i] != name || s.jobs[i].op != NOWHERE { continue }
+        let d = p.defs[s.jobs[i].def.to_u64()]
+        if d.item is .Layer { .. } && state_slots(d).len() > 0 { return true }
+    }
+    false
+}
+
+/// The lines of a constant. One that is a field is no local, and its type is not written there.
+fn Shop.const_lines(mut s: Shop, p: tree.Program, n: u32, made: [Made], same: [u32], place: [str], names: [str], mut r: Room) -> Vec<Line> {
+    let (me, def) = (names[n.to_u64()].clone(), s.jobs[n.to_u64()].def)
+    let out: Vec<Line> = []
+    for l in made[n.to_u64()].lines {
+        let text = l.text.clone()
+        if me.starts_with(OWN) && text.starts_with("local ⟦self⟧") { let at = text.find(" = ") ?? 0; text = "⟦self⟧${text[at..text.len()]}" }
+        out.push(Line { depth: l.depth, text: s.settled(p, text, me, [], same, place, names, mut r), from: l.from, def })
+    }
+    out
+}
+
+/// The lines of a function, with the comments above it and in it.
+fn Shop.func_lines(mut s: Shop, p: tree.Program, n: u32, made: [Made], same: [u32], place: [str], names: [str], later: bool, mut r: Room) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let m = made[n.to_u64()].clone()
+    let job = s.jobs[n.to_u64()].clone()
+    let d = p.defs[job.def.to_u64()]
+    if d.item is .Fn { .. } { for l in d.docs.lines() { out.push(Line { depth: 0, text: if l.len() > 0 { "--- $l" } else { "---" }, from: d.line, def: job.def }) } }
+    let alone = !(d.item is .Trait { .. }) && for k in 0..s.jobs.len() { if s.jobs[k].def == job.def && s.jobs[k].op == job.op && same[k] != n { break false } } else { true }
+    let agreed = s.agreed(n, same)
+    let head = s.header(p, n.to_u64(), m, names[n.to_u64()], alone, agreed, later, mut r)
+    out.push(Line { depth: 0, text: head, from: d.line, def: job.def })
+    let generics = if m.func is .Some(f) { generics_of(p, job.def, f) } else { [] }
+    r.generics = if alone && m.func is .Some(f) { s.letters_of(generics, f) } else { [] }
+    let types: Vec<u32> = if alone { [] } else { move agreed }
+    let from = if m.lines.len() > 0 { m.lines[0].from } else { 0 }
+    let k = 0u64
+    for l in m.lines {
+        // A comment goes before the first line that comes after it.
+        while k < d.notes.len() && d.notes[k].line < l.from {
+            if job.op == 0 && d.item is .Fn { .. } || d.notes[k].line >= from { out.push(Line { depth: l.depth, text: "-- ${d.notes[k].text}", from: d.notes[k].line, def: job.def }) }
+            k += 1
+        }
+        out.push(Line { depth: l.depth, text: s.settled(p, l.text, names[n.to_u64()], types, same, place, names, mut r), from: l.from, def: job.def })
+    }
+    r.generics = []
+    out.push(Line { depth: 0, text: "end", from: 0 })
+    out.push(blank())
+    out
+}
+
+/// What stands above the body of a file: where it comes from, and what it asks for.
+fn top_of(r: Room) -> Vec<Line> {
+    let head: Vec<Line> = []
+    for t in ["--!strict", "--!optimize 2", "-- Written by the Blood back end from ${r.name}.blood. Change that file, not this one.", ""] { head.push(Line { depth: 0, text: t.clone(), from: 0 }) }
+    if r.runtime { head.push(Line { depth: 0, text: "local rt = require(\"./rt\")", from: 0 }) }
+    for u in r.uses { head.push(Line { depth: 0, text: "local ${module_local(u)} = require(\"./$u\")", from: 0 }) }
+    // Each part of a vector is a small float to Luau, and it puts a short function of the same file where that is called: a quarter
+    // of the time that a call and a buffer take.
+    if r.rounds { head.push(Line { depth: 0, text: "local function f32(x: number): number return (vector.one * x).x end", from: 0 }) }
+    if r.runtime || r.rounds || r.uses.len() > 0 { head.push(blank()) }
+    head
+}
+
+/// A module as a file. One that is cut is several: first itself, then its pieces.
+fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32], place: [str], names: [str], asked: Set<u32>, mut modules: Vec<str>) -> Vec<File> {
     let r = Room { name: name.clone() }
     let body: Vec<Line> = []
 
@@ -896,22 +999,12 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
     }
 
     let mine: Vec<u32> = [i.to_u32() for i in 0..made.len() if same[i].to_u64() == i && place[i] == name]
-    let state: Map<u32, u32> = Map.new()
-    let order: Vec<u32> = []
-    let later: Vec<u32> = []
-    for n in mine { if state.lookup(n) is .None { visit(n, made, same, place, mut state, mut order, mut later) } }
+    let (order, later) = ordered(made, same, place, name)
 
     // Constants come first, but for those that call a function to get their value.
-    let consts: Vec<u32> = []
-    for n in order {
-        if made[n.to_u64()].func is .Some { continue }
-        let calls = for l in made[n.to_u64()].lines {
-            let one = for part in marks(l.text) { if part is .Job { n: raw } { let to = same[raw.to_u64()]; if place[to.to_u64()] == name && !consts.contains(to) { break true } } } else { false }
-            if one { break true }
-        } else { false }
-        if !calls { consts.push(n) }
-    }
-    for n in consts { for l in made[n.to_u64()].lines { body.push(Line { depth: 0, text: s.settled(p, l.text, names[n.to_u64()], [], same, place, names, mut r), from: l.from, def: s.jobs[n.to_u64()].def }) } }
+    let consts = plain_consts(order, made, same, place, name)
+    let cut = s.cut.contains(name)
+    for n in if cut { read_by([n for n in consts if asked.contains(n)], consts, made, same) } else { consts.clone() } { body.append_move(s.const_lines(p, n, made, same, place, names, mut r)) }
     if consts.len() > 0 { body.push(blank()) }
 
     // The state of layers, made when the layer is provided.
@@ -925,45 +1018,27 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
     }
     for n in later { if !names[n.to_u64()].starts_with(OWN) { body.push(Line { depth: 0, text: "local ${names[n.to_u64()]}", from: 0 }); held = true } }
     let wide = s.naming || for n in mine { if names[n.to_u64()].starts_with(OWN) { break true } } else { false }
-    if wide { body.push(Line { depth: 0, text: "local own = {}", from: 0 }); held = true }
+    if wide { body.push(Line { depth: 0, text: if cut { "local own: any = {}" } else { "local own = {}" }, from: 0 }); held = true }
     if held { body.push(blank()) }
 
-    for n in order {
-        let m = made[n.to_u64()].clone()
-        if m.func is .None {
-            if consts.contains(n) { continue }
-            for l in m.lines { body.push(Line { depth: 0, text: s.settled(p, l.text, names[n.to_u64()], [], same, place, names, mut r), from: l.from, def: s.jobs[n.to_u64()].def }) }
-            body.push(blank())
-            continue
-        }
-        let job = s.jobs[n.to_u64()].clone()
-        let d = p.defs[job.def.to_u64()]
-        if d.item is .Fn { .. } { for l in d.docs.lines() { body.push(Line { depth: 0, text: if l.len() > 0 { "--- $l" } else { "---" }, from: d.line, def: job.def }) } }
-        let alone = !(d.item is .Trait { .. }) && for k in 0..s.jobs.len() { if s.jobs[k].def == job.def && s.jobs[k].op == job.op && same[k] != n { break false } } else { true }
-        let agreed = s.agreed(n, same)
-        let head = s.header(p, n.to_u64(), m, names[n.to_u64()], alone, agreed, later.contains(n), mut r)
-        body.push(Line { depth: 0, text: head, from: d.line, def: job.def })
-        let generics = if m.func is .Some(f) { generics_of(p, job.def, f) } else { [] }
-        r.generics = if alone && m.func is .Some(f) { s.letters_of(generics, f) } else { [] }
-        let types: Vec<u32> = if alone { [] } else { move agreed }
-        let from = if m.lines.len() > 0 { m.lines[0].from } else { 0 }
-        let k = 0u64
-        for l in m.lines {
-            // A comment goes before the first line that comes after it.
-            while k < d.notes.len() && d.notes[k].line < l.from {
-                if job.op == 0 && d.item is .Fn { .. } || d.notes[k].line >= from { body.push(Line { depth: l.depth, text: "-- ${d.notes[k].text}", from: d.notes[k].line, def: job.def }) }
-                k += 1
-            }
-            body.push(Line { depth: l.depth, text: s.settled(p, l.text, names[n.to_u64()], types, same, place, names, mut r), from: l.from, def: job.def })
-        }
-        r.generics = []
-        body.push(Line { depth: 0, text: "end", from: 0 })
+    let pieces: Vec<File> = []
+    if cut {
+        pieces = s.pieces(p, name, order, consts, later, made, same, place, names, mut modules)
+        for f in pieces { body.push(Line { depth: 0, text: "require(\"./${f.path}\")(own)", from: 0 }) }
         body.push(blank())
+    } else {
+        for n in order {
+            if made[n.to_u64()].func is .Some { body.append_move(s.func_lines(p, n, made, same, place, names, later.contains(n), mut r)) }
+            else if !consts.contains(n) {
+                body.append_move(s.const_lines(p, n, made, same, place, names, mut r))
+                body.push(blank())
+            }
+        }
     }
 
     let shown = [n for n in order if asked.contains(n)]
     if s.naming {
-        for n in shown { let i = n.to_u64(); if made[i].func is .None { body.push(Line { depth: 0, text: "own.${s.keys[i]} = ${names[i]}", from: 0 }) } }
+        for n in shown { let i = n.to_u64(); if made[i].func is .None && !names[i].starts_with(OWN) { body.push(Line { depth: 0, text: "own.${s.keys[i]} = ${names[i]}", from: 0 }) } }
         body.push(Line { depth: 0, text: "return own", from: 0 })
     } else if shown.len() == 0 { body.push(Line { depth: 0, text: "return {}", from: 0 }) }
     else if shown.len() == 1 { let i = shown[0].to_u64(); body.push(Line { depth: 0, text: "return { ${s.keys[i]} = ${names[i]} }", from: 0 }) }
@@ -973,18 +1048,76 @@ fn Shop.module(mut s: Shop, p: tree.Program, name: str, made: [Made], same: [u32
         body.push(Line { depth: 0, text: "}", from: 0 })
     }
 
-    let head: Vec<Line> = []
-    for t in ["--!strict", "--!optimize 2", "-- Written by the Blood back end from $name.blood. Change that file, not this one.", ""] { head.push(Line { depth: 0, text: t.clone(), from: 0 }) }
-    if r.runtime { head.push(Line { depth: 0, text: "local rt = require(\"./rt\")", from: 0 }) }
-    for u in r.uses { if !modules.contains(u) { modules.push(u.clone()) }; head.push(Line { depth: 0, text: "local ${module_local(u)} = require(\"./$u\")", from: 0 }) }
-    // Each part of a vector is a small float to Luau, and it puts a short function of the same file where that is called: a quarter
-    // of the time that a call and a buffer take.
-    if r.rounds { head.push(Line { depth: 0, text: "local function f32(x: number): number return (vector.one * x).x end", from: 0 }) }
-    if r.runtime || r.rounds || r.uses.len() > 0 { head.push(blank()) }
-    for l in move body { head.push(move l) }
-    let file = write_out(p, name, head)
+    for u in r.uses { if !modules.contains(u) { modules.push(u.clone()) } }
+    let rows = top_of(r)
+    rows.append_move(body)
+    let file = write_out(p, name, rows)
     file.uses = r.uses.clone()
-    file
+    // What a piece asks for the module asks for.
+    for f in pieces { for u in f.uses { if !file.uses.contains(u) { file.uses.push(u.clone()) } } }
+    let out: Vec<File> = [move file]
+    out.append_move(pieces)
+    out
+}
+
+/// The functions of a module that is too long for one file, in their order, as several. Each is a function that puts its share into `own`, through which
+/// all of them call each other anyway. A plain constant stands again in each file that reads it.
+fn Shop.pieces(mut s: Shop, p: tree.Program, name: str, order: [u32], consts: Vec<u32>, later: Vec<u32>, made: [Made], same: [u32], place: [str], names: [str], mut modules: Vec<str>) -> Vec<File> {
+    let out: Vec<File> = []
+    let i = 0u64
+    while i < order.len() {
+        let r = Room { name: name.clone(), part: true }
+        let (body, size, has): (Vec<Line>, u64, Vec<u32>) = ([], 0, [])
+        while i < order.len() {
+            let n = order[i]
+            if consts.contains(n) { i += 1; continue }
+            let one = Room { name: name.clone(), part: true }
+            let lines = if made[n.to_u64()].func is .Some { s.func_lines(p, n, made, same, place, names, later.contains(n), mut one) } else { s.const_lines(p, n, made, same, place, names, mut one) }
+            let more = 0u64
+            for l in lines { more += l.depth.to_u64() + l.text.len() + 1 }
+            if size > 0 && size + more > s.piece { break }
+            size += more
+            r.runtime = r.runtime || one.runtime
+            r.rounds = r.rounds || one.rounds
+            for u in one.uses { r.need(u) }
+            body.append_move(lines)
+            has.push(n)
+            i += 1
+        }
+        if body.is_empty() { break }
+        let first: Vec<Line> = []
+        for n in read_by(has, consts, made, same) { first.append_move(s.const_lines(p, n, made, same, place, names, mut r)) }
+        if !first.is_empty() { first.push(blank()) }
+        let rows = top_of(r)
+        rows.append_move(first)
+        rows.push(Line { depth: 0, text: "return function(own: any)", from: 0 })
+        rows.append_move(body)
+        rows.push(Line { depth: 0, text: "end", from: 0 })
+        for u in r.uses { if !modules.contains(u) { modules.push(u.clone()) } }
+        let path = "${name}_${out.len() + 1}"
+        while s.homes.contains(path) { path.push("_") }
+        let file = write_out(p, path, rows)
+        file.uses = r.uses.clone()
+        file.part = true
+        out.push(move file)
+    }
+    out
+}
+
+/// Which of these constants the jobs in `who` read or are, in the order of the constants.
+fn read_by(who: Vec<u32>, consts: Vec<u32>, made: [Made], same: [u32]) -> Vec<u32> {
+    let seen: Set<u32> = Set.new()
+    let next: Vec<u32> = []
+    for n in who { if consts.contains(n) { let _ = seen.insert(n) }; next.push(n) }
+    while next.len() > 0 {
+        let n = next.pop() ?? break
+        for l in made[n.to_u64()].lines { for part in marks(l.text) {
+            let .Job { n: raw } = part else { continue }
+            let to = same[raw.to_u64()]
+            if consts.contains(to) && seen.insert(to) { next.push(to) }
+        } }
+    }
+    [n for n in consts if seen.contains(n)]
 }
 
 fn blank() -> Line { Line { depth: 0, text: "", from: 0 } }

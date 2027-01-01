@@ -1,0 +1,164 @@
+//! Where a player aims, and where others stood in the picture that they saw.
+
+/// How this player aims in this step, also while no key is down. On a device everybody else aims nowhere.
+pub fn Step.aim(s: Step, who: Who) -> aims.Aimed {
+    for h in s.hands.all { if h.who == who { return aims.aimed(h) } }
+    aims.Aimed { who }
+}
+/// This body where the one who aims saw it. Only `at` is another one; what was not here then stays as it is.
+pub fn Step.seen(s: Step, aim: aims.Aimed, body: Body) -> Body {
+    let .Some(then) = s.trail.then(s.now, aim) else { return body }
+    let last = s.trail.steps.len() - 1
+    // What hangs on something else may not be there itself: it goes back with that one.
+    let i = s.trail.steps[last].find(body.id) ?? (s.trail.steps[last].find(body.of) ?? return body)
+    Body { at: body.at.sub(s.trail.went(then, i, aim.who)), ..body }
+}
+/// What a shot so many studs far meets first, judged by what the shooter saw. It goes through the shooter, and through the bodies in `past`.
+pub fn Step.shot(s: Step, aim: aims.Aimed, far: f64, past: Vec<Body> = []) -> Option<lines.Met> {
+    if aim.way == (Vector3 {}) { return .None }
+    let to = aim.from.add(aim.way.mul(far))
+    let through = [b.id for b in past]
+    through.push(aim.who.user_id())
+    // Who has moved since is met where they stood then: the line moves along with them, so that `at` lies on them where they stand now.
+    let moved = s.trail.moved(s.now, aim, through)
+    let all = through.clone()
+    for (id, _) in moved { all.push(id) }
+    let best = lines.first_on_line(s.stands, aim.from, to, all, 0)
+    let least = if best is .Some(met) { met.at.distance(aim.from) } else { 1.0e18 }
+    for (id, by) in moved {
+        let (from, others) = (aim.from.add(by), through.clone())
+        // What stands in its model and went another way has a line of its own.
+        for (other, _) in moved { if s.trail.stands_in(other, id) { others.push(other) } }
+        let .Some(met) = lines.first_on_line(s.stands, from, to.add(by), others, id) else { continue }
+        let d = met.at.distance(from)
+        if d < least { least = d; best = .Some(move met) }
+    }
+    best
+}
+
+namespace aims
+
+/// The oldest picture that counts, in seconds. engine/Hands.luau has the same two numbers.
+pub const LATEST: f64 = 0.25
+/// So far above the middle of a figure are the eyes.
+pub const EYES: f64 = 1.5
+/// `from`: their eyes. `way`: one stud long, and zero when nobody aims. `late`: how old the picture is that they see.
+@derive(Copy, Eq, Show) pub struct Aimed { who: Who, from: Vector3 = Vector3 {}, way: Vector3 = Vector3 {}, late: f64 = 0.0 }
+/// What a hand says comes from a device and may be anything. What is no number, or next to nothing, is nobody aiming.
+fn aimed(h: Hand) -> Aimed {
+    let long = h.aim.magnitude()
+    let from = eyes(h.at)
+    if !(long > 0.5 && long < 1.0e18) { return Aimed { who: h.who, from } }
+    Aimed { who: h.who, from, way: h.aim.unit(), late: (long - 1.0).max(0.0).min(LATEST) }
+}
+pub fn eyes(at: Vector3) -> Vector3 { at.add(Vector3.new(0.0, EYES, 0.0)) }
+/// What a hand holds for somebody who stands `at`, aims at this point, and sees a picture so many seconds old, in hundredths.
+pub fn told(at: Vector3, point: Vector3, late: f64) -> Vector3 {
+    point.sub(eyes(at)).unit().mul(1.0 + (late.max(0.0).min(LATEST) * 100.0).round() / 100.0)
+}
+/// By how many studs the line misses a point.
+pub fn Aimed.off(a: Aimed, point: Vector3) -> f64 {
+    if a.way == (Vector3 {}) { return 1.0e18 }
+    let to = point.sub(a.from)
+    let along = to.dot(a.way)
+    if along <= 0.0 { to.magnitude() } else { to.sub(a.way.mul(along)).magnitude() }
+}
+/// Where everything that moves stood when each of the last steps began, the newest last, and in each in the order of the numbers. Only the server
+/// has one. What devices run ahead when they are `near` is not in it, nor, in Roblox, what hangs on the body of something else.
+/// `riders`: who sits in what now, the player first.
+pub struct Trail { steps: Vec<Stood> = [], riders: Vec<(u64, u64)> = [] }
+/// `at`: the time of the step that left them so, the one before. That is what a picture shows which is told of that step. `of`: in the model of which
+/// of these each one stands, 0 for none. `since`: from when on each was here in every step and came on its own way from one to the next.
+pub struct Stood { at: f64, ids: Vec<u64>, spots: Vec<Vector3>, of: Vec<u64> = [], since: Vec<f64> = [] }
+pub fn Trail.same(t: Trail) -> Trail {
+    Trail {
+        steps: [Stood { at: s.at, ids: s.ids.clone(), spots: s.spots.clone(), of: s.of.clone(), since: s.since.clone() } for s in t.steps]
+        riders: t.riders.clone()
+    }
+}
+/// Nothing goes faster than this, in studs a second. What is farther away one step later was put there. engine/Side.luau has the same number.
+const FASTEST: f64 = 500.0
+/// One more, and what is too old goes. It fills in `since`. engine/Side.luau does the same for Roblox, in `remember`.
+pub fn Trail.note(mut t: Trail, move one: Stood) {
+    let old = one.at - LATEST - 0.1
+    t.steps.retain { s => s.at > old && s.at < one.at }
+    while one.of.len() < one.ids.len() { one.of.push(0) }
+    one.since = [t.goes_on(one, i) ?? one.at for i in 0..one.ids.len()]
+    t.steps.push(move one)
+}
+/// Since when this one has been on its way without a gap; none when it has just come.
+fn Trail.goes_on(t: Trail, one: Stood, i: u64) -> Option<f64> {
+    if t.steps.len() == 0 { return .None }
+    let last = t.steps.len() - 1
+    let k = t.steps[last].find(one.ids[i]) ?? return .None
+    let far = t.steps[last].spots[k].distance(one.spots[i])
+    if far <= FASTEST * (one.at - t.steps[last].at) { .Some(t.steps[last].since[k]) } else { .None }
+}
+/// Which of the steps is in the picture of the one who aims, the nearest one. None when they see everything as it is, as on a device.
+fn Trail.then(t: Trail, now: f64, aim: Aimed) -> Option<u64> {
+    if aim.late <= 0.0 || t.steps.len() == 0 { return .None }
+    let (i, want) = (t.steps.len() - 1, now - aim.late)
+    while i > 0 && (t.steps[i - 1].at - want).abs() < (t.steps[i].at - want).abs() { i -= 1 }
+    .Some(i)
+}
+/// Where the thing with this number stands in the lists.
+fn Stood.find(s: Stood, id: u64) -> Option<u64> {
+    if id == 0 { return .None }
+    let (low, high) = (0u64, s.ids.len())
+    while low < high {
+        let half = (low + high) / 2
+        if s.ids[half] < id { low = half + 1 } else { high = half }
+    }
+    if low < s.ids.len() && s.ids[low] == id { .Some(low) } else { .None }
+}
+/// How far the one at this place of the newest step has gone since the picture. It is nothing for the one who aims and what they sit in, which their
+/// device shows as it is now, and for what was gone in between or put somewhere else: nobody aimed at it where it is now.
+fn Trail.went(t: Trail, then: u64, i: u64, who: Who) -> Vector3 {
+    let (last, me, by) = (t.steps.len() - 1, who.user_id(), t.came(then, i))
+    let id = t.steps[last].ids[i]
+    if by == (Vector3 {}) || id == me || t.riders.contains((me, id)) { return Vector3 {} }
+    // What came the same way as the one around it goes along with that.
+    if t.steps[last].find(t.steps[last].of[i]) is .Some(around) { if alike(t.came(then, around), by) { return t.went(then, around, who) } }
+    by
+}
+fn Trail.came(t: Trail, then: u64, i: u64) -> Vector3 {
+    let last = t.steps.len() - 1
+    if t.steps[last].since[i] > t.steps[then].at { return Vector3 {} }
+    let k = t.steps[then].find(t.steps[last].ids[i]) ?? return Vector3 {}
+    t.steps[last].spots[i].sub(t.steps[then].spots[k])
+}
+fn alike(a: Vector3, b: Vector3) -> bool { a.distance(b) < 0.01 }
+/// Whether the first one stands in the model of the second, however deep.
+fn Trail.stands_in(t: Trail, inner: u64, outer: u64) -> bool {
+    let (last, at) = (t.steps.len() - 1, inner)
+    while at != 0 {
+        at = if t.steps[last].find(at) is .Some(i) { t.steps[last].of[i] } else { 0 }
+        if at == outer { return true }
+    }
+    false
+}
+/// So far beside the middle of something a line can still meet it, when it isn't huge.
+const WIDE: f64 = 12.0
+/// What may have been on this line in the picture and stands elsewhere now, and by how much it went. What is left out came nowhere near the line,
+/// then or since, and a shot meets it where it is now: that can only be something huge.
+fn Trail.moved(t: Trail, now: f64, aim: Aimed, past: Vec<u64>) -> Vec<(u64, Vector3)> {
+    let out: Vec<(u64, Vector3)> = []
+    let .Some(then) = t.then(now, aim) else { return out }
+    let last = t.steps.len() - 1
+    for i in 0..t.steps[last].ids.len() {
+        let id = t.steps[last].ids[i]
+        if past.contains(id) { continue }
+        if t.line_for(then, i, aim) is .Some(line) { if line.1 { out.push((id, line.0)) } }
+    }
+    out
+}
+/// How far the line has to go along to meet this one, and whether it needs one of its own or is met with what it stands in. None when it is met where it
+/// stands. What stood still in something that moved away needs its own too, for it did not go along.
+fn Trail.line_for(t: Trail, then: u64, i: u64, aim: Aimed) -> Option<(Vector3, bool)> {
+    let (last, by) = (t.steps.len() - 1, t.went(then, i, aim.who))
+    if t.steps[last].find(t.steps[last].of[i]) is .Some(around) {
+        if t.line_for(then, around, aim) is .Some(line) { return .Some((if alike(line.0, by) { line.0 } else { by }, !alike(line.0, by))) }
+    }
+    if by == (Vector3 {}) || aim.off(t.steps[last].spots[i].sub(by)) >= WIDE + by.magnitude() { return .None }
+    .Some((by, true))
+}

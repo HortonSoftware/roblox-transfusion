@@ -50,11 +50,42 @@ test "weave: a function around each function hands it what its head asks for" {
         assert code.contains("    lamps: Things<Lamp>\n    persons: Things<Person>\n    scenes: Things<Scene>\n    exhibits: Things<Exhibit>\n}")
         assert code.contains("pub struct PointLight { enabled: bool = false }")
         assert code.contains("(mut all_lamps: Things<Lamp>, step: Step) {\n    all_lamps.run_each { mut it => lamp.shine(mut it, step) }\n}")
-        assert code.contains("{ if ask == name_of(Ask.Switch(with)) { let _ = try ask_lamp_switch(w.persons, mut w.lamps, with, hand, step) } }")
+        assert code.contains("{ let with = Word.at<Colour>(n); let _ = try ask_lamp_switch(w.persons, mut w.lamps, with, hand, step) }")
+        // whether it would go through is tried on the same table, and undone
+        assert code.contains("w.lamps.attempt(); let no = refusal(try ask_lamp_switch(w.persons, mut w.lamps, with, hand, step)); Game.undo(mut w); return no }")
+        assert code.contains("    fn undo(mut w: Self) { w.lamps.undo() }\n")
+        // nobody asks how many lie in a store
+        assert !code.contains("fn stores")
         assert sys.read("game/order.txt")?.ends_with("\nlamp.shine\n")
         let says = open_of(g).asks[0].says.clone()
         assert says.len() == 1 && says[0].text == "It is lit" && says[0].at == "lamp.blood:11"
     }
+}
+test "weave: a game that asks how many lie in a store gets them counted by the server" {
+    provide { std.sys.MemFs } {
+        folder("pub fn refill(mut all: Things<Lamp>, step: Step) { if all.asleep() > 0 { all.wake(1) { mut l => l.lit = false } } }")?
+        let _ = weave("root", "game", [])?
+        let code = sys.read("game/build.blood")?
+        assert code.contains("    fn stores(w: Self) -> Vec<u64> { [w.lamps.asleep()] }\n")
+        assert code.contains("    fn know_stores(mut w: Self, all: Vec<u64>) { if all.len() == 1 { w.lamps.know_asleep(all[0]) } }\n")
+    }
+}
+test "weave: who lands sits in none of the things with seats, and only a game that lands anybody looks" {
+    provide { std.sys.MemFs } {
+        let machines = "@derive(Thing) pub struct Cart { body: Body, seat: Seat }\n@derive(Thing) @Thing(one: true) pub struct Ship { body: Body, helm: Seat }\n"
+        let _ = sys.write("root/framework/tools/api.txt", CLASSES)?
+        let _ = sys.write("game/lamp.blood", "$machines$LAMP")?
+        let _ = sys.write("game/player.blood", PLAYER)?
+        let _ = weave("root", "game", [])?
+        assert !sys.read("game/build.blood")?.contains("fn wishes(")
+        let _ = sys.write("game/player.blood", PLAYER.replace("body: Body,", "body: Body, landing: ways.Landing,"))?
+        let _ = weave("root", "game", [])?
+        let looks = "if wishes.some_land(out) { for it in w.carts.all() { wishes.stays_in(it, mut out) }; wishes.stays_in(w.ship, mut out) } }\n"
+        assert sys.read("game/build.blood")?.contains("{ w.persons.wishes(mut out); $looks")
+    }
+}
+test "weave: a text of a place that is too long is refused in words" {
+    assert too_much("place.txt", 15000000) == "" && too_much("place_island.txt", 15000001).starts_with("place_island.txt has 15000001 letters, and at most 15000000 fit")
 }
 test "weave: what gate wrote of the place is a text that the tests can read" {
     provide { std.sys.MemFs } {
@@ -106,6 +137,8 @@ test "weave: a refusal names the place, and then nothing is written" {
         assert refused("fn dim() {}\n")?.starts_with("lamp.blood:16: nothing calls `dim`.")
         assert refused("pub fn dim(x: u32) {}\n")?.starts_with("lamp.blood:16: `lamp.dim` is `pub`, but nothing says when it runs.")
         assert refused("pub fn dim(by: Person, x: u32) fails { No } {}\n")?.starts_with("lamp.blood:16: `x: u32` would come from a player's device;")
+        let deep = refused("@derive(Cell) pub struct Legs { tired: bool, way: ways.Way }\n")?
+        assert deep == "lamp.blood:16: `way: ways.Way` is in `Legs`, where nobody looks for it; make it a field of the thing that walks"
         let angle = refused("pub fn dim(mut lamp: Lamp, step: Step) { lamp.bulb.angle = 1.0 }\n")?
         assert angle == "lamp.blood:16: a PointLight has no `angle` that a game can use here"
         assert !sys.is_there("game/build.blood") && !sys.is_there("game/order.txt")
@@ -373,10 +406,80 @@ test "weave: one name for two things is refused where the game can give another"
         assert ns.starts_with("lib/doors/doors.blood:1: everything in a tool stands in one namespace, which has the tool's name:")
     }
 }
+test "weave: the text of another place is a text of its own, and one that is gone is gone" {
+    provide { std.sys.MemFs } {
+        folder("")?
+        let _ = sys.write("game/place_island.txt", "Workspace\n  Spawn SpawnLocation\n")?
+        let _ = sys.write("game/place_2.old.txt", "Nothing")?
+        // An old copy of the place, and no port is called so. Nobody asks for a function `old`.
+        let _ = sys.write("game/place_old.txt", "Nothing")?
+        let _ = weave("root", "game", [])?
+        assert !sys.is_there("game/placed_tests.blood")
+        let _ = sys.write("game/places_tests.blood", "namespace play\nconst PORTS: str = \"\"\"\nReplicatedStorage\n  Ports Folder\n    Town Configuration Place=1\n    Island Configuration Place=2\n\"\"\"\n")?
+        let _ = weave("root", "game", [])?
+        let alone = sys.read("game/placed_tests.blood")?
+        assert alone.contains("pub const PLACED_ISLAND: str = \"\"\"\nWorkspace\n") && !alone.contains("pub const PLACED:") && !alone.contains("Nothing")
+        let _ = sys.write("game/place.txt", "Workspace\n")?
+        let _ = weave("root", "game", [])?
+        let both = sys.read("game/placed_tests.blood")?
+        assert both.contains("pub const PLACED: str = \"\"\"\nWorkspace\n\"\"\"\n\npub const PLACED_ISLAND") && place_texts("game")? == ["place.txt", "place_island.txt"]
+        for gone in place_texts("game")? { sys.remove("game/$gone")? }
+        let _ = weave("root", "game", [])?
+        assert !sys.is_there("game/placed_tests.blood")
+    }
+}
+/// The same as `refused` in a game whose players go on trips.
+fn travels(more: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    folder(more)?
+    let _ = sys.write("game/player.blood", PLAYER.replace("kept: Kept }", "kept: Kept, trip: trips.Trip }"))?
+    try {
+        let _ = weave("root", "game", [])?
+        ""
+    } catch { sys.Stop { why } => why }
+}
+/// A way to a port.
+fn sails_to(port: str) -> str { "@derive(Copy, Eq, Word) pub enum Port { Town, Island, Deep, Cave }\npub fn sail(mut by: Person, lamp: Lamp, step: Step) fails { No } { by.trip.go(Port.$port, by.who, \"\", step) }\n" }
+test "weave: a trip leads to a port that a place has, and has one name" {
+    provide { std.sys.MemFs } {
+        let _ = sys.write("game/place_town.txt", "ReplicatedStorage\n  Ports Folder\n    Town Configuration Place=1\n      Deep Configuration\n  Inputs Folder\n    Cave Configuration\n")?
+        // For a lift `trip` is a word like any other, and its floors are no ports, whether or not players go on trips.
+        let lift = "@derive(Copy, Eq, Word, Cell) pub enum Floor { Ground, Roof }\n@derive(Thing) pub struct Lift { body: Body, trip: Phase<Floor> }\npub fn rise(mut lift: Lift, step: Step) { lift.trip.go(Floor.Roof, step) }\n"
+        assert refused(lift)? == "" && travels(lift)? == ""
+        assert !travels(sails_to("Town"))?.contains("no place has a port")
+        for port in ["Island", "Deep", "Cave"] { assert travels(sails_to(port))?.contains("lamp.blood:17: no place has a port `$port`; add the line `$port Configuration Place=123`") }
+        let boat = refused("/// Out.\n@derive(Thing) pub struct Boat { body: Body, journey: trips.Trip }\n")?
+        assert boat.contains("write `trip: trips.Trip` for `journey`") && boat.contains("only a player goes on a trip")
+    }
+}
 test "weave: brackets, commas and names" {
     assert closes("f(a, \")\", [b]) // )", 1) == 13 && closes("{ // }", 0) == 6
     assert split("a: Set<X, Y>, b: (c, d), ") == ["a: Set<X, Y>", "b: (c, d)"] && split("\"Stay, all\", 4.0") == ["\"Stay, all\"", "4.0"]
     assert without_notes("a \"b://c\" d // e \"f\"\ng // h") == "a \"b://c\" d \ng "
     assert snake("LandingSite2Go") == "landing_site2_go" && pascal("go_home") == "GoHome"
     assert names_in_arm(".Closed | .Open if age > 1.0 => {}") == ["Closed", "Open"] && names_in_arm(".Some(x) => x").is_empty()
+}
+test "weave: an ask can say which thing of a pack it means, and the build refuses what nobody could look into" {
+    provide { std.sys.MemFs } {
+        let gear = "@derive(Copy, Word, Cell) pub enum Make { Rifle, Lint }\n@derive(Cell) pub struct Gear { make: Make, rounds: u32 }\n"
+        let crate = "@derive(Thing) pub struct Crate { body: Body, loot: packs.Pack<Gear> }\n"
+        let take = "pub fn take(by: Person, mut crate: Crate, pick: packs.Pick) fails { No } {\n    LOOK\n    crate.loot.give(pick, mut by.kept.bag, packs.Size {})?\n}\n"
+        assert lamp_with("$gear$crate", take.replace("LOOK", "if !crate.loot.is_open(by.who) { fail because(\"Look\") }"))? == ""
+        let code = sys.read("game/build.blood")?
+        assert code.contains("all_crates.about(hand) { mut it => lamp.take(by, mut it, packs.pick_of(hand)?)? }?")
+        let out = lamp_with("$gear$crate", take.replace("LOOK", ""))?
+        assert out.contains("`lamp.take` takes out of `crate.loot`, and a changed device can ask for it without having looked in")
+        assert lamp_with("${gear.replace("rounds: u32", "since: Moment")}$crate", "")?.contains("`loot` in `Crate`: `Gear.since: Moment` cannot be in a pack")
+        assert lamp_with("${gear.replace("rounds: u32", "inner: packs.Pack<Gear>")}$crate", "")?.contains("a thing of a pack cannot have a pack of its own (`Gear.inner`)")
+        assert lamp_with("$gear@derive(Cell) @Cell(saved: 1, seen: \"all\") pub struct Shown { bag: packs.Pack<Gear> }\n", "")?.contains("everybody would get `bag` in `Shown`")
+        let _ = sys.write("game/gear.blood", gear)?
+        let _ = sys.write("game/player.blood", PLAYER.replace("kept: Kept }", "kept: Kept, bag: packs.Pack<Gear> }"))?
+        assert lamp_with("", "")?.contains("`bag` is a pack of a player, and nobody could look into it")
+    }
+}
+/// What the build says to the lamp's file with `types` above its namespace and `more` at its end.
+fn lamp_with(types: str, more: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    let _ = sys.write("root/framework/tools/api.txt", CLASSES)?
+    if !sys.is_there("game/player.blood") { let _ = sys.write("game/player.blood", PLAYER)? }
+    let _ = sys.write("game/lamp.blood", "${LAMP.replace("\nnamespace lamp", "$types\nnamespace lamp")}\n$more")?
+    try { let _ = weave("root", "game", [])?; "" } catch { sys.Stop { why } => why }
 }

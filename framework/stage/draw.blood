@@ -16,7 +16,7 @@ pub fn Stage.draw<G: Place + Game>(mut s: Stage<G>, p: u64, seconds: f64) needs 
 /// of it they have behind them.
 fn Stage.picture<G: Place + Game>(mut s: Stage<G>, p: u64, before: Vec<Moving>, way: f64, after: f64, dt: f64) needs { std.test.Asserts } {
     let last = [one.hand.same() for one in s.devices[p].done if one.step == s.step + s.net.delay + s.net.jitter]
-    let step = Step { now: s.device_now() + after, dt: 1.0 / s.hz.to_f64(), hands: s.hands_of(move last), started: s.started }
+    let step = step_in(s.devices[p].place, s.parts, s.device_now() + after, s.hz.to_f64(), s.hands_of(move last), s.started)
     let frame = Frame { step, dt, me: s.devices[p].who, eye: s.devices[p].at() }
     let now: Vec<Moving> = []
     Place.bodies(s.devices[p].place, mut now)

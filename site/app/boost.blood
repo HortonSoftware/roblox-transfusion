@@ -169,7 +169,7 @@ priv fn boost_tick(mut s: BoostState) {
     // The step for which she pressed has come on the server, and it did not boost.
     if s.at == 2 && s.since == 4 && !s.theirs.fast {
         let me = s.a.visitor()
-        s.no = Game.why(s.a.stage.server, Hand { who: me }, "Boost", Step { now: s.a.stage.now(), hands: Hands { all: [] } })
+        s.no = Game.why(mut s.a.stage.server, Hand { who: me }, "Boost", Step { now: s.a.stage.now(), hands: Hands { all: [] } })
     }
 }
 /// She has pressed, and the step of it is still to come.

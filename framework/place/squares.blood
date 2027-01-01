@@ -1,0 +1,152 @@
+//! Where the things of one kind stand, by squares on the ground, so that `near`, `around` and `nearest_within` look at those around a spot
+//! and not at all there are. What they answer, and in which order, is the same with squares and without.
+
+/// Fewer things than this are looked through one by one, which costs less.
+priv const FEW: u64 = 24
+/// `nearest` has to look everywhere when nobody fits, so squares help it only when there are more. So many rings of them, then the whole list.
+priv const MANY: u64 = 128
+priv const RINGS: u32 = 4
+/// So many things in a square when they stand evenly, and no square is smaller than this, in studs.
+priv const IN_ONE: f64 = 4.0
+priv const SMALLEST: f64 = 8.0
+/// Who is further out than this has fallen out of the world. The squares do not reach that far for them.
+priv const WORLD: f64 = 1.0e6
+
+/// `first` has for each square where in `rows` and `next` its things begin, counted from 1; 0 is none. `is_in` has the square that each thing
+/// went into last. Whoever goes to another one still stands in the old one too, so whoever asks looks where a thing is.
+pub struct ThingSquares {
+    priv first: Vec<u32> = [], priv rows: Vec<u32> = [], priv next: Vec<u32> = [], priv is_in: Vec<u32> = []
+    priv x: f64 = 0.0, priv z: f64 = 0.0, priv side: f64 = 1.0, priv wide: u32 = 1, priv deep: u32 = 1
+    /// Whether they are right now, and for how many things they were made.
+    priv right: bool = false, priv made_for: u64 = 0
+}
+/// Which one of `n` in a row. Who stands before the first one counts to it, and who is behind the last one to that.
+priv fn along(at: f64, from: f64, side: f64, n: u32) -> u32 {
+    let k = (at - from) / side
+    // written so that what is no number comes to the first
+    if !(k > 0.0) { 0 } else if k >= n.to_f64() { n - 1 } else { k.floor().to_u32() }
+}
+priv fn ThingSquares.across(s: ThingSquares, x: f64) -> u32 { along(x, s.x, s.side, s.wide) }
+priv fn ThingSquares.down(s: ThingSquares, z: f64) -> u32 { along(z, s.z, s.side, s.deep) }
+priv fn ThingSquares.put(mut s: ThingSquares, row: u64, at: Vector3) {
+    let to = s.down(at.z.to_f64()) * s.wide + s.across(at.x.to_f64())
+    if s.is_in[row] == to + 1 { return }
+    s.is_in[row] = to + 1
+    s.rows.push(row.to_u32())
+    s.next.push(s.first[to.to_u64()])
+    s.first[to.to_u64()] = s.rows.len().to_u32()
+}
+/// Too much has moved about in them, or many more have come: then new ones cost less.
+priv fn ThingSquares.worn(s: ThingSquares, here: u64) -> bool { s.rows.len() > s.is_in.len() * 2 || here > s.made_for * 2 + FEW }
+/// Squares for a list of `n` things, of which these stand in the world.
+priv fn squares_over(n: u64, rows: Vec<u64>, at: Vec<Vector3>) -> ThingSquares {
+    let ((x, far_x), (z, far_z)) = (reach_of([p.x.to_f64() for p in at]), reach_of([p.z.to_f64() for p in at]))
+    let (w, d, many) = (far_x - x + 1.0, far_z - z + 1.0, rows.len().to_f64().max(1.0))
+    // Along a narrow road there would be far more squares than things.
+    let side = (w * d * IN_ONE / many).sqrt().max((w + d) / many).max(SMALLEST)
+    let (wide, deep) = ((w / side).floor().to_u32() + 1, (d / side).floor().to_u32() + 1)
+    let s = ThingSquares { first: Vec.filled<u32>((wide * deep).to_u64(), 0), is_in: Vec.filled<u32>(n, 0), x, z, side, wide, deep, right: true, made_for: rows.len() }
+    for i in 0..rows.len() { s.put(rows[i], at[i]) }
+    s
+}
+/// From where to where most of them stand. A few in a lobby far away must not make one square of the whole arena.
+priv fn reach_of(all: Vec<f64>) -> (f64, f64) {
+    let (sum, n, least, most) = (0.0f64, 0.0f64, WORLD, -WORLD)
+    for v in all { if v > -WORLD && v < WORLD { sum += v; n += 1.0; least = least.min(v); most = most.max(v) } }
+    if n == 0.0 { return (0.0, 0.0) }
+    let (middle, off) = (sum / n, 0.0f64)
+    for v in all { if v > -WORLD && v < WORLD { off += (v - middle).abs() } }
+    (least.max(middle - off / n * 3.0), most.min(middle + off / n * 3.0))
+}
+/// The rows in all squares that are within so many studs, in any order, some of them twice. None when it would be most of them. A reach can go
+/// below zero, as that of a blast that shrinks: then there is nobody.
+priv fn ThingSquares.within(s: ThingSquares, at: Vector3, studs: f64) -> Option<Vec<u64>> {
+    if studs < 0.0 { return .Some([]) }
+    // A distance is rounded a little.
+    let (x, z, far) = (at.x.to_f64(), at.z.to_f64(), studs * 1.0001 + 0.01)
+    let (from, to) = (s.across(x - far), s.across(x + far))
+    let (top, bottom) = (s.down(z - far), s.down(z + far))
+    if !s.right || (to - from + 1) * (bottom - top + 1) * 2 > s.wide * s.deep { return .None }
+    let out: Vec<u64> = []
+    for down in top..bottom + 1 { for across in from..to + 1 { s.all_in(down * s.wide + across, mut out) } }
+    .Some(out)
+}
+priv fn ThingSquares.all_in(s: ThingSquares, square: u32, mut out: Vec<u64>) {
+    let k = s.first[square.to_u64()].to_u64()
+    while k != 0 { out.push(s.rows[k - 1].to_u64()); k = s.next[k - 1].to_u64() }
+}
+/// The rows in the squares that are `ring` squares away from that of a spot. False when there are no such squares any more.
+priv fn ThingSquares.ring(s: ThingSquares, at: Vector3, ring: u32, mut out: Vec<u64>) -> bool {
+    let (x, z, r) = (s.across(at.x.to_f64()).to_i64(), s.down(at.z.to_f64()).to_i64(), ring.to_i64())
+    let (wide, deep, any) = (s.wide.to_i64(), s.deep.to_i64(), false)
+    for down in (if z > r { z - r } else { 0i64 })..(if z + r < deep { z + r + 1 } else { deep }) {
+        // the whole row above and below, and its two ends in between
+        let step = if down == z - r || down == z + r { 1i64 } else { r * 2 }
+        let across = x - r
+        while across <= x + r {
+            if across >= 0 && across < wide { any = true; s.all_in((down * wide + across).to_u32(), mut out) }
+            across += step
+        }
+    }
+    any
+}
+/// Whoever is further out than this ring is at least so many studs away.
+priv fn ThingSquares.beyond(s: ThingSquares, ring: u32) -> f64 { ring.to_f64() * s.side * 0.9999 - 0.01 }
+
+/// Looks anew where all of them stand: before the rules of each step, and whenever something else than a rule has moved them. Who has not left
+/// their square costs one comparison. Meanwhile it notes the first one that is not here, for `wake`.
+pub fn Things.file<T: Thing>(mut t: Things<T>) {
+    let n = t.its.len()
+    let (known, here, rest) = (n >= FEW && t.squares.is_in.len() == n, 0u64, n)
+    for i in 0..n {
+        if !t.its[i].here() { if rest == n { rest = i }; continue }
+        here += 1
+        if known { t.squares.put(i, t.its[i].stands()) }
+    }
+    t.rest = rest
+    t.squares.right = known
+    if n < FEW || (known && !t.squares.worn(here)) { return }
+    let (rows, at): (Vec<u64>, Vec<Vector3>) = ([], [])
+    for i in 0..n { if t.its[i].here() { rows.push(i); at.push(t.its[i].stands()) } }
+    t.squares = squares_over(n, rows, at)
+}
+/// The list grew or shrank: until it is filed again it is walked from its beginning.
+fn Things.unfiled<T>(mut t: Things<T>) { t.squares.right = false; t.rest = 0 }
+/// After somebody had this one in their hands.
+fn Things.refile<T: Thing>(mut t: Things<T>, i: u64) {
+    if !t.its[i].here() { if i < t.rest { t.rest = i } } else if t.squares.right { t.squares.put(i, t.its[i].stands()) }
+}
+/// The rows of those that are here within so many studs, in their order.
+fn Things.rows_near<T: Thing>(t: Things<T>, at: Vector3, within: f64) -> Vec<u64> {
+    let .Some(some) = t.squares.within(at, within) else {
+        return [i for i in 0..t.its.len() if t.its[i].here() && t.its[i].stands().distance(at) <= within]
+    }
+    let out = [i for i in some if t.its[i].here() && t.its[i].stands().distance(at) <= within]
+    out.sort()
+    out.dedup()
+    out
+}
+/// The row of the closest one that is here and fits, and of two as close the first. So many rings of squares, then the whole list.
+fn Things.row_closest<T: Thing>(t: Things<T>, to: Vector3, within: Option<f64>, fits: |T| -> bool) -> Option<u64> {
+    let (n, least) = (t.its.len(), within ?? 1.0e18)
+    let rings = if within is .Some(_) { 4294967295u32 } else if n < MANY { 0 } else { RINGS }
+    let best = n
+    if t.squares.right {
+        for ring in 0u32..rings {
+            let some: Vec<u64> = []
+            if !t.squares.ring(to, ring, mut some) { return if best < n { .Some(best) } else { .None } }
+            for i in some {
+                if !t.its[i].here() { continue }
+                let far = t.its[i].stands().distance(to)
+                if (far < least || (far == least && i < best)) && fits(t.its[i]) { least = far; best = i }
+            }
+            if least < t.squares.beyond(ring) { return if best < n { .Some(best) } else { .None } }
+        }
+    }
+    for i in 0..n {
+        if !t.its[i].here() { continue }
+        let far = t.its[i].stands().distance(to)
+        if (far < least || (far == least && i < best)) && fits(t.its[i]) { least = far; best = i }
+    }
+    if best < n { .Some(best) } else { .None }
+}

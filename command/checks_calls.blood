@@ -50,7 +50,7 @@ priv fn refusals() -> Vec<Refusal> {
 }
 
 /// Which calls there are, by the names that `only` knows them by.
-pub const NAMES: Vec<str> = ["refused", "names", "lines", "lost"]
+pub const NAMES: Vec<str> = ["refused", "names", "lines", "lost", "doubts"]
 
 /// Makes the calls of these names, says how many are as they should be, and shows the others. Answers how many those are.
 pub fn play(b: checks.Bench, names: Vec<str>) -> u64 needs { sys.Here, std.tasks.Tasks } fails { sys.Stop } {
@@ -66,6 +66,7 @@ pub fn play(b: checks.Bench, names: Vec<str>) -> u64 needs { sys.Here, std.tasks
         if names.contains("names") { calls.push_linear(fork { by_name(b)? }) }
         if names.contains("lines") { calls.push_linear(fork { arm_by_arm(b)? }) }
         if names.contains("lost") { calls.push_linear(fork { going_nowhere(b)? }) }
+        if names.contains("doubts") { calls.push_linear(fork { trusted(b)? }) }
         for c in move calls { done.push(std.tasks.Task.join(move c)) }
     }
     let all: Vec<Heard> = []
@@ -194,4 +195,53 @@ priv fn going_nowhere(b: checks.Bench) -> Vec<Heard> needs { sys.Here } fails { 
     named.sort()
     meant.sort()
     [Heard { what: "--lost", ok: named == meant, code: p.code, said, wrote: "" }]
+}
+
+/// A mistake put into a typed tree on purpose: a kind by its place in KINDS (compiler/luau/mutate.blood), the function and the node.
+priv struct Planted { what: str, kind: u64, at: str, node: u64 }
+priv fn planted() -> Vec<Planted> {
+    [
+        Planted { what: "a loop fills another list than the one with the room", kind: 13, at: "room.by_hand", node: 6 }
+        Planted { what: "the list with the room has another name", kind: 29, at: "room.by_hand", node: 0 }
+        Planted { what: "a loop over numbers fills another list", kind: 13, at: "room.two_lists", node: 9 }
+    ]
+}
+
+/// What the compiler says to all of them, and refuses to print it.
+const NOT_ITS_ROOM: str = "the graph makes room in a list here, and not for what this loop puts into it"
+
+/// What print.exe says of a tree.
+priv fn of_tree(b: checks.Bench, tree: str, words: Vec<str>) -> str needs { sys.Here } fails { sys.Stop } {
+    let all: Vec<str> = ["${b.dir()}/print.exe", sys.win(tree)]
+    for w in words { all.push(w.clone()) }
+    sys.run(sys.Call { words: all, at: b.cache(), env: [] })?.out
+}
+
+/// Before it prints, the compiler holds its tree against Blood's graph. The room that Blood asks for beforehand is no reason to doubt (`--doubts`),
+/// and every one of these mistakes still is (`--broken`, and `--break`, which makes them by chance: seed 1, 200 of each kind).
+priv fn trusted(b: checks.Bench) -> Vec<Heard> needs { sys.Here } fails { sys.Stop } {
+    let job = b.job("${b.folder()}/room", "${b.cache()}/checks/doubts", [])
+    job.roots = ["room.$f" for f in checks.answers.checks_of(sys.read("${job.project}/room.blood")?)]
+    job.roots.push("room.two_lists")
+    job.tree = "${job.out}.tree"
+    let p = printer.to_luau(b.root, job)?
+    if p.code != 0 { return [Heard { what: "--doubts", ok: false, code: p.code, said: p.said, wrote: "" }] }
+    let doubts = of_tree(b, job.tree, ["--doubts"])?
+    let tree = of_tree(b, job.tree, ["--tree", "room."])?
+    let heard: Vec<Heard> = [
+        Heard { what: "--doubts", ok: doubts.trim().ends_with(" 0 definitions in doubt, 0 doubts"), code: 0, said: doubts, wrote: "" }
+        // a newer Blood may no longer ask for room, and then this tries nothing
+        Heard { what: "loops with room made beforehand", ok: tree.count("row: buf_grow_u8 }") >= 14, code: 0, said: "only ${tree.count("row: buf_grow_u8 }")}", wrote: "" }
+    ]
+    for m in planted() {
+        let said = of_tree(b, job.tree, [sys.win("${job.out}/broken"), "--broken", "${m.kind}", m.at.clone(), "${m.node}", "1"])?
+        heard.push(Heard { what: m.what.clone(), ok: said.contains(NOT_ITS_ROOM), code: 0, said, wrote: "" })
+    }
+    // `3011 of 3040 breaks noticed`
+    let said = of_tree(b, job.tree, ["--break", "1", "200"])?
+    let lines = said.trim().split("\n")
+    let counts = lines[lines.len() - 1].split(" ")
+    let (seen, made) = (std.num.parse_u64(counts[0]) ?? 0, if counts.len() > 2 { std.num.parse_u64(counts[2]) ?? 0 } else { 0 })
+    heard.push(Heard { what: "--break: 98 of 100 mistakes noticed", ok: made > 1000 && seen * 100 >= made * 98, code: 0, said: lines[lines.len() - 1].clone(), wrote: "" })
+    heard
 }

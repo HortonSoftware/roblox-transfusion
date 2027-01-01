@@ -1,0 +1,68 @@
+test "a note is one text, and comes back as it was" {
+    let n = trips.Note { port: "Island", raid: "ab-12", at: 1700000000.9, lead: who_from(7), why: "Dawn of the  day" }
+    let text = trips.jot(n)
+    assert text == "Island ab-12 1700000000 7 Dawn of the  day"
+    let .Some(back) = trips.jotted(text) else { assert false; return }
+    assert back.port == "Island" && back.raid == "ab-12" && back.at == 1700000000.0 && back.lead == who_from(7) && back.why == "Dawn of the  day"
+    let .Some(bare) = trips.jotted(trips.jot(trips.Note { port: "Town" })) else { assert false; return }
+    assert bare.raid == "" && bare.why == "" && bare.lead.is_none()
+    for text in ["", "Town", "Town - x 7 ", "Town - 1 2"] { assert trips.jotted(text) is .None }
+    assert trips.lets_in("ab-12", text) && !trips.lets_in("ab-13", text) && !trips.lets_in("", trips.jot(bare)) && !trips.lets_in("ab-12", "")
+}
+test "a seat is in the raid that is open, as long as it has room for all of them" {
+    let one = trips.seated(.None, 2, 4, 30.0, 100.0, "one", "")
+    assert one.raid == "one" && one.left == 2 && one.till == 130.0
+    let two = trips.seated(.Some(trips.Opening { raid: "one", till: 130.0, left: 2 }), 2, 4, 30.0, 129.0, "two", "")
+    assert two.raid == "one" && two.left == 0 && two.till == 130.0
+    assert trips.seated(.Some(trips.Opening { raid: "one", till: 130.0, left: 1 }), 2, 4, 30.0, 129.0, "two", "").raid == "two"
+    assert trips.seated(.Some(trips.Opening { raid: "one", till: 130.0, left: 2 }), 2, 4, 30.0, 130.0, "two", "").raid == "two"
+    // not in the raid that they set out from, or in one that has died
+    assert trips.seated(.Some(trips.Opening { raid: "one", till: 130.0, left: 2 }), 2, 4, 30.0, 129.0, "two", "one").raid == "two"
+    // who is over or lost takes nobody in
+    let .Some(shut) = trips.shut(.Some(trips.Opening { raid: "one", till: 130.0, left: 2 }), "one") else { assert false; return }
+    assert trips.seated(.Some(shut), 1, 4, 30.0, 110.0, "two", "").raid == "two"
+    assert trips.shut(.Some(trips.Opening { raid: "other", till: 130.0, left: 2 }), "one") is .None
+}
+test "a raid that another server plays has died, however long ago, and what is over stays over" {
+    let runs = trips.marked(.None, "a", false, 50.0)
+    assert runs.life == .Runs && runs.answer(150.0) is .Runs && runs.answer(151.0) is .Quiet
+    assert trips.marked(.Some(trips.Mark { server: "a", life: .Runs, at: 50.0 }), "a", true, 60.0).life == .Over
+    let again = trips.marked(.Some(trips.Mark { server: "a", life: .Runs, at: 50.0 }), "a", false, 500.0)
+    assert again.life == .Runs && again.at == 500.0
+    let died = trips.marked(.Some(runs), "b", false, 5000.0)
+    assert died.life == .Lost && died.server == "a" && died.answer(5000.0) is .Lost
+    assert trips.marked(.Some(died), "a", false, 5001.0).life == .Lost
+    assert trips.marked(.Some(trips.Mark { server: "a", life: .Over, at: 50.0 }), "b", false, 60.0).life == .Over
+}
+test "others come into a raid while nothing is known of it, or while it runs" {
+    let mark = trips.Mark { server: "a", life: .Runs, at: 50.0 }
+    assert trips.takes_in(.None, 60.0) && trips.takes_in(.Some(trips.marked(.None, "a", false, 50.0)), 60.0) && !trips.takes_in(.Some(mark), 200.0)
+    assert !trips.takes_in(.Some(trips.Mark { server: "a", life: .Over, at: 50.0 }), 60.0) && !trips.takes_in(.Some(trips.Mark { server: "a", life: .Lost, at: 50.0 }), 60.0)
+}
+fn wrong_ports(text: str) -> Vec<str> { let out: Vec<str> = []; trips.port_misfits(nodes_of(text), mut out); out }
+test "the ports of a place say what is wrong with them" {
+    let text = "ReplicatedStorage\n  Ports Folder\n    Town Configuration Place=101\n    Island Configuration Place=102 Seats=48 Open=90\n"
+    let all = trips.ports_in(nodes_of(text))
+    assert all.len() == 2 && all[1].name == "Island" && all[1].place == 102 && all[1].seats == 48 && all[1].open == 90.0
+    assert wrong_ports(text).is_empty()
+    let bad = wrong_ports("ReplicatedStorage\n  Ports Folder\n    Town Configuration Place=101 Seats=4\n    Island Configuration Seat=48\n")
+    assert bad.len() == 3
+    assert bad[0].starts_with("ReplicatedStorage.Ports.Town is the first port, and that is home")
+    assert bad[1].starts_with("ReplicatedStorage.Ports.Island leads nowhere") && bad[2] == "ReplicatedStorage.Ports.Island has no `Seat`; it has Place, Seats and Open"
+}
+@derive(Cell) @Cell(under: true) struct Load { one: str, two: str, three: str, four: str, five: str, six: str, seven: str }
+@derive(Cell) @Cell(saved: 1, under: true) struct Attic { one: str, two: str, three: str, four: str, five: str, six: str, seven: str }
+@derive(Thing) @Thing(tag: "Player") struct Porter { @Thing(at: ":UserId") who: Who, body: Body, arms: Load, legs: Load, attic: Attic, cellar: Attic, trip: trips.Trip }
+@derive(Thing) struct Cart { body: Body, arms: Load, legs: Load, more: Load }
+test "what stands on a player is weighed where it stands, and a trip weighs nothing on the figure" {
+    let keys: Vec<Key> = []
+    Thing.keys<Porter>(mut keys)
+    let on: Vec<u64> = [0, 0, 0]
+    for k in keys { on[stands_at(k)] += weight(k) }
+    assert on[0] > 900 && on[0] < 1024 && on[2] > 900 && on[2] < 1024 && on[1] > 100 && on[1] < 400
+    assert too_heavy(kind_of<Porter>("porters", false)) is .None
+    // what Roblox's own script keeps beside them may be too much, and that is said without refusing it
+    assert crowded(kind_of<Porter>("porters", false)).contains("keeps 13 more on it")
+    assert too_heavy(kind_of<Cart>("carts", false)) is .Some(_)
+    for k in keys { if k.name.starts_with("Trip") { assert k.after_server() && !k.is_private() && k.saved == 0 } }
+}

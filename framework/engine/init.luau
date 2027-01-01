@@ -29,7 +29,10 @@ local function step(dt: number)
 		if host then host:add(row.inst, hand) end
 		table.insert(all, hand)
 	end
-	local now = { now = side.now, dt = dt, started = side.started, hands = { all = all, keys = keys, prompts = side.prompts } }
+	local now = {
+		now = side.now, dt = dt, started = side.started, hands = { all = all, keys = keys, prompts = side.prompts },
+		server = if host then host.saves.name else "", stands = side.stands, trail = side.trail,
+	}
 	side.step = now
 	if host then host:before(now) end
 	side:run(now)

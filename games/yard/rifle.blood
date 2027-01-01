@@ -1,0 +1,45 @@
+namespace rifle
+
+/// A full magazine.
+pub const FULL: u32 = 30
+/// As far as a round goes.
+const FAR: f64 = 300.0
+
+/// One shot, twice in a second.
+pub fn shoot(mut by: Pilot, mut runners: Things<Runner>, mut dummies: Things<Dummy>, step: Step) fails { No } {
+    if by.rounds == 0 { fail because("Empty") }
+    by.shot.again(step, 0.5)?
+    by.rounds -= 1
+    strike(by, mut runners, mut dummies, 30.0, step)
+}
+/// Fire. It goes on for as long as one holds it: the first round is this ask, all others are the rule's.
+pub fn fire(mut by: Pilot, mut runners: Things<Runner>, mut dummies: Things<Dummy>, step: Step) fails { No } {
+    if by.rounds == 0 { fail because("Empty") }
+    round(mut by, mut runners, mut dummies, step)
+}
+pub fn burst(mut p: Pilot, mut runners: Things<Runner>, mut dummies: Things<Dummy>, step: Step) {
+    if p.rounds > 0 && step.holds(p.who, Ask.Fire) { round(mut p, mut runners, mut dummies, step) }
+}
+/// Ten in a second at most, however fast somebody presses.
+fn round(mut p: Pilot, mut runners: Things<Runner>, mut dummies: Things<Dummy>, step: Step) {
+    if p.shot.ago(step) < 0.1 { return }
+    p.shot.mark(step)
+    p.rounds -= 1
+    strike(p, mut runners, mut dummies, 10.0, step)
+}
+/// What one round does to what it meets, and twice as much to a head. A round into the sky is gone as well.
+fn strike(by: Pilot, mut runners: Things<Runner>, mut dummies: Things<Dummy>, power: f64, step: Step) {
+    let .Some(met) = step.shot(step.aim(by.who), FAR, [by.body]) else { return }
+    let hurts = if met.part == "Head" { power * 2.0 } else { power }
+    runners.each { mut r => if met.on(r.body) { r.wound(hurts, step) } }
+    dummies.each { mut d => if met.on(d.body) { d.health = (d.health - hurts).max(0.0); d.hurt.mark(step) } }
+}
+pub fn full(p: Pilot) -> Law { must(p.rounds <= FULL, "more rounds than a magazine holds") }
+
+/// Puts a full one in.
+pub fn reload(mut by: Pilot) fails { No } {
+    if by.rounds == FULL { fail because("Full") }
+    by.rounds = FULL
+}
+/// It reloads by itself when it is empty for two seconds.
+pub fn refill(mut p: Pilot, step: Step) { if p.rounds == 0 && p.shot.ago(step) > 2.0 { p.rounds = FULL } }

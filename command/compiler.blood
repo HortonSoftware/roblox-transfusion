@@ -26,7 +26,7 @@ priv fn programs() -> Vec<Program> {
     ]
 }
 /// Blood's own sources at the tag of the same version (sys.BLOOD), and the packages in them that front.exe is made of.
-const BLOOD_SOURCES: str = "c3b7430d145ebedb7248e0b92a86780d14c8c211"
+const BLOOD_SOURCES: str = "c28f09053cb2fdabfd3bd6ee6aa8222ad3614309"
 priv fn blood_parts() -> Vec<str> { ["std", "compiler", "pkg/core", "pkg/binfmt", "pkg/diff", "pkg/verify"] }
 
 /// Everything a build is made of, as one number: our sources, the version of Blood, and how it is built. Line ends do not count.
@@ -141,8 +141,15 @@ priv fn turn(path: str, tell: str -> ()) -> (std.sys.Fs.Lock, bool) needs { std.
     }
 }
 
-/// The room on the disk of this checkout, from the last line that `dir` says: `63 Dir(s)  27107926016 bytes free`. 0 when it says no number.
+/// The room on the disk of this checkout. On Windows from the last line that `dir` says: `63 Dir(s)  27107926016 bytes free`. On a Mac from the last
+/// one of `df`, in which the fourth word is what is free, in KB. 0 when it says no number.
 priv fn free_gb(root: str) -> f64 needs { sys.Here } fails { sys.Stop } {
+    if !sys.on_windows() {
+        let r = sys.run(sys.Call { words: ["/bin/df", "-Pk", "."], at: root.clone(), env: [] })?
+        let rows = r.out.trim().split("\n")
+        let words = [w.clone() for w in rows[rows.len() - 1].split(" ") if w != ""]
+        return (std.num.parse_u64(words.get(3) ?? "") ?? 0).to_f64() / 1048576.0
+    }
     // with slashes in its own name, cmd.exe takes a part of that for a flag
     let r = sys.run(sys.Call { words: ["C:\\Windows\\System32\\cmd.exe", "/d", "/c", "dir", "/-c", "/ad"], at: root.clone(), env: [] })?
     let lines = r.out.trim().split("\n")

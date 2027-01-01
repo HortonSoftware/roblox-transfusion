@@ -1,0 +1,52 @@
+/// Lists for which Blood asks for the whole room beforehand: one that a loop fills, when it knows the number of turns. What the compiler itself
+/// says of these, and of mistakes that are put into them, is asked in command/checks_calls.blood (`doubts`).
+namespace room
+
+@derive(Copy, Show)
+struct Mob { hp: u32, at: u64 }
+struct Herd { mobs: Vec<Mob>, few: [u32; 3] }
+fn herd() -> Herd { Herd { mobs: [Mob { hp: 3, at: 1 }, Mob { hp: 8, at: 2 }, Mob { hp: 5, at: 6 }], few: [4, 5, 6] } }
+
+fn same(xs: [u32]) -> Vec<u32> { [x for x in xs] }
+fn fields(h: Herd) -> Vec<u32> { [m.hp for m in h.mobs] }
+fn up_to(n: u64) -> Vec<u64> { [i for i in 0..n] }
+fn between(from: u64, to: u64) -> Vec<u64> { [i for i in from..to] }
+fn by_hand(xs: [u32]) -> Vec<u32> { let out: Vec<u32> = Vec.new(); for x in xs { out.push(x) }; out }
+
+pub fn a1_the_same() -> str { "${same([3, 1, 2])} ${same([])}" }
+
+pub fn a2_a_field_of_each() -> str { "${fields(herd())}" }
+
+pub fn a3_numbers() -> str { "${up_to(4)} ${up_to(0)}" }
+
+pub fn a4_from_somewhere() -> str { "${between(3, 6)} ${between(6, 6)} ${between(7, 2)}" }
+
+pub fn a5_by_hand() -> str { "${by_hand([9, 8])} ${by_hand([])}" }
+
+pub fn a6_rows_and_columns() -> str { let grid: Vec<Vec<bool>> = [[false for _ in 0..3] for _ in 0..2]; grid[1][2] = true; "$grid" }
+
+pub fn a7_in_a_function_without_a_name() -> str { let ns: Vec<u64> = [1, 2]; "${ns.map({ n => [n for _ in 0..3] })}" }
+
+pub fn a8_a_list_of_its_own() -> str { let xs: Vec<u32> = [1, 2, 3]; let ys = same(xs); ys.push(4); xs[0] = 7; "$xs $ys" }
+
+pub fn a9_handed_over() -> str { let xs: Vec<u32> = [1, 2]; let ys: Vec<u32> = [x for x in move xs]; "$ys" }
+
+pub fn b1_some_empty() -> str { let h = herd(); let all: Vec<Option<u32>> = [if m.hp > 4 { Option.Some(m.hp) } else { .None } for m in h.mobs]; "$all ${all.len()}" }
+
+pub fn b2_taken_apart() -> str { let h = herd(); let out: Vec<u32> = Vec.new(); for m in h.mobs { match m { Mob { hp, .. } => out.push(hp) } }; let two: Vec<(u32, u64)> = [(m.hp, m.at) for m in h.mobs]; "$out ${[b for (_, b) in two]}" }
+
+pub fn b3_an_array() -> str { let h = herd(); "${[x for x in h.few]}" }
+
+pub fn b4_twice_over() -> str { let all: Vec<u32> = []; for _ in 0..2 { let some: Vec<u32> = Vec.new(); for x in [1u32, 2] { some.push(x) }; all.append_move(some) }; "$all" }
+
+fn noted(h: Herd, n: u64, mut all: Vec<Vec<u32>>) -> u64 { defer { all.push([m.hp for m in h.mobs]) }; if n > 3 { return 1 }; if n > 2 { return 2 }; 3 }
+pub fn b5_at_every_way_out() -> str { let all: Vec<Vec<u32>> = []; let h = herd(); let a = noted(h, 9, mut all); let b = noted(h, 0, mut all); "$a $b $all" }
+
+pub fn b6_room_by_hand() -> str { let out: Vec<u32> = Vec.with_capacity(8); let n = out.len(); out.push(1); let bytes: Vec<u8> = Vec.with_capacity(2); bytes.push(7); "$n $out $bytes" }
+
+pub fn b7_bytes() -> str { let some: Vec<u8> = [1, 2, 3]; let few: Vec<u8> = [b for b in some]; let made: Vec<u8> = [(i * 2).to_u8() for i in 0u64..3]; "$few $made" }
+
+/// For mistakes put in on purpose, which need a second list of the same kind.
+pub fn two_lists(n: u64) -> u64 { let out: Vec<u64> = Vec.new(); let other: Vec<u64> = []; for i in 1..n { out.push(i) }; out.len() + other.len() }
+
+test "all" { assert "${a1_the_same()}; ${a2_a_field_of_each()}; ${a3_numbers()}; ${a4_from_somewhere()}; ${a5_by_hand()}; ${a6_rows_and_columns()}; ${a7_in_a_function_without_a_name()}; ${a8_a_list_of_its_own()}; ${a9_handed_over()}; ${b1_some_empty()}; ${b2_taken_apart()}; ${b3_an_array()}; ${b4_twice_over()}; ${b5_at_every_way_out()}; ${b6_room_by_hand()}; ${b7_bytes()}" == "[3, 1, 2] []; [3, 8, 5]; [0, 1, 2, 3] []; [3, 4, 5] [] []; [9, 8] []; [[false, false, false], [false, false, true]]; [[1, 1, 1], [2, 2, 2]]; [7, 2, 3] [1, 2, 3, 4]; [1, 2]; [Option.None, Option.Some { value: 8 }, Option.Some { value: 5 }] 3; [3, 8, 5] [1, 2, 6]; [4, 5, 6]; [1, 2, 1, 2]; 1 3 [[3, 8, 5], [3, 8, 5]]; 0 [1] [7]; [1, 2, 3] [0, 2, 4]" }

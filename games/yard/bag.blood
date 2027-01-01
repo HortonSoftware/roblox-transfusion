@@ -1,0 +1,54 @@
+/// What the pilot carries, and beside it what lies in the crate that they have open.
+@derive(Screen)
+pub struct Bag { mine: Cards<Slot>, loot: Cards<Slot>, all: Button }
+/// One thing. In the bag `take` puts it into the crate, and in the crate into the bag.
+@derive(Cell) pub struct Slot { name: TextLabel, take: Button, turn: Button, halve: Button, heal: Button }
+
+/// What it takes up in a bag.
+pub fn Make.size(m: Make) -> packs.Size {
+    match m {
+        .Rifle => packs.Size { wide: 5, high: 2 }
+        .Magazine => packs.Size { wide: 1, high: 2 }
+        .Bandage => packs.Size { wide: 1, high: 1 }
+    }
+}
+fn Gear.says(g: Gear) -> str { "${name_of(g.make)} ${g.rounds}" }
+
+namespace bag
+
+/// Elsewhere in the bag, or a quarter round where it lies: the button says which.
+pub fn lay(mut by: Pilot, pick: packs.Pick) fails { No } { by.kept.bag.lay(pick, crate.ROOM)? }
+/// Half of the rounds into a second magazine.
+pub fn halve(mut by: Pilot, pick: packs.Pick, step: Step) fails { No } {
+    let one = by.kept.bag.find(pick)?
+    if one.it.make != .Magazine || one.it.rounds < 2 { fail because("Nothing to halve") }
+    by.kept.bag.split(one.no, crate.ROOM, step) { mut rest, mut part => part.rounds = rest.rounds / 2; rest.rounds -= part.rounds }?
+}
+/// A bandage is used up.
+pub fn heal(mut by: Pilot, pick: packs.Pick) fails { No } {
+    let one = by.kept.bag.find(pick)?
+    if one.it.make != .Bandage { fail because("No bandage") }
+    let _ = by.kept.bag.remove(one.no)?
+}
+
+pub fn show(mut bag: Bag, me: Pilot, crates: Things<Crate>) {
+    let open = crates.first({ c => c.loot.is_open(me.who) })
+    for one in me.kept.bag.all() {
+        bag.mine.card { mut c =>
+            c.name.text = one.it.says()
+            c.turn.asks_for(Ask.Lay, one.pick().turned())
+            if one.it.make == .Magazine { c.halve.asks_for(Ask.Halve, one.pick()) }
+            if one.it.make == .Bandage { c.heal.asks_for(Ask.Heal, one.pick()) }
+            if open is .Some(crate) { c.take.asks_for(Ask.Put, one.pick().into(crate.loot)) }
+        }
+    }
+    let .Some(crate) = open else { return }
+    for one in crate.loot.all() {
+        // about this crate, whichever thing says so
+        bag.all.asks_for(Ask.TakeAll, one.pick())
+        bag.loot.card { mut c =>
+            c.name.text = one.it.says()
+            c.take.asks_for(Ask.Take, one.pick())
+        }
+    }
+}

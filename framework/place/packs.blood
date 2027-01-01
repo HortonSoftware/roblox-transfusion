@@ -1,0 +1,476 @@
+//! Things that each have a state of their own, in a list on a thing or in a save. All of a pack is one text: what was added when, who looks in, the
+//! names of the fields, and then one line for each thing. It is read only when somebody asks for what is in it.
+
+/// Its text is a list of things. On a screen a list is no text.
+pub fn Key.is_pack(k: Key) -> bool { k.long && !k.card.is_empty() }
+/// Asks for something about one thing of a pack: `c.take.asks_for(Ask.Take, one.pick())`.
+pub fn Button.asks_for<A: Word>(mut b: Button, ask: A, pick: packs.Pick) { b.ask = "${name_of(ask)} ${pick.said()}" }
+
+namespace packs
+
+/// How wide and high a thing is, or the room for them. An empty one as a room is a list without places.
+@derive(Copy, Eq, Show) pub struct Size { wide: u32 = 0, high: u32 = 0 }
+/// A list in which every thing has its own state, its own number and, if the game wants, a place. `thing`: whose it is, and `at`: where it stands
+/// among the values of that; the place fills them in.
+pub struct Pack<E> { priv text: str = "", priv thing: u64 = 0, priv at: u64 = 0 }
+/// One of them, as a copy.
+pub struct Packed<E> { it: E, no: str, x: u32 = 0, y: u32 = 0, size: Size = Size {}, priv thing: u64 = 0 }
+/// Which one, and where to. It comes from a player's device.
+pub struct Pick { priv no: str = "", priv about: u64 = 0, priv x: u32 = 0, priv y: u32 = 0, priv placed: bool = false, priv turned: bool = false }
+
+/// So many things are in one pack at most.
+pub const MOST: u64 = 400
+/// What a device may send of a pick: two numbers, a place, and a little more.
+const PICK_LETTERS: u64 = 100
+
+/// A new thing, in the first place where it fits. Gives its number, which no other thing has, on no server.
+pub fn Pack.add<E: Cell + std.Storable>(mut p: Pack<E>, it: E, size: Size, room: Size, step: Step) -> str fails { No } {
+    let s = sheet_of(p.text)
+    let no = s.new_number(p.thing, p.at, step)
+    s.take_in(Line { no: no.clone(), size }, [], Pick {}, room)?
+    s.write(s.lines.len() - 1, it)
+    p.text = s.text()
+    no
+}
+/// A copy of everything in it, in the order in which it came.
+pub fn Pack.all<E: Cell + std.Storable>(p: Pack<E>) -> Vec<Packed<E>> {
+    if p.text == "" { return [] }
+    let s = sheet_of(p.text)
+    let cols = s.columns<E>()
+    [s.packed<E>(i, cols, p.thing) for i in 0..s.lines.len()]
+}
+/// For a rule that asks in every step: it reads no thing.
+pub fn Pack.is_empty<E>(p: Pack<E>) -> bool { !p.text.contains("\n") }
+/// The one that somebody picked, as a copy. Only behind this is it sure that there is one.
+pub fn Pack.find<E: Cell + std.Storable>(p: Pack<E>, pick: Pick) -> Packed<E> fails { No } {
+    let s = sheet_of(p.text)
+    let i = s.line(pick.no)?
+    s.packed<E>(i, s.columns<E>(), p.thing)
+}
+pub fn Pack.change<E: Cell + std.Storable>(mut p: Pack<E>, no: str, f: |mut E| -> ()) fails { No } {
+    let s = sheet_of(p.text)
+    let i = s.line(no)?
+    let it = s.read<E>(i, s.columns<E>())
+    f(mut it)
+    s.write(i, it)
+    p.text = s.text()
+}
+/// It is used up. Gives back what it was.
+pub fn Pack.remove<E: Cell + std.Storable>(mut p: Pack<E>, no: str) -> E fails { No } {
+    let s = sheet_of(p.text)
+    let i = s.line(no)?
+    let it = s.read<E>(i, s.columns<E>())
+    let _ = try s.lines.remove(i)
+    p.text = s.text()
+    it
+}
+/// Moves one into another pack, where the pick says or to the first place where it fits. It first looks whether both sides can, so a refusal has
+/// moved nothing.
+pub fn Pack.give<E: Cell + std.Storable>(mut p: Pack<E>, pick: Pick, mut other: Pack<E>, room: Size) fails { No } {
+    let (from, to) = (sheet_of(p.text), sheet_of(other.text))
+    let i = from.line(pick.no)?
+    to.take_in(from.lines[i].clone(), from.cols, pick, room)?
+    let _ = try from.lines.remove(i)
+    to.from.append_move(from.from.clone())
+    p.text = from.text(); other.text = to.text()
+}
+/// As many as fit. What does not stays.
+pub fn Pack.give_all<E: Cell + std.Storable>(mut p: Pack<E>, mut other: Pack<E>, room: Size) {
+    let (from, to, stay) = (sheet_of(p.text), sheet_of(other.text), Vec.new<Line>())
+    for l in from.lines { if (try to.take_in(l.clone(), from.cols, Pick {}, room)) is .Err(_) { stay.push(l.clone()) } }
+    if stay.len() == from.lines.len() { return }
+    from.lines = move stay
+    to.from.append_move(from.from.clone())
+    p.text = from.text(); other.text = to.text()
+}
+/// Puts it elsewhere in the same pack, or turns it.
+pub fn Pack.lay<E: Cell + std.Storable>(mut p: Pack<E>, pick: Pick, room: Size) fails { No } {
+    let s = sheet_of(p.text)
+    let i = s.line(pick.no)?
+    let l = s.lines[i].clone()
+    let to: Option<(u32, u32)> = if pick.placed { .Some((pick.x, pick.y)) } else { l.at }
+    if room.is_none() || (to == l.at && !pick.turned) { fail because("It lies there") }
+    if pick.turned { l.size = l.size.turned() }
+    l.at = s.place_for(l, to, room)?
+    s.lines[i] = move l
+    p.text = s.text()
+}
+/// Makes two of one: `f` gets both as they were, the one that stays and the new one, and says what each has now.
+pub fn Pack.split<E: Cell + std.Storable>(mut p: Pack<E>, no: str, room: Size, step: Step, f: |mut E, mut E| -> ()) fails { No } {
+    let s = sheet_of(p.text)
+    let (i, cols) = (s.line(no)?, s.columns<E>())
+    let (rest, part) = (s.read<E>(i, cols), s.read<E>(i, cols))
+    let new = s.new_number(p.thing, p.at, step)
+    // what this code does not know of it stands in both
+    s.take_in(Line { no: new, ..s.lines[i].clone() }, s.cols.clone(), Pick {}, room)?
+    s.from.push((s.lines[s.lines.len() - 1].no.clone(), no.clone()))
+    f(mut rest, mut part)
+    s.write(i, rest)
+    s.write(s.lines.len() - 1, part)
+    p.text = s.text()
+}
+
+/// From now on this player's device has what is in it, until it is shut for them.
+pub fn Pack.open<E>(mut p: Pack<E>, who: Who) {
+    if who.is_none() || p.is_open(who) { return }
+    let all = lookers(p.text)
+    all.push("${who.user_id()}")
+    p.text = looked_into(p.text, all)
+}
+pub fn Pack.is_open<E>(p: Pack<E>, who: Who) -> bool { looks(p.text, who) }
+/// Shuts it for those of whom the block says yes.
+pub fn Pack.shut<E>(mut p: Pack<E>, gone: |Who| -> bool) {
+    let all = lookers(p.text)
+    if all.is_empty() { return }
+    let still = [w.clone() for w in all if !gone(who_in(w))]
+    if still.len() < all.len() { p.text = looked_into(p.text, still) }
+}
+/// Whether this player looks into the pack with this text.
+pub fn open_in(v: Val, who: Who) -> bool { if v is .Text(t) { looks(t, who) } else { false } }
+
+pub fn Packed.pick<E>(one: Packed<E>) -> Pick { Pick { no: one.no.clone(), about: one.thing } }
+/// To this place, counted from 0.
+pub fn Pick.to(move p: Pick, x: u32, y: u32) -> Pick { Pick { x, y, placed: true, ..p } }
+/// A quarter round: as high as it was wide.
+pub fn Pick.turned(move p: Pick) -> Pick { Pick { turned: !p.turned, ..p } }
+/// The ask is about the one whose pack this is.
+pub fn Pick.into<E>(move p: Pick, other: Pack<E>) -> Pick { Pick { about: other.thing, ..p } }
+/// What a button says of it behind the name of its ask: `NUMBER ABOUT 4,2,t`.
+fn Pick.said(p: Pick) -> str {
+    let to = if p.placed { [" ${p.x},${p.y}${if p.turned { ",t" } else { "" }}"] } else if p.turned { [" t"] } else { [""] }
+    "${p.no} ${p.about}${to[0]}"
+}
+/// The pick of this hand. It can say anything; whether there is such a thing and such a place only the pack knows.
+pub fn pick_of(hand: Hand) -> Pick fails { No } {
+    let words = hand.pick.split(" ")
+    if hand.pick.len() > PICK_LETTERS || words.len() < 2 || words[0] == "" { fail because("Choose something first") }
+    let p = Pick { no: words[0].clone(), about: hand.used }
+    let to = if words.len() > 2 { words[2].split(",") } else { [] }
+    if to.len() > 0 && to[to.len() - 1] == "t" { p.turned = true; let _ = try to.pop() }
+    if to.len() == 0 { return p }
+    if to.len() != 2 { fail because("No room there") }
+    p.x = std.num.parse_u32(to[0]) ?? { fail because("No room there") }
+    p.y = std.num.parse_u32(to[1]) ?? { fail because("No room there") }
+    p.placed = true
+    p
+}
+
+impl<E: Cell> Cell for Pack<E> {
+    fn keys(name: str, mut out: Vec<Key>) {
+        let card: Vec<Key> = []
+        Cell.keys<E>("", mut card)
+        out.push(Key { name: name.clone(), zero: .Text(""), field: "text", card, long: true, hidden: true })
+    }
+    fn blank() -> Self { Pack<E> { } }
+    fn put(v: Self, mut out: Vec<Val>) { out.push(.Text(v.text.clone())) }
+    fn take(mut from: Reader, or: Self) -> Self {
+        let (thing, at) = (if from.id != 0 { from.id } else { or.thing }, from.at)
+        Pack<E> { thing, at, text: Cell.take<str>(mut from, or.text) }
+    }
+}
+
+// ------------------------------------------------------------ the text
+
+// `3|k3Xw9QpA12cd.3f.6.1a|101 102|Make|Rounds`: the number of the next thing, what stands in front of it, who looks in, and the columns. Behind the
+// first number stands what was split off which other thing, ` a.2<a.1`, for as long as this server runs: the saves of both are written together.
+// `k3Xw9QpA12cd.3f.6.1a.1 0 0 5 2|Rifle|17`: the number of a thing, its place, its size, and its fields. Without a place it says `- -`.
+
+/// A field that nobody has said: a new one in an old save. It is as the code begins it.
+const NOTHING: str = "\\-"
+/// A thing in a pack's text. `at`: its place, and none in a list without places. `cells`: its fields, as they stand in the text.
+struct Line { no: str, at: Option<(u32, u32)> = .None, size: Size = Size {}, cells: Vec<str> = [] }
+/// A pack's text, taken apart. `from`: a thing that `split` made, and the one that it was a part of.
+struct Sheet { next: u32 = 1, from: Vec<(str, str)> = [], stamp: str = "", open: str = "", cols: Vec<str> = [], lines: Vec<Line> = [] }
+
+fn sheet_of(text: str) -> Sheet {
+    let s = Sheet {}
+    let all = text.split("\n")
+    let head = all[0].split("|")
+    if head.len() < 3 { return s }
+    let first = head[0].split(" ")
+    s.next = std.num.parse_u32(first[0]) ?? 1
+    for i in 1..first.len() { let at = first[i].find("<") ?? continue; s.from.push((first[i][0..at].clone(), first[i][at + 1..first[i].len()].clone())) }
+    s.stamp = head[1].clone(); s.open = head[2].clone()
+    for i in 3..head.len() { s.cols.push(head[i].clone()) }
+    for i in 1..all.len() {
+        let cells = all[i].split("|")
+        let w = cells[0].split(" ")
+        // somebody has typed into it
+        if w.len() != 5 || cells.len() != s.cols.len() + 1 { continue }
+        let number = [std.num.parse_u32(n) ?? 0 for n in w]
+        let at: Option<(u32, u32)> = if w[1] == "-" { .None } else { .Some((number[1], number[2])) }
+        s.lines.push(Line { no: w[0].clone(), at, size: Size { wide: number[3], high: number[4] }, cells: cells[1..cells.len()].to_vec() })
+    }
+    s
+}
+fn Sheet.text(s: Sheet) -> str {
+    // A column in which nothing stands is no longer needed.
+    let used = [s.lines.any({ l => l.cells[c] != NOTHING }) for c in 0..s.cols.len()]
+    let out = "${s.next}${std.text.join([" ${n.0}<${n.1}" for n in s.parts_of([])], "")}|${s.stamp}|${s.open}"
+    for c in 0..used.len() { if used[c] { out.push("|"); out.push(s.cols[c]) } }
+    for l in s.lines {
+        let at = if l.at is .Some(to) { "${to.0} ${to.1}" } else { "- -" }
+        out.push("\n${l.no} $at ${l.size.wide} ${l.size.high}")
+        for c in 0..used.len() { if used[c] { out.push("|"); out.push(l.cells[c]) } }
+    }
+    out
+}
+
+/// What was split off what, of the things that lie here and of what they came from. Not for those in `but`.
+fn Sheet.parts_of(s: Sheet, but: Vec<str>) -> Vec<(str, str)> {
+    let (out, whole) = (Vec.new<(str, str)>(), Map.new<str, str>())
+    if s.from.is_empty() { return out }
+    for (part, of) in s.from { whole.insert(part.clone(), of.clone()) }
+    for l in s.lines {
+        if but.contains(l.no) { continue }
+        let at = l.no.clone()
+        loop {
+            let of = whole.lookup(at) ?? break
+            let _ = whole.remove(at)
+            out.push((at, of.clone()))
+            at = of
+        }
+    }
+    out
+}
+
+/// A value as a field of a line, and back. It says by itself what it is, so that an old save can be mended by who no longer knows its type: a
+/// number begins like a number, and a text that does so has `\t` in front.
+fn cell_of(v: Val) -> str {
+    match v {
+        .Flag(on) => "$on"
+        .Num(x) => if x - x != 0.0 { NOTHING } else { whole("$x") }
+        .Spot(p) => if p.magnitude() - p.magnitude() != 0.0 { NOTHING } else { "${p.x.to_f64()},${p.y.to_f64()},${p.z.to_f64()}" }
+        .Text(t) => {
+            let safe = if t.contains("\\") || t.contains("|") || t.contains("\n") { t.replace("\\", "\\\\").replace("|", "\\p").replace("\n", "\\l") } else { t.clone() }
+            if t == "true" || t == "false" || is_number(t) { "\\t$safe" } else { safe }
+        }
+        _ => NOTHING
+    }
+}
+fn val_of(cell: str) -> Val {
+    if cell == NOTHING { return .Unset }
+    if cell == "true" || cell == "false" { return .Flag(cell == "true") }
+    if !is_number(cell) { return .Text(plain(cell)) }
+    let all = [std.num.parse_f64(n) ?? 0.0 for n in cell.split(",")]
+    if all.len() == 3 { .Spot(Vector3.new(all[0], all[1], all[2])) } else { .Num(all[0]) }
+}
+priv fn whole(x: str) -> str { if x.ends_with(".0") { x[0..x.len() - 2].clone() } else { x.clone() } }
+priv fn is_number(t: str) -> bool { t != "" && (t.byte(0) == '-' || (t.byte(0) >= '0' && t.byte(0) <= '9')) }
+priv fn plain(cell: str) -> str {
+    if !cell.contains("\\") { return cell.clone() }
+    let (out, from, i): (str, u64, u64) = ("", 0, 0)
+    while i + 1 < cell.len() {
+        if cell.byte(i) != '\\' { i += 1; continue }
+        out.push(cell[from..i])
+        out.push(match cell.byte(i + 1) { 'p' => "|", 'l' => "\n", 't' => "", _ => "\\" })
+        i += 2; from = i
+    }
+    out.push(cell[from..cell.len()])
+    out
+}
+
+fn Sheet.line(s: Sheet, no: str) -> u64 fails { No } {
+    for i in 0..s.lines.len() { if s.lines[i].no == no { return i } }
+    fail because("It is gone")
+}
+/// Where the fields of this type stand in a line, in their order; past the end for one that no thing here has yet.
+fn Sheet.columns<E: Cell>(s: Sheet) -> Vec<u64> {
+    let keys: Vec<Key> = []
+    Cell.keys<E>("", mut keys)
+    [s.column(k.name) for k in keys]
+}
+fn Sheet.column(s: Sheet, name: str) -> u64 {
+    for c in 0..s.cols.len() { if s.cols[c] == name { return c } }
+    s.cols.len()
+}
+/// The same, and when it is not there, a new one.
+fn Sheet.made(mut s: Sheet, name: str) -> u64 {
+    let c = s.column(name)
+    if c == s.cols.len() { s.cols.push(name.clone()); for l in mut s.lines { l.cells.push(NOTHING.clone()) } }
+    c
+}
+fn Sheet.read<E: Cell>(s: Sheet, i: u64, cols: Vec<u64>) -> E {
+    let from = Reader { vals: [if c < s.cols.len() { val_of(s.lines[i].cells[c]) } else { .Unset } for c in cols] }
+    Cell.take<E>(mut from, Cell.blank<E>())
+}
+fn Sheet.packed<E: Cell>(s: Sheet, i: u64, cols: Vec<u64>, thing: u64) -> Packed<E> {
+    let (l, at) = (s.lines[i].clone(), s.lines[i].at ?? (0u32, 0u32))
+    Packed<E> { it: s.read<E>(i, cols), no: l.no.clone(), x: at.0, y: at.1, size: l.size, thing }
+}
+/// What this code does not know of the thing stays as it is.
+fn Sheet.write<E: Cell>(mut s: Sheet, i: u64, it: E) {
+    let (keys, vals): (Vec<Key>, Vec<Val>) = ([], [])
+    Cell.keys<E>("", mut keys)
+    Cell.put<E>(it, mut vals)
+    for k in 0..keys.len() { let c = s.made(keys[k].name); s.lines[i].cells[c] = cell_of(vals[k]) }
+}
+
+/// The number of a new thing. What stands in front of the count is made when the first thing comes on this server: the server, the thing, where the
+/// pack stands on it, and when, for new code can move it there. So two servers never give the same, and neither do two packs.
+fn Sheet.new_number(mut s: Sheet, thing: u64, at: u64, step: Step) -> str {
+    if step.server != "" && !s.stamp.starts_with("${step.server}.") {
+        let whose = if thing >= FIRST_THING { short(thing - FIRST_THING) } else { "P${short(thing)}" }
+        s.stamp = "${step.server}.$whose.${short(at)}.${short((step.now * 100.0).max(0.0).to_u64())}"
+        s.next = 1
+    }
+    s.next += 1
+    "${s.stamp}.${s.next - 1}"
+}
+/// A whole number in few letters: 0 to 9, then a to z.
+priv fn short(n: u64) -> str {
+    let (out, rest) = ("", n)
+    loop {
+        let d = rest % 36
+        out = "${"0123456789abcdefghijklmnopqrstuvwxyz"[d..d + 1]}$out"
+        rest = rest / 36
+        if rest == 0 { return out }
+    }
+}
+
+// ------------------------------------------------------------ who looks in
+
+/// From where to where in a pack's text they stand.
+priv fn looks_at(text: str) -> (u64, u64) {
+    let (bars, from) = (0u32, 0u64)
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c != '|' && c != '\n' { continue }
+        bars += 1
+        if bars == 3 || (bars > 0 && c == '\n') { return (from, i) }
+        from = i + 1
+    }
+    (if bars == 2 { from } else { text.len() }, text.len())
+}
+fn lookers(text: str) -> Vec<str> {
+    let (from, to) = looks_at(text)
+    [w.clone() for w in text[from..to].clone().split(" ") if w != ""]
+}
+priv fn looks(text: str, who: Who) -> bool {
+    let (from, to) = looks_at(text)
+    to > from && " ${text[from..to]} ".contains(" ${who.user_id()} ")
+}
+/// For the engine: their UserIds.
+pub fn lookers_in(text: str) -> Vec<u64> { [who_in(w).user_id() for w in lookers(text)] }
+priv fn who_in(word: str) -> Who { who_from(std.num.parse_u64(word) ?? 0) }
+priv fn looked_into(text: str, all: Vec<str>) -> str {
+    if text == "" { return "1||${std.text.join(all, " ")}" }
+    let (from, to) = looks_at(text)
+    "${text[0..from]}${std.text.join(all, " ")}${text[to..text.len()]}"
+}
+
+// ------------------------------------------------------------ places
+
+fn Size.is_none(s: Size) -> bool { s.wide == 0 || s.high == 0 }
+fn Size.turned(s: Size) -> Size { Size { wide: s.high, high: s.wide } }
+/// What it takes up in a grid: one without a size takes one field.
+priv fn Size.takes(s: Size) -> Size { Size { wide: std.num.max(s.wide, 1), high: std.num.max(s.high, 1) } }
+
+/// Takes in a line that comes from a pack with these columns.
+fn Sheet.take_in(mut s: Sheet, move l: Line, cols: Vec<str>, pick: Pick, room: Size) fails { No } {
+    if s.lines.len() >= MOST { fail because("Full") }
+    if pick.turned { l.size = l.size.turned() }
+    l.at = s.place_for(l, if pick.placed { .Some((pick.x, pick.y)) } else { .None }, room)?
+    let had = l.cells.clone()
+    l.cells = [NOTHING.clone() for _ in s.cols]
+    for c in 0..cols.len() {
+        if had[c] == NOTHING { continue }
+        let to = s.made(cols[c])
+        while l.cells.len() < s.cols.len() { l.cells.push(NOTHING.clone()) }
+        l.cells[to] = had[c].clone()
+    }
+    s.lines.push(move l)
+}
+/// `to`, or the first place where it fits, from left to right and then down. None in a list without places.
+fn Sheet.place_for(s: Sheet, l: Line, to: Option<(u32, u32)>, room: Size) -> Option<(u32, u32)> fails { No } {
+    if room.is_none() { return .None }
+    let size = l.size.takes()
+    if to is .Some(at) {
+        if !inside(at, size, room) || !(s.in_the_way(at, size, l.no) is .None) { fail because("No room there") }
+        return to
+    }
+    if size.wide <= room.wide && size.high <= room.high {
+        for y in 0u32..room.high - size.high + 1 {
+            // From where to where others lie in these rows. In a full store few of all things do, and it is asked for every column.
+            let taken: Vec<(u32, u32)> = []
+            for o in s.lines {
+                let (has, big) = (o.at ?? continue, o.size.takes())
+                if o.no != l.no && y < has.1 + big.high && has.1 < y + size.high { taken.push((has.0, has.0 + big.wide)) }
+            }
+            let x = 0u32
+            while x <= room.wide - size.wide {
+                x = (for t in taken { if x < t.1 && t.0 < x + size.wide { break t.1 } } else { return .Some((x, y)) })
+            }
+        }
+    }
+    fail because("No room")
+}
+/// A device can send any number, so nothing is added up before it is known to be small.
+priv fn inside(at: (u32, u32), size: Size, room: Size) -> bool {
+    size.wide <= room.wide && at.0 <= room.wide - size.wide && size.high <= room.high && at.1 <= room.high - size.high
+}
+/// Behind which column the first thing ends that lies there already; nothing when none does. `but`: the one that is to lie there.
+fn Sheet.in_the_way(s: Sheet, at: (u32, u32), size: Size, but: str) -> Option<u32> {
+    for l in s.lines { if l.at is .Some(has) { if l.no != but && cross(at, size, has, l.size.takes()) { return .Some(has.0 + l.size.takes().wide) } } }
+    .None
+}
+priv fn cross(a: (u32, u32), big: Size, b: (u32, u32), other: Size) -> bool {
+    a.0 < b.0 + other.wide && b.0 < a.0 + big.wide && a.1 < b.1 + other.high && b.1 < a.1 + big.high
+}
+
+// ------------------------------------------------------------ for the saves and the tests, which do not know what is in a pack
+
+/// The numbers of the things in this text.
+pub fn numbers_in(text: str) -> Vec<str> {
+    if !text.contains("\n") { return [] }
+    let lines = text.split("\n")
+    [l[0..l.find(" ") ?? l.len()].clone() for l in lines[1..lines.len()]]
+}
+/// The numbers of what the things in this text were split off. Not of those that are in `stored`, which a save has by themselves already.
+pub fn wholes_in(text: str, stored: Vec<str>) -> Vec<str> {
+    if !text[0..text.find("|") ?? 0].contains("<") { return [] }
+    [n.1.clone() for n in sheet_of(text).parts_of(stored)]
+}
+/// What lies on something else, by their numbers; empty when nothing does.
+pub fn piled(text: str) -> str {
+    let s = sheet_of(text)
+    for l in s.lines { if l.at is .Some(at) { if s.in_the_way(at, l.size.takes(), l.no).is_some() { return l.no.clone() } } }
+    ""
+}
+/// A thing of a pack for who does not know its type: what an old save is mended by, and what a test looks at. `has`: its fields by their names.
+pub struct Loose { no: str, x: u32 = 0, y: u32 = 0, size: Size = Size {}, has: Saved }
+pub fn Loose.num(l: Loose, name: str) -> f64 { l.has.num(name) }
+pub fn Loose.get(l: Loose, name: str) -> Val { l.has.get(name) }
+pub fn loose(text: str) -> Vec<Loose> {
+    let (s, out) = (sheet_of(text), Vec.new<Loose>())
+    for l in s.lines {
+        let (at, vals) = (l.at ?? (0u32, 0u32), [(s.cols[c].clone(), val_of(l.cells[c])) for c in 0..s.cols.len() if l.cells[c] != NOTHING])
+        out.push(Loose { no: l.no.clone(), x: at.0, y: at.1, size: l.size, has: Saved { version: 0, vals } })
+    }
+    out
+}
+/// `f` mends every thing in this text. One from which it takes everything out is gone.
+pub fn mended(text: str, f: |mut Saved| -> ()) -> str {
+    let (s, all, kept) = (sheet_of(text), loose(text), Vec.new<Line>())
+    for i in 0..all.len() {
+        f(mut all[i].has)
+        if all[i].has.vals.is_empty() { continue }
+        for cell in mut s.lines[i].cells { cell = NOTHING.clone() }
+        for (name, v) in all[i].has.vals { let c = s.made(name); s.lines[i].cells[c] = cell_of(v) }
+        kept.push(s.lines[i].clone())
+    }
+    for l in mut kept { while l.cells.len() < s.cols.len() { l.cells.push(NOTHING.clone()) } }
+    s.lines = move kept
+    s.text()
+}
+/// As it goes into a save: nobody looks in, and the next server makes numbers of its own. So does this one when it opens the save again, for that
+/// may be an older one, and the next numbers in it have been given since.
+pub fn put_by(text: str) -> str {
+    let s = sheet_of(text)
+    s.next = 1; s.from = []; s.stamp = ""; s.open = ""
+    if s.lines.is_empty() { "" } else { s.text() }
+}
+/// A text with one thing in which this stands, as an old save could hold it.
+pub fn made_up(name: str, v: Val) -> str { "1|||$name\na.1 - - 0 0|${cell_of(v)}" }
+/// The lines of a text without its head: as long as they are the same, nothing came and nothing went.
+pub fn lines_in(text: str) -> str { text[text.find("\n") ?? text.len()..text.len()].clone() }

@@ -1,0 +1,463 @@
+//! What a server knows of trips. Like the vault it only thinks: in every step it says what to ask of MemoryStore and of TeleportService, and it hears
+//! what came of that. The save is the ticket. Whoever goes is written for the last time with a note that says where to, and the next server believes
+//! that note and nothing else. MemoryStore only says which raid has room, and whether it still runs.
+
+namespace trips
+
+/// What to do for somebody's trip. `raid`: the name of a reserved server, empty for any public one.
+pub enum Errand {
+    /// So many seats in one raid, and not in the one called `but`: `seated` inside `UpdateAsync` at `Open/PORT`. It is answered with `Raid`.
+    Seat { no: u32, port: str, many: u32, seats: u32, open: f64, but: str }
+    /// One teleport for all of them. It is answered only for those who are still here: `Bounced`, or `Flooded` when Roblox had too much to do.
+    Fly { no: u32, port: str, place: u64, raid: str, users: Vec<u64> }
+    /// This raid still runs, or is over: `marked` inside `UpdateAsync` at `Run/RAID`. It is answered with what then stands there.
+    Runs { no: u32, port: str, raid: str, over: bool }
+    /// Does that one still run? It is answered with what stands there, or `Gone`.
+    Look { no: u32, raid: str }
+}
+/// `Quiet`: it ran, and has not said so for long. `Down`: no answer, so nobody knows whether it was done.
+pub enum Answer { Raid(str), Runs, Quiet, Over, Lost, Gone, Bounced(Vec<u64>), Flooded(Vec<u64>), Down }
+pub fn Errand.same(e: Errand) -> Errand {
+    match e {
+        .Seat { no, port, many, seats, open, but } => .Seat { no, port: port.clone(), many, seats, open, but: but.clone() }
+        .Fly { no, port, place, raid, users } => .Fly { no, port: port.clone(), place, raid: raid.clone(), users: users.clone() }
+        .Runs { no, port, raid, over } => .Runs { no, port: port.clone(), raid: raid.clone(), over }
+        .Look { no, raid } => .Look { no, raid: raid.clone() }
+    }
+}
+pub fn Answer.same(a: Answer) -> Answer {
+    match a {
+        .Raid(raid) => .Raid(raid.clone()), .Bounced(who) => .Bounced(who.clone()), .Flooded(who) => .Flooded(who.clone())
+        .Runs => .Runs, .Quiet => .Quiet, .Over => .Over, .Lost => .Lost, .Gone => .Gone, .Down => .Down
+    }
+}
+
+/// What stands at `Open/PORT`: the raid that others can still come into, until when, and for how many it has room.
+pub struct Opening { raid: str, till: f64, left: u32 }
+/// A seat for each of them in the raid that is open, or in a new one called `fresh`. A group is never torn apart. `but`: not in this one, for they set
+/// out from there, or it has died.
+pub fn seated(old: Option<Opening>, many: u32, seats: u32, open: f64, wall: f64, fresh: str, but: str) -> Opening {
+    if old is .Some(o) { if o.till > wall && o.left >= many && o.raid != but { return Opening { raid: o.raid.clone(), till: o.till, left: o.left - many } } }
+    Opening { raid: fresh.clone(), till: wall + open, left: if seats > many { seats - many } else { 0 } }
+}
+/// What stands at `Run/RAID`: the server that plays it, how it is with it, and when that server said so last. It stands there long after that, so that
+/// a raid whose server died is never taken for one that nobody has played yet.
+pub struct Mark { server: str, life: Life, at: f64 }
+@derive(Copy, Eq, Show) pub enum Life { Runs, Over, Lost }
+/// Another server in it: that one died, and Roblox has opened an empty one under its name. What is over or lost stays so.
+pub fn marked(old: Option<Mark>, server: str, over: bool, wall: f64) -> Mark {
+    if old is .Some(m) {
+        if !(m.life is .Runs) { return Mark { server: m.server.clone(), life: m.life, at: m.at } }
+        if m.server != server { return Mark { server: m.server.clone(), life: .Lost, at: m.at } }
+    }
+    Mark { server: server.clone(), life: if over { .Over } else { .Runs }, at: wall }
+}
+/// The raid that is over or lost is open for nobody any longer: what to write at `Open/PORT`, if it still stands there.
+pub fn shut(old: Option<Opening>, raid: str) -> Option<Opening> {
+    if old is .Some(o) { if o.raid == raid { return .Some(Opening { raid: raid.clone(), till: 0.0, left: 0 }) } }
+    .None
+}
+pub fn Mark.answer(m: Mark, wall: f64) -> Answer { match m.life { .Runs => if wall - m.at > ALIVE { .Quiet } else { .Runs }, .Over => .Over, .Lost => .Lost } }
+/// Whether others can still come into an open raid of which this is known. Nothing is, while its server starts.
+pub fn takes_in(m: Option<Mark>, wall: f64) -> bool { if m is .Some(had) { had.answer(wall) is .Runs } else { true } }
+
+/// How often a raid says that it runs, after how long without a word it is quiet, and how long its last word stands there.
+const BEAT: f64 = 30.0
+const ALIVE: f64 = 100.0
+pub const REMEMBERED: f64 = 10800.0
+/// A quiet raid may run all the same, when MemoryStore was down: then it says so again within a BEAT. So it has died only when somebody has had answers for
+/// so long, and it was quiet still.
+const WATCHED: f64 = 35.0
+/// So long after somebody set out for it a raid may still be opening.
+const OPENS: f64 = 180.0
+/// How long an errand may take, how often one is tried, how long a group waits for the save of its slowest, and how often somebody asks after a raid.
+const PATIENCE: f64 = 20.0
+const TRIES: u32 = 3
+const SLOWEST: f64 = 20.0
+const LOOKS_EVERY: f64 = 20.0
+/// How often somebody is sent, how long that may take in all, and after how long without a word one try has failed.
+const FLIGHTS: u32 = 4
+const FLYING: f64 = 75.0
+const SILENCE: f64 = 45.0
+/// How long "Could not go" stands there before they read again that a raid expects them.
+const READS: f64 = 6.0
+
+/// One errand on its way, and when the next one is due.
+priv struct Call { no: u32 = 0, sent: f64 = 0.0, again_at: f64 = 0.0, downs: u32 = 0 }
+/// Whether to ask now. Who does not answer for long has not answered.
+priv fn Call.due(mut c: Call, now: f64) -> bool {
+    if c.no != 0 { if now < c.sent + PATIENCE { return false }; c.no = 0; c.downs += 1 }
+    now >= c.again_at
+}
+priv fn Call.goes(mut c: Call, no: u32, now: f64) { c.no = no; c.sent = now }
+/// Somebody in the place. `trip`: what their field said last. `note`: the ticket in their save. `says`: an answer that their field does not show yet.
+/// `jots`: what their save is to say of trips from now on.
+priv struct Rider { user: u64, here: bool = true, trip: Trip, note: Option<Note> = .None, says: Option<Trip> = .None, jots: Option<str> = .None }
+/// Somebody who has set out from here. `note`: what their save says since. `ticket`: the one that they had before. `stays`: they could not go.
+priv struct Left { user: u64, note: str, ticket: Option<Note> = .None, stays: bool = false }
+/// Whoever goes together, and how far they are. `till`: when that has taken too long. `home`: they were not let in here.
+priv struct Group {
+    users: Vec<u64>, trip: Trip, port: str, raid: str = "", doing: Doing, call: Call = Call {}, till: f64 = 0.0, flights: Vec<Flight> = [], set_out: f64 = 0.0
+}
+priv enum Doing { Pretends, Asks, Ready, Writes, Flies }
+priv struct Flight { user: u64, no: u32 = 0, tries: u32 = 0, again_at: f64 = 0.0, silent_at: f64 = 0.0 }
+priv fn Flight.fails(mut f: Flight, now: f64, rest: f64) { f.no = 0; f.again_at = now + rest }
+/// `since`: from when on every question after this raid had an answer; before 0 when the last one had none.
+priv struct Search { raid: str, call: Call = Call {}, since: f64 = -1.0 }
+
+/// The trips of everybody on one server.
+pub struct Book {
+    server: str = "", ports: Vec<Harbour> = [], here: u64 = 0, raid: str = ""
+    priv last_no: u32 = 0, priv started: f64 = 0.0, priv people: Vec<Rider> = [], priv groups: Vec<Group> = [], priv searches: Vec<Search> = []
+    priv left: Vec<Left> = []
+    /// Of this server, when it is a raid: what MemoryStore says about it.
+    priv life: Option<Life> = .None, priv beat: Call = Call {}
+}
+/// `here`: the place that this server runs, 0 where trips are only pretended. `raid`: the name of this server when it is a reserved one, else empty.
+pub fn new_book(server: str, move ports: Vec<Harbour>, here: u64, raid: str) -> Book { Book { server: server.clone(), ports, here, raid: raid.clone() } }
+
+/// Nobody can go anywhere from here: it is Studio, or a copy of the game that no port names.
+pub fn Book.pretends(b: Book) -> bool { b.here == 0 || !(b.ports.any { p => p.place == b.here }) }
+priv fn Book.port(b: Book, name: str) -> Option<Harbour> {
+    for p in b.ports { if p.name == name { return .Some(Harbour { name: p.name.clone(), place: p.place, seats: p.seats, open: p.open }) } }
+    .None
+}
+/// Whether this place is played in raids.
+priv fn Book.in_raids(b: Book) -> bool { b.ports.any { p => p.place == b.here && p.seats > 0 } }
+priv fn Book.next_no(mut b: Book) -> u32 { b.last_no += 1; b.last_no }
+priv fn blank_trip() -> Trip { Cell.blank<Trip>() }
+
+/// Somebody's save is open. Says whether they may come in now. Who has no ticket for this raid is sent home, and the ticket stays in their save. Who
+/// set out from here and could not go belongs here still, whatever their save says since.
+pub fn Book.lets(mut b: Book, mut v: Vault, user: u64, now: f64) -> bool {
+    if b.pretends() || !b.in_raids() { return true }
+    let note = v.note(user)
+    if b.raid != "" {
+        let .Some(life) = b.life else { v.waits(user, "Opening the place"); return false }
+        if life is .Runs && (lets_in(b.raid, note) || (b.left.any { l => l.user == user && l.stays && l.note == note })) { return true }
+    }
+    let (home, why) = (b.home(), match b.life { .Some(.Over) => "It is over", .Some(.Lost) => "Its server died", _ => "No ticket for this place" })
+    v.turns_away(user, why)
+    b.groups.push(Group { users: [user], trip: blank_trip(), port: home, doing: .Writes, till: now + SLOWEST })
+    false
+}
+/// Somebody is in the place now. What their note says stands on them from the first step on.
+pub fn Book.enters(mut b: Book, user: u64, note: str) {
+    b.people.retain { r => r.user != user }
+    let r = Rider { user, trip: blank_trip() }
+    let (stays, ticket): (bool, Option<Note>) = (false, .None)
+    for l in b.left { if l.user == user && l.stays && l.note == note { stays = true; if l.ticket is .Some(had) { ticket = .Some(had.same()) } } }
+    b.left.retain { l => l.user != user }
+    if jotted(note) is .Some(n) {
+        if !b.pretends() {
+            let (here, known) = (b.ports.any { p => p.name == n.port && p.place == b.here }, b.ports.any { p => p.name == n.port })
+            let leg: Leg = if n.raid == "" { if here && !stays { .Came } else { .Stayed } } else if n.raid == b.raid { .Came } else { .Cut }
+            if known { r.says = .Some(n.trip(leg)) }
+            // A ticket for a raid is good until they are out of it, any other one only once. And then the one before it is good again.
+            if n.raid != "" && known { r.note = .Some(n) } else { r.jots = .Some(if ticket is .Some(had) { jot(had) } else { "" }); r.note = move ticket }
+        }
+    }
+    b.takes(move r)
+}
+/// In the order of their numbers, as they stand in the place too.
+priv fn Book.takes(mut b: Book, move r: Rider) {
+    let at = b.people.find_index({ x => x.user > r.user }) ?? b.people.len()
+    let _ = try b.people.insert(at, move r)
+}
+priv fn Note.same(n: Note) -> Note { Note { port: n.port.clone(), raid: n.raid.clone(), at: n.at, lead: n.lead, why: n.why.clone() } }
+priv fn Note.trip(n: Note, leg: Leg) -> Trip { Trip { leg: Phase<Leg> { now: leg, since: NEVER }, to: n.port.clone(), why: n.why.clone(), lead: n.lead, returns: false } }
+/// Their own wish comes back with this.
+priv fn Rider.answers(mut r: Rider, leg: Leg) { let t = r.trip.clone(); t.returns = false; t.leg = Phase<Leg> { now: leg, since: NEVER }; r.says = .Some(move t) }
+/// What is to be said about the raid that they have a ticket for.
+priv fn Rider.tells(mut r: Rider, leg: Leg) {
+    if r.note is .Some(n) { r.says = .Some(n.trip(leg)) }
+    if leg is .Over | .Lost { r.rids() }
+}
+/// Nobody expects them any longer.
+priv fn Rider.rids(mut r: Rider) { r.note = .None; r.jots = .Some("") }
+priv fn Rider.raid(r: Rider) -> str { if r.note is .Some(n) { n.raid.clone() } else { "" } }
+
+/// Before the rules: what came of the trips stands on who made them, and who has just set out is taken in. An answer is given until their field shows
+/// it, or a rule has written something later there.
+pub fn Book.before(mut b: Book, mut all: Vec<wishes.Wish>, now: f64) {
+    for r in mut b.people { r.here = false }
+    // In nearly every step nothing is new for anybody, and then nothing is copied.
+    let (next, news): (u64, Vec<u64>) = (0, [])
+    for i in 0..all.len() { if all[i].what is .Trip(t) { if !b.knows(all[i].id, t.leg, now, mut next) { news.push(i) } } }
+    for i in news {
+        let t = if all[i].what is .Trip(had) { had.clone() } else { continue }
+        b.sees(all[i].id, mut t, now)
+        all[i].what = .Trip(move t)
+    }
+    for p in mut b.groups {
+        if !(p.doing is .Pretends) || now < p.till { continue }
+        for r in mut b.people { if p.users.contains(r.user) { r.answers(.Stayed) } }
+        p.users = []
+    }
+    b.groups.retain { p => p.users.len() > 0 }
+}
+/// Whether their field says what it said before, and nothing is to be said to them. `next`: where they stand, if all come in the same order.
+priv fn Book.knows(mut b: Book, user: u64, leg: Phase<Leg>, now: f64, mut next: u64) -> bool {
+    let i = next
+    if i >= b.people.len() || b.people[i].user != user {
+        let .Some(at) = b.people.find_index({ r => r.user == user }) else { return false }
+        i = at
+    }
+    next = i + 1
+    if b.people[i].says is .Some(_) || leg.since != b.people[i].trip.leg.since || leg.now != b.people[i].trip.leg.now { return false }
+    if leg.now == .Stayed && now - leg.since > READS && b.people[i].note is .Some(_) { return false }
+    b.people[i].here = true
+    true
+}
+priv fn Book.sees(mut b: Book, user: u64, mut t: Trip, now: f64) {
+    if !(b.people.any { r => r.user == user }) { b.takes(Rider { user, trip: blank_trip() }) }
+    let (asks, off) = (false, false)
+    for r in mut b.people {
+        if r.user != user { continue }
+        r.here = true
+        if r.says is .Some(s) {
+            let said = s.clone()
+            if said.leg.since == NEVER { said.leg.since = now }
+            if t.leg.since < said.leg.since { t = said.clone(); r.says = .Some(move said) } else { r.says = .None }
+        }
+        let same = t.leg.since == r.trip.leg.since
+        off = r.trip.on_way() && !(t.on_way() && same)
+        asks = t.on_way() && !(r.trip.on_way() && same)
+        // A rule says that nobody expects them any longer.
+        if t.leg.is(.Still) && r.note is .Some(_) { r.rids() }
+        r.trip = t.clone()
+        if t.leg.is(.Stayed) && now - t.leg.since > READS && r.raid() != "" { r.tells(if r.raid() == b.raid { .Came } else { .Cut }) }
+    }
+    if off { for p in mut b.groups { if p.doing is .Pretends | .Asks | .Ready { p.users.retain { u => u != user } } } }
+    if asks { b.asks(user, t, now) }
+}
+/// Somebody has set out in the last step. Those with the same wish from the same step are one group.
+priv fn Book.asks(mut b: Book, user: u64, t: Trip, now: f64) {
+    if b.pretends() { b.groups.push(Group { users: [user], trip: t.clone(), port: t.to.clone(), doing: .Pretends, till: now + 2.0 }); return }
+    if t.returns {
+        for r in mut b.people {
+            if r.user != user { continue }
+            if r.note is .Some(n) { b.groups.push(Group { users: [user], trip: t.clone(), port: n.port.clone(), raid: n.raid.clone(), doing: .Asks, set_out: n.at }) } else { r.answers(.Stayed) }
+        }
+        return
+    }
+    let to = b.port(t.to)
+    if to is .Some(h) {
+        // In a place that any server will do for, they are there already.
+        if h.seats > 0 || h.place != b.here {
+            for p in mut b.groups {
+                let together = p.doing is .Asks | .Ready && p.call.no == 0 && p.trip.leg.since == t.leg.since && !p.trip.returns
+                if together && p.port == t.to && p.trip.lead == t.lead && p.trip.why == t.why { p.users.push(user); return }
+            }
+            b.groups.push(Group { users: [user], trip: t.clone(), port: t.to.clone(), doing: if h.seats > 0 { .Asks } else { .Ready } })
+            return
+        }
+    }
+    for r in mut b.people { if r.user == user { r.answers(.Stayed) } }
+}
+/// None of them can go.
+priv fn Book.stops(mut b: Book, mut p: Group) {
+    for r in mut b.people { if p.users.contains(r.user) { if p.trip.returns { r.tells(.Cut) } else { r.answers(.Stayed) } } }
+    p.users = []
+}
+
+/// After the step: what to do now. Who has a seat is taken out of the place and written for the last time; who is written is sent.
+pub fn Book.errands<G: Place>(mut b: Book, mut v: Vault, g: G, now: f64, started: f64) -> Vec<Errand> {
+    b.started = started
+    if b.pretends() { return [] }
+    for (user, note) in b.who_goes(mut v, g, now) { v.sets_out(g, user, started, note) }
+    b.carries(mut v, now)
+}
+/// Whether they want it still. A rule may have ended the trip in the very step after which their seat is there.
+priv fn asks_still<G: Place>(g: G, user: u64, since: f64) -> bool {
+    if leg_now(g, user) is .Some(leg) { leg.0 == .Text(name_of(Leg.Asked)) && leg.1 == .Num(since) } else { false }
+}
+/// Who sets out now, each with their note.
+priv fn Book.who_goes<G: Place>(mut b: Book, mut v: Vault, g: G, now: f64) -> Vec<(u64, str)> {
+    for r in mut b.people { if r.jots is .Some(note) { v.jots(r.user, note); r.jots = .None } }
+    let (out, home): (Vec<(u64, str)>, str) = ([], b.home())
+    // Roblox has opened this server for a raid that died. Nobody plays in it.
+    if b.life is .Some(.Over | .Lost) {
+        for r in b.people {
+            if !(v.stay(r.user) is .Here) { continue }
+            out.push((r.user, if r.note is .Some(n) { jot(n) } else { jot(Note { port: home.clone(), at: b.started + now }) }))
+            b.groups.push(Group { users: [r.user], trip: blank_trip(), port: home.clone(), doing: .Writes, till: now + SLOWEST })
+        }
+    }
+    for p in mut b.groups {
+        if !(p.doing is .Ready) { continue }
+        // Who goes back keeps the ticket as it was.
+        let at = if p.trip.returns { p.set_out } else { b.started + now }
+        let note = jot(Note { port: p.port.clone(), raid: p.raid.clone(), at, lead: p.trip.lead, why: p.trip.why.clone() })
+        let since = p.trip.leg.since
+        p.users.retain { u => v.stay(u) is .Here && !(out.any { o => o.0 == u }) && asks_still(g, u, since) }
+        for u in p.users {
+            out.push((u, note.clone()))
+            let l = Left { user: u, note: note.clone() }
+            for r in b.people { if r.user == u { if r.note is .Some(had) { l.ticket = .Some(had.same()) } } }
+            b.left.retain { l => l.user != u }
+            b.left.push(move l)
+        }
+        p.doing = .Writes; p.till = now + SLOWEST
+    }
+    out
+}
+priv fn Book.carries(mut b: Book, mut v: Vault, now: f64) -> Vec<Errand> {
+    let out: Vec<Errand> = []
+    let groups = std.mem.take(mut b.groups)
+    for p in mut groups { b.moves(mut p, mut v, now, mut out) }
+    groups.retain { p => p.users.len() > 0 }
+    b.groups = move groups
+    b.people.retain { r => r.here }
+    b.looks(now, mut out)
+    if b.raid != "" && b.in_raids() && !(b.life is .Some(.Over | .Lost)) {
+        if b.beat.due(now) { let no = b.next_no(); b.beat.goes(no, now); b.beat.again_at = now + BEAT; out.push(b.says_it_runs(no, false)) }
+        // Without MemoryStore nobody is called lost, and nobody waits at the door for ever.
+        if b.life is .None && b.beat.downs >= TRIES { b.life = .Some(.Runs) }
+    }
+    out
+}
+/// Where everybody goes who cannot stay: the first port, and never one with seats.
+priv fn Book.home(b: Book) -> str {
+    for p in b.ports { if p.seats == 0 { return p.name.clone() } }
+    b.ports[0].name.clone()
+}
+priv fn Book.says_it_runs(b: Book, no: u32, over: bool) -> Errand {
+    let port = ""
+    for p in b.ports { if p.place == b.here && p.seats > 0 { port = p.name.clone() } }
+    Errand.Runs { no, port, raid: b.raid.clone(), over }
+}
+/// The server closes: a raid is over with it. Its answer is of no use to anybody.
+pub fn Book.closes(mut b: Book) -> Vec<Errand> {
+    if b.raid == "" || !(b.life is .Some(.Runs)) || b.pretends() { return [] }
+    let no = b.next_no()
+    [b.says_it_runs(no, true)]
+}
+priv fn Book.moves(mut b: Book, mut p: Group, mut v: Vault, now: f64, mut out: Vec<Errand>) {
+    let .Some(to) = b.port(p.port) else { b.stops(mut p); return }
+    match p.doing {
+        .Pretends | .Ready => {}
+        .Asks => {
+            let many = p.users.len().to_u32()
+            if many == 0 { return }
+            if !p.trip.returns && many > to.seats { b.stops(mut p); return }
+            let due = p.call.due(now)
+            if p.call.downs >= TRIES { b.stops(mut p); return }
+            if !due { return }
+            let no = b.next_no()
+            p.call.goes(no, now)
+            out.push(if p.trip.returns { Errand.Look { no, raid: p.raid.clone() } } else { Errand.Seat { no, port: to.name.clone(), many, seats: to.seats, open: to.open, but: b.raid.clone() } })
+        }
+        .Writes => {
+            if now >= p.till { for u in p.users { if v.stay(u) is .Going { b.stays(mut v, u) } } }
+            p.users.retain { u => v.stay(u) is .Going | .Off }
+            if p.users.any({ u => v.stay(u) is .Going }) { return }
+            p.flights = [Flight { user: u } for u in p.users]
+            p.doing = .Flies; p.till = now + FLYING
+            p.flies(mut b, mut v, to, now, mut out)
+        }
+        .Flies => p.flies(mut b, mut v, to, now, mut out)
+    }
+}
+/// They could not go: their save is opened here again.
+priv fn Book.stays(mut b: Book, mut v: Vault, user: u64) {
+    v.stays(user)
+    for l in mut b.left { if l.user == user { l.stays = true } }
+}
+/// Sends whoever is still here, all of them at once the first time. Who could not go at last opens their save here again, and the note in it says what
+/// they wanted.
+priv fn Group.flies(mut p: Group, mut b: Book, mut v: Vault, to: Harbour, now: f64, mut out: Vec<Errand>) {
+    let (go, no): (Vec<u64>, u32) = ([], b.last_no + 1)
+    for f in mut p.flights {
+        if !(v.stay(f.user) is .Off) { f.user = 0; continue }
+        if f.no != 0 { if now < f.silent_at { continue }; f.fails(now, 0.0) }
+        if f.tries >= FLIGHTS || now >= p.till { b.stays(mut v, f.user); f.user = 0; continue }
+        if now < f.again_at { continue }
+        f.tries += 1; f.no = no; f.silent_at = now + SILENCE
+        go.push(f.user)
+    }
+    p.flights.retain { f => f.user != 0 }
+    p.users = [f.user for f in p.flights]
+    if go.len() > 0 { b.last_no = no; out.push(Errand.Fly { no, port: to.name.clone(), place: to.place, raid: p.raid.clone(), users: go }) }
+}
+/// They have a ticket for a raid elsewhere, and want to hear how it is with it.
+priv fn Rider.wonders(r: Rider) -> bool { r.note is .Some(_) && (r.trip.leg.now is .Cut | .Stayed || (r.trip.on_way() && r.trip.returns)) }
+/// Asks after every raid that somebody here is expected in.
+priv fn Book.looks(mut b: Book, now: f64, mut out: Vec<Errand>) {
+    let raids: Vec<str> = []
+    for r in b.people {
+        if !r.wonders() { continue }
+        let raid = r.raid()
+        if raid != b.raid && !raids.contains(raid) { raids.push(raid) }
+    }
+    b.searches.retain { s => raids.contains(s.raid) }
+    for raid in raids { if !(b.searches.any { s => s.raid == raid }) { b.searches.push(Search { raid: raid.clone() }) } }
+    for s in mut b.searches {
+        let due = s.call.due(now)
+        if s.call.downs > 0 { s.call.downs = 0; s.since = -1.0 }
+        if !due { continue }
+        b.last_no += 1
+        s.call.goes(b.last_no, now); s.call.again_at = now + LOOKS_EVERY
+        out.push(Errand.Look { no: b.last_no, raid: s.raid.clone() })
+    }
+}
+
+/// What came of the errand with this number. Of a teleport it can come several times, once for each who did not go.
+pub fn Book.hear(mut b: Book, no: u32, says: Answer, now: f64) {
+    if no == 0 { return }
+    if b.beat.no == no {
+        b.beat.no = 0
+        match says {
+            .Runs => { b.life = .Some(.Runs); b.beat.downs = 0 }
+            .Over => b.life = .Some(.Over)
+            .Lost => b.life = .Some(.Lost)
+            .Down | .Quiet | .Gone | .Raid(_) | .Bounced(_) | .Flooded(_) => { b.beat.downs += 1; b.beat.again_at = now + 5.0 }
+        }
+        return
+    }
+    for s in mut b.searches {
+        if s.call.no != no { continue }
+        s.call.no = 0
+        if says is .Down { s.since = -1.0; return }
+        if s.since < 0.0 { s.since = now }
+        for r in mut b.people {
+            if r.raid() != s.raid || !r.wonders() { continue }
+            let at = if r.note is .Some(n) { n.at } else { 0.0 }
+            if ended(says, at, b.started + now, now - s.since >= WATCHED) is .Some(leg) { r.tells(leg) }
+        }
+        return
+    }
+    let groups = std.mem.take(mut b.groups)
+    for p in mut groups {
+        for f in mut p.flights {
+            if f.no != no { continue }
+            match says {
+                .Bounced(who) if who.contains(f.user) => { let rest = f.tries.to_f64() * 2.0; f.fails(now, rest) }
+                .Flooded(who) if who.contains(f.user) => f.fails(now, 15.0)
+                .Down => { let rest = f.tries.to_f64() * 2.0; f.fails(now, rest) }
+                _ => {}
+            }
+        }
+        if p.call.no != no || !(p.doing is .Asks) { continue }
+        p.call.no = 0
+        if says is .Raid(raid) { p.raid = raid.clone(); p.doing = .Ready; continue }
+        let wall = b.started + now
+        let watched = b.searches.any { s => s.raid == p.raid && s.since >= 0.0 && now - s.since >= WATCHED }
+        if ended(says, p.set_out, wall, watched) is .Some(leg) {
+            for r in mut b.people { if p.users.contains(r.user) { r.tells(leg) } }
+            p.users = []
+        } else if says is .Runs || (says is .Gone && wall - p.set_out < OPENS) { p.doing = .Ready } else { p.call.downs += 1; p.call.again_at = now + 2.0 }
+    }
+    b.groups = move groups
+}
+/// What became of a raid that somebody set out for at `at`; nothing while it runs, still opens, or nobody can know. `watched`: every answer has been
+/// like this for so long that MemoryStore cannot be the reason.
+priv fn ended(says: Answer, at: f64, wall: f64, watched: bool) -> Option<Leg> {
+    match says {
+        .Over => .Some(.Over)
+        .Lost => .Some(.Lost)
+        .Quiet => if watched { .Some(.Lost) } else { .None }
+        .Gone => if wall - at > REMEMBERED { .Some(.Over) } else if watched && wall - at > OPENS { .Some(.Lost) } else { .None }
+        .Runs | .Raid(_) | .Bounced(_) | .Flooded(_) | .Down => .None
+    }
+}

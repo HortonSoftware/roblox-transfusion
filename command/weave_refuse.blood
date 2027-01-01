@@ -12,6 +12,7 @@ fn refusals(g: Game) -> Vec<str> fails { sys.Stop } {
     let wrong = Wrong { lines: [] }
     check_tools(g, mut wrong)
     check_kinds(g, mut wrong)
+    check_wishes(g, mut wrong)
     check_roles(g, mut wrong)
     check_draws(g, mut wrong)
     check_attributes(g, mut wrong)
@@ -29,10 +30,39 @@ fn refusals(g: Game) -> Vec<str> fails { sys.Stop } {
     check_looks(g, mut wrong)
     check_one_and_all(g, mut wrong)
     check_asks(g, mut wrong)
+    check_packs(g, mut wrong)
+    check_looked_in(g, mut wrong)
+    check_hidden(g, mut wrong)
     check_classes(g, mut wrong)
     check_scene_asks(g, mut wrong)
     check_kept(g, mut wrong)?
+    check_trips(g, mut wrong)?
     wrong.lines
+}
+
+/// The server looks for a trip under the name `trip`, and a port that no place has leads nowhere: who sets out for it only reads that they cannot go.
+/// Something else may be called `trip` too, like the phase of a lift.
+fn check_trips(g: Game, mut wrong: Wrong) fails { sys.Stop } {
+    for t in g.kinds.types {
+        for f in t.fields {
+            if f.ty != "trips.Trip" { continue }
+            if f.name != "trip" { wrong.add(t.place(), ["the trip of a player has one name everywhere: write `trip: trips.Trip` for `${f.name}`"]) }
+            if t.tag != "Player" { wrong.add(t.place(), ["only a player goes on a trip, so `${f.name}: trips.Trip` belongs on the kind with `@Thing(tag: \"Player\")`"]) }
+        }
+    }
+    if !(g.kinds.types.any { t => t.tag == "Player" && t.fields.any({ f => f.name == "trip" && f.ty == "trips.Trip" }) }) { return }
+    let (phase, others): (pattern.Pattern, Vec<str>) = (pattern.of(r"\btrip: *Phase<(\w+)>")?, [])
+    for p in g.pages { for l in p.lines { if phase.find(without_notes(l.text), 0) is .Some(w) { others.push(w.all[1].clone()) } } }
+    let goes = pattern.of(r"\.trip\.(?:go|came)\((\w+)\.(\w+)")?
+    for p in g.pages {
+        for l in p.lines {
+            let w = goes.find(without_notes(l.text), 0) ?? continue
+            let (list, name) = (w.all[1].clone(), w.all[2].clone())
+            let listed = g.kinds.types.any { t => short(t.name) == list && t.derives.contains("Word") }
+            if !listed || g.ports.contains(name) || others.contains(list) { continue }
+            wrong.add(p.place(l.at), ["no place has a port `$name`; add the line `$name Configuration Place=123` under `Ports Folder` in ReplicatedStorage, with the number of that place"])
+        }
+    }
 }
 
 /// A tool goes by one word, and it stands there before any game does.
@@ -83,6 +113,17 @@ fn check_kinds(g: Game, mut wrong: Wrong) {
                 let instead = if t.one { "call this struct something else" } else { "say it otherwise for this one: `@Thing(many: \"..\")`" }
                 wrong.add(t.place(), ["$both are both called `${k.field(mine)}` in the world; $instead"])
             }
+        }
+    }
+}
+/// The framework looks for a way in the fields of a thing and nowhere deeper: in a group nobody would ever answer it.
+fn check_wishes(g: Game, mut wrong: Wrong) {
+    for t in g.kinds.types {
+        if t.derives.contains("Thing") { continue }
+        for f in t.fields {
+            if f.ty != "ways.Way" && f.ty != "ways.Landing" { continue }
+            let whose = if f.ty == "ways.Way" { "the thing that walks" } else { "the player" }
+            wrong.add(t.place(), ["`${f.name}: ${f.ty}` is in `${short(t.name)}`, where nobody looks for it; make it a field of $whose"])
         }
     }
 }
@@ -448,16 +489,16 @@ fn check_one_and_all(g: Game, mut wrong: Wrong) {
         }
     }
 }
-/// What a player's device sends is a name and nothing else, so there is nothing in it to check.
+/// What a player's device sends is a name, and which thing of a pack; that one the pack checks.
 fn check_asks(g: Game, mut wrong: Wrong) {
     let k = g.kinds
     for f in g.of(.Ask) {
         for p in f.params.view_of()[1..f.params.len()] {
-            if p.ty == "Step" || k.is_kind(p.ty) || table(p.ty).is_some() || every(p.ty).is_some() || k.is(p.ty, "Word") { continue }
+            if p.ty == "Step" || k.is_kind(p.ty) || table(p.ty).is_some() || every(p.ty).is_some() || k.is(p.ty, "Word") || p.ty == "packs.Pick" { continue }
             if k.is_part(p.ty) && (f.params[0].ty != k.player || !k.ways(k.player, p.ty).is_empty()) { continue }
             wrong.add(f.place(), [
                 "`${p.name}: ${p.ty}` would come from a player's device;"
-                "an ask may carry only a list of names (`@derive(Word)`), so there is nothing in it to check"
+                "an ask may carry only a list of names (`@derive(Word)`), in which there is nothing to check, and a `packs.Pick`, which the pack checks"
             ])
         }
     }

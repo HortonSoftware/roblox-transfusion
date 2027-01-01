@@ -1,0 +1,67 @@
+namespace play
+
+/// The yard as a big map, which a device has only around its player.
+fn wide_yard() -> str { yard().replace("Workspace ", "Workspace :StreamingTargetRadius=100 ") }
+
+test "through the gate once the other side is there, and back" {
+    let s = Stage.open<World>(wide_yard(), Net.bad(), 1)
+    let ada = s.join("Ada")
+    s.run(1.0)
+    assert s.walk(ada, s.spot("Gate").add(Vector3 { z: 3.0 })) && s.use(ada, "Gate") == ""
+    s.run(0.1)
+    // at once on her own device, and the server does not know of it yet
+    assert s.num("Ada", "LandingAsked") < 0.0
+    assert s.use(ada, "Gate") == "On the way already" && s.get_on(ada, "FarGate", ":Position") is .Unset
+    assert s.run_until(3.0) { s => s.spot("Ada").distance(s.spot("FarGate")) < 20.0 }
+    // what stands there was on her device before she was
+    assert s.get_on(ada, "FarGate", ":Position") == .Spot(s.spot("FarGate"))
+    s.run(0.5)
+    assert s.devices[ada].at().distance(s.spot("FarGate")) < 20.0
+    assert s.walk(ada, s.spot("FarGate").add(Vector3 { z: 3.0 })) && s.use(ada, "FarGate") == ""
+    assert s.run_until(3.0) { s => s.spot("Ada").distance(s.spot("Gate")) < 20.0 }
+}
+test "wild players ring, go through the gates and come back" {
+    let s = Stage.open<World>(wide_yard(), Net.bad(), 3)
+    for name in ["Ada", "Ben", "Cleo"] { let _ = s.join(name) }
+    s.wild(90.0)
+    assert s.got.contains("Ring") && s.got.contains("Enter")
+}
+/// Ada has asked the gate to let her through, and the server knows it. She stands between the gate and the cart.
+fn on_her_way(mut s: Stage<World>) -> u64 needs { std.test.Asserts } {
+    let ada = s.join("Ada")
+    s.run(1.0)
+    assert s.walk(ada, Vector3.new(-28.0, 3.0, 4.0)) && s.use(ada, "Gate") == ""
+    assert s.run_until(1.0) { s => s.num("Ada", "LandingAsked") > 0.0 }
+    ada
+}
+test "who gets into a cart on the way stays there, and so does the cart" {
+    let s = Stage.open<World>(wide_yard(), Net.bad(), 1)
+    let ada = on_her_way(mut s)
+    let cart = s.spot("Trolley")
+    assert s.use(ada, "Trolley") == ""
+    s.run(1.0)
+    // it is over, also when the other side was there in the very step in which she got in
+    assert s.num("Ada", "LandingAsked") <= s.num("Ada", "LandingLanded")
+    s.run(6.0)
+    assert s.spot("Trolley") == cart && s.spot("Ada").distance(cart) < 1.0 && s.use(ada, "Gate") == "Get out first"
+    // and when she has got out she may go
+    s.press(ada, "Jump"); s.run(1.0)
+    assert s.use(ada, "Gate") == "" && s.run_until(3.0) { s => s.spot("Ada").distance(s.spot("FarGate")) < 20.0 }
+}
+test "who dies on the way does not land" {
+    let s = Stage.open<World>(wide_yard(), Net.bad(), 1)
+    let ada = on_her_way(mut s)
+    s.set("Ada", "Humanoid:Health", .Num(0.0))
+    s.run(6.0)
+    assert s.num("Ada", "LandingLanded") < 0.0 && s.spot("Ada").distance(s.spot("Gate")) < 10.0 && s.use(ada, "Gate") == "Not now"
+}
+test "nobody else reads where somebody will land" {
+    let s = Stage.open<World>(wide_yard(), Net.bad(), 1)
+    let ben = s.join("Ben")
+    let ada = on_her_way(mut s)
+    assert s.get("Ada", "LandingToAt") == .Spot(Vector3.new(-15.0, 3.0, 400.0))
+    for _ in 0..20u32 {
+        for p in [ada, ben] { assert s.get_on(p, "Ada", "LandingToAt") == .Spot(Vector3 {}) }
+        s.run(0.05)
+    }
+}

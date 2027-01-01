@@ -199,6 +199,7 @@ struct Game {
     story: Told
     placed: Vec<Placed>    // the scenes in its places
     prompts: Vec<str>      // what the prompts there ask for
+    ports: Vec<str>        // the other places that one can go to from there
     buttons: Vec<str>      // and what the code can give to a button
     order: Order
     classes: Vec<Class>
@@ -212,11 +213,12 @@ fn Game.of(g: Game, role: Role) -> Vec<Func> { those(g.fns, role) }
 /// `tools`: the folders of the tools that the game takes, each with the name of its tool, `../lib/doors`.
 fn read_game(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs } fails { sys.Stop } {
     let pages = pages_of(folder, "")?
-    // the places stand in the tests, as text, and in place.txt, as gate wrote it; a tool's tests are its own
+    // the places stand in the tests, as text, and in place.txt and its like, as gate wrote it; a tool's tests are its own
     pages.retain { p => p.name != "placed_tests.blood" }
-    if sys.is_there("$folder/place.txt") { pages.push(page("place.txt", sys.read("$folder/place.txt")?)) }
+    for text in place_texts(folder)? { pages.push(page(text, sys.read("$folder/$text")?)) }
     let placed = scenes_placed(pages)
     let prompts = prompts_in(pages)
+    let ports = ports_in(pages)
     for t in tools {
         let name = std.path.file_name(t) ?? t.clone()
         pages.append_move(pages_of(t, if t == "$folder/$name" { "$name/" } else { "lib/$name/" })?)
@@ -240,6 +242,7 @@ fn read_game(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs
         story
         placed
         prompts
+        ports
         buttons: buttons_in(pages, verbs)?
         order: order_of(order, all)
         classes: classes_of(pages, kinds, classes)

@@ -14,7 +14,7 @@ local PLAYERS, TESTS = "Players", "PlayersInStudio"
 local PATIENCE = 30
 --- Roblox gives a server that closes 30 seconds.
 local CLOSING = 25
-local STATES = { [0] = "coming", "open", "here", "going", "away" }
+local STATES = { [0] = "coming", "open", "here", "going", "away", "off" }
 
 type Val = { tag: string, value: any }
 type Errand = { user: number, visit: string, no: number, want: string }
@@ -106,9 +106,12 @@ function Saves.wall(): number return DateTime.now().UnixTimestampMillis / 1000 e
 --- `code`: the printed border.blood. `studio`: nothing goes to the data store of the players. All of it stays in the memory of
 --- this server or, with the setting `RealSaves`, goes to a store for tests.
 function Saves.new(code: any, studio: boolean)
+	local name = HttpService:GenerateGUID(false)
 	local self = setmetatable({
 		code = code,
-		vault = code.new_saves(HttpService:GenerateGUID(false)),
+		-- twelve of its letters are still no other server's
+		name = string.sub((string.gsub(name, "-", "")), 1, 12),
+		vault = code.new_saves(name),
 		users = {} :: { [number]: boolean },
 		sent = {} :: { [number]: number },
 		answers = {} :: { { any } },
@@ -187,7 +190,7 @@ function Saves.left(self: Saves, world: any, user: number, started: number)
 end
 
 --- "coming": wait. "open": put `values` on the player, take their row in and ask `stands`. "here": they play. "going": the
---- last write is on its way. "away": they cannot play here, and `words` says why.
+--- last write is on its way. "away": they cannot play here, and `words` says why. "off": all is written, and they wait to be taken to another place.
 function Saves.state(self: Saves, user: number): string return STATES[self.code.stay(self.vault, user)] end
 --- What somebody reads who is not in the game yet.
 function Saves.words(self: Saves, user: number): string return self.code.words(self.vault, user) end

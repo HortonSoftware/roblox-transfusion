@@ -9,20 +9,25 @@ local Hands = require(script.Parent.Hands)
 local Key = require(script.Parent.Key)
 local Saves = require(script.Parent.Saves)
 local Settings = require(script.Parent.Settings)
+local Trips = require(script.Parent.Trips)
+local Ways = require(script.Parent.Ways)
 
 --- What a device works out ahead must not bump into what it only shows: the two would part all the time. So people and the
 --- machines they are in go through each other and through all else that moves. A machine with nobody in it stands in the way
 --- like a wall.
 local AHEAD, SHOWN, ALL = "BloodAhead", "BloodShown", "Default"
+--- After so many seconds without a new figure Roblox is asked for it again.
+local ANEW = 15
 
 local Host = {}
 Host.__index = Host
 
 function Host.new(side: any): any
 	local host: any = setmetatable({
-		side = side, saves = Saves.new(side.code, RunService:IsStudio()), asks = {}, outside = {}, pressed = {}, asked = {},
-		refused = {}, touches = 0, touched = 0, closing = false,
+		side = side, saves = Saves.new(side.code, RunService:IsStudio()), asks = {}, picks = {}, outside = {}, pressed = {}, asked = {},
+		refused = {}, touches = 0, touched = 0, closing = false, clocked = -1, held = {}, ways = Ways.new(side),
 	}, Host)
+	host.trips = Trips.new(side, host.saves)
 	side.on_body = function(row) host:fit(row) end
 	for _, name in { AHEAD, SHOWN } do if not PhysicsService:IsCollisionGroupRegistered(name) then PhysicsService:RegisterCollisionGroup(name) end end
 	PhysicsService:CollisionGroupSetCollidable(AHEAD, SHOWN, false)
@@ -35,6 +40,8 @@ function Host.learn(host: any)
 	host.saves:learn(host.side.code)
 	table.clear(host.asks)
 	for _, name in host.side.code.asks() do host.asks[name] = true end
+	table.clear(host.picks)
+	for _, name in host.side.code.picks() do host.picks[name] = true end
 end
 
 -- ------------------------------------------------------------ bodies
@@ -55,13 +62,22 @@ local function regroup(row: any)
 	local name = group_of(row)
 	if row.group ~= name then row.group = name; group(row.inst, name) end
 end
+--- In a game that casts lines, a big hat makes nobody a bigger target: what somebody wears is out of the way of lines, and Roblox heeds
+--- that only where nobody can bump into it either.
+local function wears(p: any)
+	if p:IsA("BasePart") and p:FindFirstAncestorWhichIsA("Accoutrement") then p.CanCollide, p.CanQuery = false, false end
+end
 --- What Roblox has to know about a body that moves: it stays upright, it is what the others hang on, and what it bumps into.
 function Host.fit(host: any, row: any)
 	local side, part = host.side, row.part
 	if row.tag == "Player" then
 		local figure = row.inst.Character
 		group(figure, AHEAD)
-		table.insert(row.ears, figure.DescendantAdded:Connect(function(p) if p:IsA("BasePart") then p.CollisionGroup = AHEAD end end))
+		if side.stands.cast then for _, p in figure:GetDescendants() do wears(p) end end
+		table.insert(row.ears, figure.DescendantAdded:Connect(function(p)
+			if p:IsA("BasePart") then p.CollisionGroup = AHEAD end
+			if side.stands.cast then wears(p) end
+		end))
 		part:SetAttribute("Touch", 0)
 		return
 	end
@@ -85,6 +101,36 @@ end
 
 -- ------------------------------------------------------------ who comes and goes
 
+--- Somebody has set out, and waits to be taken to another place. Their figure stands still meanwhile, and nobody runs into it.
+local function hold(host: any, player: any)
+	local figure = player.Character
+	local human, root = figure and figure:FindFirstChildOfClass("Humanoid"), figure and figure:FindFirstChild("HumanoidRootPart")
+	host.held[player] = { figure = figure, asked = -math.huge }
+	if not human or not root then return end
+	-- Out of the seat first, or what they sit in would stand still too.
+	local weld = human.SeatPart and human.SeatPart:FindFirstChild("SeatWeld")
+	if weld then weld:Destroy() end
+	human.Sit = false
+	root.Anchored = true
+end
+--- Who could not go gets a new figure, at the spawn, because what stood on them is gone, as after leaving. Says whether it is there. Roblox takes its
+--- time for that, and whoever came in before would bring along what stands on the old one.
+local function stands_anew(host: any, player: any): boolean
+	local held = host.held[player]
+	if not held then return true end
+	if player.Character and player.Character ~= held.figure then
+		host.held[player] = nil
+		return true
+	end
+	if os.clock() - held.asked > ANEW then
+		held.asked = os.clock()
+		task.spawn(function()
+			local fine, why = pcall(player.LoadCharacterAsync, player)
+			if not fine then warn(`Blood: {player.Name} waits for a new figure: {why}`) end
+		end)
+	end
+	return false
+end
 local function bring_in(host: any, player: any, user: number, started: number)
 	local side, saves = host.side, host.saves
 	local fine, why = pcall(function()
@@ -106,6 +152,7 @@ local function bring_in(host: any, player: any, user: number, started: number)
 	if saves:stands(side.world, user) then
 		host.outside[player] = nil
 		player:SetAttribute("Playing", true)
+		host.trips:came(user)
 	else
 		side:leave(player)
 	end
@@ -120,38 +167,99 @@ function Host.come(host: any, player: any)
 end
 function Host.go(host: any, player: any)
 	if host.closing then return end
-	host.outside[player], host.pressed[player], host.asked[player] = nil, nil, nil
+	host.outside[player], host.pressed[player], host.asked[player], host.held[player] = nil, nil, nil, nil
+	host.trips:left(Key.user(player))
 	if not host.side.kinds.Player then return end
 	host.saves:left(host.side.world, Key.user(player), Saves.wall() - host.side.now)
 	host.side:leave(player)
+end
+--- Twice a second, where somebody aims: what time it was in the last step. It comes to a device together with what that step left, so
+--- the device knows from it how old its picture is.
+local function clock(host: any)
+	local side = host.side
+	if not side.aims or side.now - host.clocked < 0.5 then return end
+	host.clocked = side.now
+	script.Parent:SetAttribute("Clock", side.now)
+	for _, player in Players:GetPlayers() do Hands.let_aim(player) end
+end
+--- Who looks into a pack has a copy of its text in their box, which goes to them alone, until it is shut. `row.copies`: the boxes of this thing in
+--- theirs, by their number.
+local function copy_open(host: any)
+	local side = host.side
+	for _, row in side.order do
+		if #row.kind.packs == 0 then continue end
+		row.lookers, row.copies = row.lookers or {}, row.copies or {}
+		local wanted = {}
+		for _, i in row.kind.packs do
+			local name, text = row.kind.keys[i].name, row.raw[i] or ""
+			local has = row.lookers[name]
+			-- Only a text that is a new one is read.
+			if not has or has.text ~= text then has = { text = text, users = side.code.lookers(text) }; row.lookers[name] = has end
+			for _, user in has.users do
+				local who = side.rows[user]
+				if not who or not who.box then continue end
+				local copy = row.copies[user]
+				if not copy or copy.Parent ~= who.box then
+					copy = Instance.new("Configuration")
+					copy.Name, row.copies[user] = tostring(row.id), copy
+				end
+				local value = copy:FindFirstChild(name)
+				if not value then value = Instance.new("StringValue"); value.Name, value.Parent = name, copy end
+				if value.Value ~= text then value.Value = text end
+				-- with the text in it, so that no device sees an empty one
+				if copy.Parent ~= who.box then copy.Parent = who.box end
+				wanted[user] = wanted[user] or {}
+				wanted[user][name] = true
+			end
+		end
+		for user, copy in row.copies do
+			if not wanted[user] then copy:Destroy(); row.copies[user] = nil; continue end
+			for _, value in copy:GetChildren() do if not wanted[user][value.Name] then value:Destroy() end end
+		end
+	end
 end
 --- After every step, because a step may not do any of this.
 function Host.after(host: any)
 	local side, saves = host.side, host.saves
 	if host.closing then return end
+	clock(host)
 	local started = Saves.wall() - side.now
+	host.trips:after(side.now, started)
 	saves:step(side.world, side.now, started)
+	host.ways:after(side.now)
 	for _, row in side.order do if row.moves and #row.kind.seats > 0 then regroup(row) end end
+	-- How many lie in each store, for the devices that have not loaded them.
+	local stores = table.concat(side.code.stores(side.world), " ")
+	if stores ~= (script.Parent:GetAttribute("Stores") or "") then script.Parent:SetAttribute("Stores", stores) end
 	for _, row in table.clone(side.order) do
-		if row.tag ~= "Player" or saves:state(row.id) ~= "away" then continue end
-		-- Their save was opened somewhere else: whatever they do here would be lost.
+		if row.tag ~= "Player" then continue end
+		local state = saves:state(row.id)
+		if state ~= "away" and state ~= "going" and state ~= "off" then continue end
+		-- Their save was opened somewhere else, or they have set out: whatever they do here would be lost.
 		row.inst:SetAttribute("Playing", false)
+		if state ~= "away" then hold(host, row.inst) end
 		side:leave(row.inst)
 		host.outside[row.inst] = true
 	end
 	for player in table.clone(host.outside) do
 		local user = Key.user(player)
-		if saves:state(user) == "open" and player:FindFirstChildOfClass("PlayerGui") then bring_in(host, player, user, started) end
+		if saves:state(user) == "open" and player:FindFirstChildOfClass("PlayerGui") and host.trips:lets_in(user) and stands_anew(host, player) then bring_in(host, player, user, started) end
 		local words = if host.outside[player] then saves:words(user) else nil
 		if player:GetAttribute("Waiting") ~= words then player:SetAttribute("Waiting", words) end
 	end
+	copy_open(host)
 end
 
 -- ------------------------------------------------------------ asks
 
---- An ask that a device sends. It is a name and nothing else, and the rules check it like everything a player wants.
+--- So many letters can an ask have, with the thing of a pack behind it: `Take NUMBER ABOUT 4,2`.
+local LETTERS = 120
+--- An ask that a device sends. It is a name, and behind that of an ask with a pick which thing of a pack; the rules check both like everything a
+--- player wants.
 local function heard(host: any, player: any, name: any)
-	if type(name) ~= "string" or not host.asks[name] or not host.side.id_of[player] then return end
+	if type(name) ~= "string" or #name > LETTERS or not host.side.id_of[player] then return end
+	local ask = string.match(name, "^[^ ]*") :: string
+	if not host.asks[ask] or ask ~= name and not host.picks[ask] then return end
 	local n = host.asked[player]
 	if not n or os.clock() - n.from >= 1 then n = { from = os.clock(), count = 0 }; host.asked[player] = n end
 	n.count += 1
@@ -168,8 +276,20 @@ end
 
 -- ------------------------------------------------------------ a device that guessed wrong
 
---- Before the rules: which presses will be refused. The device may have thought otherwise and has done it already.
+--- Before the rules: what came of the wishes of things.
+local function grant(host: any, step: any)
+	local code, world = host.side.code, host.side.world
+	local all = code.wishes(world)
+	if #all == 0 then return end
+	host.ways:before(all, step.now)
+	host.trips:before(all, step.now)
+	code.granted(world, all)
+	-- It may have changed what is put away too, and that is passed over when it is stored.
+	for _, wish in all do local row = host.side.rows[wish.id]; if row then row.sleeps = nil end end
+end
+--- And which presses will be refused. The device may have thought otherwise and has done it already.
 function Host.before(host: any, step: any)
+	grant(host, step)
 	if not Settings.get("TouchAfterRefusal") then return end
 	local side = host.side
 	local function judge(hand: any, name: string)
@@ -177,9 +297,10 @@ function Host.before(host: any, step: any)
 	end
 	for _, hand in step.hands.all do
 		if hand.used ~= 0 then judge(hand, hand.wants) end
-		local one = table.clone(hand)
-		one.used = 0
-		for _, name in hand.new do judge(one, name) end
+		for _, said in hand.new do
+			local one = side.code.press(hand, said)
+			judge(one, one.wants)
+		end
 	end
 end
 --- At the end of a step. Roblox compares a device with the server only where something changes. So something harmless is
@@ -223,7 +344,9 @@ function Host.start(host: any)
 	for _, player in Players:GetPlayers() do host:come(player) end
 	game:BindToClose(function()
 		host.closing = true
+		host.trips:close()
 		host.saves:close(side.world, side.now, Saves.wall() - side.now)
+		host.trips:closed()
 	end)
 	if RunService:IsStudio() then host:for_tests() end
 end

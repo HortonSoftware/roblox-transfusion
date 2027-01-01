@@ -79,7 +79,7 @@ priv fn newest(cache: str) -> str needs { sys.Here } fails { sys.Stop } {
 priv fn fetched(url: str, cache: str) -> str needs { sys.Here } fails { sys.Stop } {
     let file = "$cache/fetched.json"
     sys.folder(cache)?
-    let r = sys.run(sys.Call { words: ["curl.exe", "-fsSL", url.clone(), "-o", sys.win(file)], at: cache.clone(), env: [] })?
+    let r = sys.run(sys.Call { words: [fetch.system("curl"), "-fsSL", url.clone(), "-o", sys.win(file)], at: cache.clone(), env: [] })?
     if !r.ok { return sys.stop<str>("cannot fetch $url: ${r.out.trim()}")? }
     let text = sys.read(file)?
     sys.remove(file)?

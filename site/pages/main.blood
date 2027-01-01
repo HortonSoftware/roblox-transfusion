@@ -78,7 +78,7 @@ priv fn sheet(mut v: web.View<web.NoMsg>, l: Links, over: str, body: (mut web.Vi
         if over != "" { v.raw_html(web.SafeHtml.raw_trusted(over.clone())) }
         v.main_el { v => body(mut v) }
         v.footer { v =>
-            v.p { v => v.a("${l.home}#hero") { v => v.text("make a game") }; v.text(": it takes two lines in PowerShell.") }
+            v.p { v => v.a("${l.home}#hero") { v => v.text("make a game") }; v.text(": it takes two lines on Windows, and one on a Mac.") }
             v.p { v => v.text("this framework is unofficial: it is not made or supported by Roblox, nor by the makers of Blood, its programming language.") }
             v.p { v =>
                 v.text("this page is written in ")

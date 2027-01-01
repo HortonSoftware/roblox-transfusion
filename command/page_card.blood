@@ -39,7 +39,11 @@ priv fn make(root: str, still: str) needs { sys.Here } fails { sys.Stop } {
 }
 priv fn chrome() -> str needs { sys.Here } fails { sys.Stop } {
     let own = std.sys.Env.var("CHROME") ?? ""
-    for f in [own, "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"] {
+    let known = [
+        own, "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    ]
+    for f in known {
         if f != "" && sys.is_there(f) { return f.clone() }
     }
     sys.stop<str>("there is no Chrome here; CHROME names another one")?

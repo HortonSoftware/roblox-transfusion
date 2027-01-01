@@ -1,4 +1,4 @@
-/// `luau TREE OUT_DIR [--fast] [--careful] [--unchecked] [--names] [--native BLOOD_TYPE=LUAU_TYPE].. [--host OP=LUAU].. [--root NAME]..`: prints
+/// `luau TREE OUT_DIR [--fast] [--careful] [--unchecked] [--names] [--cut LETTERS] [--native BLOOD_TYPE=LUAU_TYPE].. [--host OP=LUAU].. [--root NAME]..`: prints
 /// a typed tree as Luau modules. `luau --kept` lists the standard functions it answers itself. `luau TREE --lost` prints nothing and
 /// names the changes that go nowhere (`lost.blood`).
 namespace luau
@@ -50,6 +50,12 @@ fn shop_for(program: tree.Program, a: [str], move types: tree.Types, move slots:
         if a[i] == "--names" { shop.naming = true }
         if a[i] == "--root" && i + 1 < a.len() {
             for k in 0..program.defs.len() { if program.defs[k].name == a[i + 1] { roots.push(k.to_u32()) } }
+            i += 1
+        }
+        // for the checks, which are short
+        if a[i] == "--cut" && i + 1 < a.len() {
+            shop.piece = std.num.parse_u64(a[i + 1]) ?? PIECE
+            shop.longest = shop.piece
             i += 1
         }
         if a[i] == "--host" && i + 1 < a.len() {

@@ -1,0 +1,10 @@
+/// Always on the screen.
+@derive(Screen)
+pub struct Hud { rounds: TextLabel, trip: TextLabel }
+
+namespace hud
+
+pub fn show(mut hud: Hud, me: Pilot) {
+    hud.rounds.text = "${me.rounds}"
+    hud.trip.text = me.trip.words()
+}

@@ -1,0 +1,24 @@
+/// The places of this game, as they stand under `ReplicatedStorage.Ports`.
+@derive(Copy, Eq, Word, Cell) pub enum Port { Town, Island }
+/// Goes to another place, a moment after somebody has cast off.
+@derive(Thing) pub struct Ferry { body: Body, to: Port, by: Who, left: Moment }
+
+namespace ferry
+
+/// Cast off.
+pub fn sail(by: Pilot, mut ferry: Ferry, step: Step) fails { No } {
+    by.trip.free()?
+    ferry.left.again(step, 5.0)?
+    ferry.by = by.who
+}
+/// Everybody on it goes, and they stay together.
+pub fn depart(ferry: Ferry, mut pilots: Things<Pilot>, step: Step) {
+    if ferry.left.just(step) { pilots.near(ferry.body.at, 12.0) { mut p => p.trip.go(ferry.to, ferry.by, "Dawn", step) } }
+}
+/// Back to the island that one dropped out of.
+pub fn go_back(mut by: Pilot, step: Step) fails { No } { by.trip.back(step)? }
+/// Not going back there.
+pub fn give_up(mut by: Pilot, step: Step) fails { No } {
+    if !by.trip.leg.is(.Cut) { fail because("Nobody expects you") }
+    by.trip.end(step)
+}

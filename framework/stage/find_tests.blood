@@ -1,0 +1,118 @@
+//! Ways as the stage finds them: over a floor by itself, and in a place with a door and somebody who walks.
+@derive(Thing) struct Scout { body: Body, way: ways.Way, to: Vector3 }
+/// Goes up when a scout is near, if it is not locked.
+@derive(Thing) struct Shutter { body: Body, home: Home, locked: bool }
+@derive(Place) struct Den { scouts: Things<Scout>, shutters: Things<Shutter> }
+impl Game for Den {
+    fn rules() -> Vec<str> { ["scout.walk", "shutter.lift"] }
+    fn run(mut d: Self, rule: u32, _: Step) {
+        if rule == 0 { d.scouts.each { mut s => if s.to.magnitude() > 0.0 { let to = s.to; s.body.run(s.way.to(to, s.body), 12.0) } } }
+        if rule == 1 {
+            let near = [s.body.at for s in d.scouts.all()]
+            d.shutters.each { mut h => if !h.locked { h.body.at = h.home.at.add(Vector3 { y: if near.any({ p => p.distance(h.home.at) < 6.0 }) { 20.0 } else { 0.0 } }) } }
+        }
+    }
+    fn ask(mut _d: Self, _hand: Hand, _ask: str, _: Step) {}
+    fn broken(_d: Self, _: Step) -> Vec<str> { [] }
+    fn why(mut _d: Self, _hand: Hand, _ask: str, _: Step) -> str { "" }
+    fn screen(_d: Self, _which: u32, _me: Who, _: Step, mut _out: Vec<Rec>) {}
+    fn screen_kinds() -> Vec<Kind> { [] }
+    fn asks() -> Vec<str> { [] }
+    fn about(_ask: str) -> str { "" }
+    fn upgrade(_from: u32, mut _old: Saved) {}
+    fn grow(_model: Rec, mut _out: Vec<Rec>) {}
+    fn wishes(d: Self, mut out: Vec<wishes.Wish>) { d.scouts.wishes(mut out) }
+    fn granted(mut d: Self, all: Vec<wishes.Wish>, mut at: u64) { d.scouts.granted(all, mut at) }
+}
+/// A room with a door to the south, and a long way round to what lies behind its north wall.
+const DEN: str = """
+Workspace
+  North Part @0,5,-20 :Size=42,10,2
+  West Part @-20,5,0 :Size=2,10,42
+  East Part @20,5,0 :Size=2,10,42
+  SouthA Part @-12,5,20 :Size=18,10,2
+  SouthB Part @12,5,20 :Size=18,10,2
+  Scout Model #Scout @0,3,0
+  Shutter Model #Shutter @0,5,20 Locked=true
+    Leaf Part @0,5,20 :Size=6,10,1
+"""
+const BEHIND: Vector3 = Vector3 { y: 3.0, z: -40.0 }
+
+priv fn slab(x: f64, z: f64, hx: f64, hz: f64) -> Wall { Wall { at: Vector3.new(x, 5.0, z), half: Vector3.new(hx, 5.0, hz) } }
+/// The same room as walls, with a door of so many studs.
+priv fn den(door: f64) -> Vec<Wall> {
+    let side = (40.0 - door) / 4.0
+    [slab(0.0, -20.0, 21.0, 1.0), slab(-20.0, 0.0, 1.0, 21.0), slab(20.0, 0.0, 1.0, 21.0), slab(-20.0 + side, 20.0, side, 1.0), slab(20.0 - side, 20.0, side, 1.0)]
+}
+/// How long the way is, 0 for none. It goes through no wall.
+priv fn long(walls: Vec<Wall>, from: Vector3, to: Vector3) -> f64 needs { std.test.Asserts } {
+    let (at, far) = (from, 0.0f64)
+    for p in ways.way_round(ways.floor_of(walls, from.y.to_f64(), [from, to]), walls, from, to) ?? [] {
+        for w in walls { if w.met(at, p) is .Some(_) { std.test.fail_msg("through a wall, from $at to $p") } }
+        far += at.distance(p); at = p
+    }
+    far
+}
+test "ways: out of a room and round to its back" {
+    let far = long(den(6.0), Vector3.new(0.0, 3.0, 0.0), BEHIND)
+    assert far > 100.0 && far < 135.0
+    // straight where nothing is between
+    assert (long(den(6.0), Vector3.new(0.0, 3.0, 0.0), Vector3.new(9.0, 3.0, 12.0)) - 15.0).abs() < 0.01
+}
+test "ways: a gap of four studs lets through, a shut room does not, and neither does another floor" {
+    let (walls, from) = (den(4.0), Vector3.new(0.0, 3.0, 0.0))
+    for x in [0.0f64, 0.3, 0.9, 1.0, 1.7] { assert long(walls, Vector3.new(x, 3.0, 0.0), BEHIND) > 100.0 }
+    assert long(den(0.0), from, BEHIND) == 0.0 && long(walls, from, Vector3.new(0.0, 15.0, 10.0)) == 0.0
+    // under a wall that hangs above there is a way
+    assert long([Wall { at: Vector3.new(0.0, 15.0, -20.0), half: Vector3.new(50.0, 5.0, 1.0) }], from, BEHIND) == 40.0
+}
+test "ways: who stands at a wall goes away from it on their own side" {
+    let walls: Vec<Wall> = [slab(0.0, 0.0, 20.0, 0.25)]
+    let far = long(walls, Vector3.new(0.0, 3.0, 0.5), Vector3.new(0.0, 3.0, -0.5))
+    assert far > 40.0 && far < 52.0
+    // and with a board that stands askew
+    let askew: Vec<Wall> = [Wall { at: Vector3.new(0.0, 5.0, 0.0), half: Vector3.new(20.0, 5.0, 0.5), facing: Vector3.new(0.6, 0.0, -0.8) }]
+    assert long(askew, Vector3.new(0.0, 3.0, 9.0), Vector3.new(0.0, 3.0, -9.0)) > 30.0
+}
+test "ways: a locked door is a wall, one that lets searches through is opened by who comes" {
+    let s = Stage.open<Den>(DEN, Net.good(), 1)
+    s.set("Scout", "To", .Spot(BEHIND))
+    s.run(1.0)
+    assert s.text("Scout", "WayGoing") == "Lost" && s.spot("Scout") == Vector3.new(0.0, 3.0, 0.0)
+    // it asks again after a while, and then it stands open
+    s.set("Shutter", "Locked", .Flag(false)); s.set("Shutter", ":Position", .Spot(Vector3.new(0.0, 25.0, 20.0)))
+    s.set("Shutter", "Locked", .Flag(true))
+    assert s.run_until(20.0) { s => s.spot("Scout").distance(BEHIND) < 4.0 }
+
+    let through = DEN.replace("Locked=true", "").replace(":Size=6,10,1", ":Size=6,10,1\n      Way PathfindingModifier :PassThrough=true")
+    for place in [through, DEN.replace("Locked=true", "").replace("  Scout M", "  Round Part @0,5,20 :Size=8,10,3 :CanCollide=false\n    Way PathfindingModifier :PassThrough=true\n  Scout M")] {
+        let t = Stage.open<Den>(place, Net.good(), 1)
+        t.set("Scout", "To", .Spot(BEHIND))
+        assert t.run_until(15.0) { t => t.spot("Scout").distance(BEHIND) < 4.0 }
+    }
+}
+test "ways: a door that shuts in front of somebody sends them another way" {
+    // a second door, in the east
+    let place = DEN.replace("  East Part @20,5,0 :Size=2,10,42\n", "  EastA Part @20,5,-12 :Size=2,10,18\n  EastB Part @20,5,12 :Size=2,10,18\n")
+    let s = Stage.open<Den>(place, Net.good(), 1)
+    s.set("Shutter", ":Position", .Spot(Vector3.new(0.0, 25.0, 20.0)))
+    let south = Vector3.new(0.0, 3.0, 40.0)
+    s.set("Scout", "To", .Spot(south))
+    s.run(1.0)
+    assert s.spot("Scout").z > 8.0
+    s.set("Shutter", ":Position", .Spot(Vector3.new(0.0, 5.0, 20.0)))
+    assert s.run_until(20.0) { s => s.spot("Scout").distance(south) < 4.0 }
+}
+test "ways: a slow search leaves them standing and nobody waits for it, and new code asks anew" {
+    let s = Stage.open<Den>(DEN.replace("  Shutter Model #Shutter @0,5,20 Locked=true\n    Leaf Part @0,5,20 :Size=6,10,1", ""), Net.good(), 1)
+    s.ways_take = 2.0
+    s.set("Scout", "To", .Spot(BEHIND))
+    s.run(1.9)
+    assert s.text("Scout", "WayGoing") == "Asking" && s.spot("Scout") == Vector3.new(0.0, 3.0, 0.0)
+    s.run(1.0)
+    assert s.text("Scout", "WayGoing") == "Walking"
+    s.swap()
+    s.run(0.5)
+    assert s.text("Scout", "WayGoing") == "Walking"
+    assert s.run_until(20.0) { s => s.spot("Scout").distance(BEHIND) < 4.0 }
+}

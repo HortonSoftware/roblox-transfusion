@@ -16,7 +16,7 @@ impl Game for Pier {
     fn ask(mut _p: Self, _hand: Hand, _ask: str, _: Step) {}
     fn broken(_p: Self, _: Step) -> Vec<str> { [] }
     /// Every button is grey and says what it would ask for.
-    fn why(_p: Self, _hand: Hand, ask: str, _: Step) -> str { ask.clone() }
+    fn why(mut _p: Self, _hand: Hand, ask: str, _: Step) -> str { ask.clone() }
     fn screen(_p: Self, _which: u32, _me: Who, _: Step, mut out: Vec<Rec>) {
         let mixer = new_screen<Mixer>()
         for sound in all_of<Sound>() {

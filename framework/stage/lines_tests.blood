@@ -1,0 +1,290 @@
+//! What a line meets on a small range: a wall, a board behind it, a door that swings, somebody with a plate on, and people.
+
+@derive(Thing) @Thing(tag: "Player") pub struct Shooter { @Thing(at: ":UserId") who: Who, body: Body, shots: u32 }
+@derive(Copy, Eq, Word, Cell) pub enum Leans { Shut, Ajar }
+@derive(Thing) pub struct Flap { body: Body, leans: Leans }
+@derive(Thing) pub struct Target { body: Body, health: f64 = 100.0, sees: Who, hit: str, moves: bool }
+@derive(Thing) pub struct Plate { body: Body, dents: u32 }
+@derive(Thing) @Thing(one: true) pub struct Hulk { body: Body, dents: u32 }
+@derive(Place) pub struct Range { shooters: Things<Shooter>, flaps: Things<Flap>, targets: Things<Target>, plates: Things<Plate>, hulk: Hulk, hulk_at: Placed }
+
+const RANGE: str = """
+Workspace :AuthorityMode="Server"
+  Spawn SpawnLocation @0,3,0
+  Wall Part @0,5,-20 :Size=10,10,1 :Material="Concrete"
+  Mist Part @0,5,-10 :Size=10,10,1 :CanCollide=false :CanQuery=false
+  Pane Part @20,5,-10 :Size=10,10,1 :CanCollide=false :CanQuery=true :Material="Glass"
+  Target Model #Target @40,3,-30
+    Head Part @40,5,-30 :Size=1,1.2,1
+    Trunk Part @40,2.5,-30 :Size=2,3.6,1 :Material="Fabric"
+    Plate Model #Plate @40,3,-29
+      Steel Part @40,3,-29 :Size=2,2,0.2 :Material="Metal"
+      Badge Model #Plate @40,3,-28.5
+        Tin Part @40,3,-28.5 :Size=0.5,0.5,0.1
+  Flap Model #Flap @60,5,-20
+    Leaf Part @60,5,-20 :Size=10,10,0.4 :Material="Wood"
+  Hulk Model #Hulk @80,5,-20
+    Hull Part @80,5,-20 :Size=6,10,6 :Material="Metal"
+ReplicatedStorage
+  Box Part @0,3,-5 :Size=10,10,1
+  Shoot InputAction
+"""
+fn p(x: f64, y: f64, z: f64) -> Vector3 { Vector3.new(x, y, z) }
+
+impl Game for Range {
+    fn rules() -> Vec<str> { ["target.step_aside", "target.look"] }
+    fn run(mut w: Self, rule: u32, step: Step) {
+        let shooters = w.shooters.again()
+        w.targets.run_each { mut t =>
+            if rule == 0 { if t.moves { t.body.at = t.body.at.add(p(3.0, 0.0, 0.0)); t.moves = false } } else {
+                let eye = t.body
+                t.sees = Who.none()
+                shooters.near(eye.at, 60.0) { s => if step.clear(eye.at, s.body.at, [eye, s.body]) { t.sees = s.who } }
+            }
+        }
+    }
+    /// Along the way they look, out of their eyes.
+    fn ask(mut w: Self, hand: Hand, _ask: str, step: Step) {
+        let .Some(by) = w.shooters.of(hand.who) else { return }
+        let from = by.body.at.add(p(0.0, 1.5, 0.0))
+        let .Some(met) = step.meets(from, from.add(by.body.facing.mul(100.0)), [by.body]) else { return }
+        w.targets.each { mut t => if met.on(t.body) { t.health -= if met.part == "Head" { 50.0 } else { 10.0 }; t.hit = met.made.clone() } }
+    }
+    fn why(mut _w: Self, _hand: Hand, _ask: str, _step: Step) -> str { "" }
+    fn broken(_w: Self, _step: Step) -> Vec<str> { [] }
+    fn screen(_w: Self, _which: u32, _me: Who, _: Step, mut _out: Vec<Rec>) {}
+    fn screen_kinds() -> Vec<Kind> { [] }
+    fn asks() -> Vec<str> { ["Shoot"] }
+    fn uses() -> Vec<str> { ["lines"] }
+    fn about(_ask: str) -> str { "" }
+    fn upgrade(_from: u32, mut _old: Saved) {}
+    fn grow(_model: Rec, mut _out: Vec<Rec>) {}
+}
+fn range() -> Stage<Range> { Stage.open<Range>(RANGE, Net.good(), 1) }
+/// The step in which the server would be now.
+fn Stage.looks(s: Stage<Range>) -> Step { step_in(s.server, s.parts, s.now(), 20.0, Hands {}, 0.0) }
+/// What a line meets, in short: `Wall Concrete -19.5`, the last its place along z.
+fn Stage.met(s: Stage<Range>, from: Vector3, to: Vector3, past: Vec<Body> = []) -> str {
+    if s.looks().meets(from, to, past) is .Some(m) { "${m.part} ${m.made} ${(m.at.z.to_f64() * 10.0).round() / 10.0}" } else { "" }
+}
+
+test "a line meets the wall that stands first, and says where, from which side and what it is made of" {
+    let s = range()
+    let step = s.looks()
+    let .Some(met) = step.meets(p(2.0, 5.0, 0.0), p(2.0, 5.0, -50.0)) else { return std.test.fail_msg("it went through") }
+    assert met.at == p(2.0, 5.0, -19.5) && met.side == p(0.0, 0.0, 1.0) && met.part == "Wall" && met.made == "Concrete" && met.thing == 0
+    assert step.meets(p(2.0, 5.0, -50.0), p(2.0, 5.0, 0.0)) is .Some(back) && back.side == p(0.0, 0.0, -1.0)
+    // in front of it, over it and beside it
+    assert step.clear(p(2.0, 5.0, 0.0), p(2.0, 5.0, -19.0)) && step.clear(p(2.0, 11.0, 0.0), p(2.0, 11.0, -50.0)) && step.clear(p(6.0, 5.0, 0.0), p(6.0, 5.0, -50.0))
+    // what belongs to no thing is no body, and a blank one goes past nothing
+    assert !met.on(no_body()) && !step.clear(p(2.0, 5.0, 0.0), p(2.0, 5.0, -50.0), [no_body()])
+}
+test "a line meets what nobody bumps into, unless the place says that no line does" {
+    let s = range()
+    assert s.met(p(20.0, 5.0, 0.0), p(20.0, 5.0, -50.0)) == "Pane Glass -9.5" && s.met(p(0.0, 5.0, 0.0), p(0.0, 5.0, -15.0)) == ""
+    // and it stops nobody now either
+    let ada = s.join("Ada")
+    s.run(1.0)
+    assert s.walk(ada, p(20.0, 3.0, 0.0)) && s.walk(ada, p(20.0, 3.0, -15.0))
+}
+test "a line that begins in a part does not meet that one" {
+    let s = range()
+    assert s.met(p(0.0, 5.0, -20.0), p(0.0, 5.0, -50.0)) == "" && s.met(p(20.0, 5.0, -10.2), p(20.0, 5.0, 0.0)) == ""
+}
+test "of a thing one knows which part was met, and it goes past a thing with all that it wears" {
+    let s = range()
+    let (from, to) = (p(40.0, 3.0, 0.0), p(40.0, 3.0, -50.0))
+    let (target, plates) = (s.server.targets.all()[0].body, [one.body for one in s.server.plates.all()])
+    assert s.met(from, to) == "Tin Plastic -28.5" && s.met(from, to, [plates[1]]) == "Steel Metal -28.9"
+    // the badge stands in the plate, and the plate in the target
+    assert s.met(from, to, [plates[0]]) == "Trunk Fabric -29.5" && s.met(from, to, [target]) == ""
+    assert s.met(p(40.0, 5.0, 0.0), p(40.0, 5.0, -50.0)) == "Head Plastic -29.5"
+    let .Some(met) = s.looks().meets(from, to) else { return std.test.fail_msg("it went through") }
+    assert met.on(plates[1]) && !met.on(plates[0]) && !met.on(target)
+    // only one of them, with what it wears, for who wants to know where it was
+    assert lines.first_on_line(s.looks().stands, p(0.0, 5.0, 0.0), p(0.0, 5.0, -50.0), [], target.id) is .None
+    assert lines.first_on_line(s.looks().stands, from, to, [plates[1].id], target.id) is .Some(only) && only.part == "Steel"
+}
+test "a door that stands open is out of the way, and one that is put away too" {
+    let s = range()
+    let (from, to) = (p(63.0, 5.0, 0.0), p(63.0, 5.0, -50.0))
+    assert s.met(from, to) == "Leaf Wood -19.8"
+    s.set("Flap", ":LookVector", .Spot(p(1.0, 0.0, 0.0)))
+    assert s.met(from, to) == "" && s.met(p(60.0, 5.0, 0.0), p(60.0, 5.0, -50.0)) == "Leaf Wood -15.0"
+    // however it tilts, here it stays upright
+    s.set("Flap", ":LookVector", .Spot(p(0.0, 0.8, -0.6)))
+    assert s.met(from, to) == "Leaf Wood -19.8"
+    s.set("Flap", "Here", .Flag(false))
+    assert s.met(from, to) == ""
+}
+test "what a place has only one of is met like any other" {
+    let s = range()
+    assert s.met(p(80.0, 5.0, 0.0), p(80.0, 5.0, -50.0)) == "Hull Metal -17.0"
+    s.set("Hulk", ":Position", .Spot(p(80.0, 5.0, -40.0)))
+    assert s.met(p(80.0, 5.0, 0.0), p(80.0, 5.0, -50.0)) == "Hull Metal -37.0"
+    let hulk = s.server.hulk.body
+    assert s.looks().meets(p(80.0, 5.0, 0.0), p(80.0, 5.0, -50.0)) is .Some(met) && met.on(hulk)
+    assert s.met(p(80.0, 5.0, 0.0), p(80.0, 5.0, -50.0), [hulk]) == ""
+    s.set("Hulk", "Here", .Flag(false))
+    assert s.met(p(80.0, 5.0, 0.0), p(80.0, 5.0, -50.0)) == ""
+}
+test "a person has a head and a trunk" {
+    let s = range()
+    let _ = s.join("Ada")
+    s.run(1.0)
+    assert s.met(p(0.0, 4.5, 10.0), p(0.0, 4.5, 2.0)) == "" && s.met(p(0.0, 4.5, 10.0), p(0.0, 4.5, 0.0)) == "Head Plastic 0.6"
+    assert s.met(p(0.0, 1.0, 10.0), p(0.0, 1.0, 0.0)) == "HumanoidRootPart Plastic 0.5"
+    assert s.looks().meets(p(0.0, 1.0, 10.0), p(0.0, 1.0, 0.0)) is .Some(met) && met.thing == s.devices[0].who.user_id()
+}
+test "a line to nowhere sees nobody and hits nobody, and one that is too long is cut" {
+    let (s, zero) = (range(), 0.0f64)
+    let step = s.looks()
+    for bad in [p(zero / zero, 0.0, 0.0), p(1.0 / zero, 0.0, 0.0), p(1.0e30, 0.0, 0.0)] {
+        assert step.meets(p(1.0, 2.0, 3.0), bad) is .Some(met) && met.at == p(1.0, 2.0, 3.0) && met.thing == 0 && met.part == ""
+        assert step.meets(bad, p(1.0, 2.0, 3.0)) is .Some(other) && other.at == Vector3 {}
+    }
+    assert step.clear(p(0.0, 5.0, 0.0), p(0.0, 5.0, 0.0))
+    assert s.met(p(0.0, 5.0, 14000.0), p(0.0, 5.0, -50.0)) == "Wall Concrete -19.5" && s.met(p(0.0, 5.0, 16000.0), p(0.0, 5.0, -50.0)) == ""
+}
+test "every thing has a turn of its own, so many times a second" {
+    let (bodies, most) = ([Body { id: FIRST_THING + i } for i in 0u64..60], 0u64)
+    let turns = [0u32 for _ in 0u64..60]
+    for n in 0u64..120 {
+        let (step, now) = (Step { now: 7.0 + n.to_f64() / 60.0, dt: 1.0 / 60.0, hands: Hands {} }, 0u64)
+        for i in 0u64..60 { if step.every(0.2, bodies[i]) { now += 1; turns[i] += 1 } }
+        most = std.num.max(most, now)
+    }
+    assert most <= 6 && turns.all({ t => t == 10 })
+    assert at(3.0).every(0.0, bodies[0]) && at(3.05).every(0.0, bodies[0])
+}
+test "somebody is seen past a wall, and not through it" {
+    let s = range()
+    let ada = s.join("Ada")
+    s.run(1.0)
+    s.set("Target", ":Position", .Spot(p(0.0, 3.0, -30.0))); s.run(0.5)
+    assert s.num("Target", "Sees") == 0.0
+    s.press(ada, "Shoot"); s.run(0.5)
+    assert s.num("Target", "Health") == 100.0
+    assert s.walk(ada, p(16.0, 3.0, -5.0)); s.run(0.5)
+    assert s.num("Target", "Sees") == s.devices[ada].who.user_id().to_f64()
+}
+test "a line sees everything where it stood when the step began" {
+    let s = range()
+    let ada = s.join("Ada")
+    s.run(1.0)
+    // Its badge and its plate stay behind when it is put somewhere, and the wall is not between them.
+    s.set("Target", ":Position", .Spot(p(0.0, 3.0, -15.0))); s.run(0.5)
+    assert s.num("Target", "Sees") > 0.0
+    let asks = step_in(s.server, s.parts, s.now(), 20.0, Hands {}, 0.0)
+    let hand = Hand { who: s.devices[ada].who }
+    s.set("Target", "Moves", .Flag(true))
+    Game.run(mut s.server, 0, asks)
+    assert s.spot("Target").x == 3.0
+    Game.ask(mut s.server, hand, "Shoot", asks)
+    assert s.num("Target", "Health") == 50.0 && s.text("Target", "Hit") == "Plastic"
+    Game.ask(mut s.server, hand, "Shoot", step_in(s.server, s.parts, s.now(), 20.0, Hands {}, 0.0))
+    assert s.num("Target", "Health") == 50.0
+}
+
+// Guards with armour that is a thing of its own, and a lord, of whom there is one: he stands in a guard, wears a plate too, and where he goes to
+// stands in front of where he is.
+@derive(Thing) pub struct Ogre { goal: Vector3, body: Body, goes: bool, turns: bool, falls: bool }
+@derive(Thing) pub struct Shield { body: Body, off: bool }
+@derive(Thing) @Thing(one: true) pub struct Lord { goal: Vector3, body: Body, dents: u32 }
+@derive(Place) pub struct Armoury { shooters: Things<Shooter>, ogres: Things<Ogre>, shields: Things<Shield>, lord: Lord, lord_at: Placed }
+
+const ARMOURY: str = """
+Workspace :AuthorityMode="Server"
+  Spawn SpawnLocation @0,3,0
+  Ogre1 Model #Ogre @40,3,-30 Goal=7,8,9
+    Trunk Part @40,3,-30 :Size=2,6,1
+    Plate Model #Shield @40,3,-29
+      Steel Part @40,3,-29 :Size=2,2,0.2
+      Badge Model #Shield @40.5,3,-28.5
+        Tin Part @40.5,3,-28.5 :Size=0.5,0.5,0.2
+  Ogre2 Model #Ogre @80,3,-30
+    Trunk Part @80,3,-30 :Size=2,6,1
+    Lord Model #Lord @80,3,-25 Goal=1,2,3
+      Hull Part @80,3,-25 :Size=6,6,1
+      Crown Model #Shield @80,3,-20
+        Gold Part @80,3,-20 :Size=2,2,0.2
+"""
+impl Game for Armoury {
+    fn rules() -> Vec<str> { ["ogre.go", "shield.drop"] }
+    fn run(mut w: Self, rule: u32, _step: Step) {
+        if rule == 1 { w.shields.run_each { mut s => if s.off { s.body.at = s.body.at.add(p(0.0, 0.0, 15.0)); s.off = false } }; return }
+        w.ogres.run_each { mut o =>
+            if o.goes { o.body.at = o.body.at.add(p(10.0, 0.0, 0.0)); o.goes = false }
+            if o.turns { o.body.facing = o.body.facing.mul(-1.0); o.turns = false }
+            if o.falls { o.body.here = false; o.falls = false }
+        }
+    }
+    fn ask(mut _w: Self, _hand: Hand, _ask: str, _step: Step) {}
+    fn why(mut _w: Self, _hand: Hand, _ask: str, _step: Step) -> str { "" }
+    fn broken(_w: Self, _step: Step) -> Vec<str> { [] }
+    fn screen(_w: Self, _which: u32, _me: Who, _: Step, mut _out: Vec<Rec>) {}
+    fn screen_kinds() -> Vec<Kind> { [] }
+    fn asks() -> Vec<str> { [] }
+    fn uses() -> Vec<str> { ["lines"] }
+    fn about(_ask: str) -> str { "" }
+    fn upgrade(_from: u32, mut _old: Saved) {}
+    fn grow(_model: Rec, mut _out: Vec<Rec>) {}
+}
+fn armoury() -> Stage<Armoury> { Stage.open<Armoury>(ARMOURY, Net.good(), 1) }
+/// What a line meets that comes from the front of the place, or from behind it: `Steel -28.9`.
+fn Stage.met_at(s: Stage<Armoury>, x: f64, past: Vec<Body> = [], behind: bool = false) -> str {
+    let (from, to) = if behind { (p(x, 3.0, -60.0), p(x, 3.0, 0.0)) } else { (p(x, 3.0, 0.0), p(x, 3.0, -60.0)) }
+    let step = step_in(s.server, s.parts, s.now(), 20.0, Hands {}, 0.0)
+    if step.meets(from, to, past) is .Some(m) { "${m.part} ${(m.at.z.to_f64() * 10.0).round() / 10.0}" } else { "" }
+}
+fn Stage.does(mut s: Stage<Armoury>, what: str) needs { std.test.Asserts } { s.set("Ogre1", what, .Flag(true)); s.run(0.2) }
+
+test "what there is one of is met where it stands, whatever its first field is" {
+    let s = armoury()
+    assert s.met_at(82.5) == "Hull -24.5" && s.met_at(1.0) == ""
+}
+test "a line past somebody goes past the only one of its kind that stands in them, and past what that one wears" {
+    let s = armoury()
+    let ogre = s.server.ogres.all()[1].body
+    assert s.met_at(80.0) == "Gold -19.9" && s.met_at(80.0, [s.server.lord.body]) == "Trunk -29.5"
+    assert s.met_at(80.0, [ogre]) == "" && s.met_at(82.5, [ogre]) == ""
+}
+test "armour goes and turns with who wears it, and so does what hangs on the armour" {
+    let s = armoury()
+    assert s.met_at(40.0) == "Steel -28.9" && s.met_at(40.5) == "Tin -28.4" && s.met_at(40.0, [], true) == "Trunk -30.5"
+    s.does("Turns")
+    assert s.met_at(40.0) == "Trunk -29.5" && s.met_at(40.0, [], true) == "Steel -31.1" && s.met_at(39.5, [], true) == "Tin -31.6"
+    s.does("Goes")
+    assert s.met_at(40.0) == "" && s.met_at(50.0, [], true) == "Steel -31.1" && s.met_at(49.5, [], true) == "Tin -31.6"
+    s.does("Turns")
+    assert s.met_at(50.0) == "Steel -28.9" && s.met_at(50.5) == "Tin -28.4"
+}
+test "armour is put away with who wears it, and comes back with them" {
+    let s = armoury()
+    s.does("Goes"); s.does("Falls")
+    assert s.met_at(50.0) == "" && s.met_at(50.5) == "" && s.met_at(50.0, [], true) == ""
+    s.set("Ogre1", "Here", .Flag(true))
+    assert s.met_at(50.0) == "Steel -28.9"
+    // one that never went anywhere
+    s.set("Ogre2", "Here", .Flag(false))
+    assert s.met_at(80.0) == "" && s.met_at(82.5) == ""
+}
+test "a plate that a rule has put somewhere else hangs on nobody" {
+    let s = armoury()
+    s.set("Plate", "Off", .Flag(true)); s.run(0.2)
+    assert s.met_at(40.0) == "Steel -13.9"
+    s.does("Turns"); s.does("Falls")
+    assert s.met_at(40.0) == "Steel -13.9"
+}
+test "guards who wear things do not all look in one step" {
+    for apart in 1u64..14 {
+        let most = 0u64
+        for n in 0u64..12 {
+            let (step, now) = (Step { now: 7.0 + n.to_f64() / 60.0, dt: 1.0 / 60.0, hands: Hands {} }, 0u64)
+            for i in 0u64..60 { if step.every(0.2, Body { id: FIRST_THING + i * apart }) { now += 1 } }
+            most = std.num.max(most, now)
+        }
+        // five would be even, and sixty all of them
+        if most > if apart < 7 { 6 } else { 12 } { std.test.fail_msg("numbers $apart apart: $most of 60 in one step") }
+    }
+}

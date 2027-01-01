@@ -932,7 +932,8 @@ fn Page.run_if_none(mut o: Page, p: tree.Program, mut s: Shop, value: u32, other
         o.put(Text { text: "${t.at_least(OR)} or ${v.at_least(AND)}", tight: OR }, dest)
         return
     }
-    let apart = o.looks_back(p.defs[o.frame.def.to_u64()], dest, other)
+    // Whoever leaves in the middle has put nothing there: `at = find() ?? return`.
+    let apart = o.looks_back(p.defs[o.frame.def.to_u64()], dest, other) || dest is .Into { .. } && ends_early(p.defs[o.frame.def.to_u64()], other)
     let name = match dest { .New { name: n, .. } => n.clone(), .Into { name: n } if !apart => n.clone(), _ => o.fresh("value") }
     o.say(if dest is .Into { .. } && !apart { "$name = ${t.text}" } else { "local $name = ${t.text}" })
     o.say("if ${held.is_none(atom(name))} then")

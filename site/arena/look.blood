@@ -112,7 +112,7 @@ priv fn each_of<T: Thing>(server: Things<T>, device: Things<T>, sort: Sort, mut 
 /// what the button asks for. `why`: what it says while it is grey.
 pub struct Shown { screen: str, card: u32, name: str, text: str, ask: str = "", why: str = "" }
 /// Everything that stands on the player's screen, from top to bottom.
-pub fn Arena.screen(a: Arena, who: u64) -> Vec<Shown> {
+pub fn Arena.screen(mut a: Arena, who: u64) -> Vec<Shown> {
     let .Some(p) = a.device(who) else { return [] }
     let seen = provide { Quiet } { a.stage.screens(p) }
     [Shown {
@@ -123,7 +123,7 @@ pub fn Arena.screen(a: Arena, who: u64) -> Vec<Shown> {
 /// A prompt that the player's device shows, because they stand near it: its words, and why it cannot be used.
 pub struct Offer { id: u64, thing: str, words: str, ask: str, far: f64, why: str }
 /// The prompts near the player, the nearest one first.
-pub fn Arena.prompts(a: Arena, who: u64) -> Vec<Offer> {
+pub fn Arena.prompts(mut a: Arena, who: u64) -> Vec<Offer> {
     let .Some(p) = a.device(who) else { return [] }
     let out: Vec<Offer> = []
     let at = a.stage.devices[p].at()

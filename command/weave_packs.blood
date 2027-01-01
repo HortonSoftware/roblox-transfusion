@@ -1,0 +1,229 @@
+/// What of a game is on the server alone: packs on things, and hidden groups. An ask takes out of a pack only for who has looked in, and nothing that a
+/// device works out ahead goes by what it does not have.
+namespace weave
+
+const PACK: str = "packs.Pack"
+/// What cannot be in a pack: a time is counted by the clock of one server, and the others belong to an instance.
+const NOT_PACKED: str = " Moment Phase Said Body Home Seat Hinge Sign Prompt Button ways.Way ways.Landing trips.Trip "
+/// The fields of a type that are packs, and the type of what is in each.
+fn packs_in(t: Type) -> Vec<(str, str)> {
+    let (out, ns) = (Vec.new<(str, str)>(), t.name[0..t.name.find(".") ?? 0].clone())
+    for f in t.fields {
+        if f.ty != PACK { continue }
+        let at = t.body.find("${f.name}: $PACK<") ?? continue
+        let one = type_at(t.body, at + f.name.len() + PACK.len() + 3)
+        out.push((f.name.clone(), if ns != "" && !one.contains(".") { "$ns.$one" } else { one }))
+    }
+    out
+}
+/// A pack is in `Kept` or on a thing, and its things are plain. A button says by its name what it asks for with a pick.
+fn check_packs(g: Game, mut wrong: Wrong) {
+    let k = g.kinds
+    for t in k.types {
+        for (field, one) in packs_in(t) {
+            for why in not_packed(k, if k.find(one).is_some() { one } else { short(one) }) { wrong.add(t.place(), ["`$field` in `${t.name}`: $why"]) }
+            let all_see = std.text.join(attribute(t.marks, "Cell"), " ").contains("seen:")
+            if all_see { wrong.add(t.place(), ["everybody would get `$field` in `${t.name}`; a pack goes to its owner alone, so it stands in a group without `seen`"]) }
+            let on_player = t.name == k.player || (!all_see && !k.is_private(t.name) && !k.fields(k.player, t.name).is_empty())
+            if on_player { wrong.add(t.place(), ["`$field` is a pack of a player, and nobody could look into it; it belongs into what they keep, a group with `@Cell(saved: 1)`"]) }
+        }
+    }
+    for p in g.pages { for b in picked_in(p) { if b.verbs.is_empty() {
+        wrong.add(p.place(b.at), ["only an ask that the build knows may go by a pick, and nothing says here which one this is; write it out, `.asks_for(Ask.Take, ..)`"])
+    } } }
+}
+/// Why things of this type cannot be in a pack.
+fn not_packed(k: Kinds, one: str) -> Vec<str> {
+    let .Some(t) = k.find(one) else { return [] }
+    let out: Vec<str> = []
+    for f in t.fields {
+        if f.ty == PACK { out.push("a thing of a pack cannot have a pack of its own (`$one.${f.name}`); give who has it a second pack") }
+        else if NOT_PACKED.contains(" ${f.ty} ") || k.is_class(f.ty) {
+            out.push("`$one.${f.name}: ${f.ty}` cannot be in a pack, whose things are plain: numbers, texts, check boxes, names of a list, places")
+        } else if k.is(f.ty, "Cell") && !k.is(f.ty, "Word") { out.append_move(not_packed(k, f.ty)) }
+    }
+    out
+}
+/// A group that stands for a child of an instance, as `PointLight`.
+fn Kinds.is_class(k: Kinds, name: str) -> bool { if k.find(name) is .Some(t) { std.text.join(attribute(t.marks, "Cell"), " ").contains("class:") } else { false } }
+
+// ------------------------------------------------------------ which asks go by a pick
+
+/// A button that gets an ask with a pick, `c.take.asks_for(Ask.Take, one.pick())`, and what it can ask for.
+struct Picked { at: u64, verbs: Vec<str> }
+fn picked_in(p: Page) -> Vec<Picked> {
+    let (out, at) = (Vec.new<Picked>(), 0u64)
+    let t = without_notes(p.text)
+    loop {
+        at = t.find_from(".asks_for(", at) ?? return out
+        let (open, verbs, from) = (at + 9, Vec.new<str>(), 0u64)
+        let given = split(t[open + 1..std.num.max(closes(t, open), open + 1)].clone())
+        let first = if given.is_empty() { "" } else { given[0].clone() }
+        loop {
+            from = first.find_from("Ask.", from) ?? break
+            if begins(first, from, "Ask.") { verbs.push(word_at(first, from + 4)) }
+            from += 4
+        }
+        // the notes are gone from this text, but no line is
+        out.push(Picked { at: p.lines[line_at(t, at) - 1].at, verbs })
+        at = open
+    }
+}
+/// The asks that go by a pick: they take one, or a button gives it to them.
+fn with_picks(g: Game) -> Vec<Func> {
+    let verbs: Vec<str> = []
+    for p in g.pages { for b in picked_in(p) { verbs.append_move(b.verbs.clone()) } }
+    [f.clone() for f in g.of(.Ask) if verbs.contains(f.verb) || f.params.any({ p => p.ty == "packs.Pick" })]
+}
+
+// ------------------------------------------------------------ whose it is
+
+/// `by.kept` in front of `at`, one word after the other.
+fn path_before(t: str, at: u64) -> Vec<str> {
+    let from = std.text.rskip_bytes(t, at, { c => is_word(c) || c == '.' })
+    // behind a bracket stands something that has no name, `crates.all()[0].loot`
+    if t.byte(from) == '.' { return [] }
+    t[from..at].clone().split(".").map({ w => w.clone() })
+}
+/// What a thing of the type `ty` has behind these fields.
+fn Kinds.behind(k: Kinds, ty: str, fields: [str]) -> Option<str> {
+    let at = ty.clone()
+    for name in fields {
+        let .Some(t) = k.find(at) else { return .None }
+        let .Some(f) = t.fields.find({ f => f.name == name }) else { return .None }
+        at = f.ty.clone()
+    }
+    .Some(at)
+}
+/// The types that the first word of a path can have in this function: that of its parameter; else a block or a `let` has made it, mostly of one of
+/// the things that it takes, and it can be any for which the rest of the path makes sense.
+fn starts_of(f: Func, k: Kinds, path: Vec<str>) -> Vec<str> {
+    if path.is_empty() { return [] }
+    if f.params.find({ p => p.name == path[0] }) is .Some(p) { return [p.ty.clone()] }
+    let rest = path.view_of()[1..path.len()]
+    let near = [table(p.ty) ?? "" for p in f.params if table(p.ty).is_some()]
+    near.retain { kind => k.behind(kind, rest).is_some() }
+    if !near.is_empty() || rest.is_empty() { near } else { [kind.clone() for kind in k.all if k.behind(kind, rest).is_some()] }
+}
+/// Whether what stands at this path is of the type `ty` and belongs to a thing, and not to a player.
+fn is_on_thing(f: Func, k: Kinds, path: Vec<str>, is: |str| -> bool) -> bool {
+    for start in starts_of(f, k, path) {
+        let ty = k.behind(start, path.view_of()[1..path.len()]) ?? continue
+        if !is(ty) || start == k.player { continue }
+        // an ask takes parts of whoever asks; any other function may get a group of whatever has one
+        if k.is_kind(start) { return true }
+        if !(f.role is .Some(.Ask)) && k.types.any({ t => k.is(t.name, "Thing") && t.name != k.player && !k.ways(t.name, start).is_empty() }) { return true }
+    }
+    false
+}
+/// `crate.loot` in front of `.give(`, and where it stands.
+struct Use { says: str, way: str, at: u64 }
+/// Where a function does one of these with a pack of a thing.
+fn uses_of_packs(f: Func, body: str, k: Kinds, ways: [str]) -> Vec<Use> {
+    let out: Vec<Use> = []
+    for way in ways {
+        let at: u64 = 0
+        loop {
+            at = body.find_from(".$way(", at) ?? break
+            let path = path_before(body, at)
+            if path.len() > 1 && is_on_thing(f, k, path, { ty => ty == PACK }) { out.push(Use { says: std.text.join(path, "."), way: way.clone(), at }) }
+            at += 1
+        }
+    }
+    out
+}
+/// A function, with the helpers that it calls and those that they call. `body`: without notes.
+struct Called { f: Func, body: str }
+fn with_helpers(g: Game, f: Func) -> Vec<Called> {
+    let (out, n) = (Vec.new<Called>(), 0u64)
+    if page_of(g.pages, f.file) is .Some(p) { out.push(Called { f: f.clone(), body: without_notes(p.text[f.from..f.to].clone()) }) }
+    while n < out.len() {
+        let (caller, body) = (out[n].f.clone(), out[n].body.clone())
+        for p in g.pages {
+            for method in [false, true] {
+                for h in if method { methods_in(p) } else { fns_in(p) } {
+                    if !body.contains("${h.name}(") || out.any({ c => c.f.file == h.file && c.f.at == h.at }) { continue }
+                    let here = h.file == caller.file && calls(body, "${h.name}(")
+                    if !(if method { calls_on(caller, body, h, g.kinds) } else { here || calls(body, "${h.full()}(") }) { continue }
+                    out.push(Called { body: without_notes(p.text[h.from..h.to].clone()), f: h.clone() })
+                }
+            }
+        }
+        n += 1
+    }
+    out
+}
+/// `crate.empty_into(..)`, where `crate` is of the type that has this method, or `Crate.empty_into(mut crate, ..)`.
+fn calls_on(f: Func, body: str, h: Func, k: Kinds) -> bool {
+    if calls(body, "${h.full()}(") { return true }
+    let at: u64 = 0
+    loop {
+        at = body.find_from(".${h.name}(", at) ?? return false
+        let path = path_before(body, at)
+        for start in starts_of(f, k, path) { if k.behind(start, path.view_of()[1..path.len()]) is .Some(ty) { if short(ty) == h.ns { return true } } }
+        at += 1
+    }
+}
+
+// ------------------------------------------------------------ what is refused
+
+/// Nobody takes out of a pack into which they have not looked. One who was given the pack by itself, `empty(mut crate.loot)`, is not seen here.
+fn check_looked_in(g: Game, mut wrong: Wrong) {
+    for f in g.of(.Ask) {
+        let all = with_helpers(g, f)
+        if all.any({ c => c.body.contains(".is_open(") }) { continue }
+        for i in 0..all.len() {
+            for u in uses_of_packs(all[i].f, all[i].body, g.kinds, ["give", "give_all", "remove", "change", "split"]) {
+                let (who, what) = if i == 0 { ("takes", "write `if !${u.says}.is_open(by.who) { fail because(\"Look in first\") }`") }
+                    else { ("calls `${all[i].f.full()}`, which takes", "ask `is_open(by.who)` of that pack first") }
+                wrong.add(f.place(), ["`${f.full()}` $who out of `${u.says}`, and a changed device can ask for it without having looked in;", what])
+            }
+        }
+    }
+}
+fn Kinds.is_hidden(k: Kinds, group: str) -> bool { if k.find(group) is .Some(t) { std.text.join(attribute(t.marks, "Cell"), " ").contains("hidden: true") } else { false } }
+/// A rule for what runs ahead runs on devices too, where a pack of a thing is empty and a hidden group is blank: it would decide otherwise there, in
+/// every step. One that changes nothing but hidden groups may, for of that nobody sees anything.
+fn check_hidden(g: Game, mut wrong: Wrong) {
+    let k = g.kinds
+    let groups = [t.name.clone() for t in k.types if k.is_hidden(t.name)]
+    for f in g.of(.Rule) {
+        if !f.runs_on_device(k) || f.params.all({ p => !p.changes || k.is_hidden(p.ty) }) { continue }
+        let says: Vec<str> = []
+        for p in f.params { if k.is_hidden(every(p.ty) ?? p.ty.clone()) { says.push("`${p.name}: ${p.ty}`") } }
+        // their own device knows what is open for them
+        let only_self = needs_of(f, k).all({ n => !n.changes || n.kind == k.player || !k.is_ahead(n.kind) })
+        let looks: Vec<str> = if only_self { ["is_empty", "all", "find"] } else { ["is_empty", "all", "find", "is_open"] }
+        for c in with_helpers(g, f) {
+            for u in uses_of_packs(c.f, c.body, k, looks) { says.push("`${u.says}`") }
+            if !groups.is_empty() { says.append_move(hidden_reads(c.f, c.body, k)) }
+        }
+        if says.is_empty() { continue }
+        let near = needs_of(f, k).any({ n => n.changes && n.kind != k.player && k.is_ahead(n.kind) && !(k.find(n.kind) is .Some(t) && t.fields.any({ f => f.ty == "Seat" })) })
+        wrong.add(f.place(), [
+            "`${f.full()}` runs ahead on a player's device too, and ${says[0]} does not come there: it would decide otherwise than on the server."
+            "Write what all may see into a field of its own, in the ask that changes what is hidden${if near { ", or leave `near` away" } else { "" }}"
+        ])
+    }
+}
+/// Where a function reads a field of a hidden group, `door.secret.code`. To write one, `door.secret.code = 5`, is no reading.
+fn hidden_reads(f: Func, body: str, k: Kinds) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..body.len() {
+        if body.byte(i) != '.' || i == 0 || !is_word(body.byte(i - 1)) { continue }
+        let name = word_at(body, i + 1)
+        if name.is_empty() { continue }
+        let (path, end) = (path_before(body, i), i + 1 + name.len())
+        if path.is_empty() { continue }
+        path.push(name)
+        if !is_hidden_at(f, k, path) { continue }
+        let after = if body.matches_at(end, ".") { end + 1 + word_at(body, end + 1).len() } else { end }
+        if body.matches_at(after, " = ") { continue }
+        out.push("`${std.text.join(path, ".")}`")
+    }
+    out
+}
+/// Of a player, too, only the server has it.
+fn is_hidden_at(f: Func, k: Kinds, path: Vec<str>) -> bool {
+    starts_of(f, k, path).any { start => if k.behind(start, path.view_of()[1..path.len()]) is .Some(ty) { k.is_hidden(ty) } else { false } }
+}

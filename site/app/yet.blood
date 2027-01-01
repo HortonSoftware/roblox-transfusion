@@ -11,7 +11,7 @@ pub fn yet_rail(mut v: web.View<web.NoMsg>) {
 
 const NOT_YET: [str; 8] = [
     "not tried on a phone.", "not tried on a live server.", "not tried with a real data store.", "not tried with more than two players."
-    "no game bigger than the demo game yet.", "the demo game on this page has no sound.", "no purchases with Robux, no teleports.", "making games needs a Windows PC, not a Mac."
+    "no game bigger than the demo game yet.", "the demo game on this page has no sound.", "no purchases with Robux, no teleports.", "on a Mac, tried on one computer only."
 ]
 /// A number, and what it is.
 const NUMBERS: [(str, str); 8] = [
@@ -22,7 +22,7 @@ const NUMBERS: [(str, str); 8] = [
     ("28 of 28", "checks are successful with two players, as long as the PC does nothing else."),
     ("0.3 ms", "is what the server needs for one step of the demo game, in Studio. a client needs the same."),
     ("155 of 190", "small Blood programs do the right thing as Luau. the compiler refuses 34, one stops with an error."),
-    ("150 MB, once", "what your PC downloads for the first game: Blood, Luau and the framework."),
+    ("180 MB, once", "is the most that your computer downloads for the first game: Blood, Luau and the framework."),
 ]
 /// A picture in public/roblox, what it shows, and the same for somebody who cannot see it.
 const SEEN: [(str, str, str); 6] = [

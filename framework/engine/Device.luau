@@ -16,8 +16,12 @@ local Device = {}
 Device.__index = Device
 
 function Device.new(side: any): any
-	local device: any = setmetatable({ side = side, draw = Draw.new(side), look = nil, stale = true, turn = 0 }, Device)
-	device.look = Look.new(side, function(name) Hands.ask(side.me, name) end)
+	local device: any = setmetatable({ side = side, draw = Draw.new(side), look = nil, stale = true, turn = 0, ages = {}, late = 0 }, Device)
+	device.look = Look.new(side, function(name) Hands.ask(side.me, name) end, function(name, down)
+		if down then return Hands.down(side.me, name) end
+		Hands.up(side.me, name)
+		return true
+	end)
 	return device
 end
 function Device.learn(device: any) device.look:learn(); device.draw:learn() end
@@ -74,9 +78,31 @@ function Device.modes(device: any)
 	end
 end
 
+--- How far this player is ahead of what they see: the clock of this device, less the server's time that has just come with what it left.
+--- It is the middle one of the last five, for now and then one comes late.
+local function listen_to_clock(device: any)
+	script.Parent:GetAttributeChangedSignal("Clock"):Connect(function()
+		local ages = device.ages
+		table.insert(ages, time() - script.Parent:GetAttribute("Clock"))
+		if #ages > 5 then table.remove(ages, 1) end
+		local sorted = table.clone(ages)
+		table.sort(sorted)
+		device.late = sorted[(#sorted + 1) // 2]
+	end)
+end
+--- The thing in which this device's player sits, or what that hangs on.
+local function seat_of(side: any): any
+	local human = side.me.Character and side.me.Character:FindFirstChildOfClass("Humanoid")
+	local row = human and human.SeatPart and side.rows[side:thing_of(human.SeatPart)]
+	while row and side:carried(row) do row = side.rows[row.of] end
+	return row and row.inst
+end
+
 function Device.start(device: any)
 	local side, me = device.side, device.side.me
 	side.guesses = (workspace :: any).AuthorityMode == Enum.AuthorityMode.Server
+	-- Without Server Authority the two have different clocks, and no key reaches the server either.
+	if side.guesses then listen_to_clock(device) end
 	me.DescendantAdded:Connect(function() device.stale = true end)
 	ProximityPromptService.PromptTriggered:Connect(function(prompt) Hands.use(side, prompt) end)
 	-- A place comes piece by piece, and a prompt may come after its thing.
@@ -92,6 +118,8 @@ function Device.frame(device: any)
 	if device.stale then device.stale = false; Hands.find(side.me) end
 	if side.guesses then device:modes() end
 	Hands.push(side.me)
+	-- In a film the camera is not theirs, and the aim stays as it was.
+	if side.aims and not device.look.filming then Hands.aim(side.me, seat_of(side), device.late) end
 	device.look:frame(side.step)
 	device.draw:frame()
 end

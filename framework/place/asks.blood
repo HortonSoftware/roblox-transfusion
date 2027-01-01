@@ -7,33 +7,50 @@ pub fn because(why: str) -> No { No { why: why.clone() } }
 pub fn Things.about<T: Thing>(mut t: Things<T>, hand: Hand, f: |mut T| -> () fails E) fails { No, E } {
     for i in 0..t.its.len() {
         if hand.used == 0 || t.slots[i].id != hand.used { continue }
-        if !t.slots[i].mine || !t.its[i].here() { fail because("Not now") }
+        if !t.may_change(i) || !t.its[i].here() { fail because("Not now") }
         if t.its[i].stands().distance(hand.at) > PROMPT_REACH { fail because("Too far away") }
-        return f(mut t.its[i])?
+        return t.hand_out(i, f)?
     }
     for i in 0..t.its.len() {
-        if !t.slots[i].mine || !t.its[i].here() { continue }
-        if t.slots[i].id == hand.who.user || sits_in(t.its[i], hand.who) { return f(mut t.its[i])? }
+        if !t.may_change(i) || !t.its[i].here() { continue }
+        if t.slots[i].id == hand.who.user || sits_in(t.its[i], hand.who) { return t.hand_out(i, f)? }
     }
     fail because("You have no ${T.tag().lower()}")
 }
-/// The same things again, to try an ask on. Nothing that happens to a copy is ever stored.
+/// Gives an ask the one it is about, and looks afterwards where that stands, also when the ask refuses: what it changed before that stays.
+priv fn Things.hand_out<T: Thing>(mut t: Things<T>, i: u64, f: |mut T| -> () fails E) fails { E } {
+    t.keep_as_was(i)
+    defer t.refile(i)
+    f(mut t.its[i])?
+}
+/// The same things again: a picture of how they stood, for a function that takes one of them and looks at the others.
 pub fn Things.again<T: Thing>(t: Things<T>) -> Things<T> {
-    let its: Vec<T> = []
-    for i in 0..t.its.len() {
-        let vals: Vec<Val> = []
-        t.its[i].put(mut vals)
-        let from = Reader { vals, mine: true, id: t.slots[i].id, of: t.slots[i].of }
-        its.push(T.take(mut from, T.blank()))
-    }
-    let slots: Vec<Placed> = []
-    for s in t.slots { slots.push(Placed { id: s.id, path: s.path.clone(), mine: true, home: [], of: s.of }) }
-    Things<T> { slots: move slots, its: move its }
+    let slots = [Placed { id: s.id, path: s.path.clone(), mine: true, home: [], of: s.of } for s in t.slots]
+    let out = Things<T> { slots, its: [Thing.same(it) for it in t.its] }
+    out.file()
+    out.unseen = t.unseen
+    out
 }
 /// Runs `f` on every one that stands within so many studs.
 pub fn Things.near<T: Thing>(mut t: Things<T>, at: Vector3, within: f64, f: |mut T| -> ()) {
-    for i in 0..t.its.len() { if t.slots[i].mine && t.its[i].here() && t.its[i].stands().distance(at) <= within { f(mut t.its[i]) } }
+    for i in t.rows_near(at, within) { if t.may_change(i) { t.keep_as_was(i); f(mut t.its[i]); t.refile(i) } }
 }
+
+// Whether an ask would go through is found by trying it, on the things themselves: a copy of six hundred crates for one that is to be opened
+// would cost more than the whole step.
+
+/// From here on an ask is only tried. Whatever gets into its hands is kept as it was, and `undo` puts it back.
+pub fn Things.attempt<T>(mut t: Things<T>) { t.tries = true; t.unseen_before = t.unseen }
+pub fn Things.undo<T: Thing>(mut t: Things<T>) {
+    while t.was.len() > 0 {
+        let (i, it) = t.was.pop() ?? break
+        t.its[i] = it
+        t.refile(i)
+    }
+    if t.tries { t.unseen = t.unseen_before }
+    t.tries = false
+}
+fn Things.keep_as_was<T: Thing>(mut t: Things<T>, i: u64) { if t.tries { t.was.push((i, Thing.same(t.its[i]))) } }
 
 /// A button and what it asks. While the ask would refuse, the framework shows why, and nobody can press it.
 /// A button that always asks the same needs no code: it stands in the place with `Asks="Boost"`.
@@ -56,7 +73,7 @@ pub fn Step.asked(s: Step, hand: Hand, ask: str) -> Option<Hand> {
 }
 /// Runs `f` on the row of a player, where it is simulated.
 pub fn Things.row<T: Thing>(mut t: Things<T>, who: Who, f: |mut T| -> () fails E) fails { No, E } {
-    for i in 0..t.its.len() { if t.slots[i].id == who.user && t.slots[i].mine { return f(mut t.its[i])? } }
+    for i in 0..t.its.len() { if t.slots[i].id == who.user && t.may_change(i) { return t.hand_out(i, f)? } }
     fail because("Not now")
 }
 

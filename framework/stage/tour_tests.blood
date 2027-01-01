@@ -1,0 +1,400 @@
+//! Trips between the places of a small game: a town, and an island that is played in raids of three.
+@derive(Copy, Eq, Word, Cell) pub enum Quay { Town, Island, Market }
+@derive(Copy, Eq, Word, Cell) pub enum Cry { Sail, Alone, Shop, Home, Back, Quit, Earn }
+@derive(Cell) @Cell(saved: 1) pub struct Pouch { coins: u32 }
+@derive(Thing) @Thing(tag: "Player") pub struct Traveller { @Thing(at: ":UserId") who: Who, body: Body, pouch: Pouch, mood: u32, trip: trips.Trip }
+@derive(Place) pub struct Coast { travellers: Things<Traveller> }
+impl Game for Coast {
+    fn rules() -> Vec<str> { [] }
+    fn run(mut _c: Self, _rule: u32, _: Step) {}
+    fn ask(mut c: Self, hand: Hand, ask: str, step: Step) {
+        c.travellers.each { mut s =>
+            // who casts off takes everybody along
+            if ask == "Sail" { s.trip.go(Quay.Island, hand.who, "Dawn", step) }
+            if s.who != hand.who { return }
+            if ask == "Alone" { s.trip.go(Quay.Island, hand.who, "by myself", step) }
+            if ask == "Shop" { s.trip.go(Quay.Market, hand.who, "", step) }
+            if ask == "Home" { s.trip.go(Quay.Town, hand.who, "", step) }
+            if ask == "Back" { let _ = try s.trip.back(step) }
+            if ask == "Quit" { s.trip.end(step) }
+            if ask == "Earn" { s.pouch.coins += 5; s.mood += 1 }
+        }
+    }
+    fn broken(_c: Self, _: Step) -> Vec<str> { [] }
+    fn why(mut _c: Self, _hand: Hand, _ask: str, _: Step) -> str { "" }
+    fn screen(_c: Self, _which: u32, _me: Who, _: Step, mut _out: Vec<Rec>) {}
+    fn screen_kinds() -> Vec<Kind> { [] }
+    fn asks() -> Vec<str> { names_of<Cry>() }
+    fn about(_ask: str) -> str { "" }
+    fn upgrade(_from: u32, mut _old: Saved) {}
+    fn grow(_model: Rec, mut _out: Vec<Rec>) {}
+    fn wishes(c: Self, mut out: Vec<wishes.Wish>) { c.travellers.wishes(mut out) }
+    fn granted(mut c: Self, all: Vec<wishes.Wish>, mut at: u64) { c.travellers.granted(all, mut at) }
+}
+const COAST: str = """
+Workspace
+  Spawn SpawnLocation @0,3,0
+ReplicatedStorage
+  Inputs Folder
+    Sail InputAction
+    Alone InputAction
+    Shop InputAction
+    Home InputAction
+    Back InputAction
+    Quit InputAction
+    Earn InputAction
+  Ports Folder
+    Town Configuration Place=101
+    Island Configuration Place=102 Seats=3 Open=20
+    Market Configuration Place=103
+"""
+fn coast(net: Net, seed: u64) -> Tour<Coast> needs { std.test.Asserts } { Tour.open<Coast>([("Town", COAST), ("Island", COAST), ("Market", COAST)], net, seed) }
+/// What somebody's trip says: `Came Island Dawn`.
+fn Tour.says(w: Tour<Coast>, who: u64) -> str needs { std.test.Asserts } {
+    let name = w.people[who].name.clone()
+    "${w.at(who).text(name, "TripLeg")} ${w.at(who).text(name, "TripTo")} ${w.at(who).text(name, "TripWhy")}"
+}
+fn Tour.does(mut w: Tour<Coast>, who: u64, cry: str) needs { std.test.Asserts } { w.on(who, { mut s, p => s.press(p, cry) }) }
+fn Tour.coins(w: Tour<Coast>, who: u64) -> f64 needs { std.test.Asserts } {
+    let name = w.people[who].name.clone()
+    w.at(who).num(name, "Coins")
+}
+/// Ada and Ben on the island, in one raid.
+fn landed(net: Net, seed: u64) -> (Tour<Coast>, u64, u64) needs { std.test.Asserts } {
+    let w = coast(net, seed)
+    let (ada, ben) = (w.join("Ada"), w.join("Ben"))
+    w.run(2.0)
+    w.does(ada, "Earn"); w.run(0.5)
+    w.does(ada, "Sail")
+    assert w.run_until(30.0) { w => w.plays(ada) && w.plays(ben) && w.place(ada) == "Island" && w.place(ben) == "Island" }
+    w.run(0.5)
+    (w, ada, ben)
+}
+
+test "a squad goes together, with what it keeps" (seed: u64) {
+    let (w, ada, ben) = landed(Net.bad(), seed)
+    assert w.server(ada) == w.server(ben) && w.says(ada) == "Came Island Dawn" && w.says(ben) == "Came Island Dawn"
+    // What is kept goes along; what stood on the pilot stays behind.
+    assert w.coins(ada) == 5.0 && w.at(ada).num("Ada", "Mood") == 0.0
+    let lead = w.at(ben).num("Ben", "TripLead")
+    assert lead == w.at(ada).num("Ada", ":UserId")
+}
+test "who drops out gets back into the same raid, and who is out of it does not" (seed: u64) {
+    let (w, ada, ben) = landed(Net.bad(), seed)
+    let raid = w.server(ada)
+    w.leave(ben); w.run(5.0)
+    assert w.join("Ben") == ben
+    w.run(3.0)
+    assert w.place(ben) == "Town" && w.says(ben) == "Cut Island Dawn"
+    w.does(ben, "Back")
+    assert w.run_until(30.0) { w => w.plays(ben) && w.server(ben) == raid }
+    w.run(0.5)
+    assert w.says(ben) == "Came Island Dawn"
+    w.does(ben, "Quit"); w.run(0.5); w.leave(ben); w.run(5.0)
+    let _ = w.join("Ben"); w.run(3.0)
+    assert w.says(ben) == "Still  " && w.shelved("Ben", "@Trip") == .Unset
+}
+test "who is out of a raid and leaves in the same moment is not expected there, and who leaves as they come in is" {
+    let out = 0u32
+    for late in 0u32..20 {
+        let (w, _, ben) = landed(Net.good(), 1)
+        w.does(ben, "Quit")
+        for _ in 0u32..late { w.run(0.05) }
+        let still = w.at(ben).text("Ben", "TripLeg") == "Still"
+        w.leave(ben); w.run(3.0)
+        assert (w.shelved("Ben", "@Trip") is .Unset) == still
+        if still { out += 1 }
+    }
+    assert out > 0 && out < 20
+    let w = coast(Net.good(), 1)
+    let ada = w.join("Ada")
+    w.run(1.0); w.does(ada, "Alone")
+    assert w.run_until(30.0) { w => w.place(ada) == "Island" && w.plays(ada) }
+    w.leave(ada); w.run(3.0)
+    assert !(w.shelved("Ada", "@Trip") is .Unset)
+}
+test "a raid that is over is over for who was cut off, and one whose server died is lost" {
+    let (w, ada, ben) = landed(Net.good(), 1)
+    w.leave(ben); w.run(3.0); let _ = w.join("Ben"); w.run(3.0)
+    assert w.says(ben) == "Cut Island Dawn"
+    w.does(ada, "Home")
+    assert w.run_until(30.0) { w => w.plays(ada) && w.place(ada) == "Town" }
+    assert w.run_until(30.0) { w => w.at(ben).text("Ben", "TripLeg") == "Over" }
+    assert w.says(ada) == "Came Town " && w.shelved("Ada", "@Trip") is .Text(_)
+    let (v, eva, tom) = landed(Net.good(), 2)
+    v.crash(v.server(eva))
+    let _ = v.join("Ada"); let _ = v.join("Ben")
+    // For so long nobody else may open what the dead server had open.
+    assert v.run_until(120.0) { v => v.plays(eva) && v.plays(tom) }
+    v.run(1.0)
+    assert v.says(eva) == "Cut Island Dawn"
+    assert v.run_until(120.0) { v => v.at(eva).text("Ada", "TripLeg") == "Lost" && v.at(tom).text("Ben", "TripLeg") == "Lost" }
+}
+test "nobody plays in the empty server that Roblox opens for a raid that died" {
+    let (w, ada, ben) = landed(Net.good(), 1)
+    w.leave(ben); w.run(3.0); let _ = w.join("Ben"); w.run(2.0)
+    w.crash(w.server(ada))
+    // MemoryStore does not know of it yet, so he flies.
+    w.does(ben, "Back")
+    assert w.run_until(20.0) { w => w.place(ben) == "Island" }
+    assert w.run_until(40.0) { w => w.outside(ben) == "Its server died" }
+    assert w.run_until(40.0) { w => w.plays(ben) }
+    assert w.place(ben) == "Town"
+    assert w.run_until(30.0) { w => w.at(ben).text("Ben", "TripLeg") == "Lost" }
+    // And nobody gets a seat in it any longer.
+    w.does(ben, "Alone")
+    assert w.run_until(30.0) { w => w.plays(ben) && w.place(ben) == "Island" }
+}
+test "a raid whose server died is never played again, whenever somebody wants back into it" {
+    // Ben was in town all the time, or comes only then.
+    for waits in [true, false] {
+        for late in [20.0f64, 65.0, 90.0, 107.0, 125.0, 150.0, 175.0] {
+            let (w, ada, ben) = landed(Net.good(), 1)
+            w.leave(ben); w.run(3.0)
+            if waits { let _ = w.join("Ben"); w.run(2.0) }
+            w.crash(w.server(ada)); w.run(late)
+            if !waits { let _ = w.join("Ben"); w.run(2.0) }
+            w.does(ben, "Back")
+            for _ in 0u32..600 { w.run(0.1); assert !(w.plays(ben) && w.place(ben) == "Island") }
+            assert w.says(ben) == "Lost Island Dawn" && w.place(ben) == "Town"
+        }
+    }
+}
+test "who waits for a raid whose server died hears it within two minutes, however early that was" {
+    let (w, ada, ben) = landed(Net.good(), 1)
+    w.leave(ben); w.run(3.0); let _ = w.join("Ben"); w.run(2.0)
+    w.crash(w.server(ada))
+    assert w.run_until(122.0) { w => w.at(ben).text("Ben", "TripLeg") == "Lost" }
+}
+test "nobody gets a seat in a raid that has died, nor in the one they set out from" {
+    let long = COAST.replace("Open=20", "Open=300")
+    let w = Tour.open<Coast>([("Town", long.clone()), ("Island", long.clone()), ("Market", long.clone())], Net.good(), 1)
+    let (ada, eva) = (w.join("Ada"), w.join("Eva"))
+    w.run(1.0); w.does(ada, "Alone")
+    assert w.run_until(20.0) { w => w.plays(ada) && w.place(ada) == "Island" }
+    w.run(1.0)
+    let first = w.server(ada)
+    w.does(ada, "Alone")
+    assert w.run_until(20.0) { w => w.plays(ada) && w.server(ada) != first }
+    assert w.place(ada) == "Island" && w.at(ada).text("Ada", "TripLeg") == "Came"
+    let second = w.server(ada)
+    w.crash(second); w.run(105.0); w.does(eva, "Alone")
+    assert w.run_until(20.0) { w => w.plays(eva) && w.place(eva) == "Island" }
+    w.run(1.0)
+    assert w.server(eva) != second && w.says(eva) == "Came Island by myself"
+}
+test "who cannot be taken home comes in again in the raid, and is expected there as before" {
+    for how in [tours.Flights.Fails, .Bounces, .Silent] {
+        let (w, ada, ben) = landed(Net.good(), 1)
+        let raid = w.server(ada)
+        // Twice, for the first time may have cost them their ticket.
+        for _ in 0u32..2 {
+            w.flights = how; w.does(ada, "Home"); w.run(5.0)
+            assert !w.plays(ada) && w.outside(ada) == "Going to Town"
+            assert w.run_until(120.0) { w => w.plays(ada) || w.outside(ada) == "No ticket for this place" }
+            assert w.plays(ada) && w.server(ada) == raid && w.server(ben) == raid
+            w.run(0.5)
+            assert w.says(ada) == "Stayed Town " && w.coins(ada) == 5.0
+            w.run(7.0)
+            assert w.says(ada) == "Came Island Dawn"
+        }
+        // Into another raid: that one expects them now, and here they stay all the same.
+        w.does(ada, "Alone")
+        assert w.run_until(120.0) { w => w.at(ada).text("Ada", "TripLeg") == "Cut" }
+        w.run(1.0)
+        assert w.plays(ada) && w.server(ada) == raid && w.says(ada) == "Cut Island by myself"
+        w.flights = .Well
+        w.does(ada, "Home")
+        assert w.run_until(30.0) { w => w.plays(ada) && w.place(ada) == "Town" }
+        // They went, so now they need a ticket like everybody.
+        w.leave(ada); w.run(2.0)
+        let name = w.berths[w.berth(raid) ?? 0].raid.clone()
+        w.lands(ada, 1, name); w.run(1.0)
+        assert !w.plays(ada) && w.outside(ada) == "No ticket for this place"
+    }
+}
+test "who drops out of a raid that they could not leave gets back into it" {
+    let (w, ada, _) = landed(Net.good(), 1)
+    let raid = w.server(ada)
+    w.flights = .Fails; w.does(ada, "Home")
+    assert w.run_until(5.0) { w => !w.plays(ada) } && w.run_until(60.0) { w => w.plays(ada) }
+    w.flights = .Well; w.run(2.0); w.leave(ada); w.run(3.0); let _ = w.join("Ada"); w.run(3.0)
+    assert w.place(ada) == "Town" && w.says(ada) == "Cut Island Dawn"
+    w.does(ada, "Back")
+    assert w.run_until(30.0) { w => w.plays(ada) && w.server(ada) == raid }
+}
+test "a trip that a rule ends before they are gone does not happen, in whatever step that is" {
+    for cry in ["Alone", "Shop"] {
+        let ended = 0u32
+        for late in 0u32..40 {
+            let w = coast(Net.good(), 1)
+            let ada = w.join("Ada")
+            w.run(2.0); w.does(ada, cry)
+            for _ in 0u32..late { w.run(0.05) }
+            if !w.plays(ada) { break }
+            w.does(ada, "Quit")
+            let still = false
+            for _ in 0u32..200 {
+                w.run(0.05)
+                // What the server's own row said, for she hears it later.
+                if w.place(ada) == "Town" && w.berths[0].stage.text("Ada", "TripLeg") == "Still" && w.berths[0].stage.text("Ada", "TripTo") != "" { still = true }
+            }
+            if still { ended += 1; assert w.place(ada) == "Town" && w.plays(ada) && w.shelved("Ada", "@Trip") is .Unset }
+        }
+        assert ended > 0
+    }
+}
+test "others come into a raid while it is open and has room, and a group is never torn apart" {
+    let w = coast(Net.good(), 1)
+    let (ada, ben, eva, tom) = (w.join("Ada"), w.join("Ben"), w.join("Eva"), w.join("Tom"))
+    w.run(1.0)
+    w.does(ada, "Alone"); w.run(1.0); w.does(ben, "Alone")
+    assert w.run_until(30.0) { w => w.plays(ada) && w.plays(ben) }
+    assert w.server(ada) == w.server(ben) && w.place(ada) == "Island"
+    // One seat is left, and they are two.
+    w.does(eva, "Sail")
+    assert w.run_until(30.0) { w => w.plays(eva) && w.plays(tom) && w.place(eva) == "Island" }
+    assert w.server(eva) == w.server(tom) && w.server(eva) != w.server(ada)
+}
+test "a group that is too big stays" {
+    let w = coast(Net.good(), 1)
+    let all = [w.join("Ada"), w.join("Ben"), w.join("Eva"), w.join("Tom")]
+    w.run(1.0); w.does(all[0], "Sail"); w.run(1.0)
+    assert w.says(all[0]) == "Stayed Island Dawn" && w.says(all[3]) == "Stayed Island Dawn" && w.place(all[0]) == "Town"
+}
+test "a place without seats takes anybody into any server" {
+    let w = coast(Net.good(), 1)
+    let (ada, ben) = (w.join("Ada"), w.join("Ben"))
+    w.run(1.0); w.does(ada, "Shop"); w.run(4.0); w.does(ben, "Shop")
+    assert w.run_until(30.0) { w => w.plays(ada) && w.plays(ben) && w.place(ben) == "Market" }
+    assert w.server(ada) == w.server(ben) && w.says(ada) == "Came Market "
+    // There already.
+    w.does(ada, "Shop"); w.run(1.0)
+    assert w.says(ada) == "Stayed Market " && w.place(ada) == "Market"
+}
+test "MemoryStore is down: nobody leaves for a raid, and home needs no seat" {
+    let w = coast(Net.good(), 1)
+    let ada = w.join("Ada")
+    w.run(1.0); w.memory = .Fails; w.does(ada, "Alone")
+    assert w.run_until(20.0) { w => w.at(ada).text("Ada", "TripLeg") == "Stayed" }
+    assert w.place(ada) == "Town"
+    w.does(ada, "Shop")
+    assert w.run_until(20.0) { w => w.plays(ada) && w.place(ada) == "Market" }
+}
+test "nobody is called lost while MemoryStore does not answer" {
+    let (w, _, ben) = landed(Net.good(), 1)
+    w.leave(ben); w.run(200.0); w.memory = .Fails
+    let _ = w.join("Ben"); w.run(200.0)
+    assert w.says(ben) == "Cut Island Dawn"
+    w.memory = .Well; w.run(60.0)
+    assert w.says(ben) == "Cut Island Dawn"
+}
+test "nor right after MemoryStore is back, before the raid has said again that it runs" {
+    for late in 0u32..14 {
+        let (w, ada, ben) = landed(Net.good(), 1)
+        w.leave(ben); w.run(3.0); w.memory = .Fails
+        w.run(200.0 + late.to_f64() * 0.5); w.memory = .Well
+        let _ = w.join("Ben")
+        for _ in 0u32..60 { w.run(1.0); assert !w.plays(ben) || w.at(ben).text("Ben", "TripLeg") == "Cut" }
+        w.does(ben, "Back")
+        assert w.run_until(30.0) { w => w.plays(ben) && w.server(ben) == w.server(ada) }
+    }
+}
+test "the last word of a raid is said again until MemoryStore hears it" {
+    for (down, leg) in [(8.0f64, "Over"), (60.0, "Lost")] {
+        let (w, ada, ben) = landed(Net.good(), 1)
+        w.leave(ben); w.run(3.0); let _ = w.join("Ben"); w.run(2.0)
+        w.does(ada, "Home"); w.run(0.5); w.memory = .Fails; w.run(down)
+        assert w.place(ada) == "Town"
+        w.memory = .Well
+        assert w.run_until(200.0) { w => w.at(ben).text("Ben", "TripLeg") != "Cut" }
+        // Roblox gives a server that closes half a minute, and after that nobody can say that it was over.
+        assert w.at(ben).text("Ben", "TripLeg") == leg
+    }
+}
+test "a teleport that fails is tried again, and who cannot go at last opens their save here again" {
+    let all: Vec<(tours.Flights, f64)> = [(.Fails, 15.0), (.Bounces, 15.0), (.Silent, 55.0)]
+    for (how, within) in all {
+        let w = coast(Net.good(), 1)
+        let ada = w.join("Ada")
+        w.run(1.0); w.flights = how; w.does(ada, "Alone"); w.run(2.0)
+        assert !w.plays(ada) && w.outside(ada) == "Going to Island"
+        w.flights = .Well
+        assert w.run_until(within) { w => w.plays(ada) && w.place(ada) == "Island" }
+    }
+    let w = coast(Net.good(), 1)
+    let ada = w.join("Ada")
+    w.run(1.0); w.does(ada, "Earn"); w.run(0.5); w.flights = .Fails; w.does(ada, "Shop"); w.run(3.0)
+    assert !w.plays(ada) && w.outside(ada) == "Going to Market"
+    w.flights = .Well
+    assert w.run_until(20.0) { w => w.plays(ada) && w.place(ada) == "Market" }
+    w.flights = .Silent; w.does(ada, "Alone"); w.run(5.0)
+    assert !w.plays(ada)
+    assert w.run_until(120.0) { w => w.plays(ada) }
+    w.run(0.5)
+    assert w.place(ada) == "Market" && w.says(ada) == "Cut Island by myself" && w.coins(ada) == 5.0
+    // They have a seat, and can follow.
+    w.flights = .Well; w.does(ada, "Back")
+    assert w.run_until(30.0) { w => w.plays(ada) && w.place(ada) == "Island" }
+}
+test "the data store is down: nobody flies before their save is written" {
+    let w = coast(Net.good(), 1)
+    let (ada, ben) = (w.join("Ada"), w.join("Ben"))
+    w.run(1.0); w.does(ada, "Earn"); w.run(0.5); w.does(ada, "Sail"); w.run(0.5); w.store = .Fails; w.run(40.0)
+    assert w.place(ada) == "Town" && !w.plays(ada) && !w.plays(ben)
+    w.store = .Well
+    assert w.run_until(30.0) { w => w.plays(ada) && w.plays(ben) }
+    w.run(0.5)
+    assert w.coins(ada) == 5.0 && w.says(ada) == "Cut Island Dawn"
+}
+test "a raid lets nobody in who has no ticket for it, and their save stays as it was" {
+    let (w, ada, _) = landed(Net.good(), 1)
+    let eva = w.join("Eva"); w.run(1.0); w.does(eva, "Earn"); w.run(0.5)
+    w.leave(eva); w.run(2.0)
+    // a changed device that got hold of the name of the raid
+    let (spot, raid) = (1u64, w.berths[w.berth(w.server(ada)) ?? 0].raid.clone())
+    w.lands(eva, spot, raid); w.run(1.0)
+    assert !w.plays(eva) && w.outside(eva) == "No ticket for this place"
+    assert w.run_until(20.0) { w => w.plays(eva) }
+    assert w.place(eva) == "Town" && w.coins(eva) == 5.0
+}
+test "what goes wrong at random costs nobody their goods" (seed: u64) {
+    let (w, dice) = (coast(Net.bad(), seed), Dice { state: seed * 31 + 7 })
+    for name in ["Ada", "Ben", "Eva"] { let _ = w.join(name) }
+    w.run(2.0)
+    for who in 0u64..3 { w.does(who, "Earn") }
+    w.run(1.0)
+    for _ in 0u32..40 {
+        w.flights = [tours.Flights.Well, .Well, .Well, .Fails, .Bounces, .Silent][dice.roll(6).to_u64()]
+        w.memory = [Store.Well, .Well, .Well, .Fails, .Lies][dice.roll(5).to_u64()]
+        w.store = [Store.Well, .Well, .Well, .Fails, .Lies][dice.roll(5).to_u64()]
+        for who in 0u64..3 {
+            if !w.plays(who) { if w.server(who) == "" && dice.roll(3) == 0 { let _ = w.join(w.people[who].name.clone()) }; continue }
+            let what = dice.roll(10)
+            if what == 0 { w.leave(who) } else if what < 7 { w.does(who, ["Sail", "Alone", "Shop", "Home", "Back", "Quit"][(what - 1).to_u64()]) }
+        }
+        w.run(dice.roll(12).to_f64())
+    }
+    w.flights = .Well; w.memory = .Well; w.store = .Well
+    for name in ["Ada", "Ben", "Eva"] { let _ = w.join(name) }
+    assert w.run_until(300.0) { w => w.plays(0) && w.plays(1) && w.plays(2) }
+    for who in 0u64..3 { assert w.coins(who) == 5.0 }
+}
+test "a stage alone only pretends" {
+    let s = Stage.open<Coast>(COAST, Net.good(), 1)
+    let ada = s.join("Ada"); s.run(1.0)
+    s.press(ada, "Alone"); s.run(1.0)
+    assert s.text("Ada", "TripLeg") == "Asked"
+    s.run(1.5)
+    assert s.text("Ada", "TripLeg") == "Stayed"
+}
+test "the ports of a place are looked at only in a game whose players go on trips" {
+    let ports = "ReplicatedStorage\n  Ports Folder\n    Harbour Folder Depth=3\n"
+    assert (misfits<Coast>(ports).any { why => why.contains("Ports.Harbour leads nowhere") }) && (misfits<Coast>(ports).any { why => why.contains("has no `Depth`") })
+    assert !(misfits<Pier>(ports).any { why => why.contains("Ports.Harbour") })
+}
+test "a key for an ask has to stand where the engine finds it" {
+    let kept = "ReplicatedStorage\n  Inputs Folder\n    Keys InputContext\n      Sail InputAction\n    Shop InputAction\n  Spare InputContext\n    Home InputAction\n    Wink InputAction\n"
+    let said = [w.clone() for w in misfits<Coast>(kept) if w.contains("nobody can press it")]
+    assert said.len() == 2 && said[0].starts_with("ReplicatedStorage.Inputs.Shop: ") && said[1].starts_with("ReplicatedStorage.Spare.Home: ")
+}

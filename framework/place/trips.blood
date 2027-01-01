@@ -1,0 +1,103 @@
+//! Going to another place of the same game, with what one keeps. How a trip goes on between the steps and the servers stands in trips_book.blood.
+
+namespace trips
+
+/// How far somebody is on a trip. `Stayed`: they could not go. `Cut`: they are expected in a raid that runs. `Over`: it ended without them.
+/// `Lost`: its server died.
+@derive(Copy, Eq, Show, Word, Cell) pub enum Leg { Still, Asked, Stayed, Came, Cut, Over, Lost }
+/// On a pilot. `to`: the name of a port, as the place says it. `returns`: into the raid they were in, and not into a new one.
+pub struct Trip { leg: Phase<Leg>, to: str, why: str, lead: Who, returns: bool }
+/// It stands on the player, for all to see, and not on their figure, which has no room for two texts. So only the server writes it, like what is kept.
+impl Cell for Trip {
+    fn keys(name: str, mut out: Vec<Key>) {
+        let from = out.len()
+        keys_at<Phase<Leg>>("${name}Leg", "leg", mut out); keys_at<str>("${name}To", "to", mut out); keys_at<str>("${name}Why", "why", mut out)
+        keys_at<Who>("${name}Lead", "lead", mut out); keys_at<bool>("${name}Returns", "returns", mut out)
+        for i in from..out.len() { out[i].seen = "all" }
+    }
+    fn blank() -> Self { Trip { leg: Cell.blank<Phase<Leg>>(), to: "", why: "", lead: Who.none(), returns: false } }
+    fn put(v: Self, mut out: Vec<Val>) {
+        Cell.put<Phase<Leg>>(v.leg, mut out); Cell.put<str>(v.to, mut out); Cell.put<str>(v.why, mut out); Cell.put<Who>(v.lead, mut out)
+        Cell.put<bool>(v.returns, mut out)
+    }
+    fn take(mut from: Reader, or: Self) -> Self {
+        Trip {
+            leg: Cell.take<Phase<Leg>>(mut from, or.leg), to: Cell.take<str>(mut from, or.to), why: Cell.take<str>(mut from, or.why)
+            lead: Cell.take<Who>(mut from, or.lead), returns: Cell.take<bool>(mut from, or.returns)
+        }
+    }
+}
+/// Sets out. Who goes in the same step, to the same port, with the same lead and for the same reason goes together. Nothing happens to somebody who is
+/// on the way already.
+pub fn Trip.go<P: Word>(mut t: Trip, to: P, lead: Who, why: str, step: Step) {
+    if t.on_way() { return }
+    t.to = name_of(to); t.why = why.clone(); t.lead = lead; t.returns = false; t.leg.go(.Asked, step)
+}
+pub fn Trip.on_way(t: Trip) -> bool { t.leg.is(.Asked) }
+/// Refuses while they are on the way.
+pub fn Trip.free(t: Trip) fails { No } { if t.on_way() { fail because("On the way already") } }
+/// They came here by a trip to this port.
+pub fn Trip.came<P: Word>(t: Trip, to: P) -> bool { t.leg.is(.Came) && t.to == name_of(to) }
+/// Into the raid where they are still expected.
+pub fn Trip.back(mut t: Trip, step: Step) fails { No } {
+    if !t.leg.is(.Cut) { fail because("Nobody expects you") }
+    t.returns = true; t.leg.go(.Asked, step)
+}
+/// Nobody expects them any longer. Before the trip has begun it is called off.
+pub fn Trip.end(mut t: Trip, step: Step) { t.returns = false; t.leg.go(.Still, step) }
+/// A line for the screen, empty when there is nothing to say.
+pub fn Trip.words(t: Trip) -> str {
+    match t.leg.now {
+        .Asked => "Going to ${t.to}"
+        .Stayed => "Could not go. Try again"
+        .Cut => "You are still expected in ${t.to}"
+        .Still | .Came | .Over | .Lost => ""
+    }
+}
+
+/// What a save says of a trip: where to, into which raid (empty where any server will do), when they set out in the world's clock, with whom and for
+/// what. Only servers ever read it: the name of the raid stands on no instance and in no output.
+pub struct Note { port: str, raid: str = "", at: f64 = 0.0, lead: Who = Who.none(), why: str = "" }
+/// The name under which it stands in a save.
+pub const IN_SAVE: str = "@Trip"
+/// As one text. The reason is the last, because it may have spaces in it.
+pub fn jot(n: Note) -> str { "${n.port} ${if n.raid == "" { "-" } else { n.raid }} ${n.at.to_u64()} ${n.lead.user_id()} ${n.why}" }
+/// And back; nothing for a text that is no note.
+pub fn jotted(text: str) -> Option<Note> {
+    let words = text.split(" ")
+    if words.len() < 5 { return .None }
+    let at = std.num.parse_u64(words[2]) ?? return .None
+    let lead = std.num.parse_u64(words[3]) ?? return .None
+    let why = text[words[0].len() + words[1].len() + words[2].len() + words[3].len() + 4..text.len()].clone()
+    .Some(Note { port: words[0].clone(), raid: if words[1] == "-" { "" } else { words[1].clone() }, at: at.to_f64(), lead: who_from(lead), why })
+}
+/// Whether the raid with this name lets in who has this note.
+pub fn lets_in(raid: str, note: str) -> bool { if jotted(note) is .Some(n) { raid != "" && n.raid == raid } else { false } }
+
+/// Whether these are the keys of a player who can go on trips. An older game may call something else `trip`, and its folder `Ports` is its own.
+pub fn in_keys(keys: Vec<Key>) -> bool { keys.any { k => k.name == "TripReturns" && k.seen == "all" && k.saved == 0 } }
+
+/// A line under `Ports`: a place of this game. With `seats` it is played in raids: a reserved server for so many, and for `open` seconds others come
+/// into the same one. The first port is home.
+pub struct Harbour { name: str, place: u64, seats: u32 = 0, open: f64 = 0.0 }
+/// The ports that a place names, in their order.
+pub fn ports_in(nodes: Vec<Node>) -> Vec<Harbour> {
+    [Harbour { name: n.name.clone(), place: whole(n, "Place"), seats: whole(n, "Seats").to_u32(), open: whole(n, "Open").to_f64() } for n in nodes if is_port(n)]
+}
+priv fn whole(n: Node, name: str) -> u64 { if n.get(name) is .Num(x) { if x >= 1.0 { return x.to_u64() } }; 0 }
+priv fn is_port(n: Node) -> bool { n.path == "$PORTS${n.name}" }
+const PORTS: str = "ReplicatedStorage.Ports."
+/// What is wrong with the ports of a place, one sentence each.
+pub fn port_misfits(nodes: Vec<Node>, mut out: Vec<str>) {
+    let all = ports_in(nodes)
+    for i in 0..all.len() {
+        let at = "$PORTS${all[i].name}"
+        if all[i].place == 0 { out.push("$at leads nowhere; write the number of its place, `Place=123`") }
+        if i == 0 && all[i].seats > 0 { out.push("$at is the first port, and that is home, where everybody goes who cannot stay elsewhere; it has no `Seats`") }
+        if all[i].name.contains(" ") { out.push("$at: the name of a port is one word, as the code calls it") }
+        for n in nodes {
+            if !is_port(n) || n.name != all[i].name { continue }
+            for (name, _) in n.vals { if name != "Place" && name != "Seats" && name != "Open" && !name.starts_with(":") { out.push("$at has no `$name`; it has Place, Seats and Open") } }
+        }
+    }
+}

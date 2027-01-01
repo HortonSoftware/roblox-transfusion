@@ -41,7 +41,7 @@ impl Game for Fair {
     fn run(mut _t: Self, _rule: u32, _step: Step) {}
     fn ask(mut _t: Self, _hand: Hand, _ask: str, _step: Step) {}
     fn broken(_t: Self, _step: Step) -> Vec<str> { [] }
-    fn why(_w: Self, _hand: Hand, _ask: str, _: Step) -> str { "" }
+    fn why(mut _w: Self, _hand: Hand, _ask: str, _: Step) -> str { "" }
     fn screen(_w: Self, _which: u32, _me: Who, _: Step, mut _out: Vec<Rec>) {}
     fn screen_kinds() -> Vec<Kind> { [] }
     fn asks() -> Vec<str> { [] }

@@ -1,0 +1,9 @@
+//! place_island.txt, for Blood to read. The build writes it: after a change to the place, let gate write place_island.txt again.
+namespace play
+
+pub const PLACED_ISLAND: str = """
+Workspace :AuthorityMode="Server"
+  Spawn SpawnLocation @0,3,0
+  Ferry Model #Ferry @-20,3,0 To="Town"
+    Rope ProximityPrompt :ActionText="Sail home" Asks="Sail"
+"""

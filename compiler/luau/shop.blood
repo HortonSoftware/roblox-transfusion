@@ -53,6 +53,10 @@ pub struct Shop {
     first: Vec<u32> = []
     /// Files that became part of another one.
     joined: Map<str, str> = Map.new()
+    /// Modules that are too long for one file, and how long a file may be and each piece of one.
+    cut: Set<str> = Set.new()
+    longest: u64 = LONGEST
+    piece: u64 = PIECE
     /// The file of each definition, before any are joined.
     homes: Vec<str> = []
     /// By job, what other modules call it.

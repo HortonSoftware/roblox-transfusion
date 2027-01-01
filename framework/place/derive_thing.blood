@@ -30,23 +30,27 @@ priv fn plan_cell(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Re
     if seen != "" && seen != "all" { fail no("", "`seen` can only be \"all\". Without it only the player who keeps it gets it") }
     if seen != "" && version == 0 { fail no("", "everything is seen by all, but what a player keeps: `seen` goes beside `saved`") }
     let class = std.meta.attr_str(std.meta.def_attrs(s, s.target), "class", "")?
+    let hidden = std.meta.attr_bool(std.meta.def_attrs(s, s.target), "hidden")?
     // What stands below a namespace belongs to a tool, which cannot know what else is on a thing of the game that takes it.
     let under = std.meta.attr_bool(std.meta.def_attrs(s, s.target), "under")? || std.meta.def_info(s, s.target).path.contains(".")
     let fns = fields_of(mut b, s, if class != "" { "child" } else if under { "under" } else { "group" }, [])?
     let (out, n) = (std.meta.param(mut b, 1), whole(mut b, version.to_u32()))
+    let hides = if hidden { quote { true } } else { quote { false } }
     for f in mut fns {
         if f.name == "keys" {
             let all = f.body
-            f.body = quote { let from: u64 = std.Vec.len($out); $all; mark(mut $out, from, $n, $seen, $class) }
+            f.body = quote { let from: u64 = std.Vec.len($out); $all; mark(mut $out, from, $n, $seen, $class, $hides) }
         }
     }
     std.meta.emit(b, fns)
 }
-/// The keys from number `from` on belong to version `n` of the save, or to a child of this class.
-pub fn mark(mut out: Vec<Key>, from: u64, n: u32, seen: str, class: str) {
+/// The keys from number `from` on belong to version `n` of the save, or to a child of this class. What is kept is not hidden: it stands in a box
+/// that only its owner gets.
+pub fn mark(mut out: Vec<Key>, from: u64, n: u32, seen: str, class: str, hidden: bool) {
     for i in from..out.len() {
         out[i].saved = n
         out[i].seen = seen.clone()
+        out[i].hidden = n == 0 && (hidden || out[i].hidden)
         if class != "" { out[i].class = class.clone() }
     }
 }
@@ -121,6 +125,7 @@ priv fn plan_thing(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     let stands = quote { Vector3 {} }
     let here = quote { true }
     let (moved, seats, freed): (Vec<std.meta.Expr>, Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [], [])
+    let (wants, gets, third): (Vec<std.meta.Expr>, Vec<std.meta.Expr>, std.meta.Expr) = ([], [], std.meta.param(mut b, 2))
     for f in fields {
         let .Named { def, .. } = std.meta.ty_node(s, f.ty) else { continue }
         let path = std.meta.def_info(s, def).path
@@ -133,6 +138,9 @@ priv fn plan_thing(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
         }
         if path == "Home" && moved.len() == 0 { fail no(field, "is where the builder put the `Body` of the thing, so it stands behind it") }
         if path == "Home" && tag == "Player" { fail no(field, "is where the builder put a thing, and nobody has put a player anywhere") }
+        if path == "ways.Way" { wants.push(quote { wishes.way_out($x.$field, mut $to) }); gets.push(quote { wishes.way_in(mut $x.$field, $to, mut $third) }) }
+        if path == "ways.Landing" { wants.push(quote { wishes.landing_out($x.$field, mut $to) }); gets.push(quote { wishes.landing_in(mut $x.$field, $to, mut $third) }) }
+        if path == "trips.Trip" { wants.push(quote { wishes.trip_out($x.$field, mut $to) }); gets.push(quote { wishes.trip_in(mut $x.$field, $to, mut $third) }) }
         if path == "Seat" {
             if seats.len() == 0 { seat = quote { $x.$field.who } }
             seats.push(quote { Seat.sits($x.$field, mut $to) })
@@ -146,17 +154,28 @@ priv fn plan_thing(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.R
     if near > 0 && std.meta.attr_bool(said, "one")? {
         fail no("", "`near` does not go with `one: true`: what a place has only one of, the server alone works out")
     }
+    for f in fields {
+        let .Named { def, .. } = std.meta.ty_node(s, f.ty) else { continue }
+        let path = std.meta.def_info(s, def).path
+        if path == "ways.Way" && (tag == "Player" || near > 0 || seats.len() > 0 || moved.len() == 0 || std.meta.attr_bool(said, "one")?) {
+            fail no(f.name, "is for a thing with a `Body` that the server alone moves: no player, no `Seat`, no `near`, and not `one: true`")
+        }
+        if (path == "ways.Landing" || path == "trips.Trip") && tag != "Player" { fail no(f.name, "is for players: it stands on the thing with the tag `Player`") }
+    }
     let studs = whole(mut b, near.to_u32())
     let fns = fields_of(mut b, s, "thing", [])?
     fns.push(method("tag", quote { $tag }))
     fns.push(method("near", quote { $studs }))
     fns.push(method("body", body))
+    fns.push(method("same", quote { $x.clone() }))
     fns.push(method("stands", stands))
     fns.push(method("here", here))
     fns.push(method("set_body", std.meta.block_stmts(mut b, moved)))
     fns.push(method("rider", seat))
     fns.push(method("riders", std.meta.block_stmts(mut b, seats)))
     fns.push(method("let_go", std.meta.block_stmts(mut b, freed)))
+    fns.push(method("wishes", std.meta.block_stmts(mut b, wants)))
+    fns.push(method("granted", std.meta.block_stmts(mut b, gets)))
     std.meta.emit(b, fns)
 }
 

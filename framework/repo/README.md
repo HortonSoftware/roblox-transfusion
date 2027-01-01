@@ -1,10 +1,16 @@
 # hello
 
 A Roblox game, written in [Blood](https://github.com/anomalyco/blood) with [Roblox Transfusion](https://github.com/HortonSoftware/roblox-transfusion).
-It needs Windows and git. Once for a computer, in PowerShell:
+It needs git, and Windows or a Mac with Apple's chip. Once for a computer, on Windows in PowerShell:
 
 ```
 irm https://hortonsoftware.github.io/roblox-transfusion/install.ps1 | iex
+```
+
+On a Mac in Terminal:
+
+```
+curl -fsSL https://hortonsoftware.github.io/roblox-transfusion/install.sh | sh
 ```
 
 Then, in this folder, `transfusion quick` plays the tests. The first command fetches the rest.

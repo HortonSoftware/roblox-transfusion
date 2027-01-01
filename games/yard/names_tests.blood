@@ -1,0 +1,28 @@
+//! Names that a game may have as well, above its `namespace`, although the framework uses them inside, and where
+//! they would hide its own if it kept them above one too.
+pub struct Squares { wide: u32 = 8 }
+pub const FEW: u32 = 3
+pub const MANY: u32 = 30
+pub const WORLD: f64 = 1.0
+pub fn behind(a: Body, b: Body) -> bool { a.at.z < b.at.z }
+pub fn no_name() -> str { "nobody" }
+pub fn Things.close(t: Things<Shed>) -> u32 { t.count { it => it.body.at.magnitude() < WORLD } }
+pub fn Things.held<T>(t: Things<T>) -> u64 { t.all().len() }
+pub enum Floor { Cellar, Ground }
+pub struct Seek { floor: Floor }
+pub struct Loads { seek: Seek }
+pub struct Far { loads: Loads }
+pub struct Way { far: Far }
+pub struct Landing { way: Way }
+
+namespace play
+
+test "a game has names of its own beside those of the framework" {
+    let all = Things.from<Shed>([Shed { body: Body { at: Vector3 { z: z } }, count: FEW } for z in [0.0f32, 9.0]])
+    assert Things.close(all) == 1 && Things.held(all) == 2
+    assert behind(all.all()[0].body, all.all()[1].body) && no_name() == "nobody" && MANY == 30 && (Squares {}).wide == 8
+}
+test "and types where the framework has some of the same name" {
+    let l = Landing { way: Way { far: Far { loads: Loads { seek: Seek { floor: .Ground } } } } }
+    assert l.way.far.loads.seek.floor is .Ground
+}

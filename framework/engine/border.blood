@@ -12,20 +12,30 @@ pub fn lose(mut w: World, tag: str, id: u64) { Place.lose(mut w, tag, id) }
 /// Which things this side simulates: all of them for 0, what the player rides for a UserId.
 pub fn mine(mut w: World, me: u64) { Place.own(mut w, who_from(me)) }
 pub fn rows(w: World, mut out: Vec<Rec>) { Place.rows(w, .All, mut out) }
-/// The row of one thing, by its number.
-pub fn row(w: World, id: u64, mut out: Vec<Rec>) { Place.rows(w, .Player(id), mut out) }
 /// A step: what the players ask for, then the rules. False when one stopped with a mistake: take everything in again
 /// from the instances and call it once more, and it is left out; `stopped` says which and why.
 pub fn run(mut w: World, step: Step, mut stopped: Vec<Stop>) -> bool { one_step(mut w, step, mut stopped) }
 /// One picture on a device: the rules that only draw. What they bent stands in the `drawn` of the world.
 pub fn draw(mut w: World, frame: Frame, mut stopped: Vec<Stop>) { one_picture(mut w, frame, mut stopped) }
 pub fn rules() -> Vec<str> { Game.rules<World>() }
+/// What of the framework this game's code writes, `aims`, `lines`.
+pub fn uses() -> Vec<str> { Game.uses<World>() }
+/// Whether it ever asks what a line meets. The build writes `true` when `first_on_line` is printed: `uses` only goes by words, and `.clear(` is one of
+/// many other things too.
+pub fn casts() -> bool { false }
 pub fn asks() -> Vec<str> { Game.asks<World>() }
 pub fn screen_kinds() -> Vec<Kind> { Game.screen_kinds<World>() }
 pub fn screens(w: World, me: u64, step: Step, mut stopped: Vec<Stop>) -> Vec<Rec> { screens_of(w, who_from(me), step, mut stopped) }
 /// Why this hand cannot press a button or a prompt with this ask now; empty when it can.
-pub fn why(w: World, hand: Hand, ask: str, step: Step, mut stopped: Vec<Stop>) -> str { why_not(w, hand, ask, step, mut stopped) }
+pub fn why(mut w: World, hand: Hand, ask: str, step: Step, mut stopped: Vec<Stop>) -> str { why_not(mut w, hand, ask, step, mut stopped) }
 pub fn hand(user: u64) -> Hand { Hand { who: who_from(user) } }
+/// What things wish for that no step can do, and the same again with what came of it: before the rules, on the server.
+pub fn wishes(w: World) -> Vec<wishes.Wish> { let out: Vec<wishes.Wish> = []; Game.wishes(w, mut out); out }
+pub fn granted(mut w: World, all: Vec<wishes.Wish>) { let at = 0u64; Game.granted(mut w, all, mut at) }
+/// The hand that asks for what a button said; what it asks for is its `wants`.
+pub fn press(hand: Hand, said: str) -> Hand { hand.presses<World>(said) }
+/// The asks that may have a pick behind their name.
+pub fn picks() -> Vec<str> { Game.picks<World>() }
 pub fn grow(model: Rec, mut out: Vec<Rec>) { Game.grow<World>(model, mut out) }
 
 /// The saves of this server. `server`: a new GUID each time. Its steps say what to ask the data store; `in_store` runs
@@ -37,9 +47,9 @@ pub fn errands(mut v: Vault, w: World, now: f64, started: f64) -> Vec<Errand> { 
 pub fn in_store(table: Vec<(str, Val)>, e: Errand, wall: f64) -> (Option<Vec<(str, Val)>>, Answer) { swap_table(table, e, wall) }
 pub fn no_answer() -> Answer { .Down }
 pub fn heard(mut v: Vault, no: u32, says: Answer, now: f64) { v.hear<World>(no, says, now) }
-/// 0 on its way, 1 open: put them into the place and ask `stands`, 2 here, 3 closing, 4 not to be opened here; and what
-/// the player reads. When `stands` says no, take them out again: their save stays as it was.
-pub fn stay(v: Vault, user: u64) -> u32 { match v.stay(user) { .Coming => 0, .Open => 1, .Here => 2, .Going => 3, .Away => 4 } }
+/// 0 on its way, 1 open: put them into the place and ask `stands`, 2 here, 3 closing, 4 not to be opened here, 5 written
+/// while they wait to be taken to another place; and what the player reads. When `stands` says no, take them out again: their save stays as it was.
+pub fn stay(v: Vault, user: u64) -> u32 { match v.stay(user) { .Coming => 0, .Open => 1, .Here => 2, .Going => 3, .Away => 4, .Off => 5 } }
 pub fn stands(mut v: Vault, w: World, user: u64) -> bool { v.stands(w, user) }
 pub fn words(v: Vault, user: u64) -> str { v.words(user) }
 pub fn first_vals(mut v: Vault, user: u64, starter: Vec<Val>, started: f64) -> Vec<Val> { v.first_vals<World>(user, starter, started) }
@@ -48,3 +58,48 @@ pub fn quiet(v: Vault) -> bool { v.quiet() }
 /// For the build only: the place's text as instances, and what in it does not fit the code.
 pub fn nodes(text: str) -> Vec<Node> { nodes_of(text) }
 pub fn misfit(text: str) -> Vec<str> { misfits<World>(text) }
+pub fn hint(text: str) -> str { beside_animate<World>(text) }
+
+/// All things of one kind, in the order of its table.
+pub fn rows_of(w: World, tag: str, mut out: Vec<Rec>) { Place.rows(w, .Kind(tag.clone()), mut out) }
+/// Before the rules, when all that Roblox moved has been taken in, and around the rules that draw: looks anew where everything stands.
+pub fn file(mut w: World) { Place.files(mut w) }
+/// How many lie in each store, on the server, and the same for a device.
+pub fn stores(w: World) -> Vec<u64> { Game.stores(w) }
+pub fn know_stores(mut w: World, all: Vec<u64>) { Game.know_stores(mut w, all) }
+
+/// Who looks into the pack with this text: their UserIds.
+pub fn lookers(text: str) -> Vec<u64> { packs.lookers_in(text) }
+
+/// Ways round walls, and far places that are loaded: the server's book of them. `before` the rules it says in the wishes what came of them, the
+/// `errands` are for after the step, `most` searches at once, and what came of one goes to `heard`: no corners are no way.
+pub fn new_ways() -> ways.Book { ways.new_book() }
+pub fn ways_before(mut b: ways.Book, mut all: Vec<wishes.Wish>, now: f64) { b.before(mut all, now) }
+pub fn ways_errands(mut b: ways.Book, now: f64, most: u32) -> Vec<ways.Errand> { b.errands(now, most) }
+pub fn ways_heard(mut b: ways.Book, no: u32, corners: Vec<Vector3>, now: f64) { b.hear(no, corners, now) }
+
+/// The trips of this server: `place/trips_book.blood` thinks, and `Trips.luau` carries. `here`: the place, 0 where they are only pretended. `raid`: the
+/// name of this server when it is a reserved one. `trips_errands` after a step, before the `errands` of the saves.
+pub fn new_trips(server: str, ports: Vec<trips.Harbour>, here: u64, raid: str) -> trips.Book {
+    trips.new_book(server, [trips.Harbour { name: p.name.clone(), place: p.place, seats: p.seats, open: p.open } for p in ports], here, raid)
+}
+/// Whether the players of this game have a trip.
+pub fn trips_in_keys(keys: Vec<Key>) -> bool { trips.in_keys(keys) }
+pub fn trips_pretend(b: trips.Book) -> bool { b.pretends() }
+pub fn trips_before(mut b: trips.Book, mut all: Vec<wishes.Wish>, now: f64) { b.before(mut all, now) }
+pub fn trips_errands(mut b: trips.Book, mut v: Vault, w: World, now: f64, started: f64) -> Vec<trips.Errand> { b.errands(mut v, w, now, started) }
+pub fn trips_last(mut b: trips.Book) -> Vec<trips.Errand> { b.closes() }
+pub fn trips_heard(mut b: trips.Book, no: u32, says: trips.Answer, now: f64) { b.hear(no, says, now) }
+/// Whether somebody whose save is open may come in, and that they have come in.
+pub fn trips_let_in(mut b: trips.Book, mut v: Vault, user: u64, now: f64) -> bool { b.lets(mut v, user, now) }
+pub fn trips_in(mut b: trips.Book, v: Vault, user: u64) { b.enters(user, v.note(user)) }
+/// Inside `UpdateAsync` of MemoryStore: what is to stand there, for how many seconds, and what that answers.
+pub fn trips_seat(old: Option<trips.Opening>, many: u32, seats: u32, open: f64, wall: f64, fresh: str, but: str) -> trips.Opening { trips.seated(old, many, seats, open, wall, fresh, but) }
+pub fn trips_shut(old: Option<trips.Opening>, raid: str) -> Option<trips.Opening> { trips.shut(old, raid) }
+pub fn trips_takes_in(m: Option<trips.Mark>, wall: f64) -> bool { trips.takes_in(m, wall) }
+pub fn trips_mark(old: Option<trips.Mark>, server: str, over: bool, wall: f64) -> trips.Mark { trips.marked(old, server, over, wall) }
+pub fn trips_keeps() -> f64 { trips.REMEMBERED }
+pub fn trips_says(m: Option<trips.Mark>, wall: f64) -> trips.Answer { if m is .Some(found) { found.answer(wall) } else { .Gone } }
+pub fn trips_raid(raid: str) -> trips.Answer { .Raid(raid.clone()) }
+pub fn trips_back(users: Vec<u64>, flooded: bool) -> trips.Answer { if flooded { .Flooded(users.clone()) } else { .Bounced(users.clone()) } }
+pub fn trips_down() -> trips.Answer { .Down }

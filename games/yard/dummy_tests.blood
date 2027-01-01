@@ -1,0 +1,72 @@
+namespace play
+
+const HEAD: Vector3 = Vector3 { x: 40.0, y: 4.6 }
+
+/// Ada is in, and aims at the head of the dummy, 40 studs away.
+fn at_the_range() -> (Stage<World>, u64) needs { std.test.Asserts } {
+    let s = Stage.open<World>(yard(), Net.good(), 1)
+    let ada = s.join("Ada")
+    s.aim_at(ada, HEAD); s.run(2.0)
+    (move s, ada)
+}
+
+test "a shot into the head counts more than one into the trunk" {
+    let (s, ada) = at_the_range()
+    s.press(ada, "shoot"); s.run(0.5)
+    assert s.num("Dummy", "Health") == 40.0 && s.num("Ada", "Rounds") == 29.0
+    s.run(3.0)
+    assert s.num("Dummy", "Health") == 100.0
+    // two studs higher up it has its trunk where its head was
+    s.set("Dummy", ":Position", .Spot(Vector3 { x: 40.0, y: 5.0 })); s.run(0.1)
+    s.press(ada, "shoot"); s.run(0.5)
+    assert s.num("Dummy", "Health") == 70.0
+}
+test "an empty rifle hurts nobody" {
+    let (s, ada) = at_the_range()
+    s.set("Ada", "Rounds", .Num(1.0))
+    s.press(ada, "shoot"); s.run(0.6); s.press(ada, "shoot"); s.run(0.3)
+    assert s.num("Ada", "Rounds") == 0.0 && s.num("Dummy", "Health") == 40.0
+}
+test "a wall is in the way of a shot and of a look" {
+    let (s, ada) = at_the_range()
+    let me = s.devices[ada].who.user_id().to_f64()
+    assert s.num("Dummy", "Sees") == me
+    for wall in [16.0f64, -16.0] {
+        s.set("Dummy", ":Position", .Spot(Vector3.new(40.0, 3.0, wall)))
+        assert s.walk(ada, Vector3.new(0.0, 3.0, wall)); s.aim(ada, "Dummy"); s.run(0.5)
+        assert s.num("Dummy", "Sees") == 0.0
+        s.press(ada, "shoot"); s.run(0.6)
+        assert s.num("Dummy", "Health") == 100.0
+    }
+}
+test "on a bad line, with a cheat who forges shots, every wound took a round" (seed: u64) {
+    let s = Stage.open<World>(yard(), Net.bad(), seed)
+    let (ada, eve) = (s.join("Ada"), s.join("Eve"))
+    for p in [ada, eve] { s.aim_at(p, HEAD) }
+    s.run(3.0)
+    for _ in 0u32..6u32 {
+        s.press(ada, "shoot")
+        for _ in 0u32..5u32 { s.forge(eve, "Shoot", "Dummy"); s.run(0.05) }
+    }
+    s.run(1.0)
+    let (spent, fell) = (60.0 - s.num("Ada", "Rounds") - s.num("Eve", "Rounds"), 100.0 - s.num("Dummy", "Health"))
+    // two shots a second, whatever Eve says
+    assert spent >= 2.0 && spent <= 8.0 && fell == 100.0
+    // what their own devices thought was the same
+    assert s.get_on(ada, "Ada", "Rounds") == s.get("Ada", "Rounds") && s.get_on(eve, "Eve", "Rounds") == s.get("Eve", "Rounds")
+}
+test "nobody is hit through a wall on a bad line" (seed: u64) {
+    let s = Stage.open<World>(yard(), Net.bad(), seed)
+    let ada = s.join("Ada")
+    s.run(3.0)
+    s.set("Dummy", ":Position", .Spot(Vector3.new(40.0, 3.0, 16.0)))
+    assert s.walk(ada, Vector3.new(0.0, 3.0, 16.0)); s.aim(ada, "Dummy"); s.run(0.5)
+    for _ in 0u32..20u32 { s.press(ada, "shoot"); s.run(0.1) }
+    assert s.num("Dummy", "Health") == 100.0 && s.num("Dummy", "Sees") == 0.0 && s.num("Ada", "Rounds") < 30.0
+}
+test "why somebody was hurt says who shot" {
+    let (s, ada) = at_the_range()
+    s.press(ada, "shoot"); s.run(0.5)
+    let why = s.why("Dummy", "Health")
+    if !why.contains("Dummy.Health = 40 since") || !why.contains("(was 100): Ada asked for Shoot") { std.test.fail_msg(why) }
+}

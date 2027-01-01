@@ -1,0 +1,20 @@
+/// Whoever plays.
+@derive(Thing) @Thing(tag: "Player")
+pub struct Pilot {
+    @Thing(at: ":UserId") who: Who
+    body: Body
+    humanoid: Humanoid
+    kept: Kept
+    rounds: u32 = 30
+    shot: Moment
+    landing: ways.Landing
+    trip: trips.Trip
+}
+
+/// What a pilot keeps between visits.
+@derive(Cell) @Cell(saved: 1)
+pub struct Kept { bag: packs.Pack<Gear> }
+
+@derive(Copy, Eq, Word, Cell) pub enum Make { Rifle, Magazine, Bandage }
+/// One thing in a bag or a crate.
+@derive(Cell) pub struct Gear { make: Make, rounds: u32, worn: f64 }

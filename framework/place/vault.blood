@@ -36,7 +36,7 @@ pub fn swap(old: Locker, e: Errand, wall: f64) -> (Option<Locker>, Answer) {
 /// the first of the list there, and the next write would keep it so.
 priv fn Errand.knows_all(e: Errand, old: Saved) -> bool {
     if old.version != e.saved.version { return true }
-    for (name, words) in e.knows { if old.get(name) is .Text(t) { if t != "" && !is_among(words, t) { return false } } }
+    for (name, words) in e.knows { for t in old.said(name) { if t != "" && !is_among(words, t) { return false } } }
     true
 }
 /// The same with the Luau table that stands in the store. One that is no save of this framework is not touched.
@@ -68,15 +68,16 @@ pub fn locker_of(table: Vec<(str, Val)>) -> Option<Locker> {
 }
 
 /// How far a player's save is: on its way; open, and nobody has it in the place yet; in the place with them; being
-/// written for the last time; or nothing that this server can open.
-@derive(Copy, Eq, Show) pub enum Stay { Coming, Open, Here, Going, Away }
+/// written for the last time; nothing that this server can open; or written for the last time while they wait here to be taken to another place.
+@derive(Copy, Eq, Show) pub enum Stay { Coming, Open, Here, Going, Away, Off }
 /// What a server knows of one save. `asked`: not answered yet. `held`: what the store surely holds. `open`: that, brought
-/// up to this code's version. `gave`: what of it was handed out for the player. `last`: how it was when the player left.
-/// `back`: they came again before it was written.
+/// up to this code's version. `gave`: what of it was handed out for the player. `last`: how it was when the player left, and
+/// `stood` the values as they stood there then, with what a save does not say of its packs. `back`: they came again before it was written.
+/// `off`: they have set out, and wait here until the last write is done.
 priv struct Lock {
     user: u64, visit: str, stay: Stay = .Coming, words: str = "Loading your save"
     asked: Option<Errand> = .None, again_at: f64 = 0.0, write_at: f64 = 0.0
-    held: Saved = Saved { version: 0, vals: [] }, open: Saved = Saved { version: 0, vals: [] }, gave: Vec<Val> = [], last: Option<Saved> = .None, back: bool = false
+    held: Saved = Saved { version: 0, vals: [] }, open: Saved = Saved { version: 0, vals: [] }, gave: Vec<Val> = [], last: Option<Saved> = .None, stood: Vec<Val> = [], back: bool = false, off: bool = false
 }
 /// The saves of everybody on one server. It only thinks: the engine's side carries what `step` gives to the store, and
 /// brings what the store said to `hear`.
@@ -90,15 +91,38 @@ pub fn Vault.come(mut v: Vault, user: u64) {
     let visit = v.new_visit()
     v.locks.push(Lock { user, visit })
 }
+/// What the field of somebody says after the last step, which the book of the trips may not have seen yet.
+pub fn leg_now<G: Place>(g: G, user: u64) -> Option<(Val, Val)> {
+    let (rows, keys): (Vec<Rec>, Vec<Key>) = ([], player_keys<G>())
+    if !trips.in_keys(keys) { return .None }
+    let .Some(at) = keys.find_index({ k => k.name == "TripLeg" }) else { return .None }
+    Place.rows(g, .Player(user), mut rows)
+    if rows.len() == 1 { .Some((rows[0].vals[at].clone(), rows[0].vals[at + 1].clone())) } else { .None }
+}
+/// Whether a rule has ended their trip. In the step in which they came in, the field says nothing yet, and that is since 0.
+priv fn has_ended<G: Place>(g: G, user: u64) -> bool {
+    if leg_now(g, user) is .Some(leg) { leg.0 == .Text(name_of(trips.Leg.Still)) && leg.1 != .Num(0.0) } else { false }
+}
+/// Notes what is to be written for the last time, while they still stand here.
+priv fn Lock.leaves<G: Place>(mut l: Lock, g: G, started: f64) {
+    let rows: Vec<Rec> = []
+    Place.rows(g, .Player(l.user), mut rows)
+    l.last = .Some(saved_now(g, l.user, l.open, started))
+    l.stood = if rows.is_empty() { [] } else { rows[0].vals.clone() }
+}
 /// Somebody leaves, with what stands on them now. Call it before their row is taken away.
 pub fn Vault.went<G: Place>(mut v: Vault, g: G, user: u64, started: f64) {
     for l in mut v.locks {
         if l.user != user { continue }
-        if l.stay == .Here { l.last = .Some(saved_now(g, user, l.open, started)) }
-        if l.stay != .Away { l.stay = .Going }
-        l.back = false; l.words = ""
+        if l.stay == .Here {
+            // Somebody may die and leave at once, before the trips have heard that nobody expects them any longer.
+            if has_ended(g, user) { l.open.put(trips.IN_SAVE, .Unset) }
+            l.leaves(g, started)
+        }
+        if l.stay != .Away && l.stay != .Off { l.stay = .Going }
+        l.back = false; l.off = false; l.words = ""
     }
-    v.locks.retain { l => l.user != user || l.stay != .Away }
+    v.locks.retain { l => l.user != user || (l.stay != .Away && l.stay != .Off) }
 }
 /// They stand in the place now. Says whether it is with what their save holds. When it is not, nothing is ever written
 /// for them, and the save goes back as it was: a border that stops halfway must not cost anybody what they had.
@@ -114,20 +138,76 @@ pub fn Vault.stands<G: Place>(mut v: Vault, g: G, user: u64) -> bool {
     }
     false
 }
+/// Has its turn to be written.
+priv fn Lock.is_due(l: Lock, now: f64) -> bool { l.stay == .Going || ((l.stay == .Open || l.stay == .Here) && now >= l.write_at) }
+/// One whose packs are no longer what the store holds of them: the numbers it has or may have there, and those of now.
+priv struct Moved { at: u64, held: Vec<str>, now: Vec<str> }
+/// Whose saves have to be written in this step. A thing that went from one to another must not be in both saves, or in none, when this server dies.
+/// So when one of two is due, who has now what the store still has with the other, both are written, and all wait while one of them has a call on its way.
+priv fn Vault.turns<G: Place>(v: Vault, g: G, now: f64) -> Vec<bool> {
+    let due = [l.asked.is_none() && l.is_due(now) for l in v.locks]
+    if !due.contains(true) { return due }
+    let (keys, moved) = (player_keys<G>(), Vec.new<Moved>())
+    if !keys.any({ k => k.is_pack() }) { return due }
+    let at: u64 = 0
+    for l in v.locks {
+        let (m, rows) = (Moved { at, held: [], now: [] }, Vec.new<Rec>())
+        at += 1
+        if l.stay == .Here { Place.rows(g, .Player(l.user), mut rows) } else if l.stay != .Going || l.last is .None { continue }
+        for i in 0..keys.len() {
+            if !keys[i].is_pack() || keys[i].saved == 0 { continue }
+            let .Text(has) = (if l.last.is_some() { l.stood.get(i) ?? Val.Unset } else if rows.len() > 0 { rows[0].vals[i].clone() } else { Val.Unset }) else { continue }
+            let had = match l.held.get(keys[i].name) { .Text(t) => t, _ => "" }
+            // what is on its way may be written already
+            let sent = if l.asked is .Some(e) { match e.saved.get(keys[i].name) { .Text(t) => t, _ => "" } } else { had.clone() }
+            if packs.lines_in(has) == packs.lines_in(had) && packs.lines_in(has) == packs.lines_in(sent) { continue }
+            let stored = packs.numbers_in(had)
+            // of what was split off something, the other save may still have the whole
+            m.now.append_move(packs.numbers_in(has)); m.now.append_move(packs.wholes_in(has, stored))
+            m.held.append_move(move stored); m.held.append_move(packs.numbers_in(sent))
+        }
+        if !m.now.is_empty() || !m.held.is_empty() { moved.push(move m) }
+    }
+    // with whom each number is or was, and who is written together: they have the same one in `with`
+    let (whose, with) = (Map.new<str, u64>(), [i for i in 0..moved.len()])
+    for held in [true, false] {
+        for i in 0..moved.len() {
+            for no in if held { moved[i].held } else { moved[i].now } {
+                let .Some(other) = whose.lookup(no) else { if held { whose.insert(no.clone(), i) }; continue }
+                let (mine, theirs) = (with[i], with[other])
+                if mine != theirs { for w in mut with { if w == theirs { w = mine } } }
+            }
+        }
+    }
+    for i in 0..moved.len() {
+        if with.count({ w => w == with[i] }) < 2 { continue }
+        let (one, waits) = (false, false)
+        for k in 0..moved.len() {
+            if with[k] != with[i] { continue }
+            if v.locks[moved[k].at].asked.is_some() { waits = true } else if v.locks[moved[k].at].is_due(now) { one = true }
+        }
+        due[moved[i].at] = one && !waits
+    }
+    due
+}
 /// What to ask the store now. A step of the server, before anything else happens in it.
 pub fn Vault.step<G: Place>(mut v: Vault, g: G, now: f64, started: f64) -> Vec<Errand> {
-    let (out, version, no): (Vec<Errand>, u32, u32) = ([], version_of<G>(), v.last_no)
+    let (out, version, no, due): (Vec<Errand>, u32, u32, Vec<bool>) = ([], version_of<G>(), v.last_no, v.turns(g, now))
+    let i: u64 = 0
     for l in mut v.locks {
+        let is_due = due[i]
+        i += 1
         if l.asked is .Some(e) {
             if now >= l.again_at { l.again_at = now + 5.0; out.push(e.same()) }
             continue
         }
         let (want, saved) = match l.stay {
             .Coming => (Want.Take, Saved { version, vals: [] })
-            .Open => { if now < l.write_at { continue }; (Want.Keep, l.held.same()) }
-            .Here => { if now < l.write_at { continue }; l.open = saved_now(g, l.user, l.open, started); (Want.Keep, l.open.same()) }
+            _ if !is_due => continue
+            .Open => (Want.Keep, l.held.same())
+            .Here => { l.open = saved_now(g, l.user, l.open, started); (Want.Keep, l.open.same()) }
             .Going => (Want.Give, if l.last is .Some(s) { s.same() } else { l.held.same() })
-            .Away => continue
+            .Away | .Off => continue
         }
         no += 1
         let e = Errand { user: l.user, visit: l.visit.clone(), no, want, saved, knows: if want is .Take { known_words<G>() } else { [] } }
@@ -158,6 +238,8 @@ pub fn Vault.hear<G: Place + Game>(mut v: Vault, no: u32, says: Answer, now: f64
                     l.stay = .Going; l.words = UNREAD
                     return
                 }
+                // All is written, and the lease is given back: now they may go.
+                if l.off { l.stay = .Off; l.off = false; return }
             }
             .Newer => l.words = "This server is older than your save. Join again"
             .Lost => l.words = "Your save was opened somewhere else"
@@ -191,6 +273,38 @@ pub fn Vault.already(mut v: Vault, user: u64, saved: Saved) -> str {
     let visit = v.new_visit()
     v.locks.push(Lock { user, visit: visit.clone(), stay: .Here, words: "", held: saved.same(), open: saved.same(), write_at: WRITE_EVERY })
     visit
+}
+/// What the save says of their trip, as trips.blood writes it; empty when there is none.
+pub fn Vault.note(v: Vault, user: u64) -> str {
+    for l in v.locks { if l.user == user { if l.open.get(trips.IN_SAVE) is .Text(note) { return note } } }
+    ""
+}
+/// Writes another one with the next write, or none.
+pub fn Vault.jots(mut v: Vault, user: u64, note: str) { for l in mut v.locks { if l.user == user { l.open.put(trips.IN_SAVE, if note == "" { .Unset } else { .Text(note.clone()) }) } } }
+/// They set out, with what stands on them now: it is written for the last time, in one write with the note that says where to. Call it before their
+/// row is taken away. Until it is written nobody may take them there.
+pub fn Vault.sets_out<G: Place>(mut v: Vault, g: G, user: u64, started: f64, note: str) {
+    for l in mut v.locks {
+        if l.user != user || l.stay != .Here { continue }
+        l.open.put(trips.IN_SAVE, .Text(note.clone()))
+        l.leaves(g, started)
+        l.stay = .Going; l.off = true
+        l.words = if trips.jotted(note) is .Some(n) { "Going to ${n.port}" } else { "" }
+    }
+}
+/// They do not get in here, and read why until they are taken away. Their save goes back as it was.
+pub fn Vault.turns_away(mut v: Vault, user: u64, why: str) {
+    for l in mut v.locks { if l.user == user && l.stay == .Open { l.stay = .Going; l.off = true; l.words = why.clone() } }
+}
+/// They have to wait at the door, and read why.
+pub fn Vault.waits(mut v: Vault, user: u64, why: str) { for l in mut v.locks { if l.user == user && l.stay == .Open { l.words = why.clone() } } }
+/// They could not go: their save is opened here again, as soon as it is written.
+pub fn Vault.stays(mut v: Vault, user: u64) {
+    let visit = v.new_visit()
+    for l in mut v.locks {
+        if l.user != user { continue }
+        if l.stay == .Off { l = Lock { user, visit: visit.clone() } } else if l.off { l.off = false; l.back = true; l.words = "" }
+    }
 }
 /// The values a player comes in with: what the save holds, else what stands at `StarterPlayer`.
 pub fn Vault.first_vals<G: Place>(mut v: Vault, user: u64, starter: Vec<Val>, started: f64) -> Vec<Val> {

@@ -1,0 +1,322 @@
+@derive(Copy, Eq, Show, Word, Cell) enum Tool { Rifle, Magazine, Bandage }
+@derive(Cell) struct Kit { tool: Tool, rounds: u32, worn: f64, note: str }
+@derive(Cell) struct LaterKit { worn: f64, tool: Tool, sight: str, rounds: u32 }
+const BAG: packs.Size = packs.Size { wide: 4, high: 3 }
+const LONG: packs.Size = packs.Size { wide: 3, high: 1 }
+const SMALL: packs.Size = packs.Size { wide: 1, high: 1 }
+const LIST: packs.Size = packs.Size {}
+
+fn rifle(rounds: u32) -> Kit { Kit { tool: .Rifle, rounds, worn: 0.25, note: "" } }
+fn serve(now: f64) -> Step { Step { now, hands: Hands {}, server: "s1" } }
+/// The pack of this thing, as the place would fill it in.
+fn pack_of<E: Cell>(thing: u64, text: str) -> packs.Pack<E> {
+    let from = Reader { vals: [.Text(text.clone())], id: thing }
+    Cell.take<packs.Pack<E>>(mut from, Cell.blank<packs.Pack<E>>())
+}
+fn text_of<E: Cell>(p: packs.Pack<E>) -> str { let out: Vec<Val> = []; Cell.put(p, mut out); if out[0] is .Text(t) { t.clone() } else { "" } }
+fn said(r: Result<(), No>) -> str { match r { .Ok(_) => "", .Err(no) => no.why.clone() } }
+
+test "every thing has its own state, and its number is no other one's" {
+    let (bag, other) = (pack_of<Kit>(7, ""), pack_of<Kit>(8, ""))
+    let a = bag.add(rifle(17), LONG, BAG, serve(1.0)) ?? "-"
+    let b = bag.add(rifle(3), LONG, BAG, serve(2.0)) ?? "-"
+    let c = other.add(rifle(1), LONG, BAG, serve(1.0)) ?? "-"
+    assert a == "s1.P7.0.2s.1" && b == "s1.P7.0.2s.2" && c == "s1.P8.0.2s.1"
+    assert text_of(bag) == "3|s1.P7.0.2s||Tool|Rounds|Worn|Note\n$a 0 0 3 1|Rifle|17|0.25|\n$b 0 1 3 1|Rifle|3|0.25|"
+    assert (try bag.change(b, { mut g => g.rounds -= 1; g.worn = 0.5 })) is .Ok(_)
+    let all = bag.all()
+    assert all.len() == 2 && all[0].it.rounds == 17 && all[1].it.rounds == 2 && all[1].it.worn == 0.5 && all[1].y == 1 && all[1].size == LONG
+    assert said(try bag.change(c, { mut g => g.rounds = 0 })) == "It is gone"
+    assert (bag.remove(a) ?? rifle(0)).rounds == 17 && bag.all().len() == 1
+    // the next number, not the one that is free again
+    assert (bag.add(rifle(1), LONG, BAG, serve(3.0)) ?? "-") == "s1.P7.0.2s.3"
+    // another server begins with a stamp of its own
+    assert (bag.add(rifle(1), LONG, BAG, Step { server: "s2", ..serve(3.0) }) ?? "-") == "s2.P7.0.8c.1"
+}
+
+test "a grid takes what fits, and a list takes everything" {
+    let (bag, step) = (pack_of<Kit>(7, ""), serve(1.0))
+    for _ in 0..3 { let _ = try bag.add(rifle(1), LONG, BAG, step) }; assert bag.all().len() == 3
+    assert (try bag.add(rifle(1), LONG, BAG, step)) is .Err(_)
+    for y in 0u32..3 { let _ = try bag.add(rifle(2), SMALL, BAG, step); let last = bag.all()[3 + y.to_u64()]; assert last.x == 3 && last.y == y }
+    assert said(match try bag.add(rifle(1), SMALL, BAG, step) { .Ok(_) => .Ok(()), .Err(e) => .Err(e) }) == "No room"
+    let pile = pack_of<Kit>(8, ""); assert pile.is_empty() && !bag.is_empty()
+    for i in 0u32..packs.MOST.to_u32() { let _ = try pile.add(rifle(i), LONG, LIST, step) }
+    assert pile.all().len() == packs.MOST && (try pile.add(rifle(1), LONG, LIST, step)) is .Err(_)
+}
+
+test "what is moved goes whole or not at all" {
+    let (crate, bag, step) = (pack_of<Kit>(FIRST_THING + 4, ""), pack_of<Kit>(7, ""), serve(1.0))
+    let no = crate.add(rifle(17), LONG, BAG, step) ?? "-"
+    let _ = try crate.add(rifle(5), SMALL, BAG, step)
+    let one = crate.all()[0].pick()
+    for (x, y) in [(2u32, 0u32), (0, 3), (4294967295, 0), (0, 4294967295)] { assert said(try crate.give(one.clone().to(x, y), mut bag, BAG)) == "No room there" }
+    assert crate.all().len() == 2 && bag.all().len() == 0
+    assert said(try crate.give(one.clone().to(1, 2), mut bag, BAG)) == ""
+    assert crate.all().len() == 1 && bag.all()[0].no == no && bag.all()[0].x == 1 && bag.all()[0].y == 2
+    assert said(try crate.give(one, mut bag, BAG)) == "It is gone"
+    // turned it stands upright
+    assert said(try bag.lay(bag.all()[0].pick().to(0, 0).turned(), BAG)) == "" && bag.all()[0].size == packs.Size { wide: 1, high: 3 }
+    assert said(try bag.lay(bag.all()[0].pick().to(0, 1), BAG)) == "No room there"
+    assert said(try bag.lay(bag.all()[0].pick(), BAG)) == "It lies there"
+    let small = packs.Size { wide: 2, high: 1 }
+    let _ = try crate.add(rifle(9), LONG, BAG, step)
+    crate.give_all(mut bag, BAG)
+    assert crate.all().len() == 0 && [p.it.rounds for p in bag.all()] == [17, 5, 9]
+    bag.give_all(mut crate, small)
+    assert crate.all()[0].it.rounds == 5 && [p.it.rounds for p in bag.all()] == [17, 9]
+}
+
+test "one becomes two, and what this code does not know of it stays on both" {
+    let bag = pack_of<Kit>(7, "2|a||Tool|Rounds|Sight\na.1 0 0 1 1|Magazine|30|RedDot")
+    assert bag.all()[0].it.worn == 0.0 && bag.all()[0].it.rounds == 30
+    assert said(try bag.split("a.1", BAG, serve(1.0), { mut rest, mut part => part.rounds = rest.rounds / 2; rest.rounds -= part.rounds })) == "" && [p.it.rounds for p in bag.all()] == [15, 15]
+    let other = pack_of<Kit>(8, "")
+    assert said(try bag.give(bag.all()[1].pick(), mut other, LIST)) == ""
+    let newer = pack_of<LaterKit>(8, text_of(other)).all()
+    assert newer[0].it.sight == "RedDot" && newer[0].it.rounds == 15 && newer[0].it.tool == .Magazine
+}
+
+test "any text comes back as it was" {
+    let (bag, all) = (pack_of<Kit>(7, ""), ["", "a|b", "two\nlines", "\\p", "\\-", "true", "17", "-", "1,2,3", "\\t5", "ä"])
+    for note in all { let _ = try bag.add(Kit { note: note.clone(), ..rifle(1) }, SMALL, LIST, serve(1.0)) }
+    assert [p.it.note.clone() for p in bag.all()] == all
+    let _ = try bag.add(Kit { worn: 0.1 + 0.2, rounds: 4294967295, ..rifle(1) }, SMALL, LIST, serve(1.0))
+    let last = bag.all()[all.len()].it
+    assert last.worn == 0.1 + 0.2 && last.rounds == 4294967295
+    // what is no number is nothing
+    assert said(try bag.change(bag.all()[0].no, { mut g => g.worn = 0.0 / 0.0 })) == "" && bag.all()[0].it.worn == 0.0
+}
+
+test "only who looks in gets it" {
+    let (bag, ada, ben) = (pack_of<Kit>(7, ""), who_from(1), who_from(12))
+    bag.open(ada)
+    assert bag.is_open(ada) && !bag.is_open(ben) && !bag.is_open(who_from(2)) && !bag.is_open(Who.none())
+    let _ = try bag.add(rifle(1), LONG, BAG, serve(1.0))
+    bag.open(ben); bag.open(ben)
+    let v = Val.Text(text_of(bag))
+    assert packs.open_in(v, ada) && packs.open_in(v, ben) && packs.lookers_in(text_of(bag)) == [1, 12]
+    bag.shut { who => who == ada }
+    assert !bag.is_open(ada) && bag.is_open(ben) && bag.all().len() == 1
+    bag.shut { _ => true }
+    assert !bag.is_open(ben) && bag.all().len() == 1 && packs.numbers_in(packs.put_by(text_of(bag))).len() == 1
+}
+
+fn picked(said: str) -> Result<packs.Pick, No> { try packs.pick_of((Hand { who: who_from(1) }).press(said)) }
+test "a device can say anything for a pick" {
+    let bag = pack_of<Kit>(7, "")
+    let no = bag.add(rifle(1), LONG, BAG, serve(1.0)) ?? "-"
+    for (said, x) in [("Take $no 7", 0u32), ("Take $no 7 1,1", 1), ("Take $no 7 1,1,t", 1), ("Take $no 7 t", 0)] {
+        let p = match picked(said) { .Ok(p) => p, .Err(_) => { assert said == ""; continue } }
+        let b = Button {}
+        b.asks_for(TryAsk.Take, p)
+        assert b.ask == said && (x == 0 || said.contains("$x,1"))
+    }
+    for said in ["Take", "Take $no", "Take  7", "Take $no 7 1", "Take $no 7 -1,2", "Take $no 7 1,2,3", "Take $no 7 99999999999,1", "Take $no 7 ,", "Take $no 7 a,b", "Take ${std.text.repeat("a", 200)} 7"] {
+        assert picked(said) is .Err(_)
+    }
+}
+@derive(Copy, Eq, Word) enum TryAsk { Take, Put }
+
+test "what was split off something says so, as long as this server runs" {
+    let (bag, ada) = (pack_of<Kit>(7, ""), pack_of<Kit>(8, ""))
+    let no = bag.add(rifle(30), SMALL, LIST, serve(1.0)) ?? "-"
+    assert packs.wholes_in(text_of(bag), []) == []
+    assert said(try bag.split(no, LIST, serve(1.0), { mut rest, mut part => part.rounds = rest.rounds / 2; rest.rounds -= part.rounds })) == "" && said(try bag.split(bag.all()[1].no, LIST, serve(1.0), { mut rest, mut part => part.rounds = rest.rounds / 2; rest.rounds -= part.rounds })) == ""
+    let all = [p.no.clone() for p in bag.all()]
+    // a part of a part came from both, also where neither of them lies
+    assert said(try bag.give(bag.all()[2].pick(), mut ada, LIST)) == "" && packs.wholes_in(text_of(ada), []) == [all[1].clone(), all[0].clone()]
+    assert packs.wholes_in(text_of(bag), []) == [all[0].clone()] && ada.all()[0].it.rounds == 7
+    // what the save has by itself needs no other, and a save says nothing of it
+    assert packs.wholes_in(text_of(ada), [all[2].clone()]) == [] && packs.wholes_in(packs.put_by(text_of(ada)), []) == []
+    // it goes with the thing
+    ada.open(who_from(1)); assert packs.lookers_in(text_of(ada)) == [1]
+    let _ = try ada.remove(all[2]); assert !text_of(ada).contains("<")
+}
+
+test "things in an old save are mended one by one" {
+    let old = Saved { version: 1, vals: [("Bag", Val.Text("1|||Make|Uses\na.1 0 0 1 1|Lint|3\na.2 1 0 1 1|Rifle|8\na.3 - - 1 1|Junk|0"))] }
+    old.each_in("Bag") { mut one =>
+        if one.get("Make") == .Text("Lint") { one.put("Make", .Text("Bandage")) }
+        let uses = one.num("Uses"); one.put("Rounds", .Num(uses)); one.drop("Uses")
+        if one.get("Make") == .Text("Junk") { one.vals = [] }
+    }
+    assert old.get("Bag") == .Text("1|||Make|Rounds\na.1 0 0 1 1|Bandage|3\na.2 1 0 1 1|Rifle|8")
+}
+
+// ------------------------------------------------------------ in a save
+
+@derive(Cell) @Cell(saved: 2) struct Lockup { coins: u32, bag: packs.Pack<Kit> }
+@derive(Thing) @Thing(tag: "Player") struct Owner { kept: Lockup }
+@derive(Place) struct Vaulted { owners: Things<Owner> }
+impl Game for Vaulted {
+    fn rules() -> Vec<str> { [] }
+    fn run(mut _t: Self, _rule: u32, _step: Step) {}
+    fn ask(mut _t: Self, _hand: Hand, _ask: str, _step: Step) {}
+    fn broken(_t: Self, _step: Step) -> Vec<str> { [] }
+    fn why(mut _w: Self, _hand: Hand, _ask: str, _: Step) -> str { "" }
+    fn screen(_w: Self, _which: u32, _me: Who, _: Step, mut _out: Vec<Rec>) {}
+    fn screen_kinds() -> Vec<Kind> { [] }
+    fn asks() -> Vec<str> { [] }
+    fn about(_ask: str) -> str { "" }
+    fn upgrade(from: u32, mut old: Saved) {
+        if from == 1 { old.each_in("Bag") { mut one => if one.get("Tool") == .Text("Lint") { one.put("Tool", .Text("Bandage")) } } }
+    }
+    fn grow(_model: Rec, mut _out: Vec<Rec>) {}
+}
+
+/// Players with their saves on one server, and a store that answers when it is told to.
+struct Hall { v: Vault, g: Vaulted, now: f64 = 0.0, shelf: Vec<(u64, Vec<(str, Val)>)> = [], open: Vec<Errand> = [] }
+fn Hall.step(mut h: Hall, seconds: f64) { h.now += seconds; for e in move h.v.step(h.g, h.now, 0.0) { if !h.open.any({ o => o.no == e.no }) { h.open.push(move e) } } }
+/// The store does what it is asked for these players, and answers.
+fn Hall.answers(mut h: Hall, users: Vec<u64>) {
+    for e in h.open {
+        if !users.contains(e.user) { continue }
+        for (user, table) in mut h.shelf {
+            if user != e.user { continue }
+            let (next, says) = swap_table(table, e, h.now)
+            if next is .Some(t) { table = [(k.clone(), v.clone()) for (k, v) in t] }
+            h.v.hear<Vaulted>(e.no, says, h.now)
+        }
+    }
+    h.open.retain { e => !users.contains(e.user) }
+}
+fn hall_of(users: Vec<u64>) -> Hall {
+    let h = Hall { v: new_vault("s1"), g: Place.empty<Vaulted>() }
+    for u in users { h.shelf.push((u, [])); h.v.come(u) }
+    h.step(0.1); h.answers(users)
+    for u in users {
+        let vals = h.v.first_vals<Vaulted>(u, [k.zero.clone() for k in player_keys<Vaulted>()], 0.0)
+        Place.load(mut h.g, Rec { tag: "Player", id: u, path: "Players.P$u", vals }, true)
+        Place.own(mut h.g, Who.none())
+        assert h.v.stands(h.g, u)
+    }
+    h
+}
+/// So many things lie in each save.
+fn Hall.lie(h: Hall) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for (_, t) in h.shelf { let n: u64 = 0; for (name, v) in t { if name == "Bag" { if v is .Text(x) { n = packs.numbers_in(x).len() } } }; out.push(n) }
+    out
+}
+/// One has thrown something down, and somebody else has picked it up.
+fn Hall.passes(mut h: Hall, from: u64, to: u64, which: u64 = 0) {
+    let crate = pack_of<Kit>(FIRST_THING, "")
+    for i in 0..h.g.owners.its.len() { if h.g.owners.slots[i].id == from { let _ = try h.g.owners.its[i].kept.bag.give(h.g.owners.its[i].kept.bag.all()[which].pick(), mut crate, LIST) } }
+    for i in 0..h.g.owners.its.len() { if h.g.owners.slots[i].id == to { crate.give_all(mut h.g.owners.its[i].kept.bag, LIST) } }
+}
+
+test "a server that dies between two saves leaves a thing with one player" {
+    let h = hall_of([1, 2, 3])
+    h.g.owners.each { mut o => let _ = try o.kept.bag.add(rifle(1), SMALL, LIST, serve(1.0)) }
+    h.step(31.0); h.answers([1, 2, 3])
+    assert h.lie() == [1, 1, 1]
+    h.passes(1, 2)
+    // the second leaves, and is written for the last time; then the first is written with them, and the third is not
+    h.v.went(h.g, 2, 0.0)
+    h.step(1.0)
+    assert [e.user for e in h.open] == [1, 2] && h.open[0].want == .Keep && h.open[1].want == .Give
+    h.answers([1, 2])
+    assert h.lie() == [0, 2, 1]
+}
+test "who sets out with a thing that another gave them is written together with that one" {
+    let h = hall_of([1, 2, 3])
+    h.g.owners.each { mut o => let _ = try o.kept.bag.add(rifle(1), SMALL, LIST, serve(1.0)) }
+    h.step(31.0); h.answers([1, 2, 3])
+    h.passes(1, 2)
+    h.v.sets_out(h.g, 2, 0.0, "Island - 1 2 ")
+    // they stand here no longer, and what counts is how they left
+    h.g.owners.each { mut o => if o.kept.bag.all().len() == 2 { o.kept.bag = pack_of<Kit>(2, "") } }
+    h.step(1.0)
+    assert [e.user for e in h.open] == [1, 2] && h.open[1].want == .Give && h.v.stay(2) == .Going
+    h.answers([1, 2])
+    assert h.lie() == [0, 2, 1] && h.v.stay(2) == .Off
+}
+test "what is split off and given away is written with the rest of it" {
+    let h = hall_of([1, 2, 3])
+    h.g.owners.each { mut o => let _ = try o.kept.bag.add(rifle(30), SMALL, LIST, serve(1.0)) }
+    h.step(31.0); h.answers([1, 2, 3])
+    h.g.owners.each { mut o => let _ = try o.kept.bag.split(o.kept.bag.all()[0].no, LIST, serve(2.0), { mut rest, mut part => part.rounds = 10; rest.rounds = 20 }) }
+    h.passes(1, 2, 1)
+    h.v.soon(2); h.step(1.0)
+    assert [e.user for e in h.open] == [1, 2]
+    h.answers([1, 2])
+    // once both are written, nothing links them any longer
+    h.g.owners.each { mut o => let _ = try o.kept.bag.add(rifle(1), SMALL, LIST, serve(3.0)) }
+    h.v.soon(2); h.step(1.0)
+    assert [e.user for e in h.open] == [2]
+}
+test "who is linked with a save that is on its way waits for it" {
+    let h = hall_of([1, 2, 3])
+    h.g.owners.each { mut o => let _ = try o.kept.bag.add(rifle(1), SMALL, LIST, serve(1.0)) }
+    h.step(31.0); h.answers([1, 3])
+    h.v.soon(1); h.step(1.0); h.answers([1])
+    h.passes(2, 1)
+    // the last answer for the second is still out, so nobody knows what the store holds of them
+    h.v.soon(1); h.step(1.0)
+    assert h.lie() == [1, 0, 1] && [e.user for e in h.open] == [2]
+    h.answers([2])
+    h.step(1.0)
+    assert [e.user for e in h.open] == [1, 2]
+    h.answers([1, 2])
+    assert h.lie() == [2, 0, 1]
+}
+
+test "what a released pack held is not lost" {
+    let bag = "Bag = a pack of Tool one of Rifle/Magazine/Bandage, Rounds a number, Worn a number, Note text"
+    assert save_shape<Vaulted>() == "2: Coins = a number; $bag"
+    assert lost_saves<Vaulted>("2: Bag = a pack of Worn a number, Tool one of Rifle/Bandage") == []
+    let how = "write `saved: 3` and say in `upgrade` what becomes of it"
+    assert lost_saves<Vaulted>("2: Bag = a pack of Tool one of Rifle/Lint, Sight text, Worn text") == [
+        "`Tool` in `Bag` can be `Lint` in a save of version 2, and there is no `Lint` now; $how"
+        "`Sight` in `Bag` was text in every save of version 2 and is gone now; $how"
+        "`Worn` in `Bag` was text in every save of version 2 and is a number now; $how"
+    ]
+    assert lost_saves<Vaulted>("2: Bag = a number").len() == 1 && lost_saves<Vaulted>("2: Sack = a pack of Worn a number").len() == 1
+    assert left_over<Vaulted>("1: Bag = a pack of Tool one of Rifle/Lint, Worn a number") == []
+    let left = left_over<Vaulted>("1: Bag = a pack of Tool one of Sling, Sight text")
+    assert left.len() == 2 && left[0].starts_with("`Tool` in `Bag`, there is no `Sling`") && left[1].starts_with("`Sight` in `Bag`, nothing reads it")
+}
+test "an old server does not open a save with a pack of things that only newer code knows" {
+    let bag = pack_of<Kit>(7, ""); let _ = try bag.add(rifle(1), SMALL, LIST, serve(1.0))
+    let text = text_of(bag)
+    let e = Errand { user: 7, visit: "a/1", no: 1, want: .Take, saved: Saved { version: 2, vals: [] }, knows: known_words<Vaulted>() }
+    let old = Locker { saved: Saved { version: 2, vals: [("Bag", Val.Text(text.clone()))] } }
+    assert swap(old, e, 0.0).1 is .Yes(_)
+    old.saved.put("Bag", .Text(text.replace("Rifle", "Crossbow")))
+    assert swap(old, e, 0.0).1 is .Newer
+}
+test "what lies in a pack is not written into the text of a place" {
+    let said = misfits<Vaulted>("StarterPlayer Coins=3 Bag=\"1|||Tool\"")
+    assert said.len() == 1 && said[0].starts_with("StarterPlayer: `Bag` is not written into the place")
+}
+
+/// A belt and a bag of one player, as the guide has them.
+@derive(Cell) struct Worn { belt: packs.Pack<Kit>, bag: packs.Pack<Kit> }
+@derive(Thing) @Thing(tag: "Player") struct Wearer { kept: Worn }
+fn to_belt(mut by: Wearer, pick: packs.Pick) fails { No } {
+    if (try by.kept.bag.find(pick)) is .Ok(_) { by.kept.bag.give(pick, mut by.kept.belt, SMALL)? } else { by.kept.belt.lay(pick, SMALL)? }
+}
+test "one thing goes between two packs of the same player" {
+    let by = blank<Wearer>()
+    let _ = try by.kept.bag.add(rifle(17), SMALL, BAG, serve(1.0))
+    let pick = by.kept.bag.all()[0].pick()
+    assert said(try to_belt(mut by, pick)) == ""
+    assert by.kept.bag.is_empty() && by.kept.belt.all()[0].it.rounds == 17
+    // now it lies in the belt, and there is no room beside it
+    assert said(try to_belt(mut by, pick.to(1, 0))) == "No room there"
+}
+
+/// Two things of which a place has one each, with a pack each, and nothing else in them.
+@derive(Thing) @Thing(one: true) struct Vendor { stock: packs.Pack<Kit> }
+@derive(Thing) @Thing(one: true) struct Safe { stock: packs.Pack<Kit> }
+@derive(Place) struct Shop { vendor: Vendor, vendor_at: Placed, safe: Safe, safe_at: Placed }
+test "also of what there is only one each, no two things have the same number" {
+    let shop = Place.empty<Shop>()
+    for (tag, id) in [("Vendor", FIRST_THING + 3), ("Safe", FIRST_THING + 4)] { Place.load(mut shop, Rec { tag: tag.clone(), id, path: "Workspace.$tag", vals: [.Text("")] }, true) }
+    let a = shop.vendor.stock.add(rifle(1), LONG, BAG, serve(1.0)) ?? "-"
+    let b = shop.safe.stock.add(rifle(1), LONG, BAG, serve(1.0)) ?? "-"
+    assert a == "s1.3.0.2s.1" && b == "s1.4.0.2s.1"
+    // and a button says which of them it is about
+    assert shop.safe.stock.all()[0].pick().said() == "$b ${FIRST_THING + 4}"
+}

@@ -1,0 +1,18 @@
+/// Leads to another one, far away in the same map. `near`: who goes through it is on the way at once on their own device.
+@derive(Thing) @Thing(near: 24)
+pub struct Gate { body: Body, leads: Vector3 }
+
+namespace gate
+
+/// Through it, as soon as the other side is there. Who sits in a cart does not go through, and so nobody takes it along.
+pub fn enter(mut by: Pilot, gate: Gate, carts: Things<Cart>, step: Step) fails { No } {
+    by.landing.free()?
+    if by.humanoid.health <= 0.0 { fail because("Not now") }
+    if carts.any({ c => c.seat.who == by.who }) { fail because("Get out first") }
+    by.landing.go(gate.leads, step)
+}
+
+/// Nobody is under way for long: five seconds, and what the line takes.
+pub fn arrives(p: Pilot, step: Step) -> Law {
+    must(!p.landing.on_way() || p.landing.asked.ago(step) < 7.0, "somebody is on the way for too long")
+}

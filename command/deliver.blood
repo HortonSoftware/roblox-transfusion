@@ -6,11 +6,12 @@ namespace deliver
 /// Studio takes no script with more letters than this. A printed one that has more goes there without its comments.
 const LETTERS: u64 = 199_999
 
-/// What the printed game says of itself: its kinds of things, the instances of its place, what of them does not fit, and what its nests grow.
-@derive(std.Json) priv struct Told { kinds: Vec<sides.Kind>, nodes: Vec<world.Node>, misfits: Vec<str>, grown: Option<std.json.Value> }
+/// What the printed game says of itself: its kinds of things, the instances of its place, what of them does not fit, what may not fit in Roblox, and
+/// what its nests grow.
+@derive(std.Json) priv struct Told { kinds: Vec<sides.Kind>, nodes: Vec<world.Node>, misfits: Vec<str>, hint: str, grown: Option<std.json.Value> }
 /// All files of a delivery by their paths. The first `printed` are the game's code, and as many again are its maps, for gate: they say from which line
 /// of Blood each line came, and do not go to Studio. `of_tools` are the models of tools, `plain` the paths of what nobody has made one for.
-priv struct Delivery { files: Map<str, str>, printed: u64, of_tools: Vec<str>, plain: Vec<str> }
+priv struct Delivery { files: Map<str, str>, printed: u64, of_tools: Vec<str>, plain: Vec<str>, hint: str }
 
 /// Answers whether it is built; what there is to say it has said.
 pub fn build(w: parts.Where, name: str, with_checks: bool) -> bool needs { sys.Here } fails { sys.Stop } {
@@ -27,6 +28,7 @@ pub fn build(w: parts.Where, name: str, with_checks: bool) -> bool needs { sys.H
     sys.say("games/$name/.out: ${made.files.len() - made.printed} files, $changed of them changed. $printed")
     if !made.of_tools.is_empty() { sys.say("From a tool, because games/$name/models has none: ${std.text.join(made.of_tools, ", ")}") }
     if !made.plain.is_empty() { sys.say("Plain ones, because games/$name/models has none: ${std.text.join(made.plain, ", ")}") }
+    if made.hint != "" { sys.say(made.hint) }
     true
 }
 
@@ -37,7 +39,7 @@ priv fn made_of(w: parts.Where, name: str, with_checks: bool) -> Delivery needs 
     print(w, name, dir)?
     let told = ask(w, name, dir)?
     if !told.misfits.is_empty() {
-        let how = "\nWhat stands in place.txt you change in your copy; then `gate world pull` and `gate world tree --out place.txt`, in games/$name."
+        let how = "\nWhat stands in place.txt, or another place_NAME.txt, you change in your copy; then `gate world pull` and `gate world tree --out place.txt`, in games/$name."
         if sys.is_there("${w.game(name)}/place.txt") { told.misfits.push(how) }
         return refuse("the place does not fit the code:", told.misfits)?
     }
@@ -61,9 +63,14 @@ priv fn made_of(w: parts.Where, name: str, with_checks: bool) -> Delivery needs 
         // The runtime was Luau from the beginning.
         files.insert("$MAPS$path.map", if name == "rt" { "" } else { sys.read("$dir/printed/$name.map")? })
     }
-    Delivery { files, printed, of_tools: place.of_tools, plain: place.plain }
+    Delivery { files, printed, of_tools: place.of_tools, plain: place.plain, hint: told.hint }
 }
 priv fn refuse(what: str, why: Vec<str>) -> Delivery fails { sys.Stop } { sys.stop<Delivery>("$what\n  ${std.text.join(why, "\n  ")}")? }
+
+/// The other places of the game, which run the same code: `island` for its `place_island.txt`.
+priv fn others(w: parts.Where, name: str) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } {
+    [f[6..f.len() - 4].clone() for f in weave.place_texts(w.game(name))? if f != "place.txt"]
+}
 
 /// The game and its border as a workspace that the compiler can print: no tests, no stage, the place's text as a page of the game.
 priv fn copy_of(w: parts.Where, name: str, copy: str) needs { sys.Here } fails { sys.Stop } {
@@ -73,6 +80,10 @@ priv fn copy_of(w: parts.Where, name: str, copy: str) needs { sys.Here } fails {
     let text = sys.read(places)?
     if !text.split("\n").any({ l => l.starts_with("pub fn $name() -> str") }) {
         return sys.stop<()>("games/$name/places_tests.blood has no `pub fn $name() -> str`: that is the place that gets built")?
+    }
+    for other in others(w, name)? {
+        if text.split("\n").any({ l => l.starts_with("pub fn $other() -> str") }) { continue }
+        return sys.stop<()>("games/$name/places_tests.blood has no `pub fn $other() -> str`: that is the place with what stands in place_$other.txt")?
     }
     let _ = sys.write("$copy/game/places.blood", text)?
     if sys.is_there("$copy/game/placed_tests.blood") { let _ = sys.write("$copy/game/placed.blood", sys.read("$copy/game/placed_tests.blood")?)? }
@@ -95,10 +106,11 @@ priv fn print(w: parts.Where, name: str, dir: str) needs { sys.Here } fails { sy
         if line.starts_with("pub fn ") { roots.push(line.split("(")[0].replace("pub fn ", "border.")) }
     }
     roots.push("play.$name")
+    for other in others(w, name)? { roots.push("play.$other") }
     let made = printer.to_luau(w.root, printer.Job { project: "$dir/copy", out: "$dir/printed", roots, native: [parts.VECTOR] })?
     if made.code != 0 { return sys.stop<()>(made.said)? }
 
-    let held = 0u64
+    let (held, asked, named, border) = (0u64, 0u64, false, "")
     for f in sys.names("$dir/printed") {
         if !f.ends_with(".luau") { continue }
         // `catches` tells the game whether a mistake is held
@@ -109,12 +121,31 @@ priv fn print(w: parts.Where, name: str, dir: str) needs { sys.Here } fails { sy
             let _ = sys.write(map, moved_map(sys.read(map)?, holds))?
             text = holds.text.clone()
         }
+        if text.contains("first_on_line(") { named = true }
+        if f == "border.luau" { border = text.clone() }
+        if asking(text) is .Some(asks) { asked += 1; text = asks }
         let _ = sys.write("$dir/printed/$f", text)?
     }
-    if held == 1 { return }
-    sys.stop<()>("the printed game has `mistake_in` $held times, and the build knows how to hold it once; a rule that stops would stop the game")?
+    if held != 1 { sys.stop<()>("the printed game has `mistake_in` $held times, and the build knows how to hold it once; a rule that stops would stop the game")? }
+    if named && asked != 1 { sys.stop<()>("the printed game has `first_on_line` $asked times, and the build knows how to let Roblox answer it once; no line would meet anything")? }
+    if asked == 1 {
+        let .Some(text) = casting(border) else { return sys.stop<()>("the printed border has no `casts`, by which the engine hears that the game casts lines")? }
+        let _ = sys.write("$dir/printed/border.luau", text)?
+    }
 }
-/// The one place where the Luau says more than the Blood: a run of the game's code that stops is an answer, and not the end. Why it cannot be written
+/// The border of a game that casts lines says so. Only then does the engine touch what people wear, and keep a list of whose the parts are.
+priv fn casting(border: str) -> Option<str> {
+    let (no, yes) = ("casts(): boolean\n\treturn false\n", "casts(): boolean\n\treturn true\n")
+    if border.contains(no) { .Some(border.replace(no, yes)) } else { .None }
+}
+/// The other place: in Roblox the engine says what a line meets. It stands behind the head of the function, in its line, so that no line of the map
+/// moves. Nothing when `first_on_line` does not stand in this file, as in a game that asks for no line.
+priv fn asking(text: str) -> Option<str> {
+    let head = text.find("function first_on_line(all") ?? text.find("function own.first_on_line(all") ?? return .None
+    let end = text.find_from("\n", head) ?? return .None
+    .Some("${text[0..end]} if (all :: any).cast then return (all :: any).cast(from, to, past, only) end${text[end..text.len()]}")
+}
+/// One of two places where the Luau says more than the Blood: a run of the game's code that stops is an answer, and not the end. Why it cannot be written
 /// in Blood says framework/place/past.blood. Nothing when `mistake_in` does not stand in this file.
 priv fn holding(text: str) -> Option<Held> {
     let head = text.find("function mistake_in(name") ?? text.find("function own.mistake_in(name") ?? return .None
@@ -147,7 +178,7 @@ priv fn moved_map(map: str, by: Held) -> str {
 /// Loads the printed game in plain Luau, once, and asks it what the engine's side has to know.
 priv fn ask(w: parts.Where, name: str, dir: str) -> Told needs { sys.Here } fails { sys.Stop } {
     let asks = sys.read("${w.root}/framework/tools/ask.luau")?
-    let _ = sys.write("$dir/plain/ask.luau", "${parts.in_plain_luau("$dir/printed")?}\nlocal NAME = \"$name\"\n$asks")?
+    let _ = sys.write("$dir/plain/ask.luau", "${parts.in_plain_luau("$dir/printed")?}\nlocal NAME, OTHERS = \"$name\", { ${std.text.join(["\"$o\"" for o in others(w, name)?], ", ")} }\n$asks")?
     // beside the file and by its name only: Luau opens no path with a letter past ASCII
     let r = sys.run(sys.Call { words: [tools.luau(), "-O2", "ask.luau"], at: "$dir/plain", env: [] })?
     let said = try { r.out.split_once("@@")?.after } catch { _ => "" }

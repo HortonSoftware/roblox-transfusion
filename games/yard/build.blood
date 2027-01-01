@@ -1,0 +1,338 @@
+// Written by the build from the heads of the functions. Do not edit.
+
+/// Everything a player can ask for. A key, a prompt or a button in the place asks by this name.
+@derive(Copy, Word)
+pub enum Ask {
+    /// Elsewhere in the bag, or a quarter round where it lies: the button says which.
+    Lay
+    /// Half of the rounds into a second magazine.
+    Halve
+    /// A bandage is used up.
+    Heal
+    /// Look in.
+    Search
+    /// Out of the crate, into my bag.
+    Take
+    /// As much as fits.
+    TakeAll
+    /// Out of my bag, into the crate.
+    Put
+    /// Lets something fall. Waking sets nothing back, so every field gets its value here.
+    Drop
+    /// The closest one goes back into the store.
+    PickUp
+    /// Cast off.
+    Sail
+    /// Back to the island that one dropped out of.
+    GoBack
+    /// Not going back there.
+    GiveUp
+    /// Through it, as soon as the other side is there. Who sits in a cart does not go through, and so nobody takes it along.
+    Enter
+    /// Once in two seconds.
+    Ring
+    /// Get in.
+    Ride
+    /// One shot, twice in a second.
+    Shoot
+    /// Fire. It goes on for as long as one holds it: the first round is this ask, all others are the rule's.
+    Fire
+    /// Puts a full one in.
+    Reload
+}
+
+/// Everything there is.
+@derive(Place)
+pub struct World {
+    crates: Things<Crate>
+    drops: Things<Drop>
+    sheds: Things<Shed>
+    dummies: Things<Dummy>
+    ferries: Things<Ferry>
+    gates: Things<Gate>
+    guards: Things<Guard>
+    bells: Things<Bell>
+    hounds: Things<Hound>
+    pilots: Things<Pilot>
+    runners: Things<Runner>
+    carts: Things<Cart>
+    scenes: Things<Scene>
+    exhibits: Things<Exhibit>
+}
+
+/// Roblox's `Humanoid`: the child with the name of the field. It holds what this game touches of it.
+@derive(Copy, Cell) @Cell(class: "Humanoid") pub struct Humanoid { health: f64 = 100.0 }
+
+/// Roblox's `TextLabel`: the child with the name of the field. It holds what this game touches of it.
+@derive(Cell) @Cell(class: "TextLabel") pub struct TextLabel { text: str = "" }
+
+namespace world
+
+fn ask_bag_lay(mut all_pilots: Things<Pilot>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => bag.lay(mut by, packs.pick_of(hand)?)? }?
+}
+
+fn ask_bag_halve(mut all_pilots: Things<Pilot>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => bag.halve(mut by, packs.pick_of(hand)?, step)? }?
+}
+
+fn ask_bag_heal(mut all_pilots: Things<Pilot>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => bag.heal(mut by, packs.pick_of(hand)?)? }?
+}
+
+fn ask_crate_search(all_pilots: Things<Pilot>, mut all_crates: Things<Crate>, hand: Hand, step: Step) fails { No } {
+    let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
+    all_crates.about(hand) { mut it => crate.search(by, mut it)? }?
+}
+
+fn ask_crate_take(mut all_pilots: Things<Pilot>, mut all_crates: Things<Crate>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => all_crates.about(hand) { mut it => crate.take(mut by, mut it, packs.pick_of(hand)?)? }? }?
+}
+
+fn ask_crate_take_all(mut all_pilots: Things<Pilot>, mut all_crates: Things<Crate>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => all_crates.about(hand) { mut it => crate.take_all(mut by, mut it)? }? }?
+}
+
+fn ask_crate_put(mut all_pilots: Things<Pilot>, mut all_crates: Things<Crate>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => all_crates.about(hand) { mut it => crate.put(mut by, mut it, packs.pick_of(hand)?)? }? }?
+}
+
+fn ask_drops_drop(all_pilots: Things<Pilot>, mut all_drops: Things<Drop>, hand: Hand, step: Step) fails { No } {
+    let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
+    drops.drop(by, mut all_drops, step)?
+}
+
+fn ask_drops_pick_up(all_pilots: Things<Pilot>, mut all_drops: Things<Drop>, hand: Hand, step: Step) fails { No } {
+    let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
+    drops.pick_up(by, mut all_drops)?
+}
+
+fn ask_ferry_sail(all_pilots: Things<Pilot>, mut all_ferries: Things<Ferry>, hand: Hand, step: Step) fails { No } {
+    let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
+    all_ferries.about(hand) { mut it => ferry.sail(by, mut it, step)? }?
+}
+
+fn ask_ferry_go_back(mut all_pilots: Things<Pilot>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => ferry.go_back(mut by, step)? }?
+}
+
+fn ask_ferry_give_up(mut all_pilots: Things<Pilot>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => ferry.give_up(mut by, step)? }?
+}
+
+fn ask_gate_enter(mut all_pilots: Things<Pilot>, mut all_gates: Things<Gate>, all_carts: Things<Cart>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => all_gates.about(hand) { mut it => gate.enter(mut by, it, all_carts, step)? }? }?
+}
+
+fn ask_guard_ring(all_pilots: Things<Pilot>, mut all_bells: Things<Bell>, hand: Hand, step: Step) fails { No } {
+    let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
+    all_bells.about(hand) { mut it => guard.ring(by, mut it, step)? }?
+}
+
+fn ask_range_ride(all_pilots: Things<Pilot>, mut all_carts: Things<Cart>, hand: Hand, step: Step) fails { No } {
+    let .Some(by) = all_pilots.of(hand.who) else { fail because("Not now") }
+    all_carts.about(hand) { mut it => range.ride(by, mut it)? }?
+}
+
+fn ask_rifle_shoot(mut all_pilots: Things<Pilot>, mut all_runners: Things<Runner>, mut all_dummies: Things<Dummy>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => rifle.shoot(mut by, mut all_runners, mut all_dummies, step)? }?
+}
+
+fn ask_rifle_fire(mut all_pilots: Things<Pilot>, mut all_runners: Things<Runner>, mut all_dummies: Things<Dummy>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => rifle.fire(mut by, mut all_runners, mut all_dummies, step)? }?
+}
+
+fn ask_rifle_reload(mut all_pilots: Things<Pilot>, hand: Hand, step: Step) fails { No } {
+    all_pilots.row(hand.who) { mut by => rifle.reload(mut by)? }?
+}
+
+fn run_crate_close(mut all_crates: Things<Crate>, all_pilots: Things<Pilot>, step: Step) {
+    all_crates.run_each { mut it => crate.close(mut it, all_pilots, step) }
+}
+
+fn run_crate_fill(mut all_crates: Things<Crate>, step: Step) {
+    all_crates.run_each { mut it => crate.fill(mut it, step) }
+}
+
+fn run_drops_tidy(mut all_drops: Things<Drop>, step: Step) {
+    all_drops.run_each { mut it => drops.tidy(mut it, step) }
+}
+
+fn run_dummy_look(mut all_dummies: Things<Dummy>, all_pilots: Things<Pilot>, step: Step) {
+    all_dummies.run_each { mut it => dummy.look(mut it, all_pilots, step) }
+}
+
+fn run_dummy_mend(mut all_dummies: Things<Dummy>, step: Step) {
+    all_dummies.run_each { mut it => dummy.mend(mut it, step) }
+}
+
+fn run_ferry_depart(mut all_ferries: Things<Ferry>, mut all_pilots: Things<Pilot>, step: Step) {
+    all_ferries.run_each { mut it => ferry.depart(it, mut all_pilots, step) }
+}
+
+fn run_guard_listen(mut all_guards: Things<Guard>, all_bells: Things<Bell>, step: Step) {
+    all_guards.run_each { mut it => guard.listen(mut it, all_bells, step) }
+}
+
+fn run_guard_look(mut all_guards: Things<Guard>, all_pilots: Things<Pilot>, step: Step) {
+    all_guards.run_each { mut it => guard.look(mut it, all_pilots, step) }
+}
+
+fn run_guard_search(mut all_guards: Things<Guard>, step: Step) {
+    all_guards.run_each { mut it => guard.search(mut it, step) }
+}
+
+fn run_guard_hunt(mut all_hounds: Things<Hound>, all_pilots: Things<Pilot>, step: Step) {
+    all_hounds.run_each { mut it => guard.hunt(mut it, all_pilots, step) }
+}
+
+fn run_range_pace(mut all_runners: Things<Runner>, step: Step) {
+    all_runners.run_each { mut it => range.pace(mut it, step) }
+}
+
+fn run_range_drive(mut all_carts: Things<Cart>, step: Step) {
+    all_carts.run_each { mut it => range.drive(mut it, step) }
+}
+
+fn run_rifle_burst(mut all_pilots: Things<Pilot>, mut all_runners: Things<Runner>, mut all_dummies: Things<Dummy>, step: Step) {
+    all_pilots.run_each { mut it => rifle.burst(mut it, mut all_runners, mut all_dummies, step) }
+}
+
+fn run_rifle_refill(mut all_pilots: Things<Pilot>, step: Step) {
+    all_pilots.run_each { mut it => rifle.refill(mut it, step) }
+}
+
+fn law_gate_arrives(all_pilots: Things<Pilot>, step: Step, mut out: Vec<str>) {
+    for it in all_pilots.all() { if gate.arrives(it, step) is .Broken(why) { out.push("gate.arrives: $why") } }
+}
+
+fn law_range_whole(all_runners: Things<Runner>, _: Step, mut out: Vec<str>) {
+    for it in all_runners.all() { if range.whole(it) is .Broken(why) { out.push("range.whole: $why") } }
+}
+
+fn law_rifle_full(all_pilots: Things<Pilot>, _: Step, mut out: Vec<str>) {
+    for it in all_pilots.all() { if rifle.full(it) is .Broken(why) { out.push("rifle.full: $why") } }
+}
+
+fn show_bag(w: World, me: Who, step: Step) -> Rec {
+    let it = new_screen<Bag>()
+    if w.pilots.of(me) is .Some(row) { bag.show(mut it, row, w.crates) }
+    said_by(it)
+}
+
+fn show_hud(w: World, me: Who, step: Step) -> Rec {
+    let it = new_screen<Hud>()
+    if w.pilots.of(me) is .Some(row) { hud.show(mut it, row) }
+    said_by(it)
+}
+
+fn show_range(w: World, me: Who, step: Step) -> Rec {
+    let it = new_screen<Sight>()
+    if w.pilots.of(me) is .Some(row) { range.show(mut it, row, w.runners, step) }
+    said_by(it)
+}
+
+impl Game for World {
+    fn rules() -> Vec<str> { ["rifle.refill", "dummy.look", "dummy.mend", "range.pace", "rifle.burst", "range.drive", "drops.tidy", "crate.close", "crate.fill", "guard.listen", "guard.look", "guard.search", "guard.hunt", "ferry.depart", "the exhibits"] }
+    fn run(mut w: Self, rule: u32, step: Step) {
+        match rule {
+            0 => run_rifle_refill(mut w.pilots, step)
+            1 => run_dummy_look(mut w.dummies, w.pilots, step)
+            2 => run_dummy_mend(mut w.dummies, step)
+            3 => run_range_pace(mut w.runners, step)
+            4 => run_rifle_burst(mut w.pilots, mut w.runners, mut w.dummies, step)
+            5 => run_range_drive(mut w.carts, step)
+            6 => run_drops_tidy(mut w.drops, step)
+            7 => run_crate_close(mut w.crates, w.pilots, step)
+            8 => run_crate_fill(mut w.crates, step)
+            9 => run_guard_listen(mut w.guards, w.bells, step)
+            10 => run_guard_look(mut w.guards, w.pilots, step)
+            11 => run_guard_search(mut w.guards, step)
+            12 => run_guard_hunt(mut w.hounds, w.pilots, step)
+            13 => run_ferry_depart(mut w.ferries, mut w.pilots, step)
+            _ => for spot in w.exhibits.left_alone(step) { Place.home_in(mut w, spot) }
+        }
+    }
+    fn ask(mut w: Self, hand: Hand, ask: str, step: Step) {
+        if ask == "Lay" { let _ = try ask_bag_lay(mut w.pilots, hand, step) }
+        if ask == "Halve" { let _ = try ask_bag_halve(mut w.pilots, hand, step) }
+        if ask == "Heal" { let _ = try ask_bag_heal(mut w.pilots, hand, step) }
+        if ask == "Search" { let _ = try ask_crate_search(w.pilots, mut w.crates, hand, step) }
+        if ask == "Take" { let _ = try ask_crate_take(mut w.pilots, mut w.crates, hand, step) }
+        if ask == "TakeAll" { let _ = try ask_crate_take_all(mut w.pilots, mut w.crates, hand, step) }
+        if ask == "Put" { let _ = try ask_crate_put(mut w.pilots, mut w.crates, hand, step) }
+        if ask == "Drop" { let _ = try ask_drops_drop(w.pilots, mut w.drops, hand, step) }
+        if ask == "PickUp" { let _ = try ask_drops_pick_up(w.pilots, mut w.drops, hand, step) }
+        if ask == "Sail" { let _ = try ask_ferry_sail(w.pilots, mut w.ferries, hand, step) }
+        if ask == "GoBack" { let _ = try ask_ferry_go_back(mut w.pilots, hand, step) }
+        if ask == "GiveUp" { let _ = try ask_ferry_give_up(mut w.pilots, hand, step) }
+        if ask == "Enter" { let _ = try ask_gate_enter(mut w.pilots, mut w.gates, w.carts, hand, step) }
+        if ask == "Ring" { let _ = try ask_guard_ring(w.pilots, mut w.bells, hand, step) }
+        if ask == "Ride" { let _ = try ask_range_ride(w.pilots, mut w.carts, hand, step) }
+        if ask == "Shoot" { let _ = try ask_rifle_shoot(mut w.pilots, mut w.runners, mut w.dummies, hand, step) }
+        if ask == "Fire" { let _ = try ask_rifle_fire(mut w.pilots, mut w.runners, mut w.dummies, hand, step) }
+        if ask == "Reload" { let _ = try ask_rifle_reload(mut w.pilots, hand, step) }
+    }
+    fn broken(w: Self, step: Step) -> Vec<str> {
+        let out: Vec<str> = []
+        law_gate_arrives(w.pilots, step, mut out)
+        law_range_whole(w.runners, step, mut out)
+        law_rifle_full(w.pilots, step, mut out)
+        out
+    }
+    fn why(mut w: Self, hand: Hand, ask: str, step: Step) -> str {
+        if ask == "Lay" { w.pilots.attempt(); let no = refusal(try ask_bag_lay(mut w.pilots, hand, step)); Game.undo(mut w); return no }
+        if ask == "Halve" { w.pilots.attempt(); let no = refusal(try ask_bag_halve(mut w.pilots, hand, step)); Game.undo(mut w); return no }
+        if ask == "Heal" { w.pilots.attempt(); let no = refusal(try ask_bag_heal(mut w.pilots, hand, step)); Game.undo(mut w); return no }
+        if ask == "Search" { w.crates.attempt(); let no = refusal(try ask_crate_search(w.pilots, mut w.crates, hand, step)); Game.undo(mut w); return no }
+        if ask == "Take" { w.pilots.attempt(); w.crates.attempt(); let no = refusal(try ask_crate_take(mut w.pilots, mut w.crates, hand, step)); Game.undo(mut w); return no }
+        if ask == "TakeAll" { w.pilots.attempt(); w.crates.attempt(); let no = refusal(try ask_crate_take_all(mut w.pilots, mut w.crates, hand, step)); Game.undo(mut w); return no }
+        if ask == "Put" { w.pilots.attempt(); w.crates.attempt(); let no = refusal(try ask_crate_put(mut w.pilots, mut w.crates, hand, step)); Game.undo(mut w); return no }
+        if ask == "Drop" { w.drops.attempt(); let no = refusal(try ask_drops_drop(w.pilots, mut w.drops, hand, step)); Game.undo(mut w); return no }
+        if ask == "PickUp" { w.drops.attempt(); let no = refusal(try ask_drops_pick_up(w.pilots, mut w.drops, hand, step)); Game.undo(mut w); return no }
+        if ask == "Sail" { w.ferries.attempt(); let no = refusal(try ask_ferry_sail(w.pilots, mut w.ferries, hand, step)); Game.undo(mut w); return no }
+        if ask == "GoBack" { w.pilots.attempt(); let no = refusal(try ask_ferry_go_back(mut w.pilots, hand, step)); Game.undo(mut w); return no }
+        if ask == "GiveUp" { w.pilots.attempt(); let no = refusal(try ask_ferry_give_up(mut w.pilots, hand, step)); Game.undo(mut w); return no }
+        if ask == "Enter" { w.pilots.attempt(); w.gates.attempt(); let no = refusal(try ask_gate_enter(mut w.pilots, mut w.gates, w.carts, hand, step)); Game.undo(mut w); return no }
+        if ask == "Ring" { w.bells.attempt(); let no = refusal(try ask_guard_ring(w.pilots, mut w.bells, hand, step)); Game.undo(mut w); return no }
+        if ask == "Ride" { w.carts.attempt(); let no = refusal(try ask_range_ride(w.pilots, mut w.carts, hand, step)); Game.undo(mut w); return no }
+        if ask == "Shoot" { w.pilots.attempt(); w.runners.attempt(); w.dummies.attempt(); let no = refusal(try ask_rifle_shoot(mut w.pilots, mut w.runners, mut w.dummies, hand, step)); Game.undo(mut w); return no }
+        if ask == "Fire" { w.pilots.attempt(); w.runners.attempt(); w.dummies.attempt(); let no = refusal(try ask_rifle_fire(mut w.pilots, mut w.runners, mut w.dummies, hand, step)); Game.undo(mut w); return no }
+        if ask == "Reload" { w.pilots.attempt(); let no = refusal(try ask_rifle_reload(mut w.pilots, hand, step)); Game.undo(mut w); return no }
+        ""
+    }
+    fn undo(mut w: Self) { w.pilots.undo(); w.crates.undo(); w.drops.undo(); w.ferries.undo(); w.gates.undo(); w.bells.undo(); w.carts.undo(); w.runners.undo(); w.dummies.undo() }
+    fn screen(w: Self, which: u32, me: Who, step: Step, mut out: Vec<Rec>) {
+        match which {
+            0 => out.push(show_bag(w, me, step))
+            1 => out.push(show_hud(w, me, step))
+            2 => out.push(show_range(w, me, step))
+            _ => {}
+        }
+    }
+    fn screen_kinds() -> Vec<Kind> { [screen_kind<Bag>(), screen_kind<Hud>(), screen_kind<Sight>()] }
+    fn asks() -> Vec<str> { [name_of(a) for a in all_of<Ask>()] }
+    fn buttons() -> Vec<str> { ["Lay", "Halve", "Heal", "Put", "TakeAll", "Take"] }
+    fn picks() -> Vec<str> { ["Lay", "Halve", "Heal", "Take", "TakeAll", "Put"] }
+    fn uses() -> Vec<str> { ["aims", "lines"] }
+    fn stores(w: Self) -> Vec<u64> { [w.crates.asleep(), w.drops.asleep(), w.sheds.asleep(), w.dummies.asleep(), w.ferries.asleep(), w.gates.asleep(), w.guards.asleep(), w.bells.asleep(), w.hounds.asleep(), w.runners.asleep(), w.carts.asleep()] }
+    fn know_stores(mut w: Self, all: Vec<u64>) { if all.len() == 11 { w.crates.know_asleep(all[0]); w.drops.know_asleep(all[1]); w.sheds.know_asleep(all[2]); w.dummies.know_asleep(all[3]); w.ferries.know_asleep(all[4]); w.gates.know_asleep(all[5]); w.guards.know_asleep(all[6]); w.bells.know_asleep(all[7]); w.hounds.know_asleep(all[8]); w.runners.know_asleep(all[9]); w.carts.know_asleep(all[10]) } }
+    fn wishes(w: Self, mut out: Vec<wishes.Wish>) { w.guards.wishes(mut out); w.hounds.wishes(mut out); w.pilots.wishes(mut out); if wishes.some_land(out) { for it in w.carts.all() { wishes.stays_in(it, mut out) } } }
+    fn granted(mut w: Self, all: Vec<wishes.Wish>, mut at: u64) { w.guards.granted(all, mut at); w.hounds.granted(all, mut at); w.pilots.granted(all, mut at) }
+    fn about(ask: str) -> str {
+        if ask == "Search" { return "Crate" }
+        if ask == "Take" { return "Crate" }
+        if ask == "TakeAll" { return "Crate" }
+        if ask == "Put" { return "Crate" }
+        if ask == "Sail" { return "Ferry" }
+        if ask == "Enter" { return "Gate" }
+        if ask == "Ring" { return "Bell" }
+        if ask == "Ride" { return "Cart" }
+        ""
+    }
+    fn upgrade(from: u32, mut old: Saved) {  }
+    fn grow(model: Rec, mut out: Vec<Rec>) { if model.tag == "Shed" { grown(drops.grow(thing_of<Shed>(model)), mut out) } }
+    fn draws() -> Vec<str> { [] }
+    fn draw(mut _w: Self, _rule: u32, _frame: Frame, mut _pass: DrawPass) {}
+    fn joints(_w: Self, _id: u64) -> Vec<Bent> { [] }
+}

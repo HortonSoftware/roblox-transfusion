@@ -5,6 +5,7 @@
 -- thrown away and read again: after a mistake, after a rollback, and with new code.
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
+local ServerStorage = game:GetService("ServerStorage")
 local RunService = game:GetService("RunService")
 local Key = require(script.Parent.Key)
 local Settings = require(script.Parent.Settings)
@@ -23,18 +24,28 @@ Side.__index = Side
 function Side.new(made: any, me: Player?): any
 	local side: any = setmetatable({
 		me = me, server = me == nil, turn = 0, rows = {}, order = {}, id_of = {}, late = {}, queue = {}, stopped = {}, told = {}, counted = {}, prompts = {},
-		now = 0, dt = 1 / 60, started = 0, steps = 0, writes = 0, step = nil, on_body = nil, cost = { n = 0, sum = 0, worst = 0 }, ahead = {}, near = {}, guesses = false,
+		now = 0, dt = 1 / 60, started = 0, steps = 0, writes = 0, step = nil, on_body = nil, cost = { n = 0, sum = 0, worst = 0, lines = 0 }, ahead = {}, near = {}, guesses = false, coming = false, open = {},
+		-- What a line can meet and where others stood, for the steps.
+		stands = { boxes = {} }, trail = { steps = {}, riders = {} }, models = {}, parts = {},
 	}, Side)
 	side:learn(made)
 	return side
 end
 function Side.learn(side: any, made: any)
 	side.code, side.world, side.kinds, side.list, side.asks = made.code, made.code.new_place(), {}, {}, made.code.asks()
+	side.stands.cast = if made.code.casts() then Side.caster(side) else nil
+	-- Somewhere in the game somebody asks where a player aims.
+	side.aims = table.find(made.code.uses(), "aims") ~= nil
 	for _, k in made.code.kinds() do
 		local own = made.rows[k.tag]
-		-- What a player keeps is not on their figure, which goes when they die: it is in their box, or for all to see on the Player.
-		local function where(key) return if k.tag ~= "Player" or key.saved == 0 then "on" elseif key.seen == "all" then "inst" else "box" end
-		local kind = { tag = k.tag, keys = k.keys, field = k.field, one = k.one, near = k.near, blank = k.blank, where = {}, access = {}, cues = {}, children = {}, long = false, at = own.at, here = own.here, body = own.body, seats = own.seats, store = own.store }
+		-- What a player keeps is not on their figure, which goes when they die: it is in their box, or for all to see on the Player. A
+		-- trip is not kept and stands on the Player too, because its texts are too heavy for a figure. What only the server has is not
+		-- even near the thing.
+		local function where(key)
+			if key.hidden and key.saved == 0 then return "hide" elseif k.tag ~= "Player" then return "on" end
+			return if key.seen == "all" then "inst" elseif key.saved == 0 then "on" else "box"
+		end
+		local kind = { tag = k.tag, keys = k.keys, field = k.field, one = k.one, near = k.near, blank = k.blank, where = {}, access = {}, cues = {}, children = {}, long = false, hides = false, packs = {}, at = own.at, here = own.here, body = own.body, seats = own.seats, store = own.store }
 		for i, key in k.keys do
 			kind.where[i] = where(key)
 			kind.access[i] = Key.access(key, i, kind.where[i], own.now[i] == true)
@@ -42,6 +53,10 @@ function Side.learn(side: any, made: any)
 			local child = string.match(key.name, "^(.+):.+$")
 			if child and child ~= "" then table.insert(kind.children, { i, child, key.class }) end
 			kind.long = kind.long or key.long
+			if kind.where[i] == "hide" then
+				kind.hides = true
+				if key.long then table.insert(kind.packs, i) end
+			end
 		end
 		side.kinds[k.tag] = kind
 		table.insert(side.list, kind)
@@ -83,8 +98,9 @@ local function listen(row: any, on: any)
 end
 local function listen_long(side: any, row: any)
 	for i, key in row.kind.keys do
+		if not key.long or row.heard[key.name] then continue end
 		local on = row[row.kind.where[i]]
-		if not key.long or row.heard[key.name] or not on then continue end
+		if not on then continue end
 		local text = on:FindFirstChild(key.name)
 		if not text and side.server then text = Instance.new("StringValue"); text.Name, text.Parent = key.name, on end
 		if not text then continue end
@@ -111,22 +127,52 @@ local function box_of(side: any, player: any): any
 	return box
 end
 
+--- What no device gets stands in ServerStorage, in a box for each thing that is called by its number. The server makes it with the row.
+Side.HIDDEN = "BloodHidden"
+local function hide_of(side: any, id: number): any
+	local all = ServerStorage:FindFirstChild(Side.HIDDEN)
+	if not all then all = Instance.new("Folder"); all.Name, all.Parent = Side.HIDDEN, ServerStorage end
+	local hide = Instance.new("Configuration")
+	hide.Name, hide.Parent = tostring(id), all
+	return hide
+end
+--- A pack that is open for somebody lies as a copy in what they keep, `BloodKept`, in a box with the number of the thing. Here a device finds
+--- the ones of its player. One that is shut again is gone at once.
+local function find_open(side: any)
+	local mine = side.rows[Key.user(side.me)]
+	local box = mine and mine.box
+	for row in side.open do
+		if row.hide and row.hide.Parent == box and side.rows[row.id] == row then continue end
+		side.open[row], row.hide, row.fresh = nil, nil, true
+		for _, i in row.kind.packs do row.heard[row.kind.keys[i].name] = nil end
+	end
+	for _, copy in if box then box:GetChildren() else {} do
+		local row = copy:IsA("Configuration") and side.rows[tonumber(copy.Name) or 0]
+		if not row or not row.kind.hides then continue end
+		if row.hide ~= copy then side.open[row], row.hide, row.fresh = true, copy, true end
+		listen_long(side, row)
+	end
+end
+
 --- What a player carries and does not keep stands on their figure. A new figure gets it from here.
 local function carry_over(row: any)
 	for i, key in row.kind.keys do
-		if key.saved == 0 and row.raw[i] ~= nil and not string.find(key.name, ":") then row.kind.access[i].write(row, row.raw[i], i) end
+		if row.kind.where[i] == "on" and row.raw[i] ~= nil and not string.find(key.name, ":") then row.kind.access[i].write(row, row.raw[i], i) end
 	end
 end
 
 --- Finds the part that is a thing's body. It can come later than the thing or go before it: a device streams, and people die.
 function Side.stand(side: any, row: any): boolean
-	local inst, part = row.inst, nil
+	local inst, part, whole = row.inst, nil, row.inst
 	if row.tag == "Player" then
 		local figure = inst.Character
+		whole = figure
 		part = figure and figure:IsDescendantOf(workspace) and figure:FindFirstChild("HumanoidRootPart")
 	elseif inst:IsA("Model") then part = inst.PrimaryPart
 	elseif inst:IsA("BasePart") then part = inst end
 	part = part or nil
+	-- All its parts stand in here, for a line that goes past it or meets one of them.
+	if whole ~= row.model then side:hold(row, whole) end
 	if part == row.part then return false end
 	row.part, row.fresh = part, true
 	if row.tag == "Player" then
@@ -162,6 +208,7 @@ function Side.enter(side: any, inst: any, tag: string, id: number): any
 		inst = inst, tag = tag, id = id, path = inst:GetFullName(), of = 0, kind = side.kinds[tag], on = if tag == "Player" then nil else inst, raw = {}, home = {},
 		child = {}, missed = {}, waits = {}, ears = {}, heard = {}, fresh = true, single = false, things = side.id_of,
 		box = if tag == "Player" then box_of(side, inst) else nil,
+		hide = if side.server and side.kinds[tag].hides then hide_of(side, id) else nil,
 	}
 	side.rows[id], side.id_of[inst] = row, id
 	-- The things around it may have taken a child of this one for theirs while nobody knew that it is a thing itself: the prompt of the
@@ -177,6 +224,7 @@ function Side.enter(side: any, inst: any, tag: string, id: number): any
 	table.insert(side.order, n + 1, row)
 	listen(row, inst)
 	if row.box then listen(row, row.box) end
+	if row.hide then listen(row, row.hide) end
 	listen_long(side, row)
 	return row
 end
@@ -188,7 +236,8 @@ function Side.came(side: any, row: any)
 	if side.server then
 		side:settle(row)
 		if row.box then row.box.Parent = row.inst:FindFirstChildOfClass("PlayerGui") end
-		side.code.mine(side.world, 0)
+		-- At the start all of them come at once, and it is said when the last one is here.
+		if not side.coming then side.code.mine(side.world, 0) end
 		-- A player often has no figure yet when they come in.
 		for _, c in if row.tag == "Player" then {} else row.kind.children do
 			if not row.kind.keys[c[1]].optional and not Key.child_of(row, c[1], c[2], c[3]) then side:say(`{row.path} has no {if c[3] == "" then "child" else c[3]} "{c[2]}" in it, so nothing comes of {row.kind.keys[c[1]].name}`) end
@@ -210,6 +259,7 @@ end
 --- a thing. Players at every turn, of all others an eighth.
 function Side.tend(side: any)
 	side.turn = (side.turn + 1) % 8
+	if side.me then find_open(side) end
 	for n, row in side.order do
 		if row.tag ~= "Player" and n % 8 ~= side.turn then continue end
 		if row.kind.at > 0 then side:stand(row) end
@@ -229,8 +279,12 @@ function Side.leave(side: any, inst: any)
 	side.code.lose(side.world, row.tag, id)
 	table.remove(side.order, table.find(side.order, row) :: number)
 	side.rows[id], side.id_of[inst], side.late[row], side.ahead[row], side.near[row] = nil, nil, nil, nil, nil
+	side:hold(row, nil)
 	for _, ear in row.ears do ear:Disconnect() end
 	if side.server and row.box then row.box:Destroy() end
+	if side.server and row.hide then row.hide:Destroy() end
+	side.open[row] = nil
+	for _, copy in row.copies or {} do copy:Destroy() end
 	side:find_prompts()
 end
 --- Which thing's prompt asks for what.
@@ -293,7 +347,10 @@ function Side.find(side: any, came: (any) -> ())
 		if side.server then id += 1; n = id; one[1]:SetAttribute("ThingId", n) end
 		table.insert(all, side:enter(one[1], one[2], n))
 	end
+	side.coming = true
 	for _, row in all do came(row) end
+	side.coming = false
+	if side.server then side.code.mine(side.world, 0) end
 end
 
 -- ------------------------------------------------------------ from the instances to the tables
@@ -309,6 +366,8 @@ function Side.take(side: any, row: any, home: boolean)
 		elseif row.away and kind.at > 0 and n >= 1 and n <= 3 then raw[i] = row.away[n]
 		else
 			local v = a.read(row, i)
+			-- What a device does not get is as if there were nothing, and not as it was the last time that it looked in.
+			if v == nil and side.me and kind.where[i] == "hide" then v = Key.plain(kind.keys[i].zero) end
 			-- Between two figures a player keeps what they carry.
 			if v ~= nil or row.on then raw[i] = v end
 		end
@@ -346,6 +405,46 @@ function Side.put(side: any, row: any, here: boolean)
 	end
 end
 
+--- Where everything stands that devices only show, as the step before has left it: for who aims. As `Trail.note` in place/aims.blood has it.
+--- What hangs on the body of another thing is left out, for it goes back with that one. What only stands in the model of one may go its own way.
+local TRAIL, FASTEST = 0.35, 500
+local function is_noted(side: any, row: any): boolean
+	return row.kind.at > 0 and row.part ~= nil and not row.away and row.kind.near == 0 and not carried(side, row)
+end
+local function remember(side: any)
+	local at, steps, riders = side.now - side.dt, side.trail.steps, {}
+	while steps[1] and steps[1].at <= at - TRAIL do table.remove(steps, 1) end
+	while #steps > 0 and steps[#steps].at >= at do table.remove(steps) end
+	local last, one = steps[#steps], { at = at, ids = {}, spots = {}, of = {}, since = {} }
+	for _, row in side.order do
+		for _, seat in row.kind.seats do
+			local user = row.raw[seat.k] or 0
+			if user ~= 0 then table.insert(riders, { user, row.id }) end
+		end
+		if not is_noted(side, row) then continue end
+		local spot, above = row.raw[row.kind.at], side.rows[row.of]
+		while above and not is_noted(side, above) do above = side.rows[above.of] end
+		-- Without a gap, and no farther away than it can have come in one step.
+		local goes_on = last and row.noted == last.at and (spot - row.spot).Magnitude <= FASTEST * (at - last.at)
+		if not goes_on then row.since = at end
+		row.noted, row.spot = at, spot
+		table.insert(one.ids, row.id)
+		table.insert(one.spots, spot)
+		table.insert(one.of, if above then above.id else 0)
+		table.insert(one.since, row.since)
+	end
+	table.insert(steps, one)
+	side.trail.riders = riders
+end
+--- Looks where everything stands now. A device also reads how many lie in each store, for it may not have loaded them.
+local function file(side: any)
+	side.code.file(side.world)
+	local said = if side.me then script.Parent:GetAttribute("Stores") else nil
+	if not said then return end
+	local all = {}
+	for n in string.gmatch(said, "%d+") do table.insert(all, tonumber(n)) end
+	side.code.know_stores(side.world, all)
+end
 --- Takes in what Roblox moved since the last step, who sits where, and what somebody else wrote. `again`: a device plays a step
 --- once more after a rollback; what it does not guess has not changed since.
 function Side.look(side: any, again: boolean)
@@ -375,11 +474,13 @@ function Side.look(side: any, again: boolean)
 			end
 		end
 	end
+	if side.server and side.aims then remember(side) end
 	if side.me then
 		side:mark()
 		-- A rollback changes attributes without an event, so what this device guesses is read anew before every step.
 		for _, row in side.order do if side.ahead[row] then side:take(row, false) end end
 	end
+	file(side)
 end
 --- Which rules this device runs ahead: those for its own player, for the thing in whose first seat they sit and for what is near
 --- them, as far as Roblox guesses it here. Of parts that hang together Roblox names only the root part, and the model.
@@ -398,6 +499,78 @@ function Side.mark(side: any)
 	-- What it guessed until now is read anew once more, by the server's word.
 	for row in side.ahead do if not ahead[row] then row.fresh = true end end
 	side.ahead = ahead
+end
+
+-- ------------------------------------------------------------ what a line meets
+
+--- The same two numbers as in framework/place/lines.blood: Roblox casts no longer line, and what is farther away is no place.
+local FARTHEST, NOWHERE = 14999, 1e18
+--- To which thing a part belongs: the innermost that has a body. Between the steps `side.parts` is told, for a step may not ask an instance for its
+--- `Parent`, and a line that is cast must not cost more where there are many things.
+local function belongs(side: any, part: any)
+	local at = part
+	while at and not side.models[at] do at = at.Parent end
+	local row, was = at and side.models[at], side.parts[part]
+	if was then was.holds[part] = nil end
+	side.parts[part] = row
+	if row then row.holds[part] = true end
+end
+--- All parts of a thing stand in this model from now on; nil: it has none any more. Only in a game that asks what a line meets somebody has to know
+--- to whom they belong.
+function Side.hold(side: any, row: any, model: any)
+	local old = row.holds
+	for _, ear in row.hears or {} do ear:Disconnect() end
+	if row.model and side.models[row.model] == row then side.models[row.model] = nil end
+	row.model, row.holds, row.hears = model, {}, nil
+	if model and side.stands.cast and row.kind.at > 0 then
+		side.models[model] = row
+		local function came(part) if part:IsA("BasePart") then belongs(side, part) end end
+		came(model)
+		for _, part in model:GetDescendants() do came(part) end
+		-- It says so before the part has gone.
+		local function goes(part) if side.parts[part] then task.defer(belongs, side, part) end end
+		row.hears = { model.DescendantAdded:Connect(came), model.DescendantRemoving:Connect(goes) }
+	end
+	-- What it had before belongs to what stands around it, or to nobody.
+	for part in old or {} do if side.parts[part] == row and not row.holds[part] then belongs(side, part) end end
+end
+--- What answers a game that asks what a line meets: the build puts it in front of `first_on_line`. Roblox lets a step call `Raycast`, also one that
+--- it plays again. Nothing that a rule moved in this step stands there yet, for that is written when the step is over.
+function Side.caster(side: any): (Vector3, Vector3, { number }, number) -> any
+	local how = RaycastParams.new()
+	how.IgnoreWater = true
+	return function(from, to, past, only)
+		side.cost.lines += 1
+		local way = to - from
+		local far, here = way.Magnitude, from.Magnitude < NOWHERE
+		if not (here and far < NOWHERE) then return { at = if here then from else Vector3.zero, side = Vector3.zero, part = "", made = "", thing = 0 } end
+		if far == 0 then return nil end
+		if far > FARTHEST then way *= FARTHEST / far end
+		local without, alone = {}, nil
+		for _, id in past do
+			local row = side.rows[id]
+			if row and row.model then table.insert(without, row.model) end
+		end
+		if only ~= 0 then
+			local row = side.rows[only]
+			if not (row and row.model) then return nil end
+			alone = { row.model }
+		end
+		how.IncludeInstances, how.ExcludeInstances = alone, without
+		local hit = workspace:Raycast(from, way, how)
+		local on = hit and side.parts[hit.Instance]
+		-- What is put away and hangs on another thing is out of sight, and may still be in the way.
+		while on and on.raw[on.kind.here] == false do
+			table.insert(without, on.model)
+			how.ExcludeInstances = without
+			hit = workspace:Raycast(from, way, how)
+			on = hit and side.parts[hit.Instance]
+		end
+		if not hit then return nil end
+		-- A step may not ask an instance for its `Name`, but for this it may. Of a name with a dot in it this is what stands behind the dot.
+		local name = string.match(hit.Instance:GetFullName(), "[^%.]*$")
+		return { at = hit.Position, side = hit.Normal, part = name, made = hit.Material.Name, thing = if on then on.id else 0 }
+	end
 end
 
 -- ------------------------------------------------------------ from the tables to the instances
@@ -456,22 +629,27 @@ function Side.store(side: any)
 	local parts, places, rows = {}, {}, side.rows
 	for _, kind in side.list do
 		local its, slots = table_of(side, kind)
+		local all: { any }? = nil
 		for i, it in its do
 			local slot = slots[i]
 			local row = slot.mine and rows[slot.id]
 			if not row then continue end
-			if kind.at > 0 then move(side, row, it[kind.body], parts, places) end
+			local body = kind.at > 0 and it[kind.body]
+			if body then
+				-- What was put away and stored so lies there as it is: no rule gets it before it is woken, and that gives it another body.
+				-- Only the spots of a gym look after themselves all the time.
+				if row.sleeps == body then continue end
+				move(side, row, body, parts, places)
+				row.sleeps = if row.away and not body.here and kind.tag ~= "Exhibit" then body else nil
+			end
 			if kind.store then kind.store(it, row, side); continue end
-			local all = {}
-			side.code.row(side.world, row.id, all)
-			for _, rec in all do
-				for k, val in rec.vals do
-					local v, a = Key.plain(val), kind.access[k]
-					if v == nil or v == row.raw[k] or v ~= v or (kind.at > 0 and k >= kind.at and k <= kind.at + 3) then continue end
-					row.raw[k] = v
-					side.writes += 1
-					if a.later then side:wait(row, k, v) else a.write(row, v, k) end
-				end
+			if not all then all = {}; side.code.rows_of(side.world, kind.tag, all) end
+			for k, val in (all :: { any })[i].vals do
+				local v, a = Key.plain(val), kind.access[k]
+				if v == nil or v == row.raw[k] or v ~= v or (kind.at > 0 and k >= kind.at and k <= kind.at + 3) then continue end
+				row.raw[k] = v
+				side.writes += 1
+				if a.later then side:wait(row, k, v) else a.write(row, v, k) end
 			end
 		end
 	end
@@ -512,6 +690,7 @@ function Side.anew(side: any)
 		side:take(row, false)
 	end
 	if side.me then side:mark() else side.code.mine(side.world, 0) end
+	file(side)
 end
 --- Between two steps: what a step may not do, and what it wanted to say.
 function Side.after(side: any)
@@ -532,8 +711,8 @@ function Side.for_tests(side: any, name: string, more: { [string]: (any) -> any 
 	local try = Instance.new("BindableFunction")
 	function more.cost()
 		local c = side.cost
-		side.cost = { n = 0, sum = 0, worst = 0 }
-		return { steps = c.n, ms = c.sum / math.max(1, c.n), worst = c.worst, writes = side.writes, now = side.now, rows = #side.order, guesses = side.guesses }
+		side.cost = { n = 0, sum = 0, worst = 0, lines = 0 }
+		return { steps = c.n, ms = c.sum / math.max(1, c.n), worst = c.worst, lines = c.lines / math.max(1, c.n), writes = side.writes, now = side.now, rows = #side.order, guesses = side.guesses }
 	end
 	function more.stopped()
 		local out = {}
@@ -548,11 +727,13 @@ function Side.for_tests(side: any, name: string, more: { [string]: (any) -> any 
 	try.OnInvoke = function(what: string, a: any) return if more[what] then more[what](a) else nil end
 	try.Name, try.Parent = name, script.Parent
 end
---- With new code a value can have another place: a player keeps it now, or `seen: "all"` came or went.
+--- With new code a value can have another place: a player keeps it now, `seen: "all"` came or went, or no device gets it any more.
 local function carry_kept(row: any, was: any, raw: { any })
 	for i, key in row.kind.keys do
-		if key.saved == 0 or row.kind.access[i].read(row, i) ~= nil then continue end
+		local hides, has = row.kind.where[i] == "hide", row.kind.access[i].read(row, i)
+		if (key.saved == 0 and not hides) or (has ~= nil and has ~= "") then continue end
 		for n, old in was.keys do if old.name == key.name and raw[n] ~= nil then row.kind.access[i].write(row, raw[n], i) end end
+		if hides and row.on and row.on:GetAttribute(key.name) ~= nil then row.on:SetAttribute(key.name, nil) end
 	end
 end
 --- New code between two steps: new tables from the same instances. Nothing else is carried over, because nothing else exists.
@@ -565,7 +746,10 @@ function Side.swap(side: any, made: any)
 		if not side.kinds[row.tag] then side:leave(row.inst); continue end
 		local was, raw = row.kind, row.raw
 		row.kind, row.raw, row.child, row.missed, row.waits, row.heard, row.later, row.seen = side.kinds[row.tag], {}, {}, {}, {}, {}, nil, nil
+		if side.server and row.kind.hides and not row.hide then row.hide = hide_of(side, row.id); listen(row, row.hide) end
 		listen_long(side, row)
+		-- the new code may ask for lines, and the old one did not
+		side:hold(row, row.model)
 		if side.server then carry_kept(row, was, raw) end
 	end
 	table.clear(side.late)

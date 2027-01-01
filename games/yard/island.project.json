@@ -1,0 +1,42 @@
+{
+  "name": "yard-island",
+  "servePlaceIds": [
+    0
+  ],
+  "gate": {
+    "requireCopy": true
+  },
+  "tree": {
+    "$className": "DataModel",
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "AuthorityMode": "Server"
+      }
+    },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Blood": {
+        "$path": ".out/Blood"
+      },
+      "Inputs": {
+        "$path": ".out/Inputs.model.json"
+      },
+      "Ports": {
+        "$path": ".out/Ports.model.json"
+      }
+    },
+    "StarterGui": {
+      "$className": "StarterGui",
+      "Bag": {
+        "$path": ".out/Bag.model.json"
+      },
+      "Hud": {
+        "$path": ".out/Hud.model.json"
+      },
+      "Sight": {
+        "$path": ".out/Sight.model.json"
+      }
+    }
+  }
+}

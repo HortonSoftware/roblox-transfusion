@@ -1,0 +1,199 @@
+@derive(Thing) struct Crate { body: Body, home: Home, opened: u32, label: str }
+@derive(Place) struct Depot { crates: Things<Crate> }
+
+/// Numbers that look thrown, and are the same in every run.
+struct Throws { at: u64 }
+fn Throws.below(mut t: Throws, n: u64) -> u64 { t.at = (t.at * 48271 + 11) % 2147483647; t.at / 7 % n }
+fn Throws.across(mut t: Throws, studs: f64) -> f64 { (t.below(100000).to_f64() / 100000.0 - 0.5) * studs }
+/// Most in an arena, some in a lobby far away, one that fell out of the world, and some put away.
+fn Throws.spot(mut t: Throws) -> Body {
+    let at = Vector3.new(t.across(500.0), t.across(30.0), t.across(300.0))
+    match t.below(40) {
+        0 => at = at.add(Vector3.new(9000.0, 0.0, -4000.0))
+        1 => at = Vector3.new(3.0e8, -2.0e9, 0.0)
+        // on a line that squares may begin at, and as far from others
+        2 | 3 | 4 | 5 => at = Vector3.new((t.below(20) * 8).to_f64(), 0.0, (t.below(20) * 8).to_f64())
+        _ => {}
+    }
+    Body { at, here: t.below(4) != 0 }
+}
+fn crates(mut t: Throws, n: u64) -> Things<Crate> { Things.from([Crate { body: t.spot(), opened: 0, label: "", home: Home {} } for _ in 0..n]) }
+/// The same ones, and nobody has looked where they stand.
+fn plain_list(t: Things<Crate>) -> Things<Crate> { Things.from([c.clone() for c in t.its]) }
+fn rows_around(t: Things<Crate>, at: Vector3, within: f64) -> Vec<Vector3> { let out: Vec<Vector3> = []; t.around(at, within) { c => out.push(c.body.at) }; out }
+fn where_is(c: Option<view Crate>) -> str { match c { .Some(one) => "${one.body.at} ${one.opened}", .None => "nobody" } }
+fn is_far(c: Crate, n: u64) -> bool { n == 0 || c.body.at.x.to_f64().abs() > 60.0 * n.to_f64() }
+fn same_answers(t: Things<Crate>, mut throws: Throws, asks: u64) needs { std.test.Asserts } {
+    let plain = plain_list(t)
+    assert t.asleep() == plain.asleep()
+    for _ in 0..asks {
+        let (at, within, odd) = (throws.spot().at, [0.0f64, 3.0, 20.0, 60.0, 150.0, 900.0, -0.5, -50.0][throws.below(8)], throws.below(3))
+        assert rows_around(t, at, within) == rows_around(plain, at, within)
+        assert where_is(t.nearest_within(at, within, { c => is_far(c, odd) })) == where_is(plain.nearest_within(at, within, { c => is_far(c, odd) }))
+        assert where_is(t.nearest(at, { c => is_far(c, odd) })) == where_is(plain.nearest(at, { c => is_far(c, odd) }))
+        assert where_is(t.nearest(at, { _ => false })) == "nobody"
+    }
+}
+
+test "with squares and without, the same ones answer, in the same order" {
+    let throws = Throws { at: 41 }
+    for n in [0u64, 5, 24, 60, 127, 128, 700] {
+        let all = crates(mut throws, n)
+        all.file()
+        assert all.squares.right == (n >= 24)
+        same_answers(all, mut throws, 40)
+        for _ in 0..6 {
+            // Rules move them about, put them away and wake them, and each one that had them in its hands says where they stand now.
+            all.each { mut c => if throws.below(3) == 0 { let to = throws.spot(); c.body.at = to.at; c.body.here = to.here } }
+            all.wake(7) { mut c => c.body.at = throws.spot().at }
+            all.near(throws.spot().at, 50.0) { mut c => c.opened += 1; c.body.at = throws.spot().at }
+            same_answers(all, mut throws, 15)
+            if throws.below(2) == 0 { all.file() }
+            same_answers(all, mut throws, 15)
+        }
+    }
+}
+test "a place that is no number is near nobody and stops nothing" {
+    let throws = Throws { at: 5 }
+    let all = crates(mut throws, 90)
+    let zero = 0.0f32
+    all.its[7].body = Body { at: Vector3 { x: zero / zero, y: 0.0, z: zero / zero } }
+    all.its[8].body = Body { at: Vector3 { x: 1.0f32 / zero, y: 0.0, z: 0.0 } }
+    all.file()
+    same_answers(all, mut throws, 60)
+    assert all.nearest(all.its[7].body.at, { _ => true }) is .None
+}
+test "all in one spot, and along a road, there are no more squares than things" {
+    for wide in [0.0f64, 100000.0] {
+        let all = Things.from([Crate { body: Body { at: Vector3.new(wide * i.to_f64(), 0.0, 4.0) }, opened: 0, label: "", home: Home {} } for i in 0..40])
+        all.file()
+        assert all.squares.first.len() <= 80
+        assert rows_around(all, Vector3.new(wide * 3.0, 0.0, 4.0), 1.0).len() == if wide == 0.0 { 40 } else { 1 }
+    }
+}
+test "a store wakes the first that lie in it, and says how many there are" {
+    let store = Things.from([Crate { body: Body { here: false }, opened: 0, label: "$i", home: Home {} } for i in 0..30])
+    store.file()
+    assert store.asleep() == 30
+    store.wake(3) { mut c => c.body.at = Vector3.new(4.0, 0.0, 0.0) }
+    assert store.asleep() == 27 && [c.label.clone() for c in store.its if c.body.here] == ["0", "1", "2"]
+    // One goes back in front of those, and is the next.
+    store.each { mut c => if c.label == "1" { c.body.here = false } }
+    let woken: Vec<str> = []
+    store.wake(2) { mut c => woken.push(c.label.clone()) }
+    assert woken == ["1", "3"]
+    // One that is put away again at once counts as woken, and lies there as before.
+    store.wake(1) { mut c => c.body.here = false }
+    assert store.asleep() == 26
+    store.wake(100) { mut _c => {} }
+    assert store.asleep() == 0
+    // A device wakes nothing that is not its own, and does not forget where it lies.
+    store.each { mut c => c.body.here = false }
+    for s in mut store.slots { s.mine = s.id == 9 }
+    store.wake(5) { mut c => c.opened = 1 }
+    assert store.asleep() == 29 && store.its[8].opened == 1
+    for s in mut store.slots { s.mine = true }
+    store.wake(1) { mut c => c.opened = 2 }
+    assert store.its[0].opened == 2
+}
+fn crate_at(id: u64, x: f64) -> Rec { Rec { tag: "Crate", id, path: "Workspace.C$id", vals: [.Spot(Vector3.new(x, 0.0, 0.0))] } }
+test "who comes and goes stands in no square until they are filed again" {
+    let g = Place.empty<Depot>()
+    let keys: Vec<Kind> = []
+    Place.kinds<Depot>(mut keys)
+    for i in 1u64..41 { Place.load(mut g, crate_at(i * 10, i.to_f64() * 10.0), true) }
+    Place.own(mut g, Who.none())
+    Place.files(mut g)
+    assert g.crates.squares.right && rows_around(g.crates, Vector3.new(100.0, 0.0, 0.0), 11.0).len() == 3
+    // A value of one it knows: it is found where it is now.
+    Place.load(mut g, crate_at(400, 101.0), false)
+    assert g.crates.squares.right && rows_around(g.crates, Vector3.new(100.0, 0.0, 0.0), 11.0).len() == 4
+    // One between them, one behind them, and one that goes.
+    Place.load(mut g, crate_at(55, 99.0), true)
+    Place.load(mut g, crate_at(900, 98.0), true)
+    Place.lose(mut g, "Crate", 90)
+    assert !g.crates.squares.right
+    assert [s.id for s in g.crates.slots][4..7] == [50, 55, 60] && g.crates.slots[g.crates.slots.len() - 1].id == 900
+    let found = [p.x.to_f64() for p in rows_around(g.crates, Vector3.new(100.0, 0.0, 0.0), 11.0)]
+    assert found == [99.0, 100.0, 110.0, 101.0, 98.0]
+    Place.files(mut g)
+    assert g.crates.squares.right && [p.x.to_f64() for p in rows_around(g.crates, Vector3.new(100.0, 0.0, 0.0), 11.0)] == found
+}
+
+/// Forty of them in a row along X, 20 studs apart, with numbers from 1.
+fn in_a_row() -> Things<Crate> {
+    let all = Things.from([Crate { body: Body { at: Vector3 { x: i.to_f64().to_f32() * 20.0 } }, opened: 0, label: "", home: Home {} } for i in 0..40])
+    all.file()
+    all
+}
+test "a reach below zero finds nobody, as that of a blast that shrinks" {
+    let (all, n) = (in_a_row(), 0u32)
+    for studs in [-0.01f64, -5.0, -50.0, -1.0e9] {
+        all.near(Vector3 {}, studs) { mut _c => n += 1 }
+        all.around(Vector3 { x: 400.0 }, studs) { _ => n += 1 }
+        assert all.nearest_within(Vector3 {}, studs, { _ => true }) is .None
+    }
+    assert n == 0
+}
+test "an ask that changes something and then refuses leaves it where it can be found" {
+    let (all, far, hand) = (in_a_row(), Vector3 { x: 1200.0 }, Hand { who: who_from(3) })
+    let r = try all.about(hand) { mut c => c.body.at = far; fail because("No") }
+    assert refusal(r) == "No" && rows_around(all, far, 1.0).len() == 1
+    let r = try all.row(who_from(5)) { mut c => c.body.here = false; fail because("No") }
+    assert refusal(r) == "No" && all.asleep() == 1
+    all.wake(1) { mut c => c.body.at = far }
+    assert all.asleep() == 0 && rows_around(all, far, 1.0).len() == 2
+}
+test "a device that has not loaded a store knows from the server how many lie in it" {
+    // Of five it has three, and one of them it believes to lie there although it has been woken.
+    let store = Things.from([Crate { body: Body { here: false }, opened: 0, label: "$i", home: Home {} } for i in 0..3])
+    store.know_asleep(4)
+    assert store.asleep() == 4
+    // What it only tries wakes those too that it does not have, and then they lie there again.
+    store.attempt()
+    store.wake(4) { mut c => c.opened = 1 }
+    assert store.asleep() == 0
+    store.undo()
+    assert store.asleep() == 4 && store.again().asleep() == 4
+    // What it puts away or wakes itself counts at once, before the server has said so.
+    store.wake(1) { mut _c => {} }
+    assert store.asleep() == 3
+    store.each { mut c => c.body.here = false }
+    assert store.asleep() == 4
+    store.know_asleep(0)
+    assert store.asleep() == 0
+}
+
+fn told(t: Things<Crate>) -> str { std.text.join(["${c.body.at} ${c.body.here} ${c.opened} ${c.label}" for c in t.its], "\n") }
+test "an ask that is only tried leaves no trace, whatever gets into its hands" {
+    let throws = Throws { at: 77 }
+    let all = crates(mut throws, 200)
+    for s in mut all.slots { s.mine = s.id % 3 == 0; s.path = "Workspace.Depot.C${s.id}" }
+    all.file()
+    let (before, hand) = (told(all), Hand { who: who_from(5), used: 8 })
+    all.its[7].body = Body { at: hand.at }
+    before = told(all)
+    all.attempt()
+    // A device tries it on those too that only the server changes.
+    let n = 0u32
+    all.each { mut c => c.opened += 1; c.body.at = throws.spot().at; n += 1 }
+    assert n == all.count({ _ => true })
+    all.each { mut c => c.body.here = false }
+    all.wake(4) { mut c => c.label = "woken"; c.body.at = throws.spot().at }
+    all.near(Vector3 {}, 200.0) { mut c => c.label = "near" }
+    all.home()
+    assert told(all) != before
+    all.undo()
+    assert told(all) == before && !all.tries && all.was.is_empty()
+    same_answers(all, mut throws, 40)
+    all.attempt()
+    let r = try all.about(hand) { mut c => c.opened = 9; fail because("No") }
+    assert refusal(r) == "No"
+    let r = try all.row(who_from(9)) { mut c => c.opened = 9 }
+    assert refusal(r) == "" && all.its[8].opened == 9
+    all.undo()
+    assert told(all) == before
+    // Done in earnest, only those of this side change.
+    all.each { mut c => c.label = "mine" }
+    for i in 0..all.its.len() { assert (all.its[i].label == "mine") == (all.its[i].body.here && all.slots[i].mine) }
+}

@@ -106,7 +106,7 @@ pub fn Arena.click(mut a: Arena, who: u64, ask: str) -> str {
     why
 }
 /// Why nothing would come of an ask now, "" when something would, whether or not a screen offers it at the moment: `BuyPower`, `Boost`.
-pub fn Arena.why_not(a: Arena, who: u64, ask: str) -> str {
+pub fn Arena.why_not(mut a: Arena, who: u64, ask: str) -> str {
     if a.device(who) is .Some(p) { a.stage.refuses(p, 0, ask) } else { "You are not in the game yet" }
 }
 /// Uses the prompt on a thing, by the thing's number. The answer is what the player reads instead when it cannot be used.

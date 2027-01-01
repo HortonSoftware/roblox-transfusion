@@ -22,11 +22,11 @@ fn with_page<R, E>(dist: str, cache: str, work: (mut Page, str) -> R fails E) ->
     }
 }
 
-/// The one that `CHROME` names, or where Windows has it.
+/// The one that `CHROME` names, or where Windows or a Mac has it.
 priv fn chrome_here() -> str needs { std.sys.Env, std.sys.Fs } fails { Stop } {
     let known = [
         std.sys.Env.var("CHROME") ?? "", "C:/Program Files/Google/Chrome/Application/chrome.exe"
-        "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+        "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
     ]
     for f in known { if f != "" && (std.sys.Fs.exists(f) ?? false) { return f.clone() } }
     stop("there is no Chrome here; the variable CHROME names another one")?
@@ -37,11 +37,12 @@ const SWITCHES: [str; 14] = [
     "--disable-default-apps", "--hide-scrollbars", "--force-color-profile=srgb", "about:blank"
 ]
 /// Starts it; its profile is a new folder that belongs to this run alone. Should this program be ended from outside, Windows ends Chrome with it.
+/// A Mac does not. There Chrome stays in the group of this program, so that Ctrl+C reaches both.
 priv fn start_chrome(profile: str) -> std.sys.IoChild needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { Stop } {
     let cmd = std.sys.command(chrome_here()?)
     std.sys.arg(mut cmd, "--user-data-dir=$profile")
     for s in SWITCHES { std.sys.arg(mut cmd, s) }
-    let quiet = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }
+    let quiet = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: std.os.target() is .Windows, reset_sigpipe: true }
     try {
         std.sys.Fs.make_dir_all(profile)?
         std.sys.spawn_io(cmd, quiet)?

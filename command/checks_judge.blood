@@ -13,7 +13,8 @@ pub fn is_check(name: str) -> bool {
     std.text.is_ascii_lower(name.byte(0)) && std.text.is_ascii_digit(name.byte(1)) && name.byte(2) == '_'
 }
 
-pub fn rows(b: checks.Bench, folder: str) -> Vec<Row> needs { sys.Here } fails { sys.Stop } {
+/// `cut`: no file may have more letters, and what is longer is cut into pieces.
+pub fn rows(b: checks.Bench, folder: str, cut: u32 = 0) -> Vec<Row> needs { sys.Here } fails { sys.Stop } {
     let dir = sys.full(folder)?
     let unit = checks.last_name(dir)
     let out = "${b.cache()}/checks/$unit"
@@ -23,11 +24,13 @@ pub fn rows(b: checks.Bench, folder: str) -> Vec<Row> needs { sys.Here } fails {
     let job = b.job(dir, out, ["$unit.$n" for n in blood.names])
     job.allow_gaps = true
     job.native = native_of(engine)
+    if cut > 0 { job.more = ["--cut", "$cut"] }
     let made = printer.to_luau(b.root, job)?
     if made.code != 0 {
         let why = checks.first_line(made.said)
         return [row(unit, blood, i, why, .NotLoaded) for i in 0..blood.names.len()]
     }
+    if cut > 0 && !sys.is_there("$out/${unit}_2.luau") { return sys.stop<Vec<Row>>("$unit: nothing was cut, so this checks nothing")? }
     if engine != "" { let _ = sys.write("$out/$unit.luau", "$engine${sys.read("$out/$unit.luau")?}")? }
     let _ = sys.write("$out/run.luau", every_check_of(unit))?
     held(unit, blood, checks.luau_says([out], 1)?[0].out)

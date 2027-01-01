@@ -19,11 +19,14 @@ pub fn var(name: str, value: str) -> Var { Var { name: name.clone(), value: .Som
 pub fn without(name: str) -> Var { Var { name: name.clone(), value: .None } }
 
 pub fn slash(path: str) -> str { path.replace("\\", "/") }
-/// The same path as Windows writes it.
-pub fn win(path: str) -> str { std.path.normalize(slash(path)).replace("/", "\\") }
+/// The same path as this computer's own programs take it: with `\` on Windows.
+pub fn win(path: str) -> str { if on_windows() { std.path.normalize(slash(path)).replace("/", "\\") } else { std.path.normalize(path) } }
+/// Whether this computer runs Windows. If not it is a Mac: tools.need_tools refuses every other one.
+pub fn on_windows() -> bool { std.os.target() is .Windows }
 /// The whole path of something that is named from here.
 pub fn full(path: str) -> str needs { std.sys.Fs } fails { Stop } {
-    if std.path.is_abs_in(.Windows, path) { return slash(std.path.normalize(slash(path))) }
+    let whole = if on_windows() { std.path.is_abs_in(.Windows, path) } else { path.starts_with("/") }
+    if whole { return slash(std.path.normalize(slash(path))) }
     let here = try { std.sys.Fs.resolve(".")? } catch { _ => stop<str>("cannot tell in which folder this runs")? }
     slash(std.path.normalize("${slash(here)}/${slash(path)}"))
 }
@@ -37,10 +40,12 @@ pub fn read(path: str) -> str needs { std.sys.Fs } fails { Stop } {
     }
 }
 
+/// What the Finder of a Mac lays into every folder that somebody opens. No command of ours sees it.
+pub const FINDER: str = ".DS_Store"
 /// The names in a folder, sorted; none when the folder is not there.
 pub fn names(dir: str) -> Vec<str> needs { std.sys.Fs } {
     let all: Vec<str> = []
-    try { for e in std.sys.Fs.list(dir)? { all.push(e.name.clone()) } } catch { _ => all.clear() }
+    try { for e in std.sys.Fs.list(dir)? { if e.name != FINDER { all.push(e.name.clone()) } } } catch { _ => all.clear() }
     all.sort()
     all
 }
@@ -86,13 +91,14 @@ pub fn settled(making: str, at: str) -> bool needs { std.sys.Fs, std.sys.Clock }
 }
 
 /// What every checkout on this computer can use is kept once, here: Blood and Luau, finished builds of the compiler, and what was fetched. Without
-/// `..` and `//` in it, as Windows tells a program its own path: fetch.is_this holds the two against each other.
+/// `..` and `//` in it. A part of it may be a link to another disk.
 pub fn shared() -> str needs { std.sys.Env } {
-    let at = std.sys.Env.var("ROBLOX_BLOOD_SHARED") ?? "${std.sys.Env.var("USERPROFILE") ?? "."}/.cache/roblox-blood"
-    slash(std.path.normalize_in(.Windows, at))
+    let home = if on_windows() { "USERPROFILE" } else { "HOME" }
+    let at = std.sys.Env.var("ROBLOX_BLOOD_SHARED") ?? "${std.sys.Env.var(home) ?? "."}/.cache/roblox-blood"
+    if on_windows() { slash(std.path.normalize_in(.Windows, at)) } else { std.path.normalize(at) }
 }
 /// The version of Blood that checks, tests and prints every game, whatever is installed, and its folder on this computer.
-pub const BLOOD: str = "0.0.28"
+pub const BLOOD: str = "0.0.30"
 pub fn blood_at() -> str needs { std.sys.Env } { "${shared()}/tools/blood-$BLOOD" }
 
 /// How the command is called here, for every line that tells somebody to call it: `transfusion` says so to what it starts, else Blood does it.

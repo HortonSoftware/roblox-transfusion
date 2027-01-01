@@ -1,5 +1,7 @@
 /// The server's side of the engine with a built game, on a stand-in for Roblox in plain Luau. framework/tools/roblox.luau is the stand-in, and
-/// framework/tools/visit.luau lets three people loose in the game. It needs no Studio and says within a minute what breaks there for sure. Whether
+/// framework/tools/visit.luau lets three people loose in the game; before that framework/tools/hands.luau tries what a device does with a player's
+/// hands. framework/tools/sail.luau plays two servers of `yard` as Roblox starts them, one for each of its places, and somebody sails from one to
+/// the other. It needs no Studio and says within a minute what breaks there for sure. Whether
 /// it holds in Roblox, only Roblox says.
 namespace engine
 
@@ -21,12 +23,20 @@ priv fn visit(name: str) -> u8 needs { sys.Here } fails { sys.Stop } {
     all.append_move(parts.in_one("$made/printed")?)
     all.push(module("rows", sys.read(rows)?))
     for f in sys.names(engine_at) { if f.ends_with(".luau") { all.push(module(f[0..f.len() - 5], sys.read("$engine_at/$f")?)) } }
-    all.push("local NAME = \"$name\"")
-    all.push(sys.read("$tools_at/visit.luau")?)
-    let _ = sys.write("$made/plain/engine.luau", std.text.join(all, "\n"))?
-    let r = sys.run(sys.Call { words: [tools.luau(), "-O2", "engine.luau"], at: "$made/plain", env: [] })?
+    let (engine, hands, visit) = (std.text.join(all, "\n"), sys.read("$tools_at/hands.luau")?, sys.read("$tools_at/visit.luau")?)
+    if !plays("$made/plain", "$engine\nlocal NAME = \"$name\"\n$hands\n$visit")? { return 1 }
+    if name != "yard" { return 0 }
+    // The same place and the same people, and then not whatever they like.
+    let sail = sys.read("$tools_at/sail.luau")?.replace("--SERVER", "$engine\n${visit.split(WHAT_HOLDS)[0]}")
+    if plays("$made/plain", sail)? { 0 } else { 1 }
+}
+/// What stands above this heading in visit.luau is the place and the people.
+const WHAT_HOLDS: str = "-- what must hold"
+priv fn plays(at: str, text: str) -> bool needs { sys.Here } fails { sys.Stop } {
+    let _ = sys.write("$at/engine.luau", text)?
+    let r = sys.run(sys.Call { words: [tools.luau(), "-O2", "engine.luau"], at: at.clone(), env: [] })?
     sys.say(r.out.trim())
-    if r.ok { 0 } else { 1 }
+    r.ok
 }
 /// A file of the engine as a part of the one file.
 fn module(name: str, text: str) -> str {

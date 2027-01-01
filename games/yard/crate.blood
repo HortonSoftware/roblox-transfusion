@@ -1,0 +1,42 @@
+/// A box with things in it. It fills itself when nobody has looked in for a while.
+@derive(Thing)
+pub struct Crate { body: Body, loot: packs.Pack<Gear>, filled: Moment }
+
+namespace crate
+
+/// The room in a crate, and in a bag.
+pub const ROOM: packs.Size = packs.Size { wide: 8, high: 4 }
+
+/// Look in.
+pub fn search(by: Pilot, mut crate: Crate) fails { No } {
+    if crate.loot.is_open(by.who) { fail because("Open") }
+    crate.loot.open(by.who)
+}
+/// Out of the crate, into my bag.
+pub fn take(mut by: Pilot, mut crate: Crate, pick: packs.Pick) fails { No } {
+    if !crate.loot.is_open(by.who) { fail because("Look in first") }
+    crate.loot.give(pick, mut by.kept.bag, ROOM)?
+}
+/// As much as fits.
+pub fn take_all(mut by: Pilot, mut crate: Crate) fails { No } {
+    if !crate.loot.is_open(by.who) { fail because("Look in first") }
+    if crate.loot.is_empty() { fail because("Empty") }
+    crate.loot.give_all(mut by.kept.bag, ROOM)
+}
+/// Out of my bag, into the crate.
+pub fn put(mut by: Pilot, mut crate: Crate, pick: packs.Pick) fails { No } {
+    if !crate.loot.is_open(by.who) { fail because("Look in first") }
+    by.kept.bag.give(pick, mut crate.loot, ROOM)?
+}
+/// It is open only for who stands at it.
+pub fn close(mut crate: Crate, pilots: Things<Pilot>, _: Step) {
+    let at = crate.body.at
+    crate.loot.shut { who => pilots.none({ p => p.who == who && p.body.near(at, 12.0) }) }
+}
+/// A rifle and two magazines, once in five minutes, when there is nothing in it.
+pub fn fill(mut crate: Crate, step: Step) {
+    if crate.filled.ago(step) < 300.0 || !crate.loot.is_empty() { return }
+    crate.filled.mark(step)
+    let new = [Gear { make: .Rifle, rounds: 17, worn: 0.25 }, Gear { make: .Magazine, rounds: 30, worn: 0.0 }, Gear { make: .Magazine, rounds: 8, worn: 0.0 }, Gear { make: .Bandage, rounds: 1, worn: 0.0 }]
+    for it in new { let _ = try crate.loot.add(it, it.make.size(), ROOM, step) }
+}

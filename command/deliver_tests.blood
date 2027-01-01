@@ -63,6 +63,18 @@ test "a thing with a list of players gets no store of its own, and its seat is k
     assert said.contains("{ k = 5, get = function(it: any): number return it.seat.who.user end")
     assert said.contains("set = function(it: any, user: number) it.seat.who = { user = user } end }")
 }
+/// A field `left.what` with names out of a list. `joins`: all of them came out right when the build tried them.
+priv fn what(joins: bool) -> Key { Key { joins, class: "", ..key("What", "Text", "left.what", 0) } }
+priv fn how(row: str, joins: bool) -> Standing { standing(.Some(std.json.Value.parse(row) ?? .Null), what(joins)) }
+test "a name that carries another is written as one word, and the kind keeps its store" {
+    assert how(r#"{"left":{"what":"Magazine"}}"#, false) is .Straight
+    assert how(r#"{"left":{"what":{"tag":"Magazine"}}}"#, true) is .Joined
+    // Somebody's own `Cell` can make another text of it, and a list of players is none.
+    assert how(r#"{"left":{"what":{"tag":"Magazine"}}}"#, false) is .Otherwise && how(r#"{"left":{"what":[]}}"#, false) is .Otherwise
+    let all = rows(api.of_text(""), [kind("Drop", [what(true)], r#"{"left":{"what":{"tag":"Magazine"}}}"#)])
+    assert all.contains("v = name_of(it.left.what)\n") && all.contains("local function name_of(v: any): string")
+    assert !rows(api.of_text(""), [kind("Drop", [], "{}")]).contains("name_of")
+}
 
 namespace world
 
@@ -208,6 +220,19 @@ test "the game goes on after a mistake, and the rest of its Luau stays as it was
 test "the lines behind it still lead back to their lines of Blood" {
     let map = "# place/past.blood\n2 40\n4 42\n6 44\n7 50\n# game/door.blood\n9 3\n"
     assert moved_map(map, Held { text: "", first: 3, was: 4, now: 5 }) == "# place/past.blood\n2 40\n8 50\n# game/door.blood\n10 3\n"
+}
+test "in Roblox the engine answers what a line meets, and no line of the printed game moves" {
+    let rest = "\n\tlocal way = to - from\n\treturn nil\nend\n"
+    for name in ["first_on_line", "own.first_on_line"] {
+        let head = "-- what a line meets\nfunction $name(all: Stands, from: Vector3, to: Vector3, past: {number}, only: number): Met?"
+        let cast = "if (all :: any).cast then return (all :: any).cast(from, to, past, only) end"
+        assert asking("$head$rest") == .Some("$head $cast$rest")
+    }
+    assert asking("local met = first_on_line(all, from, to, past, 0)\n").is_none()
+}
+test "the border of a game that casts lines says so" {
+    let border = "function own.casts(): boolean\n\treturn false\nend\n"
+    assert casting(border) == .Some("function own.casts(): boolean\n\treturn true\nend\n") && casting("function own.uses()\n").is_none()
 }
 test "letters are counted as Studio counts them" {
     assert letters("lamp") == 4 && letters("Grüße") == 5 && letters("日本") == 2 && letters("🙂") == 2

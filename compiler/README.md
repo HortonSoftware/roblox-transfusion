@@ -21,7 +21,9 @@ same checkout.
 
 PROJECT is the folder with `workspace.blood` (or a single `package.blood`), and a ROOT is a full name such as `market.pick_up`.
 Blood checks the project first. OUT then gets one `.luau` for each Blood file, a `.map` beside it and `rt.luau`, the runtime. Files
-that need each other in a ring become one. Files that an earlier run wrote and this one does not are taken away; anything else in OUT stays.
+that need each other in a ring become one. Studio takes no script with more than 199,999 letters, so one that comes out longer than 195,000 is
+cut: `build.luau` then fetches its functions out of `build_1.luau`, `build_2.luau` and so on, each with a map of its own. Only a file with the state
+of a layer stays whole. Files that an earlier run wrote and this one does not are taken away; anything else in OUT stays.
 
 A `.map` leads from a line of Luau back to Blood: `# game/door.blood`, then rows of Luau line and Blood line in that file, then the
 next file. `tools.blood_line(MAP, LINE)` in `command/tools.blood` reads it.
@@ -41,6 +43,7 @@ What cannot be printed is named with its file, its line and what to write instea
 | `--native TYPE=LUAU` | a Blood struct that is a value of the engine, by its Luau type. If its parts are `x`, `y` and `z`, all `f32`, every other struct of just these three is printed as that value too, unless a part of it is lent `mut` somewhere, or the program fails with it |
 | `--fast` | leave out the checks of whole numbers and of places in a list |
 | `--names` | for tools: see below |
+| `--cut N` | for the checks: no file longer than N letters, and no piece either, unless a single function is |
 | `--tools DIR` | use another build than `compiler/bin` |
 | `--tree FILE` | keep the typed tree |
 
@@ -75,6 +78,11 @@ the Luau and compares: right, refused in words, or wrong without a word. A set t
 After a change of the printer, sets that it has never seen say the most, best written by somebody who does not know what the printer
 gets wrong.
 
+Whether a fault that prints wrong Luau without a word has reached a game, a search through its Blood does not tell: one for the forms that
+print wrong missed 6 of 16 known places. What tells is the Luau itself. Build the game with the compiler from before the mend and with the
+one after it, keep `.cache/games/NAME/build/printed` of each, and read the difference. For four games that was 58 lines of about 63,000, and
+none of them changed what a game does.
+
 ## What is in here
 
 | Folder | What it is |
@@ -87,18 +95,18 @@ gets wrong.
 
 ## What it needs, and where that comes from
 
-To print a game, the finished compiler needs Blood 0.0.28 beside it, which is fetched. To build the compiler, your computer needs Blood,
-Clang, and Microsoft's C++ build tools (`README.md` at the top, "Without our programs"). The rest comes by itself, and nothing is
+To print a game, the finished compiler needs Blood 0.0.30 beside it, which is fetched. To build the compiler, your computer needs Blood,
+Clang, and on Windows Microsoft's C++ build tools (`README.md` at the top, "Without our programs"). The rest comes by itself, and nothing is
 installed:
 
 | Where | What | From |
 |---|---|---|
-| `~/.cache/roblox-blood/tools` | Blood 0.0.28 and Luau 0.751, as released | GitHub |
+| `~/.cache/roblox-blood/tools` | Blood 0.0.30 and Luau 0.751, as released | GitHub |
 | `~/.cache/roblox-blood/compiler` | the last three finished builds | a release of this repo, or `blood run start.compiler.main` |
-| `.cache/ws` in this repo | Blood's own compiler, library and packages, for building the join. They must be of the same version as `blood.exe`: the commit of tag v0.0.28 (c3b7430) | GitHub |
+| `.cache/ws` in this repo | Blood's own compiler, library and packages, for building the join. They must be of the same version as Blood itself: the commit of tag v0.0.30 (c28f090) | GitHub |
 | the rest of `.cache` | what is made on the way. All of it can be thrown away | |
 
 Blood refuses a cache inside a git checkout, unless it is where this user keeps their app data. `parts.env_for` in `command/parts.blood`
-therefore gives it `.cache/home` as that place. Whatever else in this repo starts `blood.exe` can use the same function.
+therefore gives it `.cache/home` as that place. Whatever else in this repo starts Blood can use the same function.
 
 What a new version of Blood means is in `AGENTS.md` at the top, "A newer Blood".

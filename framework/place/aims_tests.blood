@@ -1,0 +1,161 @@
+//! Where a shot goes, and what is asked of it, on things that stand in no place.
+
+/// A step at second 10 in which player 7, who stands at the middle, aims there and sees a picture so old.
+fn aiming(aim: Vector3, move trail: aims.Trail = aims.Trail {}, move boxes: Vec<lines.Box> = []) -> Step {
+    Step { now: 10.0, hands: Hands { all: [Hand { who: who_from(7), aim }] }, trail, stands: lines.Stands { boxes } }
+}
+/// Thing 50 goes to the right, a stud in each step of a sixtieth, and is at 0 when the step at second 10 begins. 51 stands still, 52 came just now.
+fn on_the_way() -> aims.Trail {
+    let t = aims.Trail {}
+    for i in 0u32..40u32 {
+        let (ago, x) = (39 - i, 0.0 - (39 - i).to_f64())
+        let (ids, spots): (Vec<u64>, Vec<Vector3>) = ([7, 50, 51], [Vector3 {}, Vector3.new(x, 0.0, -40.0), Vector3.new(30.0, 0.0, -40.0)])
+        if ago < 3 { ids.push(52); spots.push(Vector3.new(0.0, 0.0, -60.0)) }
+        t.note(aims.Stood { at: 10.0 - (ago + 1).to_f64() / 60.0, ids, spots })
+    }
+    t
+}
+fn box_at(of: u64, x: f64, z: f64, half: f64 = 1.0, model: u64 = 0) -> lines.Box {
+    lines.Box { at: Vector3.new(x, 0.0, z), half: Vector3.new(half, 20.0, 1.0), facing: Vector3 { z: -1.0 }, part: "Board", made: "Wood", of, model }
+}
+fn body_of(id: u64, x: f64, z: f64) -> Body { Body { id, at: Vector3.new(x, 0.0, z) } }
+/// What one holds who stands at the middle, aims there, and sees a picture so old.
+fn at_point(x: f64, z: f64, late: f64) -> Vector3 { aims.told(Vector3 {}, Vector3.new(x, aims.EYES, z), late) }
+
+test "an aim is a way one stud long from the eyes, and how old the picture is" {
+    let aim = aiming(at_point(0.0, -40.0, 0.153)).aim(who_from(7))
+    assert aim.from == Vector3.new(0.0, 1.5, 0.0) && aim.way.distance(Vector3 { z: -1.0 }) < 0.0001 && (aim.late - 0.15).abs() < 0.0001
+    // Without any age it is one stud long, or a hair less.
+    for i in 0u32..50u32 {
+        let own = aiming(at_point(i.to_f64() * 1.7 - 40.0, -37.0, 0.0)).aim(who_from(7))
+        assert (own.way.magnitude() - 1.0).abs() < 0.0001 && own.late < 0.0001
+    }
+    assert aiming(at_point(0.0, -40.0, 0.1)).aim(who_from(8)).way == Vector3 {}
+}
+test "whatever a device says, an aim is a way or none, and no picture is older than a quarter of a second" {
+    let none = 0.0 / 0.0
+    for said in [Vector3 {}, Vector3.new(none, 0.0, 1.0), Vector3.new(none, none, none), Vector3.new(1.0e30, 0.0, 0.0), Vector3.new(0.01, 0.0, 0.0)] {
+        let aim = aiming(said).aim(who_from(7))
+        assert aim.way == Vector3 {} && aim.late == 0.0 && aim.off(Vector3 {}) > 1.0e17
+        assert aiming(said, on_the_way(), [box_at(50, 0.0, -40.0)]).shot(aim, 100.0) is .None
+    }
+    let long = aiming(Vector3.new(0.0, 0.0, -40.0)).aim(who_from(7))
+    assert long.way == Vector3 { z: -1.0 } && long.late == aims.LATEST
+}
+test "by how much a line misses a point" {
+    let aim = aiming(at_point(0.0, -40.0, 0.0)).aim(who_from(7))
+    assert (aim.off(Vector3.new(3.0, 1.5, -20.0)) - 3.0).abs() < 0.001 && aim.off(Vector3.new(0.0, 1.5, -500.0)) < 0.1
+    // behind them it is how far away it is
+    assert (aim.off(Vector3.new(0.0, 1.5, 20.0)) - 20.0).abs() < 0.001
+}
+test "somebody is seen where they stood in the picture, and only what moved is elsewhere" {
+    let (step, one) = (aiming(at_point(0.0, -40.0, 0.1), on_the_way()), body_of(50, 0.0, -40.0))
+    let aim = step.aim(who_from(7))
+    // The picture is of the step at 9.9, and that one left it at -5 a sixtieth before this step began.
+    assert step.seen(aim, one).at == Vector3.new(-5.0, 0.0, -40.0) && step.seen(aim, one).id == 50
+    assert step.seen(aim, body_of(51, 30.0, -40.0)).at.x == 30.0 && step.seen(aim, body_of(52, 0.0, -60.0)).at.z == -60.0
+    assert step.seen(aim, body_of(99, 5.0, 5.0)).at.x == 5.0
+    // A plate goes back with what wears it.
+    let plate = body_of(60, 2.0, -40.0)
+    plate.of = 50
+    assert step.seen(aim, plate).at.x == -3.0
+    // Who sees all as it is, as a device does.
+    assert step.seen(aiming(at_point(0.0, -40.0, 0.0)).aim(who_from(7)), one).at.x == 0.0 && aiming(at_point(0.0, -40.0, 0.1)).seen(aim, one).at.x == 0.0
+}
+/// The trail of things that go on their way, each given by its number, the one in whose model it stands, and where it is so many steps ago.
+fn trail_of(all: Vec<(u64, u64, fn(f64) -> Option<Vector3>)>) -> aims.Trail {
+    let t = aims.Trail {}
+    for i in 0u32..22u32 {
+        let (ago, one) = ((21 - i).to_f64(), aims.Stood { at: 10.0 - (22 - i).to_f64() / 60.0, ids: [], spots: [] })
+        for (id, of, where_at) in all { if where_at(ago) is .Some(at) { one.ids.push(id); one.of.push(of); one.spots.push(at) } }
+        t.note(one)
+    }
+    t
+}
+fn on_cart() -> Vec<lines.Box> { [box_at(61, 0.0, -40.0, 1.0, 60), box_at(62, 0.0, -42.0, 1.0, 60)] }
+fn runs(ago: f64) -> Option<Vector3> { .Some(Vector3.new(0.0 - ago, 0.0, -40.0)) }
+fn stays(_ago: f64) -> Option<Vector3> { .Some(Vector3 { z: -40.0 }) }
+/// Whom a shot hits, and where; 0 for nobody and for a wall.
+fn hit(step: Step) -> (u64, f64) { if step.shot(step.aim(who_from(7)), 100.0) is .Some(met) { (met.thing, met.at.x.to_f64()) } else { (0, 0.0) } }
+
+test "what stands in the model of something and goes its own way is where it was, and what goes along with that too" {
+    // 40 is a camp, and 50 runs in it. 60 is a cart, 61 hangs on it, and 62 lies in it and stays where it is when it goes.
+    let camp = trail_of([(40, 0, stays), (50, 40, runs)])
+    let runner = Body { id: 50, of: 40, at: Vector3 { z: -40.0 } }
+    let there = aiming(at_point(-5.0, -40.0, 0.1), camp.same(), [box_at(50, 0.0, -40.0, 1.0, 40)])
+    assert there.seen(there.aim(who_from(7)), runner).at.x == -5.0 && hit(there).0 == 50
+    let here = aiming(at_point(0.0, -40.0, 0.1), move camp, [box_at(50, 0.0, -40.0, 1.0, 40)])
+    assert hit(here).0 == 0
+
+    let cart = trail_of([(60, 0, runs), (61, 60, runs), (62, 60, stays)])
+    // At -5 was what hangs on the cart; behind it is nothing, for what lies there was not there then either.
+    let at_cart = aiming(at_point(-5.0, -40.0, 0.1), cart.same(), on_cart())
+    assert hit(at_cart).0 == 61 && at_cart.seen(at_cart.aim(who_from(7)), Body { id: 61, of: 60, at: Vector3 { z: -40.0 } }).at.x == -5.0
+    let at_rest = aiming(at_point(0.0, -42.0, 0.1), cart.same(), on_cart())
+    assert hit(at_rest).0 == 62 && at_rest.seen(at_rest.aim(who_from(7)), Body { id: 62, of: 60, at: Vector3 { z: -42.0 } }).at.x == 0.0
+    let beside = aiming(at_point(-5.0, -42.0, 0.1), move cart, [box_at(62, 0.0, -42.0, 1.0, 60)])
+    assert hit(beside).0 == 0
+}
+test "who was gone in between, or was put somewhere else, is where they are now" {
+    let (now, shown) = (Body { id: 50, at: Vector3 { z: -40.0 } }, at_point(-30.0, -40.0, 0.2))
+    // gone for a step; and there in every one, but thirty studs away until four steps ago
+    let gone: fn(f64) -> Option<Vector3> = { ago => if ago == 4.0 { .None } else { .Some(Vector3.new(if ago > 4.0 { -30.0 } else { 0.0 }, 0.0, -40.0)) } }
+    let put: fn(f64) -> Option<Vector3> = { ago => .Some(Vector3.new(if ago > 4.0 { -30.0 } else { 0.0 }, 0.0, -40.0)) }
+    for way in [gone, put] {
+        let step = aiming(shown, trail_of([(50, 0, way)]), [box_at(50, 0.0, -40.0)])
+        assert step.seen(step.aim(who_from(7)), now).at.x == 0.0 && hit(step).0 == 0
+        // Who aims where they are now meets them, and so does a picture that is younger than that.
+        let late = aiming(at_point(0.0, -40.0, 0.2), trail_of([(50, 0, way)]), [box_at(50, 0.0, -40.0)])
+        assert hit(late).0 == 50
+    }
+    // As fast as a jet is no jump.
+    let jet = aiming(at_point(-30.0, -40.0, 0.1), trail_of([(50, 0, { ago => .Some(Vector3.new(0.0 - ago * 6.0, 0.0, -40.0)) })]), [box_at(50, 0.0, -40.0)])
+    assert hit(jet).0 == 50
+}
+test "what one sits in is where it is now, with what hangs on it, and for everybody else where it was" {
+    let trail = trail_of([(60, 0, runs), (61, 60, runs)])
+    let (cart, gun) = (Body { id: 60, at: Vector3 { z: -40.0 } }, Body { id: 61, of: 60, at: Vector3 { z: -40.0 } })
+    for (rider, back) in [(7u64, 0.0f64), (8, -5.0)] {
+        trail.riders = [(rider, 60)]
+        let step = aiming(at_point(0.0, -40.0, 0.1), trail.same(), [box_at(61, 0.0, -40.0, 1.0, 60)])
+        let aim = step.aim(who_from(7))
+        assert step.seen(aim, cart).at == Vector3.new(back, 0.0, -40.0) && step.seen(aim, gun).at == step.seen(aim, cart).at
+        assert hit(step).0 == (if rider == 7 { 61 } else { 0 })
+    }
+}
+test "the trail forgets what is older than counts" {
+    let t = on_the_way()
+    assert t.steps.len() >= 15 && t.steps.len() <= 23
+    let step = aiming(at_point(0.0, -40.0, 9.0), move t)
+    let x = step.seen(step.aim(who_from(7)), body_of(50, 0.0, -40.0)).at.x
+    assert x == -14.0
+}
+test "a shot is judged by the picture: it hits who stood there, where they stand now, and not who stands there now" {
+    let then = aiming(at_point(-5.0, -40.0, 0.1), on_the_way(), [box_at(50, 0.0, -40.0)])
+    let .Some(met) = then.shot(then.aim(who_from(7)), 100.0) else { std.test.fail_msg("it met nothing"); return }
+    assert met.on(body_of(50, 0.0, -40.0)) && (met.at.z + 39.0).abs() < 0.01 && met.at.x.abs() < 1.0
+    let now = aiming(at_point(0.0, -40.0, 0.1), on_the_way(), [box_at(50, 0.0, -40.0)])
+    assert now.shot(now.aim(who_from(7)), 100.0) is .None
+}
+test "a wall counts as it is, and the nearest is met" {
+    let aim = at_point(-5.0, -40.0, 0.1)
+    let before = aiming(aim, on_the_way(), [box_at(50, 0.0, -40.0), box_at(0, -3.0, -20.0)])
+    assert before.shot(before.aim(who_from(7)), 100.0) is .Some(met) && met.thing == 0
+    let behind = aiming(aim, on_the_way(), [box_at(50, 0.0, -40.0), box_at(0, -7.0, -60.0)])
+    assert behind.shot(behind.aim(who_from(7)), 100.0) is .Some(met) && met.thing == 50
+    // no further than it goes
+    assert behind.shot(behind.aim(who_from(7)), 20.0) is .None
+    // and through whom the game says, and the shooter
+    let past = aiming(aim, on_the_way(), [box_at(50, 0.0, -40.0), box_at(0, -7.0, -60.0), box_at(7, 0.0, -2.0)])
+    assert past.shot(past.aim(who_from(7)), 100.0, [body_of(50, 0.0, -40.0)]) is .Some(met) && met.thing == 0
+}
+test "something huge is hit at its edge, far from its middle" {
+    // 30 studs to each side; the line passes 25 beside where its middle was
+    let step = aiming(at_point(-30.0, -40.0, 0.1), on_the_way(), [box_at(50, 0.0, -40.0, 31.0)])
+    assert step.shot(step.aim(who_from(7)), 100.0) is .Some(met) && met.thing == 50
+}
+test "an aim stands in the text of a moment" {
+    let ada = Rec { tag: "Player", id: 7, path: "Players.Ada", vals: [] }
+    assert hands_as_text(aiming(Vector3.new(0.0, 0.0, -1.25)).hands, [ada.same()]) == "Hands.Ada Aim=0.0,0.0,-1.25\n"
+    assert hands_as_text(aiming(Vector3 {}).hands, [ada.same()]) == ""
+}

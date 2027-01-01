@@ -56,9 +56,12 @@ pub fn seen_on(nodes: Vec<Node>, kinds: Vec<Kind>, screens: Vec<Rec>) -> Vec<See
         let open = true
         for j in 0..k.keys.len() { if k.keys[j].name == ":Enabled" { open = s.vals[j] == .Flag(true) } }
         if !open { continue }
+        // the cards of a second list go on counting, so that no two on a screen have one number
+        let before = 0u32
         for j in 0..k.keys.len() {
             if s.vals[j] is .Rows(rows) {
-                for r in 0..rows.len() { for c in 0..rows[r].len() { see(s.tag, r.to_u32() + 1, k.keys[j].card[c], rows[r][c], mut out) } }
+                for r in 0..rows.len() { for c in 0..rows[r].len() { see(s.tag, before + r.to_u32() + 1, k.keys[j].card[c], rows[r][c], mut out) } }
+                before += rows.len().to_u32()
             } else { see(s.tag, 0, k.keys[j], s.vals[j], mut out) }
         }
         let under = "${s.path}."

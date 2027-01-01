@@ -7,6 +7,8 @@ test "a file is written once, with its folders, and read without carriage return
         assert read("a/b/c.txt")? == "one\ntwo" && names("a") == ["b"] && names("nowhere").is_empty()
         remove("a")?
         assert !is_there("a/b/c.txt")
+        let _ = write("a/$FINDER", "")?
+        assert names("a").is_empty()
         assert (try read("a/b/c.txt")).is_err()
     }
 }
@@ -23,30 +25,43 @@ test "a folder goes to its place at once, waits ten seconds at most, and not at 
     }
 }
 test "a text is cut between letters" { assert beginning("aäb", 2) == "a" && beginning("aäb", 3) == "aä" && beginning("ab", 9) == "ab" }
-test "paths" { assert win("C:/a/../b/c.txt") == "C:\\b\\c.txt" && slash("C:\\b\\c") == "C:/b/c" }
-test "the shared folder is written as Windows writes the path of a program in it" {
-    for (home, at) in [(r"C:\a", "C:/a"), (r"C:\a\", "C:/a"), (r"C:\b\..\a", "C:/a"), (r"\\pc\a", "//pc/a")] {
+test "paths" {
+    assert win("C:/a/../b/c.txt") == (if on_windows() { "C:\\b\\c.txt" } else { "C:/b/c.txt" }) && slash("C:\\b\\c") == "C:/b/c"
+}
+test "the shared folder has one way to be written" {
+    let windows = [(r"C:\a", "C:/a"), (r"C:\a\", "C:/a"), (r"C:\b\..\a", "C:/a"), (r"\\pc\a", "//pc/a")]
+    let mac = [("/a", "/a"), ("/a/", "/a"), ("/b/../a", "/a"), ("/b//a", "/b/a")]
+    for (home, at) in if on_windows() { windows } else { mac } {
+        let name = if on_windows() { "USERPROFILE" } else { "HOME" }
         provide { std.sys.Env.Empty } {
-            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set("USERPROFILE", home)?) } { assert shared() == "$at/.cache/roblox-blood" }
+            provide { std.sys.Env.Overlay(std.sys.EnvPatch.new().set(name, home)?) } { assert shared() == "$at/.cache/roblox-blood" }
         }
     }
 }
+/// A line for the shell of this computer.
+priv fn shell(windows: str, mac: str) -> Call {
+    if on_windows() { Call { words: ["cmd.exe", "/c", windows.clone()], at: "C:/Windows", env: [] } }
+        else { Call { words: ["/bin/sh", "-c", mac.clone()], at: "/usr", env: [] } }
+}
 test "a program runs in its folder, with what its environment is given and without what it is not" {
     provide { std.sys.Host } {
-        let r = run(Call { words: ["cmd.exe", "/c", "echo %ONE%-%TWO%-%ALLUSERSPROFILE%&cd&exit 3"], at: "C:/Windows", env: [var("ONE", "1"), without("AllUsersProfile"), var("TWO", "2 b")] })?
-        assert r.out == "1-2 b-%ALLUSERSPROFILE%\nC:\\Windows\n" && r.code == 3 && !r.ok
-        let all = run_all([Call { words: ["cmd.exe", "/c", "echo $n"], at: "C:/Windows", env: [] } for n in 0u32..5u32], 2)?
+        let env: Vec<Var> = [var("ONE", "1"), without(if on_windows() { "AllUsersProfile" } else { "HOME" }), var("TWO", "2 b")]
+        let r = run(Call { env, ..shell("echo %ONE%-%TWO%-%ALLUSERSPROFILE%&cd&exit 3", "echo \"$$ONE-$$TWO-$${HOME-none}\"; pwd; exit 3") })?
+        assert r.out == (if on_windows() { "1-2 b-%ALLUSERSPROFILE%\nC:\\Windows\n" } else { "1-2 b-none\n/usr\n" }) && r.code == 3 && !r.ok
+        let all = run_all([shell("echo $n", "echo $n") for n in 0u32..5u32], 2)?
         assert [x.out.clone() for x in all] == ["0\n", "1\n", "2\n", "3\n", "4\n"]
         assert (try run(Call { words: ["no-such-program"], at: ".", env: [] })).is_err()
-        assert full("a/../b")?.ends_with("/b") && full("C:\\x\\y")? == "C:/x/y"
+        assert full("a/../b")?.ends_with("/b") && full(if on_windows() { "C:\\x\\y" } else { "/x/z/../y" })?.ends_with(if on_windows() { "C:/x/y" } else { "/x/y" })
+        // what is the whole path on one of them is a name in this folder on the other
+        assert on_windows() || full("C:/x")?.ends_with("/C:/x")
     }
 }
 test "a program that does not come to an end is stopped, alone or beside another, and one hears which it was" {
     provide { std.sys.Host } {
-        let slow = Call { words: ["C:\\Windows\\System32\\ping.exe", "-n", "60", "127.0.0.1"], at: "C:/Windows", env: [], minutes: 0.02 }
-        let quick = Call { words: ["cmd.exe", "/c", "echo 1"], at: "C:/Windows", env: [] }
+        let wait: Vec<str> = if on_windows() { ["C:\\Windows\\System32\\ping.exe", "-n", "60", "127.0.0.1"] } else { ["/bin/sleep", "60"] }
+        let (slow, quick) = (Call { words: wait, minutes: 0.02, ..shell("", "") }, shell("echo 1", "echo 1"))
         let alone = try { run(slow)?.out } catch { Stop { why } => why }
         let beside = try { run_all([quick, slow], 2)?[1].out.clone() } catch { Stop { why } => why }
-        assert alone == "ping.exe did not come to an end within 0 minutes, and was stopped" && beside == alone
+        assert alone == "${if on_windows() { "ping.exe" } else { "sleep" }} did not come to an end within 0 minutes, and was stopped" && beside == alone
     }
 }

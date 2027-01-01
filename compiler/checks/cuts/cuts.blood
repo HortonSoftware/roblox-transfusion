@@ -1,0 +1,36 @@
+/// What a file that is cut into pieces has to keep together: constants that read others, constants that call a function, functions that call each
+/// other in a ring, and types that stand in another piece.
+namespace cuts
+
+const STEP: u32 = 3
+const FAR: u32 = STEP * 7
+const NAMES: [str; 3] = ["iron", "gold", "coal"]
+struct Crate { name: str, n: u32 = STEP }
+fn crate_of(i: u64) -> Crate { Crate { name: NAMES[i].clone(), n: FAR + i.to_u32() } }
+const FIRST: Crate = crate_of(1)
+const ALL: Vec<Crate> = [crate_of(0), crate_of(2)]
+const SUM: u32 = total(ALL)
+fn total(all: Vec<Crate>) -> u32 { let n = 0u32; for c in all { n += c.n }; n }
+
+pub fn a1_a_constant_that_reads_another() -> str { "$STEP $FAR ${NAMES[2]}" }
+pub fn a2_one_that_calls_a_function() -> str { "${FIRST.name} ${FIRST.n} ${ALL.len()} $SUM" }
+pub fn a3_a_copy_of_one() -> str { let c = FIRST; c.n += 1; let all = ALL; all[0].n = 0; "${c.n} ${FIRST.n} ${total(all)} ${total(ALL)}" }
+
+fn is_even(n: u32) -> bool { if n == 0 { true } else { is_odd(n - 1) } }
+fn is_odd(n: u32) -> bool { if n == 0 { false } else { is_even(n - 1) } }
+pub fn a4_a_ring_of_two() -> str { "${is_even(10)} ${is_odd(FAR)} ${is_even(STEP)}" }
+
+enum Shape { Dot, Ring(f64), Row { of: Vec<Shape> } }
+fn Shape.size(s: Shape) -> f64 { match s { .Dot => 0.0, .Ring(r) => r * 2.0, .Row { of } => { let n = 0.0; for one in of { n += one.size() }; n } } }
+pub fn a5_a_type_of_another_piece() -> str { "${(Shape.Row { of: [.Dot, .Ring(1.5), .Row { of: [.Ring(2.0)] }] }).size()}" }
+
+fn largest<T: std.Ord + std.Clone>(all: Vec<T>, or: T) -> T { let out = or.clone(); for one in all { if one > out { out = one.clone() } }; out }
+pub fn a6_one_function_for_two_types() -> str { let some: Vec<u32> = [3, FAR, 5]; let names: Vec<str> = ["iron", "gold"]; "${largest(some, 0)} ${largest(names, "")}" }
+
+struct Bad { why: str }
+fn open(i: u64) -> Crate fails { Bad } { if i > 2 { fail Bad { why: "there is no $i" } }; crate_of(i) }
+pub fn a7_one_that_can_fail() -> str { let a = try { open(7)?.name } catch { Bad { why } => why.clone() }; let b = try { open(2)?.name } catch { Bad { why } => why.clone() }; "$a, $b" }
+
+pub fn a8_a_closure_that_reads_a_constant() -> str { let all = ALL; "${all.filter({ c => c.n > FAR }).len()} ${[c.name.clone() for c in all if c.n == FAR]}" }
+
+test "all" { assert "${a1_a_constant_that_reads_another()}; ${a2_one_that_calls_a_function()}; ${a3_a_copy_of_one()}; ${a4_a_ring_of_two()}; ${a5_a_type_of_another_piece()}; ${a6_one_function_for_two_types()}; ${a7_one_that_can_fail()}; ${a8_a_closure_that_reads_a_constant()}" == "3 21 coal; gold 22 2 44; 23 22 23 44; true true false; 7.0; 21 iron; there is no 7, coal; 1 [iron]" }

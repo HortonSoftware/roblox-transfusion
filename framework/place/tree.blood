@@ -138,13 +138,14 @@ pub fn changes(kinds: Vec<Kind>, left: Vec<Rec>, now: Vec<Rec>) -> str {
     for l in left { if !(now.any { r => r.path == l.path }) { out.push("${l.path} gone\n") } }
     out
 }
-/// What the players do at this moment: `Hands.Ada Press="Punch" Push=0.0,0.0,-1.0 Used="Workspace.Door" Wants="Open"`.
+/// What the players do at this moment: `Hands.Ada Press="Punch" Push=0.0,0.0,-1.0 Aim=0.0,0.0,-1.1 Used="Workspace.Door" Wants="Open"`.
 pub fn hands_as_text(hands: Hands, now: Vec<Rec>) -> str {
     let out = ""
     for h in hands.all {
         let line = ""
         if h.new.len() > 0 { line.push(" Press=${written(.Text(listing(h.new)))}") }
         if h.push.magnitude() > 0.0 { line.push(" Push=${written(.Spot(h.push))}") }
+        if h.aim.magnitude() > 0.0 { line.push(" Aim=${written(.Spot(h.aim))}") }
         if first(now, { r => r.id == h.used && h.used != 0 }) is .Some(r) {
             line.push(" Used=\"${r.path}\"")
             if h.wants != "" { line.push(" Wants=\"${h.wants}\"") }
@@ -178,9 +179,9 @@ pub fn changes_in(text: str) -> Vec<Node> {
 pub const LETTERS: u64 = 50
 /// How many bytes all attributes of one instance may weigh together; measured, not documented.
 const BYTES: u64 = 1024
-/// The bytes of one attribute on the way: its name, six more, and the value.
-priv fn weight(k: Key) -> u64 {
-    if k.name.contains(":") || k.long { return 0 }
+/// The bytes of one attribute on the way: its name, six more, and the value. What is hidden is never on the way.
+fn weight(k: Key) -> u64 {
+    if k.name.contains(":") || k.long || k.hidden { return 0 }
     let value = match k.zero { .Flag(_) => 1u64, .Num(_) => 8u64, .Text(_) => longest(k) + 4, .Spot(_) => 12u64, _ => 0u64 }
     k.name.len() + 6 + value
 }
@@ -193,18 +194,43 @@ priv fn longest(k: Key) -> u64 {
     if k.words.len() == 0 { LETTERS } else { most }
 }
 /// What of a kind of thing the engine could not carry.
-priv fn too_heavy(k: Kind) -> Option<str> {
-    let (bytes, many) = (0u64, 0u64)
-    for key in k.keys { let w = weight(key); if w > 0 { bytes += w; many += 1 } }
-    if bytes <= BYTES && many <= 64 { return .None }
-    let limit = "Roblox carries 64 and $BYTES bytes on one instance; give some of its fields to a thing of their own"
-    .Some("${k.tag} has $many attributes that can weigh $bytes bytes. $limit")
+fn too_heavy(k: Kind) -> Option<str> {
+    // What a player has stands on three instances: their figure, the player for what all may see of a save, and the box that only they get.
+    for spot in 0..3 {
+        let (bytes, many) = (0u64, 0u64)
+        for key in k.keys { let w = weight(key); if w > 0 && stands_at(key) == spot { bytes += w; many += 1 } }
+        if bytes <= BYTES && many <= 64 { continue }
+        let limit = "Roblox carries 64 and $BYTES bytes on one instance; give some of its fields to a thing of their own"
+        return .Some("${k.tag} has $many attributes that can weigh $bytes bytes. $limit")
+    }
+    .None
 }
+/// Roblox's own script `Animate` keeps so many attributes where the fields of a player stand. What they weigh stands nowhere: in Studio the server
+/// broke off in every step once the fields of a player had about 800 bytes of their own.
+const ANIMATE: (u64, u64) = (13, 224)
+/// What `build` says of players whose fields fit on their figure, but may not beside those of `Animate`. It is no refusal, for most texts are shorter
+/// than they may be.
+pub fn beside_animate<G: Place>(text: str) -> str {
+    if nodes_of(text).any({ n => n.path.ends_with(".StarterCharacterScripts.Animate") }) { return "" }
+    let kinds: Vec<Kind> = []
+    Place.kinds<G>(mut kinds)
+    if first(kinds, { k => k.tag == "Player" }) is .Some(k) { crowded(k) } else { "" }
+}
+fn crowded(k: Kind) -> str {
+    let (bytes, many) = (0u64, 0u64)
+    for key in k.keys { let w = weight(key); if w > 0 && stands_at(key) == 0 { bytes += w; many += 1 } }
+    if bytes + ANIMATE.1 <= BYTES && many + ANIMATE.0 <= 64 { return "" }
+    "The figure of a player can have $many attributes of $bytes bytes, and Roblox's script `Animate` keeps ${ANIMATE.0} more on it, of about ${ANIMATE.1}. Above 64 or $BYTES together the server breaks off in every step. Have a script of your own called `Animate` in StarterPlayer.StarterCharacterScripts, or take something off the player"
+}
+/// On which of the three: 0 the figure, 1 the player, 2 the box under their PlayerGui.
+fn stands_at(k: Key) -> u64 { if k.seen == "all" { 1 } else if k.saved == 0 { 0 } else { 2 } }
+/// Only the server writes it, and no device works it out ahead: what a player keeps, and what stands on the player although it is not kept, a trip.
+pub fn Key.after_server(k: Key) -> bool { k.saved > 0 || k.seen == "all" }
 /// A long text stands in a child of its own, and Roblox does not take that back when a device had guessed wrong.
 priv fn not_ahead(k: Kind) -> Option<str> {
     let ahead = k.near > 0.0 || k.keys.any { key => key.class == "Seat" }
     for key in k.keys {
-        if key.long && (ahead || (k.tag == "Player" && key.saved == 0)) {
+        if key.long && !key.hidden && (ahead || (k.tag == "Player" && key.saved == 0)) {
             let or_save = if k.tag == "Player" { ", or save it, `@Cell(saved: 1)`" } else { "" }
             return .Some("${k.tag}.${key.name} can have more than $LETTERS letters, and a player's own device works it out ahead, which goes with short texts only; give it to another thing$or_save")
         }
@@ -314,6 +340,10 @@ fn thing_misfits(nodes: Vec<Node>, n: Node, k: Kind, mut out: Vec<str>) {
         // Whether a property fits is the business of the engine.
         if name.starts_with(":") { continue }
         match first(k.keys, { key => key.name == name }) {
+            // What begins the same for everybody would be the same rifle for everybody.
+            .Some(key) if key.is_pack() => out.push("${n.path}: `$name` is not written into the place: each thing in a pack has a number that no other has. A rule fills it, once")
+            // The engine would not look for it there.
+            .Some(key) if key.hidden => out.push("${n.path}: `$name` is not written into the place: everybody could read it there. A rule says how it begins")
             .Some(key) => { let why = key.misfit(v); if why != "" { out.push("${n.path}: `$name` is ${if v is .Text(_) { written(v) } else { type_name(v) }}; $why") } }
             .None => {
                 let has = listing([key.name.clone() for key in k.keys if !key.name.contains(":")])
@@ -334,7 +364,7 @@ fn thing_misfits(nodes: Vec<Node>, n: Node, k: Kind, mut out: Vec<str>) {
     }
     // A list on a screen: the card that was laid out by hand has to hold what the code fills in.
     for key in k.keys {
-        if key.card.len() == 0 { continue }
+        if !key.name.ends_with(":Cards") { continue }
         let list = key.name[0..key.name.find(":") ?? 0].clone()
         let .Some(frame) = inside(nodes, n, list, "") else { out.push("${n.path}: ${k.tag} needs a frame called `$list` with one card in it"); continue }
         let above = "${frame.path}."
@@ -364,6 +394,16 @@ priv fn key_misfits(nodes: Vec<Node>, mut out: Vec<str>) {
         out.push("${n.path}: `$key` is also the key of $other; one press would do both, so give one of them another")
     }
 }
+/// A key for an ask that the engine never finds: it gives each player a copy of the contexts that stand in `ReplicatedStorage.Inputs`, and no others.
+/// A test hears such a key all the same, so it is said here.
+priv fn unheard_keys(nodes: Vec<Node>, asks: Vec<str>, mut out: Vec<str>) {
+    for n in nodes {
+        if n.class != "InputAction" || !asks.contains(n.name) { continue }
+        if nodes.any({ up => up.class == "InputContext" && up.path == "${INPUTS}${up.name}" && n.path.starts_with("${up.path}.") }) { continue }
+        out.push("${n.path}: in Roblox nobody can press it for `${n.name}`; put it into an InputContext that stands in the folder Inputs under ReplicatedStorage")
+    }
+}
+const INPUTS: str = "ReplicatedStorage.Inputs."
 /// Everything that a cue can be called: `Mech.Flared` for a moment, `Kaiju.Roaring` for a state.
 priv fn cue_names(kinds: Vec<Kind>) -> Vec<str> {
     let out: Vec<str> = []
@@ -381,19 +421,25 @@ pub fn field_table<G: Place>() -> str {
     let (out, kinds) = ("", Vec.new<Kind>())
     Place.kinds<G>(mut kinds)
     for k in kinds {
-        let (rides, me, all, many) = (k.keys.any({ key => key.class == "Seat" }), k.tag == "Player", 0u64, 0u64)
-        for key in k.keys { let n = weight(key); all += n; if n > 0 { many += 1 } }
+        let (rides, me) = (k.keys.any({ key => key.class == "Seat" }), k.tag == "Player")
+        let weighs: Vec<str> = []
+        for spot in 0..3 {
+            let (all, many) = (0u64, 0u64)
+            for key in k.keys { let n = weight(key); if n > 0 && stands_at(key) == spot { all += n; many += 1 } }
+            let what = ["", " on the player", " in their box"][spot]
+            if many > 0 || spot == 0 { weighs.push("$many attributes$what, $all of $BYTES bytes") }
+        }
         let who = if rides { "; who sits in it feels it at once, the others after the server" }
             else if k.near > 0.0 { "; who is within ${k.near.to_u32()} studs of it feels it at once, the others after the server" }
             else if me { "" } else { "; after the server" }
-        out.push("${k.tag}: $many attributes, $all of $BYTES bytes$who\n")
+        out.push("${k.tag}: ${std.text.join(weighs, "; ")}$who\n")
         let others: Vec<str> = []
         for key in k.keys {
             if key.name.contains(":") { others.push(key.name.clone()); continue }
             let what = if key.words.len() > 0 { "${key.how()} ${listing(key.words)}" } else if key.time { "a time" } else { type_name(key.zero) }
-            let bytes = if key.long { "a StringValue" } else { "${weight(key)}" }
+            let bytes = if key.hidden { "hidden" } else if key.long { "a StringValue" } else { "${weight(key)}" }
             let kept = if key.is_private() { "  in the save, for nobody else; after the server" } else { "  in the save; after the server" }
-            let when = if !me { "" } else if key.saved == 0 { "  felt at once" } else { kept }
+            let when = if !me { "" } else if key.saved > 0 { kept } else if key.after_server() { "  on the player, for all to see; after the server" } else { "  felt at once" }
             out.push("  ${wide(key.name, 16)}${wide(bytes, 15)}$what$when\n")
         }
         if others.len() > 0 { out.push("  its parts:      ${listing(others)}\n") }
@@ -438,6 +484,8 @@ pub fn misfits<G: Place + Game>(text: str) -> Vec<str> {
         }
     }
     key_misfits(nodes, mut out)
+    unheard_keys(nodes, Game.asks<G>(), mut out)
+    if trips.in_keys(player_keys<G>()) { trips.port_misfits(nodes, mut out) }
     // A sound under a name that nothing has would never be heard.
     let there = cue_names(kinds)
     for n in nodes {

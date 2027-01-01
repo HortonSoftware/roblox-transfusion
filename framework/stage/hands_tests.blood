@@ -1,0 +1,14 @@
+//! What of a player's hand is at the server in a step.
+
+fn came_in(step: u32, arrives: u32, aim: f64, move new: Vec<str> = []) -> Input {
+    Input { arrives, step, hand: Hand { who: who_from(7), new, down: ["Fire"], aim: Vector3.new(aim, 0.0, 0.0) } }
+}
+test "of several steps that come at once the aim of a press is that of its own step, and else the latest counts" {
+    let (last, at) = (Hand { who: who_from(7), aim: Vector3.new(1.0, 0.0, 0.0) }, Vector3.new(5.0, 3.0, 0.0))
+    let quiet = arrived([came_in(8, 10, 1.1), came_in(9, 10, 1.2), came_in(11, 10, 1.3)], last, at, 10)
+    assert quiet.aim == Vector3.new(1.2, 0.0, 0.0) && quiet.new.len() == 0 && quiet.at == at
+    let shot = arrived([came_in(8, 10, 1.1, ["Fire"]), came_in(9, 10, 1.2)], last, at, 10)
+    assert shot.aim == Vector3.new(1.1, 0.0, 0.0) && shot.new.len() == 1
+    // While nothing comes it stays as it was.
+    assert arrived([], last, at, 10).aim == last.aim
+}

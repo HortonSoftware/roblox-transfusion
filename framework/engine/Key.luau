@@ -4,9 +4,10 @@ local Players = game:GetService("Players")
 
 --- `raw`: what the instance held when this side last looked or wrote, by the number of the key. `on`: where the attributes
 --- stand; for a player that is the root part of their figure, because only there a device may work them out ahead. `box`: where
---- a player keeps what nobody else gets.
+--- a player keeps what nobody else gets. `hide`: where the server keeps what no device gets, and on a device the copy of a pack that is open for
+--- its player.
 export type Row = {
-	inst: any, tag: string, id: number, path: string, of: number, kind: any, on: any, box: any, part: any, raw: { any }, home: { [string]: any },
+	inst: any, tag: string, id: number, path: string, of: number, kind: any, on: any, box: any, hide: any, part: any, raw: { any }, home: { [string]: any },
 	child: { [number]: any }, missed: { [number]: number }, waits: { [number]: number }, later: { [number]: any }?, away: { any }?,
 	fresh: boolean, single: boolean, anchored: boolean?, seen: any, ears: { any }, things: { [any]: number },
 }
@@ -92,7 +93,7 @@ local function cards(name: string, card: { any }): Access
 	}
 end
 
---- `where`: which instance of the row holds it, `on`, `inst` or `box`. `now`: Roblox lets a step write it.
+--- `where`: which instance of the row holds it, `on`, `inst`, `box` or `hide`. `now`: Roblox lets a step write it.
 function Key.access(key: any, _i: number, where: string, now: boolean): Access
 	local name: string, nothing = key.name, function() end
 	local child, prop = string.match(name, "^(.-):(.+)$")

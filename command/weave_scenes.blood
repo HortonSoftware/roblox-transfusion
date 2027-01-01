@@ -217,6 +217,23 @@ fn prompts_in(pages: Vec<Page>) -> Vec<str> {
     }
     out
 }
+/// The lines under `Ports Folder` in the places: `Island Configuration Place=102 Seats=48`.
+fn ports_in(pages: Vec<Page>) -> Vec<str> {
+    let out: Vec<str> = []
+    for p in pages {
+        let inside: Option<u64> = .None
+        for l in p.lines {
+            let (depth, rest) = (after_space(l.text, 0), l.text.trim())
+            if rest.is_empty() { continue }
+            if inside is .Some(at) {
+                if depth > at { if depth == at + 2 { let name = word_at(l.text, depth); if !name.is_empty() && !out.contains(name) { out.push(name) } }; continue }
+                inside = .None
+            }
+            if rest == "Ports Folder" { inside = .Some(depth) }
+        }
+    }
+    out
+}
 /// What the code can give to a button: `Buy` for `c.buy.asks(Ask.Buy(item))`. The way to the button can be long, so every ask counts that the code
 /// names, but for what it only looks at, `step.holds(who, Ask.Boost)`. A tool has no `Ask` and says it in quotes, `c.buy.ask = "ShopsBuyPower"`.
 /// `verbs`: with what the asks begin that there are.

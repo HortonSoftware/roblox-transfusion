@@ -1,0 +1,50 @@
+//! What a thing wants that no step can do itself: a way, a far place that is loaded, a trip. Its field holds the wish and what came of it. The
+//! framework looks at all of them before the rules, asks for them between two steps, and a later step has the answer. It gives the same answer again until the field
+//! shows it: a step that stops with a mistake is done once more from the instances.
+
+// What the file that the build writes calls, for the kinds alone that have such a field.
+pub fn Things.wishes<T: Thing>(t: Things<T>, mut out: Vec<wishes.Wish>) {
+    for i in 0..t.its.len() {
+        let all: Vec<wishes.What> = []
+        t.its[i].wishes(mut all)
+        for what in all {
+            let body = t.its[i].body()
+            if wishes.lands(what) && wishes.has_died(t.its[i]) { body.here = false }
+            out.push(wishes.Wish { id: t.slots[i].id, body, what: what.clone() })
+        }
+    }
+}
+pub fn Things.granted<T: Thing>(mut t: Things<T>, all: Vec<wishes.Wish>, mut at: u64) {
+    for row in 0..t.its.len() {
+        let from = at
+        t.its[row].granted(all, mut at)
+        for i in from..at { if all[i].put is .Some(spot) { let body = t.its[row].body(); body.at = spot; t.its[row].set_body(body); t.refile(row) } }
+    }
+}
+
+namespace wishes
+
+pub enum What { Way(ways.Way), Landing(ways.Landing), Trip(trips.Trip) }
+/// One wish of one thing, and where that stands. `put`: where the framework puts it in this step.
+pub struct Wish { id: u64, body: Body, what: What, put: Option<Vector3> = .None }
+
+/// Whether it is a player on the way to a far place. That is rare, and only then does anybody look how they are and who sits where.
+pub fn lands(w: What) -> bool { if w is .Landing(l) { l.on_way() } else { false } }
+pub fn some_land(all: Vec<Wish>) -> bool { all.any { w => lands(w.what) } }
+/// For a thing with seats: whoever has got into it since they set out for a far place does not land there, or it would go with them.
+pub fn stays_in<T: Thing>(it: T, mut all: Vec<Wish>) { for w in mut all { if lands(w.what) { if sits_in(it, who_from(w.id)) { w.body.here = false } } } }
+/// The dead keep their figure for a while. A game that looks at nobody's health has no such key, and there the engine's side sees it.
+fn has_died<T: Thing>(it: T) -> bool {
+    let (keys, vals): (Vec<Key>, Vec<Val>) = ([], [])
+    T.keys(mut keys); it.put(mut vals)
+    for i in 0..keys.len() { if keys[i].class == "Humanoid" && keys[i].name.ends_with(":Health") { if vals[i] is .Num(left) { return left <= 0.0 } } }
+    false
+}
+
+// What the derive calls for each field of such a type, in their order.
+pub fn way_out(w: ways.Way, mut out: Vec<What>) { out.push(.Way(w)) }
+pub fn way_in(mut w: ways.Way, all: Vec<Wish>, mut at: u64) { if all[at].what is .Way(to) { w = to }; at += 1 }
+pub fn landing_out(l: ways.Landing, mut out: Vec<What>) { out.push(.Landing(l)) }
+pub fn landing_in(mut l: ways.Landing, all: Vec<Wish>, mut at: u64) { if all[at].what is .Landing(to) { l = to }; at += 1 }
+pub fn trip_out(t: trips.Trip, mut out: Vec<What>) { out.push(.Trip(t.clone())) }
+pub fn trip_in(mut t: trips.Trip, all: Vec<Wish>, mut at: u64) { if all[at].what is .Trip(to) { t = to.clone() }; at += 1 }

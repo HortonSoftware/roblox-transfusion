@@ -29,7 +29,7 @@ impl Game for Lane {
             if ask == "Open" { turn(mut h)? } else if ask == "Take" { h.body.here = false } else { h.rung += 1 }
         }
     }
-    fn why(w: Self, hand: Hand, ask: str, _step: Step) -> str {
+    fn why(mut w: Self, hand: Hand, ask: str, _step: Step) -> str {
         if ask == "Bring" { return "" }
         let hatches = w.hatches.again()
         refusal(try hatches.about(hand) { mut h => if ask == "Open" { turn(mut h)? } })

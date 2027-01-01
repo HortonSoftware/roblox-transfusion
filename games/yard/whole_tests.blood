@@ -1,0 +1,55 @@
+//! One evening of somebody in the yard, with everything that a game may ask of the framework at once.
+namespace play
+
+priv fn goes(mut w: Tour<World>, who: u64, corners: [Vector3]) needs { std.test.Asserts } {
+    for to in corners { assert w.on(who, { mut s, p => s.walk(p, to) }) }
+}
+test "shoots past a wall, is hunted round another, loots a rifle and has it on the island" (seed: u64) {
+    let w = both(seed)
+    let ada = w.join("Ada")
+    w.run(2.0)
+
+    // the dummy stands behind the wall, and then Ada in front of it
+    w.on(ada, { mut s, _ => s.set("Dummy", ":Position", .Spot(Vector3.new(40.0, 3.0, 16.0))) })
+    goes(mut w, ada, [Vector3.new(0.0, 3.0, 16.0)])
+    w.on(ada, { mut s, p => s.aim(p, "Dummy") }); w.run(0.5)
+    w.on(ada, { mut s, p => s.press(p, "shoot") }); w.run(1.0)
+    assert w.at(ada).num("Dummy", "Health") == 100.0 && w.at(ada).num("Dummy", "Sees") == 0.0 && w.at(ada).num("Ada", "Rounds") == 29.0
+    goes(mut w, ada, [Vector3.new(0.0, 3.0, 5.0), Vector3.new(30.0, 3.0, 5.0), Vector3.new(30.0, 3.0, 16.0)])
+    w.run(0.5)
+    w.on(ada, { mut s, p => s.press(p, "shoot") }); w.run(1.0)
+    assert w.at(ada).num("Dummy", "Health") == 70.0 && w.at(ada).num("Dummy", "Sees") == w.at(ada).num("Ada", ":UserId")
+    w.on(ada, { mut s, p => s.aim_at(p, Vector3.new(40.0, 4.6, 16.0)) }); w.run(0.3)
+    w.on(ada, { mut s, p => s.press(p, "shoot") }); w.run(1.0)
+    assert w.at(ada).num("Dummy", "Health") == 10.0 && w.at(ada).num("Ada", "Rounds") == 27.0
+
+    // the guard does not see her through its wall, sees her at the end of it, and comes after her round it
+    w.on(ada, { mut s, _ => s.set("Guard", "Sees", .Num(40.0)) })
+    let post = w.at(ada).spot("Guard")
+    goes(mut w, ada, [Vector3.new(30.0, 3.0, 5.0), Vector3.new(-45.0, 3.0, 5.0), Vector3.new(-70.0, 3.0, 20.0)])
+    w.run(1.0)
+    assert w.at(ada).text("Guard", "Duty") == "Watching" && w.at(ada).spot("Guard") == post
+    goes(mut w, ada, [Vector3.new(-45.0, 3.0, 22.0), Vector3.new(-45.0, 3.0, 40.0)])
+    assert w.run_until(1.0) { w => w.at(ada).text("Guard", "Duty") == "Searching" }
+    goes(mut w, ada, [Vector3.new(-45.0, 3.0, 22.0), Vector3.new(-70.0, 3.0, 20.0)])
+    assert w.run_until(20.0) { w => w.at(ada).spot("Guard").distance(w.at(ada).spot("Ada")) < 5.0 }
+
+    // one rifle out of the crate, as it lay there
+    goes(mut w, ada, [Vector3.new(6.0, 3.0, 0.0)])
+    assert w.on(ada, { mut s, p => s.use(p, "Crate1") }) == ""
+    w.run(1.0)
+    let lay = w.at(ada).pack("Crate1", "Loot")
+    assert w.on(ada, { mut s, p => s.click(p, "Take", "Rifle 17") }) == ""
+    w.run(1.0)
+    let has = w.at(ada).pack("Ada", "Bag")
+    assert has.len() == 1 && has[0].no == lay[0].no && w.at(ada).pack("Crate1", "Loot").len() == 3
+
+    // and over to the island
+    goes(mut w, ada, [Vector3.new(-16.0, 3.0, 4.0)])
+    assert w.on(ada, { mut s, p => s.use(p, "Ferry") }) == ""
+    assert w.run_until(30.0) { w => w.place(ada) == "Island" && w.plays(ada) }
+    w.run(0.5)
+    let there = w.at(ada).pack("Ada", "Bag")
+    assert there.len() == 1 && there[0].no == lay[0].no && there[0].size == lay[0].size
+    assert there[0].get("Make") == .Text("Rifle") && there[0].num("Rounds") == 17.0 && there[0].num("Worn") == 0.25
+}

@@ -3,8 +3,8 @@
 /// are read like files of the game.
 ///
 /// Beside this file stand `weave_heads` (what the files say), `weave_game` (what follows from it), `weave_scenes`, `weave_refuse` (what the build
-/// refuses), `weave_draw`, `weave_kept`, `weave_order`, `weave_classes`, `weave_code` (what it writes), `weave_list`, `weave_open` and `weave_words`
-/// (words and brackets).
+/// refuses), `weave_packs`, `weave_draw`, `weave_kept`, `weave_order`, `weave_classes`, `weave_code` (what it writes), `weave_list`, `weave_open` and
+/// `weave_words` (words and brackets).
 namespace weave
 
 /// What it says at the end, or what the build refuses.
@@ -46,13 +46,40 @@ fn weave(root: str, folder: str, tools: Vec<str>) -> Game needs { std.sys.Fs } f
     g
 }
 /// `place.txt` says what stands in the place, as gate writes it from the world units in git (`gate world tree --out place.txt`). For the tests and the
-/// build it is the text `PLACED`.
+/// build it is the text `PLACED`. A game with a second place has a `place_island.txt` beside it, and that is `PLACED_ISLAND`.
 fn placed(folder: str) needs { std.sys.Fs } fails { sys.Stop } {
-    let (from, to) = ("$folder/place.txt", "$folder/placed_tests.blood")
-    if !sys.is_there(from) { return sys.remove(to)? }
-    let text = sys.read(from)?.trim_end().replace("\\", "\\\\").replace("$$", "$$$$")
-    let head = "//! place.txt, for Blood to read. The build writes it: after a change to the place, let gate write place.txt again.\nnamespace play\n"
-    let _ = sys.write(to, "$head\npub const PLACED: str = \"\"\"\n$text\n\"\"\"\n")?
+    let (all, to) = (place_texts(folder)?, "$folder/placed_tests.blood")
+    if all.is_empty() { return sys.remove(to)? }
+    let out = "//! ${std.text.join(all, " and ")}, for Blood to read. The build writes it: after a change to the place, let gate write ${if all.len() == 1 { all[0].clone() } else { "its text" }} again.\nnamespace play\n"
+    for name in all {
+        let text = sys.read("$folder/$name")?.trim_end().replace("\\", "\\\\").replace("$$", "$$$$")
+        let why = too_much(name, text.len())
+        if why != "" { sys.stop<()>(why)? }
+        out.push("\npub const ${name[0..name.len() - 4].clone().replace("place", "placed").upper()}: str = \"\"\"\n$text\n\"\"\"\n")
+    }
+    let _ = sys.write(to, out)?
+}
+/// Blood holds no text of 16,777,216 letters or more in one piece; 14,922,004 were tried, a place of 173,000 parts.
+const PLACE_LETTERS: u64 = 15000000
+/// Why this text of a place cannot be read, or nothing.
+fn too_much(name: str, letters: u64) -> str {
+    if letters <= PLACE_LETTERS { return "" }
+    "$name has $letters letters, and at most $PLACE_LETTERS fit. It needs only what the code asks for and what a test can run into: the text that gate writes by itself leaves the rest out"
+}
+/// `place.txt`, and after it `place_island.txt` when the places name a port `Island`. Any other `place_old.txt` is somebody's own.
+pub fn place_texts(folder: str) -> Vec<str> needs { std.sys.Fs } fails { sys.Stop } {
+    let all: Vec<str> = if sys.is_there("$folder/place.txt") { ["place.txt"] } else { [] }
+    let others = [f.clone() for f in sys.names(folder) if f.starts_with("place_") && f.ends_with(".txt") && is_name(f[6..f.len() - 4])]
+    if others.is_empty() { return all }
+    let pages: Vec<Page> = []
+    for f in ["place.txt", "places_tests.blood"] { if sys.is_there("$folder/$f") { pages.push(page(f, sys.read("$folder/$f")?)) } }
+    for f in others { pages.push(page(f, sys.read("$folder/$f")?)) }
+    let ports = [port.lower() for port in ports_in(pages)]
+    for f in others {
+        let name: str = f[6..f.len() - 4].clone().replace("_", "").lower()
+        if ports.contains(name) { all.push(f.clone()) }
+    }
+    all
 }
 fn with_hints(g: Game, said: str) -> str {
     let all = hints(g.order, g.fns, g.kinds)

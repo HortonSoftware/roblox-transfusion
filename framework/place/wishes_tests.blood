@@ -1,0 +1,51 @@
+@derive(Cell) struct Gear { name: str, rounds: u32 }
+@derive(Thing) struct Guard { body: Body, way: ways.Way, loot: packs.Pack<Gear> }
+@derive(Thing) @Thing(tag: "Player") struct Pilot { @Thing(at: ":UserId") who: Who, body: Body, trip: trips.Trip, landing: ways.Landing }
+@derive(Thing) struct Rock { body: Body, hard: bool }
+@derive(Place) struct Camp { guards: Things<Guard>, rocks: Things<Rock>, pilots: Things<Pilot> }
+
+test "what things wish for is found in their order, and what came of it gets back to each" {
+    let camp = Place.empty<Camp>()
+    for (tag, id) in [("Guard", 3u64), ("Rock", 4), ("Player", 9), ("Guard", 5)] { Place.load(mut camp, Rec { tag: tag.clone(), id, path: tag.clone(), vals: [] }, true) }
+    let goal = Vector3.new(0.0, 0.0, -50.0)
+    for g in mut camp.guards.its { let _ = g.way.to(goal, g.body) }
+    let all: Vec<wishes.Wish> = []
+    camp.guards.wishes(mut all); camp.rocks.wishes(mut all); camp.pilots.wishes(mut all)
+    assert [w.id for w in all] == [3, 5, 9, 9] && all[0].what is .Way(_) && all[2].what is .Trip(_) && all[3].what is .Landing(_)
+    for w in mut all { if w.id == 5 { let way = ways.Way { going: .Walking, goal, next: goal, wanted: false }; w.what = .Way(way); w.put = .Some(Vector3.new(1.0, 2.0, 3.0)) } }
+    let at = 0u64
+    camp.guards.granted(all, mut at); camp.rocks.granted(all, mut at); camp.pilots.granted(all, mut at)
+    assert at == 4 && camp.guards.its[0].way.going == .Asking && camp.guards.its[1].way.going == .Walking
+    assert camp.guards.its[0].body.at == Vector3 {} && camp.guards.its[1].body.at == Vector3.new(1.0, 2.0, 3.0)
+}
+test "whoever is put somewhere is found there in the same step" {
+    let camp = Place.empty<Camp>()
+    for i in 1u64..41 { Place.load(mut camp, Rec { tag: "Player", id: i, path: "P$i", vals: [.Num(i.to_f64()), .Spot(Vector3.new(i.to_f64() * 20.0, 0.0, 0.0))] }, true) }
+    Place.files(mut camp)
+    let (all, at, far): (Vec<wishes.Wish>, u64, Vector3) = ([], 0, Vector3.new(1500.0, 0.0, 0.0))
+    camp.pilots.wishes(mut all)
+    all[0].put = .Some(far)
+    camp.pilots.granted(all, mut at)
+    let n = 0u32
+    camp.pilots.around(far, 1.0) { p => assert p.body.at == far; n += 1 }
+    assert n == 1
+}
+test "nobody gets what is hidden, and what is kept goes to its owner" {
+    let keys: Vec<Key> = []
+    Thing.keys<Guard>(mut keys)
+    for k in keys {
+        let hidden = k.name.starts_with("Way") || k.name == "Loot"
+        assert k.hidden == hidden
+        assert k.for_device(.Num(7.0), who_from(9), true) == (if hidden { k.zero } else { Val.Num(7.0) })
+    }
+    let coins = Key { name: "Coins", zero: .Num(0.0), saved: 1 }
+    assert coins.for_device(.Num(7.0), who_from(9), false) == .Unset && coins.for_device(.Num(7.0), who_from(9), true) == .Num(7.0)
+}
+test "a press may have a pick behind it" {
+    let plain = (Hand { who: who_from(9), used: 3, wants: "Open" }).press("Boost")
+    assert plain.wants == "Boost" && plain.used == 0 && plain.pick == ""
+    let pick = plain.press("Take a3.17.1 17 4,2")
+    assert pick.wants == "Take" && pick.used == 17 && pick.pick == "a3.17.1 17 4,2"
+    // a device can send any number, and Luau stops at one that is too big for it
+    for no in ["18446744073709551615", "9007199254740993", "99999999999999999999999", "-3", "1e9", "x", ""] { assert plain.press("Take a3.17.1 $no").used == 0 }
+}

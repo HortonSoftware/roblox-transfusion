@@ -49,7 +49,7 @@ priv fn laid_out(w: parts.Where, name: str) needs { std.sys.Fs } fails { sys.Sto
 /// The files of a folder in another one, with `hello` as the name that they get.
 priv fn copied(from: str, to: str, name: str) needs { std.sys.Fs } fails { sys.Stop } {
     for e in try { std.sys.Fs.list(from)? } catch { _ => sys.stop<Vec<std.sys.DirEntry>>("there is no $from to copy")? } {
-        if e.kind is .Dir || NOT_COPIED.contains(" ${e.name} ") { continue }
+        if e.kind is .Dir || e.name == sys.FINDER || NOT_COPIED.contains(" ${e.name} ") { continue }
         let text = sys.read("$from/${e.name}")?.replace("hello", name).replace("HELLO", std.text.ascii_upper_str(name))
         let _ = sys.write("$to/${e.name}", text)?
     }

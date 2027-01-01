@@ -737,6 +737,66 @@ fn Books.seen_through(b: Books, p: tree.Program, d: tree.Def, n: u32, spot: tree
     .Some(d.exprs[at.to_u64()].ty)
 }
 
+/// Whether the loop at node `n` only makes room beforehand in a new list that it fills. For `[f(x) for x in xs]`, and for the same loop written
+/// by hand, Blood asks for the whole room before the first turn when it knows the number of turns. That says nothing about what is in the list, and
+/// Luau has no use for it. So it may stand here without a word in the tree, but only whole and in this form: the list is a name that began empty
+/// around the loop, the loop puts something into that same list, none of its room is in use, and the room is the number of turns.
+fn Books.makes_room(b: Books, p: tree.Program, d: tree.Def, n: u32) -> bool {
+    let .For { source, body, other: .None, .. } = d.exprs[n.to_u64()].node else { return false }
+    // A loop from 0 on has as many turns as its end says. Any other one has the end less the start, when that is more than nothing.
+    let from_zero = match source {
+        .Each { .. } => true
+        .Range { start, .. } => d.exprs[start.to_u64()].node is .Lit { lit: .Uint { value: 0 } | .Int { value: 0 } }
+        _ => return false
+    }
+    let rows = b.rows[n.to_u64()]
+    for k in 0..rows.len() {
+        let .Call { callee: .Builtin { row: "buf_grow_u8", .. }, types, modes, spots, of, .. } = rows[k] else { continue }
+        if types.len() != 1 || of != [n, n, n] || modes != [tree.Mode.Mut, tree.Mode.View, tree.Mode.View] { return false }
+        if spots.len() != 3 || spots[1] is .Some || spots[2] is .Some { return false }
+        let .Some(list) = spots[0] else { return false }
+        if list.slot.to_u64() >= d.locals.len() || list.steps != [tree.Step.Field { index: 0 }] { return false }
+        if !(p.types[d.locals[list.slot.to_u64()].ty.to_u64()] is .List { item } && item == types[0]) { return false }
+        if k < 2 || !(rows[k - 1] is .Lit { ty, bits: 0, text: .None, def: .None } && is_u64(p, ty)) { return false }
+        if from_zero { if !is_count(p, rows[k - 2]) { return false } }
+        else {
+            if k < 7 || !(rows[k - 2] is .Compute { op: "BinOp.Sub", of: sides, .. } && sides == [n, n]) { return false }
+            if !(rows[k - 5] is .Compute { op: "BinOp.Lt", of: sides, .. } && sides == [n, n]) { return false }
+            for j in [3u64, 4, 6, 7] { if !is_count(p, rows[k - j]) { return false } }
+        }
+        if !b.began_empty(p, d, n, list.slot) || !b.fills(d, body, list.slot) { return false }
+    }
+    true
+}
+
+fn is_u64(p: tree.Program, ty: u32) -> bool { p.types[ty.to_u64()] is .Int { signed: false, bits: 64 } }
+
+/// A look at a number of the loop's own: where it stands, or where it ends.
+fn is_count(p: tree.Program, row: tree.Row) -> bool { row is .Read { ty, how: .Value, from: .None } && is_u64(p, ty) }
+
+/// Whether `slot` is a name for a new empty list, given around node `n`.
+fn Books.began_empty(b: Books, p: tree.Program, d: tree.Def, n: u32, slot: u32) -> bool {
+    let at = b.up[n.to_u64()]
+    while at != NOWHERE {
+        if d.exprs[at.to_u64()].node is .Let { slot: mine, value, body } && mine == slot {
+            let made = value
+            while d.exprs[made.to_u64()].node is .Block { stmts, tail: .Some(last) } && stmts.len() == 0 { made = last }
+            return b.within(n, body) && d.exprs[made.to_u64()].node is .Call { callee, args, .. } && args.len() == 0 && who(p, callee) == "std.Vec.new"
+        }
+        at = b.up[at.to_u64()]
+    }
+    false
+}
+
+/// Whether something under `e` is put at the end of the list `slot`, in the tree and in the graph.
+fn Books.fills(b: Books, d: tree.Def, e: u32, slot: u32) -> bool {
+    if d.exprs[e.to_u64()].node is .Call { callee: .Builtin { row: "buf_push", .. }, args, .. } && args.len() == 2 && d.exprs[args[0].value.to_u64()].node is .Local { slot: mine } && mine == slot {
+        for r in b.rows[e.to_u64()] { if r is .Call { callee: .Builtin { row: "buf_push", .. }, spots, .. } && spots.len() == 2 && spots[0] is .Some(theirs) && theirs.slot == slot { return true } }
+    }
+    for part in parts(d.exprs[e.to_u64()].node) { if b.fills(d, part, slot) { return true } }
+    false
+}
+
 /// What the graph has at a node that the tree does not say. None: it does say it.
 fn Books.unsaid(b: Books, p: tree.Program, d: tree.Def, n: u32, row: tree.Row) -> Option<str> {
     let x = d.exprs[n.to_u64()]
@@ -747,6 +807,7 @@ fn Books.unsaid(b: Books, p: tree.Program, d: tree.Def, n: u32, row: tree.Row) -
             if b.says(d, n, callee) || in_defaults(p, d, n, callee) { return .None }
             match callee {
                 .Builtin { row: what, .. } => {
+                    if what == "buf_grow_u8" && x.node is .For { .. } { return if b.makes_room(p, d, n) { .None } else { .Some("the graph makes room in a list here, and not for what this loop puts into it") } }
                     // The length of a list, or the list itself, is asked for where the tree names it.
                     let above = b.up[n.to_u64()]
                     // A library function that was written out in place leaves its rows at its last argument.

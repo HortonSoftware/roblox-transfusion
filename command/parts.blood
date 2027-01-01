@@ -29,12 +29,14 @@ pub fn Where.game(w: Where, name: str) -> str { "${w.home}/games/$name" }
 pub fn Where.cache(w: Where, name: str) -> str { "${w.home}/.cache/games/$name" }
 
 /// What Blood needs to know when it works on one game. Blood refuses a cache of its own inside a git checkout, but not one that is there because the
-/// app data are.
+/// app data are. They are LOCALAPPDATA on Windows and XDG_CACHE_HOME on a Mac, and so it is with TEMP and TMPDIR.
 pub fn env_for(cache: str) -> Vec<sys.Var> needs { std.sys.Fs, std.sys.Env } fails { sys.Stop } {
     for d in ["home", "tmp"] { sys.folder("$cache/$d")? }
-    [
+    let env: Vec<sys.Var> = [
         sys.without("BLOOD_CACHE_DIR")
         sys.var("LOCALAPPDATA", sys.win("$cache/home"))
+        sys.var("XDG_CACHE_HOME", sys.win("$cache/home"))
+        sys.var("TMPDIR", sys.win("$cache/tmp"))
         sys.var("BLOOD_JOBS", std.sys.Env.var("BLOOD_JOBS") ?? "4")
         sys.var("BLOOD_TOOLCHAIN", "local")
         sys.var("BLOOD_OFFLINE", "1")
@@ -42,7 +44,12 @@ pub fn env_for(cache: str) -> Vec<sys.Var> needs { std.sys.Fs, std.sys.Env } fai
         sys.var("TMP", sys.win("$cache/tmp"))
         sys.var("TEMP", sys.win("$cache/tmp"))
     ]
+    env.append_move(by_clang())
+    env
 }
+/// What is built for good, without `--dev`, Blood hands to an LLVM of Homebrew when there is one, and stops when that is one for Intel's chip, as on
+/// many a Mac that took the place of an older one. So there it is told to take Clang.
+pub fn by_clang() -> Vec<sys.Var> { if sys.on_windows() { [] } else { [sys.var("BLOOD_RELEASE_CC", "clang")] } }
 
 /// The package.blood of a folder in a copy.
 pub fn package(name: str, needs: Vec<str>) -> str {

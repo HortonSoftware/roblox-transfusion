@@ -1,0 +1,274 @@
+//! Several places of one game: their servers on one clock, with one data store, one MemoryStore and the teleports between them.
+
+pub struct Tour<G> {
+    spots: Vec<tours.Spot>, berths: Vec<tours.Berth<G>> = [], people: Vec<tours.Person> = [], posts: Vec<tours.Post> = [], jets: Vec<tours.Jet> = []
+    net: Net, seed: u64, step: u32 = 0, opened: u32 = 0, raids: u32 = 0
+    shelf: Vec<(u64, Vec<(str, Val)>)> = [], names: Vec<(u64, str)> = []
+    openings: Vec<(str, trips.Opening)> = [], marks: Vec<(str, trips.Mark, f64)> = []
+    /// What a test bends: teleports, the data store and MemoryStore.
+    flights: tours.Flights = .Well, store: Store = .Well, memory: Store = .Well
+}
+
+/// Opens the places of a game, each by its name as a port and with its text. The first one is home, where everybody comes in.
+pub fn Tour.open<G: Place + Game + std.Storable>(places: Vec<(str, str)>, net: Net, seed: u64) -> Tour<G> needs { std.test.Asserts } {
+    let ports = trips.ports_in(nodes_of(places[0].1))
+    let spots: Vec<tours.Spot> = []
+    for (name, text) in places {
+        let place = 0u64
+        for h in ports { if h.name == name { place = h.place } }
+        if place == 0 { std.test.fail_msg("`${places[0].0}` has no port `$name` under ReplicatedStorage.Ports") }
+        spots.push(tours.Spot { name: name.clone(), text: text.clone(), place })
+    }
+    let w = Tour<G> { spots, net, seed }
+    let _ = w.opens(0, "")
+    w
+}
+/// A new server of a place. The answer is its name.
+fn Tour.opens<G: Place + Game + std.Storable>(mut w: Tour<G>, spot: u64, raid: str) -> str {
+    w.opened += 1
+    let s = Stage.open<G>(w.spots[spot].text, w.net, w.seed + w.opened.to_u64() - 1)
+    s.name = w.spots[spot].name.clone(); s.servers = w.opened; s.started = w.wall()
+    let name = s.server_name()
+    s.vault = new_vault(name)
+    // every place of a game has the same ports in it
+    s.book = trips.new_book(name, trips.ports_in(nodes_of(w.spots[0].text)), w.spots[spot].place, raid)
+    w.berths.push(tours.Berth<G> { stage: move s, spot, raid: raid.clone() })
+    name
+}
+fn Tour.wall<G>(w: Tour<G>) -> f64 { tours.WALL + w.now() }
+pub fn Tour.now<G>(w: Tour<G>) -> f64 { w.step.to_f64() / tours.HZ }
+fn Tour.berth<G>(w: Tour<G>, server: str) -> Option<u64> {
+    for i in 0..w.berths.len() { if w.berths[i].stage.server_name() == server { return .Some(i) } }
+    .None
+}
+
+/// Somebody starts the game, and comes in at home. They have the same number for the whole tour.
+pub fn Tour.join<G: Place + Game + std.Storable>(mut w: Tour<G>, name: str) -> u64 {
+    let who = w.people.find_index({ x => x.name == name }) ?? w.people.len()
+    if who == w.people.len() { w.people.push(tours.Person { name: name.clone() }) }
+    if w.people[who].server == "" { w.jets.retain { j => j.who != who }; w.lands(who, 0, "") }
+    who
+}
+/// Their connection ends, wherever they are.
+pub fn Tour.leave<G: Place + Game>(mut w: Tour<G>, who: u64) {
+    w.jets.retain { j => j.who != who }
+    w.drops(who)
+}
+priv fn Tour.drops<G: Place + Game>(mut w: Tour<G>, who: u64) {
+    if w.berth(w.people[who].server) is .Some(i) { let p = w.people[who].p; w.berths[i].stage.leave(p) }
+    w.people[who].server = ""
+}
+/// They come into a server of this place: into the raid with this name, or into any public one.
+fn Tour.lands<G: Place + Game + std.Storable>(mut w: Tour<G>, who: u64, spot: u64, raid: str) {
+    let server = ""
+    for b in w.berths { if b.spot == spot && b.raid == raid && !b.closes { server = b.stage.server_name() } }
+    if server == "" { server = w.opens(spot, raid) }
+    let .Some(i) = w.berth(server) else { return }
+    let name = w.people[who].name.clone()
+    // the same person has the same UserId everywhere
+    w.berths[i].stage.people = [(id, n.clone()) for (id, n) in w.names]
+    let p = w.berths[i].stage.join(name)
+    w.names = [(id, n.clone()) for (id, n) in w.berths[i].stage.people]
+    w.berths[i].used = true
+    w.people[who].server = server; w.people[who].p = p
+}
+/// This server dies without a word: what was not written is lost, and everybody in it is out of the game.
+pub fn Tour.crash<G>(mut w: Tour<G>, server: str) needs { std.test.Asserts } {
+    let .Some(i) = w.berth(server) else { std.test.fail_msg("no server `$server` runs"); return }
+    // what was on its way to the data store gets there
+    for c in w.berths[i].stage.calls {
+        for one in mut w.shelf { if one.0 == c.errand.user { if swap_table(one.1, c.errand, c.lands).0 is .Some(new) { one.1 = [(k.clone(), v.clone()) for (k, v) in new] } } }
+    }
+    for x in mut w.people { if x.server == server { x.server = "" } }
+    w.berths.retain { b => b.stage.server_name() != server }
+}
+
+/// The name of the place where somebody is, and of the server; empty while they are in none.
+pub fn Tour.place<G>(w: Tour<G>, who: u64) -> str { if w.berth(w.people[who].server) is .Some(i) { w.spots[w.berths[i].spot].name.clone() } else { "" } }
+pub fn Tour.server<G>(w: Tour<G>, who: u64) -> str { w.people[who].server.clone() }
+/// Whether they are in the place, and not only at its door.
+pub fn Tour.plays<G>(w: Tour<G>, who: u64) -> bool { if w.berth(w.people[who].server) is .Some(i) { w.berths[i].stage.devices[w.people[who].p].inside } else { false } }
+/// What somebody reads while they wait; empty for one who plays.
+pub fn Tour.outside<G>(w: Tour<G>, who: u64) -> str {
+    if w.berth(w.people[who].server) is .Some(i) { w.berths[i].stage.outside(w.people[who].p) } else { "" }
+}
+/// Hands out the server where they are, and their number there: `w.on(ada, { mut s, p => s.use(p, "Ferry") })`.
+pub fn Tour.on<G, R>(mut w: Tour<G>, who: u64, f: |mut Stage<G>, u64| -> R) -> R needs { std.test.Asserts } {
+    let (at, p) = (w.berth(w.people[who].server), w.people[who].p)
+    if at is .None { std.test.fail_msg("${w.people[who].name} is in no server now") }
+    f(mut w.berths[at ?? 0].stage, p)
+}
+/// The same only to read, as `run_until` wants it: `w.at(ada).text("Ada", "TripLeg")`. It is home while they are in none.
+pub fn Tour.at<G>(w: Tour<G>, who: u64) -> view Stage<G> from { w } { w.berths[w.berth(w.people[who].server) ?? 0].stage }
+/// What the data store holds for somebody under a name.
+pub fn Tour.shelved<G>(w: Tour<G>, name: str, key: str) -> Val {
+    for (user, who) in w.names { if who == name { for (id, table) in w.shelf { if id == user { for (k, v) in table { if k == key { return v.clone() } } } } } }
+    .Unset
+}
+
+/// Lets time pass, on all servers.
+pub fn Tour.run<G: Place + Game + std.Storable>(mut w: Tour<G>, seconds: f64) needs { std.test.Asserts } {
+    for _ in 0u32..(seconds * tours.HZ + 0.5).to_u32() { w.tick() }
+}
+/// Lets time pass until something holds; false when it did not within so many seconds.
+pub fn Tour.run_until<G: Place + Game + std.Storable>(mut w: Tour<G>, seconds: f64, yes: |Tour<G>| -> bool) -> bool needs { std.test.Asserts } {
+    for _ in 0u32..(seconds * tours.HZ + 0.5).to_u32() { if yes(w) { return true }; w.tick() }
+    yes(w)
+}
+priv fn Tour.tick<G: Place + Game + std.Storable>(mut w: Tour<G>) needs { std.test.Asserts } {
+    w.step += 1
+    let now = w.now()
+    let due = [p.same() for p in w.posts if p.lands <= now]
+    w.posts.retain { p => p.lands > now }
+    for p in due { w.brings(p, now) }
+    let down = [(j.who, j.spot, j.raid.clone()) for j in w.jets if j.lands <= now]
+    w.jets.retain { j => j.lands > now }
+    for (who, spot, raid) in down { w.lands(who, spot, raid) }
+    for i in 0..w.berths.len() {
+        // all of them have one data store
+        std.mem.swap(mut w.shelf, mut w.berths[i].stage.shelf)
+        w.berths[i].stage.store = w.store
+        w.berths[i].stage.tick()
+        std.mem.swap(mut w.shelf, mut w.berths[i].stage.shelf)
+        let server = w.berths[i].stage.server_name()
+        for e in std.mem.take(mut w.berths[i].stage.tray) { w.sends(server, e, now) }
+    }
+    w.closes_empty(now)
+    w.holds()
+}
+/// Roblox closes a server soon after the last one has left it. Home stays, for whoever comes next.
+priv fn Tour.closes_empty<G: Place + Game>(mut w: Tour<G>, now: f64) needs { std.test.Asserts } {
+    let last: Vec<tours.Post> = []
+    for i in 0..w.berths.len() {
+        if w.berths[i].closes || !w.berths[i].used || w.berths[i].spot == 0 || w.berths[i].stage.devices.any({ d => d.on }) { continue }
+        w.berths[i].closes = true
+        let server = w.berths[i].stage.server_name()
+        for e in w.berths[i].stage.book.closes() {
+            last.push(tours.Post { lands: now + tours.MEMORY_TAKES, server: server.clone(), what: .Asked(e.same()), till: now + tours.LAST_WORD })
+        }
+    }
+    w.posts.append_move(last)
+    w.berths.retain { b => !b.closes || !b.stage.vault.quiet() }
+}
+/// An errand of a server sets out.
+priv fn Tour.sends<G: Place>(mut w: Tour<G>, server: str, e: trips.Errand, now: f64) needs { std.test.Asserts } {
+    let takes = tours.MEMORY_TAKES
+    if e is .Fly { users, .. } {
+        takes = tours.CALL_TAKES
+        for u in users { w.is_written(server, u) }
+    }
+    w.posts.push(tours.Post { lands: now + takes, server: server.clone(), what: .Asked(e.same()) })
+}
+/// Nobody may fly before all that they have is in the data store, with the note that goes with them.
+priv fn Tour.is_written<G>(w: Tour<G>, server: str, user: u64) needs { std.test.Asserts } {
+    for b in w.berths { if b.stage.server_name() == server && b.stage.vault.stay(user) != .Off { std.test.fail_msg("somebody flies before their save is written") } }
+    for (id, table) in w.shelf { if id == user { for (k, v) in table { if k == "@Lease" && v != .Num(0.0) { std.test.fail_msg("somebody flies while their save is still open") } } } }
+}
+/// What was on its way has arrived.
+priv fn Tour.brings<G: Place + Game>(mut w: Tour<G>, p: tours.Post, now: f64) needs { std.test.Asserts } {
+    match p.what {
+        .Said { no, says } => if w.berth(p.server) is .Some(i) { let at = w.berths[i].stage.now(); w.berths[i].stage.book.hear(no, says, at) }
+        .Asked(e) => {
+            if e is .Fly { no, place, raid, users, .. } { w.flies(p.server, no, place, raid, users, now); return }
+            let no = match e { .Seat { no, .. } => no, .Runs { no, .. } => no, .Look { no, .. } => no, .Fly { no, .. } => no }
+            let says: trips.Answer = .Down
+            if w.memory != .Fails {
+                let found = w.remembers(p.server, e)
+                if w.memory == .Well { says = move found }
+            }
+            // A server that closes asks for its last word again, as long as Roblox lets it.
+            if says is .Down && now < p.till { w.posts.push(tours.Post { lands: now + tours.ASKS_AGAIN, ..p.same() }); return }
+            w.posts.push(tours.Post { lands: now, server: p.server.clone(), what: .Said { no, says: move says } })
+        }
+    }
+}
+/// What MemoryStore does with it.
+priv fn Tour.remembers<G>(mut w: Tour<G>, server: str, e: trips.Errand) -> trips.Answer {
+    let wall = w.wall()
+    w.marks.retain { m => m.2 > wall }
+    match e {
+        .Seat { port, many, seats, open, but, .. } => {
+            w.raids += 1
+            let fresh = "raid#${w.raids}#"
+            let next = trips.seated(w.opening(port), many, seats, open, wall, fresh, but)
+            if !trips.takes_in(w.mark(next.raid), wall) { next = trips.seated(w.opening(port), many, seats, open, wall, fresh, next.raid) }
+            let raid = next.raid.clone()
+            w.openings.retain { o => o.0 != port }
+            w.openings.push((port.clone(), move next))
+            .Raid(raid)
+        }
+        .Runs { port, raid, over, .. } => {
+            let next = trips.marked(w.mark(raid), server, over, wall)
+            let says = next.answer(wall)
+            w.marks.retain { m => m.0 != raid }
+            w.marks.push((raid.clone(), move next, wall + trips.REMEMBERED))
+            if !(says is .Runs) { if trips.shut(w.opening(port), raid) is .Some(o) { w.openings.retain { x => x.0 != port }; w.openings.push((port.clone(), o)) } }
+            move says
+        }
+        .Look { raid, .. } => if w.mark(raid) is .Some(m) { m.answer(wall) } else { .Gone }
+        .Fly { .. } => .Down
+    }
+}
+priv fn Tour.opening<G>(w: Tour<G>, port: str) -> Option<trips.Opening> {
+    for (name, o) in w.openings { if name == port { return .Some(trips.Opening { raid: o.raid.clone(), till: o.till, left: o.left }) } }
+    .None
+}
+priv fn Tour.mark<G>(w: Tour<G>, raid: str) -> Option<trips.Mark> {
+    for (name, m, _) in w.marks { if name == raid { return .Some(trips.Mark { server: m.server.clone(), life: m.life, at: m.at }) } }
+    .None
+}
+/// Roblox has the call. Who has gone meanwhile does not fly.
+priv fn Tour.flies<G: Place + Game>(mut w: Tour<G>, server: str, no: u32, place: u64, raid: str, users: Vec<u64>, now: f64) {
+    if w.flights != .Well {
+        let takes = match w.flights { .Fails => 0.0, .Bounces => tours.BOUNCE_TAKES, .Silent | .Well => 1.0e9 }
+        w.posts.push(tours.Post { lands: now + takes, server: server.clone(), what: .Said { no, says: .Bounced(users.clone()) } })
+        return
+    }
+    let spot = w.spots.find_index({ x => x.place == place }) ?? return
+    for user in users {
+        for who in 0..w.people.len() {
+            if w.people[who].server != server || !(w.names.any { n => n.0 == user && n.1 == w.people[who].name }) { continue }
+            w.drops(who)
+            w.jets.push(tours.Jet { lands: now + tours.FLIGHT_TAKES, who, spot, raid: raid.clone() })
+        }
+    }
+}
+/// What holds in every step: a save is open in one server at a time, and the name of a raid stands in no row, for a device would get it.
+priv fn Tour.holds<G: Place>(w: Tour<G>) needs { std.test.Asserts } {
+    for (user, name) in w.names {
+        let here = [b.stage.server_name() for b in w.berths if b.stage.vault.stay(user) == .Here]
+        if here.len() > 1 { std.test.fail_msg("$name plays in ${listing(here)} at once") }
+    }
+    if w.raids == 0 { return }
+    for b in w.berths { for r in b.stage.last { for v in r.vals { if v is .Text(t) { if t.contains("raid#") { std.test.fail_msg("${r.path} tells every device the name of a raid: $t") } } } } }
+}
+
+/// What a tour is made of. In a namespace of their own, or a game could not have these names.
+namespace tours
+
+/// How teleports go: well; the call fails; Roblox takes it and says later that it failed; or nobody hears of it again.
+@derive(Copy, Eq, Show) pub enum Flights { Well, Fails, Bounces, Silent }
+/// A place of the game. `text`: what stands in it.
+struct Spot { name: str, text: str, place: u64 }
+/// A server that runs. `raid`: its name when it is a reserved one. `closes`: nobody else gets in.
+struct Berth<G> { stage: Stage<G>, spot: u64, raid: str, used: bool = false, closes: bool = false }
+/// Something on its way between the servers: a call to MemoryStore, a teleport, or what came of one. `till`: so long it is tried again.
+struct Post { lands: f64, server: str, what: Carried, till: f64 = 0.0 }
+fn Post.same(p: Post) -> Post {
+    let what: Carried = match p.what { .Asked(e) => .Asked(e.same()), .Said { no, says } => .Said { no, says: says.same() } }
+    Post { lands: p.lands, server: p.server.clone(), what: move what, till: p.till }
+}
+enum Carried { Asked(trips.Errand), Said { no: u32, says: trips.Answer } }
+/// Somebody in the air.
+struct Jet { lands: f64, who: u64, spot: u64, raid: str }
+struct Person { name: str, server: str = "", p: u64 = 0 }
+/// How long these take, in seconds.
+const MEMORY_TAKES: f64 = 0.2
+const CALL_TAKES: f64 = 0.5
+const BOUNCE_TAKES: f64 = 2.0
+const FLIGHT_TAKES: f64 = 1.5
+/// As in Trips.luau.
+const LAST_WORD: f64 = 27.0
+const ASKS_AGAIN: f64 = 2.0
+const WALL: f64 = 1000000.0
+const HZ: f64 = 20.0

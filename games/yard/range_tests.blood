@@ -1,0 +1,148 @@
+/// A name that games are likely to have. The framework must leave it to them.
+struct Goal { at: Vector3, seconds: f64 }
+
+namespace play
+
+/// Somebody at the range, with a picture that is as old as the line makes it.
+fn at_range(mut s: Stage<World>) -> u64 needs { std.test.Asserts } { let ada = s.join("Ada"); s.run(1.5); ada }
+fn range_on(net: Net, seed: u64 = 1) -> Stage<World> { Stage.open<World>(yard(), net, seed) }
+
+test "who aims at a target on the run hits it" {
+    let s = range_on(Net.good())
+    let ada = at_range(mut s)
+    s.aim(ada, "Runner"); s.run(0.5)
+    for n in 1u32..4u32 {
+        s.press(ada, "shoot"); s.run(0.6)
+        assert s.num("Runner", "Health") == 100.0 - 30.0 * n.to_f64()
+    }
+    assert s.num("Ada", "Rounds") == 27.0
+}
+test "a target that runs in the model of something else is hit as well" {
+    let s = range_on(Net.good())
+    let ada = at_range(mut s)
+    s.aim(ada, "Racer"); s.run(0.5)
+    // in the middle of its way, with no turn near
+    for _ in 0u32..5u32 {
+        s.set("Racer", "Health", .Num(100.0))
+        let _ = s.run_until(5.0) { s => s.spot("Racer").x.abs() < 3.0 }
+        s.press(ada, "shoot"); s.run(0.55)
+        assert s.num("Racer", "Health") == 70.0
+    }
+}
+test "a target that was put away and comes back elsewhere is not hit by who aimed at its old place" {
+    for goal in [
+        Goal { at: Vector3.new(60.0, 3.0, 60.0), seconds: 0.0 }
+        Goal { at: Vector3.new(-60.0, 3.0, 40.0), seconds: 0.05 }
+        Goal { at: Vector3.new(0.0, 3.0, 60.0), seconds: 0.1 }
+    ] {
+        for n in 0u32..6u32 {
+            let s = range_on(Net.good())
+            let ada = at_range(mut s)
+            s.aim(ada, "Runner"); s.run(0.4)
+            s.press(ada, "shoot"); s.run(n.to_f64() * 0.05)
+            let before = s.num("Runner", "Health")
+            s.set("Runner", "Here", .Flag(false)); s.run(goal.seconds)
+            let fell = s.num("Runner", "Health")
+            s.set("Runner", ":Position", .Spot(goal.at)); s.set("Runner", "Here", .Flag(true)); s.run(0.4)
+            assert fell == before && s.num("Runner", "Health") == before && s.num("Ada", "Rounds") == 29.0
+        }
+    }
+}
+test "who has no figure shoots at nothing" {
+    let s = range_on(Net.good())
+    let ada = at_range(mut s)
+    s.aim(ada, "Runner"); s.run(0.3)
+    s.set("Ada", "Here", .Flag(false)); s.run(0.1)
+    s.press(ada, "shoot"); s.run(0.5)
+    assert s.num("Ada", "Rounds") == 29.0 && s.num("Runner", "Health") == 100.0
+    s.set("Ada", "Here", .Flag(true)); s.run(0.5)
+    s.press(ada, "shoot"); s.run(0.5)
+    assert s.num("Runner", "Health") == 70.0
+}
+test "the cart that one drives is where it is now, and for everybody else where it was" {
+    let s = range_on(Net.good())
+    let (ada, ben) = (at_range(mut s), s.join("Ben"))
+    s.run(0.5)
+    assert s.use(ada, "Cart") == ""
+    s.run(0.5)
+    assert s.use(ben, "Cart") == "Taken"
+    s.push(ada, Vector3.new(-1.0, 0.0, 0.0)); s.run(1.0)
+    let (step, cart) = (Step { now: s.now(), hands: Hands {}, trail: s.trail.same() }, Body { id: s.trail.riders[0].1, at: s.spot("Cart") })
+    let back = [step.seen(aims.Aimed { who: s.devices[p].who, late: 0.15 }, cart).at.distance(cart.at) for p in [ada, ben]]
+    // 32 studs a second, and steps of a twentieth
+    assert back[0] == 0.0 && back[1] > 3.0 && back[1] < 7.0
+}
+test "where it is now nobody sees it, and a shot there goes past it" {
+    let s = range_on(Net.good())
+    let ada = at_range(mut s)
+    // In the middle of its way, with no turn near: it is 2.4 studs ahead of the picture, and its board is two studs long this way.
+    let _ = s.run_until(5.0) { s => s.spot("Runner").x.abs() < 1.0 }
+    let ahead = if s.get("Runner", "Back") == .Flag(true) { 0.0 - 2.4 } else { 2.4 }
+    let .Spot(seen) = s.get_on(ada, "Runner", ":Position") else { return }
+    s.aim_at(ada, seen.add(Vector3.new(ahead * 2.0, 0.0, 0.0))); s.press(ada, "shoot"); s.run(0.5)
+    assert s.num("Runner", "Health") == 100.0 && s.num("Ada", "Rounds") == 29.0
+}
+test "nobody aims before they do, and then a shot meets nothing" {
+    let s = range_on(Net.good())
+    let ada = at_range(mut s)
+    s.press(ada, "shoot"); s.run(0.5)
+    assert s.num("Runner", "Health") == 100.0 && s.num("Ada", "Rounds") == 29.0
+}
+test "a wall stops a shot" {
+    let s = range_on(Net.good())
+    let ada = at_range(mut s)
+    assert s.walk(ada, Vector3.new(-40.0, 3.0, 0.0))
+    s.aim(ada, "Runner"); s.run(0.5)
+    // the bunker is twelve studs wide and ten away, and the target runs forty behind it to the right
+    s.set("Runner", ":Position", .Spot(Vector3.new(-40.0, 3.0, -40.0))); s.run(0.2)
+    s.press(ada, "shoot"); s.run(0.3)
+    assert s.num("Runner", "Health") == 100.0
+}
+test "a gun that is held goes on firing, and stops when it is let go" {
+    let s = range_on(Net.good())
+    let ada = at_range(mut s)
+    s.aim(ada, "Runner"); s.run(0.2)
+    s.hold(ada, "fire"); s.run(0.5)
+    let left = s.num("Ada", "Rounds")
+    assert left <= 26.0 && left >= 24.0 && s.num("Runner", "Health") == 100.0 - (30.0 - left) * 10.0
+    s.let_go(ada, "fire"); s.run(0.3)
+    let then = s.num("Ada", "Rounds")
+    s.run(1.0)
+    assert s.num("Ada", "Rounds") == then
+}
+test "an empty gun says so, and a target that fell stands up again" {
+    let s = range_on(Net.good())
+    let ada = at_range(mut s)
+    s.aim(ada, "Runner"); s.run(0.2)
+    s.hold(ada, "fire"); let _ = s.run_until(5.0) { s => s.num("Runner", "Health") == 0.0 }; s.let_go(ada, "fire")
+    assert s.num("Runner", "Health") == 0.0
+    s.set("Ada", "Rounds", .Num(0.0)); s.run(0.2)
+    assert s.click(ada, "Shoot") == "Empty" && s.click(ada, "Fire") == "Empty"
+    let fell = s.spot("Runner")
+    s.run(1.0)
+    assert s.spot("Runner").distance(fell) < 0.01
+    s.run(3.0)
+    assert s.num("Runner", "Health") == 100.0
+}
+test "the cross says when one aims at a target" {
+    let s = range_on(Net.good())
+    let ada = at_range(mut s)
+    assert s.reads(ada, "Mark") == "+"
+    s.aim(ada, "Runner"); s.run(0.3)
+    assert s.reads(ada, "Mark") == "[+]"
+    s.aim_at(ada, Vector3.new(0.0, 40.0, -40.0)); s.run(0.3)
+    assert s.reads(ada, "Mark") == "+"
+}
+test "on a bad line a picture can be older than counts, and nothing worse comes of it than a miss" (seed: u64) {
+    let s = range_on(Net.bad(), seed)
+    let ada = at_range(mut s)
+    s.aim(ada, "Runner")
+    for _ in 0u32..6u32 { s.press(ada, "shoot"); s.run(1.2) }
+    assert s.num("Ada", "Rounds") == 24.0
+}
+test "three who do as they like at the range, and one of them cheats" (seed: u64) {
+    let s = range_on(Net.bad(), seed)
+    for name in ["Ada", "Ben", "Cleo"] { let _ = s.join(name) }
+    s.run(1.0)
+    s.wild(30.0, true)
+}

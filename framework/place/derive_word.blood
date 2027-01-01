@@ -8,6 +8,15 @@ priv fn whole(mut b: std.meta.Builder, n: u32) -> std.meta.Expr {
     std.meta.push_expr(mut b, .Lit { lit: .U32 { value: n } })
 }
 
+/// Which of them it is, found by halves: a list of 200 names takes eight looks and not 200, and Blood refuses a longer chain of `else if`.
+/// `from` is the first that it can be, `to` the one behind.
+priv fn halved(mut b: std.meta.Builder, i: std.meta.Expr, offsets: Vec<std.meta.Expr>, each: Vec<std.meta.Expr>, from: u64, to: u64) -> std.meta.Expr {
+    if to - from == 1 { return each[from] }
+    let half = (from + to) / 2
+    let (low, high, start) = (halved(mut b, i, offsets, each, from, half), halved(mut b, i, offsets, each, half, to), offsets[half])
+    quote { if $i < $start { $low } else { $high } }
+}
+
 @budget(max_steps: 4000000)
 pub fn derive_word(s: std.meta.Schema) -> std.meta.DerivePlan {
     try { plan_word(s)? } catch { std.meta.Refused { field, reason } => .Refuse { field, reason } }
@@ -20,17 +29,23 @@ priv fn plan_word(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Re
     let first = std.meta.param(mut b, 0)
     let before = whole(mut b, 0)
     let index: Vec<std.meta.MatchArm> = []
-    let name = quote { "" }
     let start = variants[0]
     if start.fields.len() > 0 { fail no(start.name, "comes first, so it must be a plain name") }
-    let at = std.meta.enum_unit(mut b, me, start.name)
-    // From the last to the first, so that `if i < ..` reads in order.
+    let (names, ats): (Vec<std.meta.Expr>, Vec<std.meta.Expr>) = ([], [])
+    // Plain names are counted here and not in the code, so a list of 200 names does not grow with the square of its length.
     let offsets: Vec<std.meta.Expr> = []
+    let (lists, plain): (Option<std.meta.Expr>, u32) = (.None, 0)
     for v in variants {
         offsets.push(before)
-        if v.fields.len() == 0 { before = quote { $before + 1u32 } }
-        else if v.fields.len() == 1 { let inner = v.fields[0].ty; before = quote { $before + $word.count::<$inner>() } }
+        if v.fields.len() == 0 { plain += 1 }
+        else if v.fields.len() == 1 {
+            let inner = v.fields[0].ty
+            let more = quote { $word.count::<$inner>() }
+            lists = if lists is .Some(l) { .Some(quote { $l + $more }) } else { .Some(more) }
+        }
         else { fail no(v.name, "carries more than one list; one is the most") }
+        let n = whole(mut b, plain)
+        before = if lists is .Some(l) { quote { $n + $l } } else { n }
     }
     for i in 0..variants.len() {
         let v = variants[i]
@@ -40,8 +55,8 @@ priv fn plan_word(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Re
         if v.fields.len() == 0 {
             index.push(std.meta.arm(mut b, pat, offset))
             let unit = std.meta.enum_unit(mut b, me, v.name)
-            name = quote { if $first == $offset { $label } else { $name } }
-            at = quote { if $first == $offset { $unit } else { $at } }
+            names.push(quote { $label })
+            ats.push(unit)
         } else {
             let inner = v.fields[0].ty
             let held = std.meta.local(mut b, "i_".concat(v.fields[0].name))
@@ -53,22 +68,40 @@ priv fn plan_word(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Re
             } else {
                 std.meta.push_expr(mut b, .EnumInit { ty: me, type_args: [], variant: v.name.clone(), fields: inits })
             }
-            name = quote {
-                if $first >= $offset && $first < $offset + $word.count::<$inner>() {
-                    joined($label, $word.name_at::<$inner>($first - $offset))
-                } else {
-                    $name
-                }
-            }
-            at = quote { if $first >= $offset && $first < $offset + $word.count::<$inner>() { $made } else { $at } }
+            names.push(quote { joined($label, $word.name_at::<$inner>($first - $offset)) })
+            ats.push(made)
+        }
+    }
+    // Beyond the last one there is no name, and it counts as the first one.
+    let (none, some, last) = (std.meta.enum_unit(mut b, me, start.name), halved(mut b, first, offsets, ats, 0, variants.len()), halved(mut b, first, offsets, names, 0, variants.len()))
+    // From the last to the first, so that of two that read alike the first one counts.
+    let named = quote { word_none() }
+    let (row, i): (Vec<std.meta.MatchArm>, u64) = ([], variants.len())
+    while i > 0 {
+        i -= 1
+        let v = variants[i]
+        let offset = offsets[i]
+        if v.fields.len() == 0 {
+            let name = std.meta.str_pat(mut b, v.name)
+            row.push(std.meta.arm(mut b, name, quote { word_number($offset) }))
+            if i > 0 && variants[i - 1].fields.len() == 0 { continue }
+            row.reverse()
+            let other = std.meta.wild_pat(mut b)
+            row.push(std.meta.arm(mut b, other, named))
+            named = std.meta.match_expr(mut b, first, row)
+            row = []
+        } else {
+            let (label, inner) = (v.name.clone(), v.fields[0].ty)
+            named = quote { if word_is_behind::<$inner>($label, $first) { word_behind_at::<$inner>($label, $first, $offset) } else { $named } }
         }
     }
     let title = std.meta.def_info(s, s.target).name.clone()
     std.meta.emit(b, [
+        method("named", named)
         method("list", quote { $title })
         method("count", before)
         method("index", quote { match $first { ..$index } })
-        method("name_at", name)
-        method("at", at)
+        method("name_at", quote { if $first < $before { $last } else { "" } })
+        method("at", quote { if $first < $before { $some } else { $none } })
     ])
 }

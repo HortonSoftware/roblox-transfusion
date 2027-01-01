@@ -1,0 +1,189 @@
+//! What stands between two points, and what a line meets first.
+
+/// What the line from here to there meets first; `.None` when nothing is in the way. It goes through the bodies in `past`, with all that stands in
+/// their models.
+pub fn Step.meets(s: Step, from: Vector3, to: Vector3, past: Vec<Body> = []) -> Option<lines.Met> {
+    lines.first_on_line(s.stands, from, to, [b.id for b in past], 0)
+}
+/// Nothing is in the way.
+pub fn Step.clear(s: Step, from: Vector3, to: Vector3, past: Vec<Body> = []) -> bool { s.meets(from, to, past) is .None }
+/// True in one step out of so many seconds, and for each thing in another one.
+pub fn Step.every(s: Step, seconds: f64, body: Body) -> bool {
+    let n = (seconds / s.dt + 0.5).floor().max(1.0)
+    // Guards who each carry two things have every third number, and the remainder of that would put many of them into one step. Times the golden
+    // ratio, what stands behind the point lies evenly spread, however far apart the numbers are.
+    let share = (body.id % FIRST_THING).to_f64() * 0.6180339887498949
+    ((s.now / s.dt + 0.5).to_u64() + ((share - share.floor()) * n).to_u64()) % n.to_u64() == 0
+}
+
+namespace lines
+
+/// What a line met: where, where the side looks to that it met, the name of the part, and what it is made of.
+pub struct Met { at: Vector3, side: Vector3, part: str, made: str, thing: u64 = 0 }
+/// It is this one. A plate, and not the kaiju that wears it.
+pub fn Met.on(m: Met, b: Body) -> bool { m.thing != 0 && m.thing == b.id }
+
+/// A part as a box. `of`: the thing that it belongs to, 0 for none; `model`: the one in whose model that stands.
+pub struct Box { at: Vector3, half: Vector3, facing: Vector3, part: str, made: str, of: u64 = 0, model: u64 = 0 }
+/// What can be met in this step. In Roblox there are no boxes, and the engine puts a function of its own beside them, `cast`. `inside`: which thing
+/// stands in the model of which.
+pub struct Stands { boxes: Vec<Box> = [], inside: Vec<(u64, u64)> = [] }
+
+/// Roblox casts no line longer than 15,000 studs. This is a little less, for a length is never quite what it was cut to.
+const FARTHEST: f64 = 14999.0
+/// What is farther away than this is no place any more.
+const NOWHERE: f64 = 1.0e18
+priv fn is_place(p: Vector3) -> bool { p.magnitude() < NOWHERE }
+
+/// `past`: the numbers of what it goes through. `only`: it meets nothing but this one; 0 for all. The build puts one line in front of this function,
+/// so that in Roblox the engine answers. A line with an end that is no place is met where it begins, by nothing: whoever made that up sees nobody.
+pub fn first_on_line(all: Stands, from: Vector3, to: Vector3, past: Vec<u64>, only: u64) -> Option<Met> {
+    let way = to.sub(from)
+    if !is_place(from) || !is_place(way) { return .Some(Met { at: if is_place(from) { from } else { Vector3 {} }, side: Vector3 {}, part: "", made: "" }) }
+    let far = way.magnitude()
+    if far == 0.0 { return .None }
+    if far > FARTHEST { way = way.mul(FARTHEST / far) }
+    let (first, best, side): (Option<u64>, f64, Vector3) = (.None, 2.0, Vector3 {})
+    for i in 0..all.boxes.len() {
+        let b = all.boxes[i]
+        let off = from.sub(b.at)
+        let wide = b.half.x + b.half.z
+        // Most boxes are nowhere near.
+        if off.x.abs() - way.x.abs() > wide || off.z.abs() - way.z.abs() > wide || off.y.abs() - way.y.abs() > b.half.y { continue }
+        let .Some(hit) = b.met(off, way) else { continue }
+        if hit.0 >= best || (only != 0 && !all.has(b, only)) || past.any({ id => id != 0 && all.has(b, id) }) { continue }
+        first = .Some(i); best = hit.0; side = hit.1
+    }
+    let .Some(i) = first else { return .None }
+    let b = all.boxes[i]
+    .Some(Met { at: from.add(way.mul(best)), side, part: b.part.clone(), made: b.made.clone(), thing: b.of })
+}
+/// Which part of a way is behind somebody who comes to this box, and where its side looks to. `off`: how far from its middle they begin. Nothing when
+/// they come by, and when they begin inside it.
+priv fn Box.met(b: Box, off: Vector3, way: Vector3) -> Option<(f64, Vector3)> {
+    let (enter, leave, side) = (-1.0f64, 2.0f64, Vector3 {})
+    for n in 0u32..3u32 {
+        let dir = if n == 0 { right_of(b.facing) } else if n == 1 { b.facing } else { Vector3 { y: 1.0 } }
+        let half = (if n == 0 { b.half.x } else if n == 1 { b.half.z } else { b.half.y }).to_f64()
+        let (at, by) = (off.dot(dir), way.dot(dir))
+        if by == 0.0 { if at.abs() > half { return .None }; continue }
+        let front = if by > 0.0 { 0.0 - half } else { half }
+        let comes = (front - at) / by
+        if comes > enter { enter = comes; side = dir.mul(if by > 0.0 { -1.0 } else { 1.0 }) }
+        leave = std.num.min(leave, (0.0 - front - at) / by)
+    }
+    if enter < 0.0 || enter > 1.0 || enter > leave { .None } else { .Some((enter, side)) }
+}
+/// Whether the box belongs to this thing, or to one that stands in its model, however deep.
+priv fn Stands.has(s: Stands, b: Box, id: u64) -> bool {
+    if b.of == id || b.model == id { return true }
+    let at = b.model
+    while at != 0 { at = (s.inside.find({ one => one.0 == at }) ?? return false).1; if at == id { return true } }
+    false
+}
+
+/// A part as the place says it. Of a thing, `of`, it says how it lies in that: `at` how far to the right, up and to the front of it, and `facing` in the
+/// same way where it looks to. So it goes, turns and is put away with it.
+pub struct Part { at: Vector3, half: Vector3, facing: Vector3, part: str, made: str, of: u64 = 0 }
+/// A thing that is the only one of its kind, `lone`, or that stands in the model of another, `model`, or has one in its own; as the builder left it.
+/// `spot`: which of its values is its place. `off`: how far it is from that model; `seen` and `looks`: the same, and where it faces, as `Part` has it.
+pub struct Known {
+    id: u64, tag: str, spot: u64, lone: bool, at: Vector3, facing: Vector3
+    model: u64 = 0, off: Vector3 = Vector3 {}, seen: Vector3 = Vector3 {}, looks: Vector3 = Vector3 {}
+}
+/// What the text of a place says for lines. Of the things those come first in whose model others stand.
+pub struct Built { parts: Vec<Part> = [], things: Vec<Known> = [] }
+/// It stands in the model of that one.
+pub fn Known.hang(mut k: Known, on: Known) {
+    let facing = level(on.facing)
+    k.model = on.id; k.off = k.at.sub(on.at); k.seen = seen_by(facing, k.off); k.looks = seen_by(facing, level(k.facing))
+}
+/// What a line can meet in this place as it stands now. Of people it has a head, and a trunk that reaches to the ground, as big as in Roblox.
+pub fn standing<G: Place>(place: G, built: Built) -> Stands {
+    let (bodies, boxes): (Vec<Moving>, Vec<Box>) = ([], [])
+    Place.bodies(place, mut bodies)
+    // Of a thing of which a place has one, the place hands out no body.
+    for k in built.things { if k.lone { if k.body_in(place) is .Some(b) { if b.here { bodies.push(Moving { id: k.id, mine: false, riders: [], body: b }) } } } }
+    carried(place, built.things, mut bodies)
+    let next = 0u64
+    for p in built.parts {
+        if p.of == 0 { boxes.push(p.box_in(p.at, p.facing, 0)); continue }
+        let .Some(i) = row_of(bodies, p.of, next) else { continue }
+        next = i
+        if bodies[i].body.here { boxes.push(p.box_on(bodies[i].body)) }
+    }
+    for m in bodies {
+        if m.id >= FIRST_THING { continue }
+        for (part, up, half) in [("Head", 1.6f64, Vector3.new(0.6, 0.6, 0.6)), ("HumanoidRootPart", -1.0, Vector3.new(1.0, 2.0, 0.5))] {
+            let at = m.body.at.add(Vector3.new(0.0, up, 0.0))
+            boxes.push(Box { at, half, facing: level(m.body.facing), part: part.clone(), made: "Plastic", of: m.id, model: m.body.of })
+        }
+    }
+    Stands { boxes, inside: [(k.id, k.model) for k in built.things if k.model != 0] }
+}
+/// Armour that is a thing of its own hangs on who wears it: in Roblox it turns with them and is put away with them. The stage only takes it along when
+/// they go, so that is done here, for lines alone. What a rule has put somewhere else, or turned, hangs on nobody.
+priv fn carried<G: Place>(place: G, things: Vec<Known>, mut bodies: Vec<Moving>) {
+    let stood = [m.body for m in bodies]
+    let (child, wearer) = (0u64, 0u64)
+    for k in things {
+        if k.model == 0 { continue }
+        let .Some(i) = row_of(bodies, k.id, child) else { continue }
+        child = i + 1
+        let was = stood[i]
+        if was.facing.dot(k.facing) < 0.999 { continue }
+        if row_of(bodies, k.model, wearer) is .Some(j) {
+            wearer = j
+            let (on, before) = (bodies[j].body, stood[j])
+            if !k.hangs(was, before) { continue }
+            if !on.here { bodies[i].body.here = false; continue }
+            let facing = level(on.facing)
+            bodies[i].body.at = was.at.add(on.at.sub(before.at)).add(way_of(facing, k.seen).sub(k.off))
+            bodies[i].body.facing = way_of(facing, k.looks)
+            continue
+        }
+        // Who wears it is put away. Most who are were never anywhere else, and only for the others one has to look where that is.
+        let .Some(on) = things.find({ one => one.id == k.model }) else { continue }
+        if k.hangs(was, Body { at: on.at }) { bodies[i].body.here = false; continue }
+        if on.body_in(place) is .Some(away) { if k.hangs(was, away) { bodies[i].body.here = false } }
+    }
+}
+/// It is still where the builder hung it, as seen from who wears it. Whoever goes far adds up small mistakes.
+priv fn Known.hangs(k: Known, it: Body, on: Body) -> bool { it.at.sub(on.at).distance(k.off) < 0.1 }
+/// Where the row of this thing is. They mostly come in one order, so it looks there first.
+priv fn row_of(bodies: Vec<Moving>, id: u64, from: u64) -> Option<u64> {
+    for n in 0..bodies.len() { let i = (from + n) % bodies.len(); if bodies[i].id == id { return .Some(i) } }
+    .None
+}
+/// Where it is while its thing stands like this. It stays upright, however the thing looks up or down.
+priv fn Part.box_on(p: Part, b: Body) -> Box {
+    let facing = level(b.facing)
+    p.box_in(b.at.add(way_of(facing, p.at)), way_of(facing, p.facing), b.of)
+}
+priv fn Part.box_in(p: Part, at: Vector3, facing: Vector3, model: u64) -> Box {
+    Box { at, half: p.half, facing, part: p.part.clone(), made: p.made.clone(), of: p.of, model }
+}
+/// Its body out of its row, also when it is put away; nothing when this side does not have it.
+priv fn Known.body_in<G: Place>(k: Known, place: G) -> Option<Body> {
+    let rows: Vec<Rec> = []
+    Place.rows(place, .Player(k.id), mut rows)
+    for r in rows {
+        if r.tag != k.tag { continue }
+        let from = Reader { vals: [v.clone() for v in r.vals], at: k.spot, id: k.id, of: k.model }
+        return .Some(Cell.take<Body>(mut from, Body {}))
+    }
+    .None
+}
+/// The same way along the ground.
+priv fn level(facing: Vector3) -> Vector3 {
+    let flat = (Vector3 { x: facing.x, z: facing.z }).unit()
+    if flat == (Vector3 {}) { Vector3 { z: -1.0 } } else { flat }
+}
+/// How far a way goes to the right, up and to the front of something that looks to `facing`.
+priv fn seen_by(facing: Vector3, way: Vector3) -> Vector3 { Vector3.new(way.dot(right_of(facing)), way.y.to_f64(), way.dot(facing)) }
+/// What is to the right of something that looks to `facing`.
+pub fn right_of(facing: Vector3) -> Vector3 { Vector3 { x: 0.0 - facing.z, y: 0.0, z: facing.x } }
+/// A way in the world that goes so far to the right, up and to the front of something that looks to `facing`.
+pub fn way_of(facing: Vector3, seen: Vector3) -> Vector3 {
+    right_of(facing).mul(seen.x.to_f64()).add(facing.mul(seen.z.to_f64())).add(Vector3 { y: seen.y })
+}

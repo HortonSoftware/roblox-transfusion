@@ -1,0 +1,211 @@
+//! What the server knows of ways beside the fields of the things: the corners that are left, who waits for an answer, and who is brought to a far
+//! place. It only thinks. Between two steps the engine's side, or the stage of a test, does the `errands`, and what came of them goes to `hear`.
+//! After new code the book is empty, and whoever walks asks again.
+
+namespace ways
+
+/// How near to a corner somebody has passed it.
+const PASSED: f64 = 1.5
+/// Who has come no nearer to the next corner for so long asks again: a door has shut, or somebody stands there.
+const STUCK: f64 = 1.0
+/// Who has walked for so long and is still on the same spot is lost, whatever the searches say: a step is too high, a door stays shut. By then it
+/// has asked three times.
+const HELD: f64 = 4.0
+/// So much time lies between two searches of one thing, and between two where there was no way.
+const EVERY: f64 = 0.5
+const AGAIN: f64 = 5.0
+/// After so long without an answer there is none.
+const PATIENCE: f64 = 10.0
+/// So long a device has for what it loads. Then the player is put there all the same.
+pub const LOADS: f64 = 5.0
+/// Farther than any corner.
+const FAR: f64 = 1.0e18
+
+/// What is to be done between two steps: a way from here to there, or a place that is loaded on the device of a player. `no`: for the answer.
+pub enum Errand { Search { no: u32, thing: u64, from: Vector3, to: Vector3 }, Load { no: u32, user: u64, at: Vector3 } }
+
+/// One way of one thing. `corners`: the last answer, `at`: the next of them, `led`: the goal to which they lead. `lost`: the answer was that there is no
+/// way. `no`: the question that is not answered yet, 0 for none, `sought`: its goal, and `start`: where it was asked. `since`: when it began to need a
+/// search. `left`: how near it has come to the next corner, and `nearer`: when that was. `stood` and `held`: a spot, and how long it has walked
+/// there without leaving it.
+/// Behind the last corner, when `at` is past all of them, it goes straight to its goal, which has moved on since the search. That does not hold for
+/// another goal: `wants` is that of the step before, `jumped` when it last became another one, and `led_at` when they asked for these corners.
+priv struct Route {
+    thing: u64, corners: Vec<Vector3> = [], at: u64 = 0, led: Vector3 = Vector3 {}, led_at: f64 = NEVER, lost: bool = false, heard: f64 = NEVER
+    no: u32 = 0, sought: Vector3 = Vector3 {}, start: Vector3 = Vector3 {}, asked: f64 = NEVER, new: bool = false
+    since: Option<f64> = .None, from: Vector3 = Vector3 {}, to: Vector3 = Vector3 {}
+    left: f64 = FAR, nearer: f64 = NEVER, stood: Vector3 = Vector3 {}, held: f64 = 0.0
+    wants: Vector3 = Vector3 {}, jumped: f64 = NEVER
+}
+/// A player on the way to a far place. `asked` is the moment of their `Landing`: after another one it is another way.
+priv struct Passage { user: u64, asked: f64, to: Vector3, no: u32 = 0, came: bool = false, here: bool = true }
+/// `busy`: the searches that are on their way, also those whose thing has gone, and since when.
+pub struct Book { priv routes: Vec<Route> = [], priv passages: Vec<Passage> = [], priv busy: Vec<(u32, f64)> = [], priv last_no: u32 = 0, priv last: f64 = NEVER }
+pub fn new_book() -> Book { Book {} }
+
+/// Before the rules: says in each wish what came of it. It says the same again until the field shows it, for a step may be done twice.
+pub fn Book.before(mut b: Book, mut all: Vec<wishes.Wish>, now: f64) {
+    let (dt, n) = ((now - b.last).max(0.0).min(0.5), 0u64)
+    b.last = now
+    for p in mut b.passages { p.here = false }
+    for w in mut all {
+        if w.what is .Way(was) {
+            let way = was
+            b.place(w.id, n)
+            b.routes[n].follow(mut way, w.body, now, dt)
+            n += 1
+            w.what = .Way(way)
+        }
+        if w.what is .Landing(was) {
+            let landing = was
+            w.put = b.land(mut landing, w.id, w.body, now)
+            w.what = .Landing(landing)
+        }
+    }
+    // Whose thing is gone wants nothing any more.
+    if b.routes.len() > n { b.routes = b.routes.slice(0, n) }
+    b.passages.retain { p => p.here }
+}
+/// The wishes come in the same order each time, so the route of the next one is mostly the next one.
+priv fn Book.place(mut b: Book, thing: u64, n: u64) {
+    for i in n..b.routes.len() {
+        if b.routes[i].thing != thing { continue }
+        if i != n { b.routes.swap(i, n) }
+        return
+    }
+    b.routes.push(Route { thing })
+    let last = b.routes.len() - 1
+    if last != n { b.routes.swap(last, n) }
+}
+priv fn Route.forget(mut r: Route) { r.corners.clear(); r.at = 0; r.lost = false; r.no = 0; r.since = .None; r.held = 0.0 }
+/// It is there. When the goal moves on now, it goes after it.
+priv fn Route.arrive(mut r: Route, goal: Vector3, now: f64) {
+    r.forget()
+    r.corners.push(goal); r.at = 1; r.led = goal; r.led_at = now; r.new = false; r.left = FAR; r.nearer = now
+}
+priv fn Route.give_up(mut r: Route, mut way: Way, now: f64) {
+    r.corners = []; r.at = 0; r.no = 0; r.since = .None; r.led = way.goal
+    r.lost = true; r.heard = now
+    way.going = .Lost
+}
+/// Passes the corners that this body has reached, says which is the next, and notes whether a search is needed.
+priv fn Route.follow(mut r: Route, mut way: Way, body: Body, now: f64, dt: f64) {
+    let (wanted, goal) = (way.wanted, way.goal)
+    way.wanted = false
+    if goal.distance(r.wants) > JUMPED { r.jumped = now }
+    r.wants = goal
+    if !body.here { way.going = .Nowhere; r.forget(); return }
+    if way.going is .There { r.arrive(goal, now); return }
+    if !wanted {
+        r.since = .None
+        if !(way.going is .Lost) { way.going = .Nowhere; r.forget() }
+        return
+    }
+    // It was there, and now it wants to go somewhere else.
+    if way.going is .Asking { if r.at > 0 { r.forget() } }
+    let off = goal.distance(r.led)
+    let moved = off > MOVED && off > goal.distance(body.at) / 8.0
+    let needs = true
+    if r.corners.len() > 0 {
+        // Whether these corners were for this goal, wherever it has walked since.
+        let same = r.led_at >= r.jumped
+        r.pass(body, goal, same, dt)
+        way.going = .Walking
+        let behind = r.at == r.corners.len()
+        // At the end of an old way to another goal it waits for the new one.
+        way.next = if !behind { r.corners[r.at] } else if same { goal } else { body.at }
+        let left = level(way.next.sub(body.at))
+        if left < r.left - 0.1 { r.left = left; r.nearer = now }
+        needs = moved || now - r.nearer > STUCK
+        if level(body.at.sub(r.stood)) > PASSED { r.stood = body.at; r.held = 0.0 } else if left > 0.0 { r.held += dt }
+        // At the end of the way, and the goal is high above or far below.
+        if behind && !moved && !on_floor(goal, body.at) { r.give_up(mut way, now); needs = false }
+        // When it tries again, a second says whether it gets on now.
+        else if r.held > HELD { r.give_up(mut way, now); r.held = HELD - STUCK; needs = false }
+    } else if r.lost {
+        way.going = if moved { .Asking } else { .Lost }
+        needs = moved || now - r.heard > AGAIN
+    }
+    if !needs { r.since = .None; return }
+    if r.since is .None { r.since = .Some(now) }
+    r.from = body.at; r.to = goal
+}
+/// Which corner is the next one.
+priv fn Route.pass(mut r: Route, body: Body, goal: Vector3, same: bool, dt: f64) {
+    let (all, was) = (r.corners.len(), r.at)
+    // Whoever walked on while the search ran is mostly past the first corners, and would turn back for them: the new way begins with the first
+    // stretch that it stands on. The last one is from where the goal was to where that is now.
+    if r.new {
+        r.new = false
+        let from = r.start
+        for i in 0..=all {
+            let to = if i < all { r.corners[i] } else if same { goal } else { break }
+            if passed(nearest_on(from, to, body.at), body, 0.0) { r.at = i; break }
+            from = to
+        }
+    }
+    while r.at < all && passed(r.corners[r.at], body, dt) { r.at += 1 }
+    // On the last stretch nothing stands between it and where the goal was, and it need not go there when the goal itself is nearer.
+    if same && r.at + 1 == all && goal.distance(body.at) < goal.distance(r.led) { r.at = all }
+    if r.at != was { r.left = FAR }
+}
+/// The point of the line from `a` to `b` that is nearest to this one.
+priv fn nearest_on(a: Vector3, b: Vector3, p: Vector3) -> Vector3 {
+    let way = b.sub(a)
+    let long = way.dot(way)
+    if long == 0.0 { a } else { a.add(way.mul((p.sub(a).dot(way) / long).max(0.0).min(1.0))) }
+}
+priv fn on_floor(a: Vector3, b: Vector3) -> bool { (a.y - b.y).to_f64().abs() <= FLOOR }
+priv fn passed(corner: Vector3, body: Body, dt: f64) -> bool {
+    level(corner.sub(body.at)) < std.num.max(PASSED, level(body.vel) * dt) && on_floor(corner, body.at)
+}
+priv fn Route.ask(mut r: Route, no: u32, now: f64) -> Errand {
+    r.no = no; r.asked = now; r.nearer = now; r.since = .None; r.sought = r.to; r.start = r.from
+    .Search { no, thing: r.thing, from: r.from, to: r.to }
+}
+priv fn Route.hear(mut r: Route, corners: Vec<Vector3>, now: f64) {
+    r.corners = corners.clone(); r.at = 0; r.new = true; r.led = r.sought; r.led_at = r.asked; r.lost = corners.is_empty(); r.heard = now
+    r.no = 0; r.left = FAR; r.nearer = now
+}
+/// Where the player is to be put in this step, once it is loaded there.
+priv fn Book.land(mut b: Book, mut l: Landing, user: u64, body: Body, now: f64) -> Option<Vector3> {
+    if !l.on_way() { return .None }
+    // Who has died on the way comes back where everybody does, and who sits in something would take it along (`wishes.blood`).
+    if !body.here { l.asked = l.landed; return .None }
+    for p in mut b.passages {
+        if p.user != user || p.asked != l.asked.at { continue }
+        p.here = true
+        if !p.came && now - p.asked < LOADS { return .None }
+        l.landed.at = std.num.max(now, p.asked)
+        return .Some(l.to.at)
+    }
+    b.passages.push(Passage { user, asked: l.asked.at, to: l.to.at })
+    .None
+}
+
+/// After the step: what to ask for now, with `most` searches at once. Who has waited the longest comes first.
+pub fn Book.errands(mut b: Book, now: f64, most: u32) -> Vec<Errand> {
+    let (out, no): (Vec<Errand>, u32) = ([], b.last_no)
+    for p in mut b.passages { if p.no == 0 { no += 1; p.no = no; out.push(.Load { no, user: p.user, at: p.to }) } }
+    b.busy.retain { one => now - one.1 < PATIENCE }
+    for r in mut b.routes { if r.no != 0 && now - r.asked >= PATIENCE { r.hear([], now) } }
+    while b.busy.len() < most.to_u64() {
+        let (next, longest): (Option<u64>, f64) = (.None, FAR)
+        for i in 0..b.routes.len() {
+            let .Some(since) = b.routes[i].since else { continue }
+            if b.routes[i].no == 0 && now - b.routes[i].asked >= EVERY && since < longest { next = .Some(i); longest = since }
+        }
+        let .Some(i) = next else { break }
+        no += 1
+        b.busy.push((no, now))
+        out.push(b.routes[i].ask(no, now))
+    }
+    b.last_no = no
+    out
+}
+/// What came of the errand with this number. No corners: there is no way. Of a place that was to be loaded only that it is there.
+pub fn Book.hear(mut b: Book, no: u32, corners: Vec<Vector3>, now: f64) {
+    b.busy.retain { one => one.0 != no }
+    for r in mut b.routes { if r.no == no { r.hear(corners, now) } }
+    for p in mut b.passages { if p.no == no { p.came = true } }
+}

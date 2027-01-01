@@ -3,13 +3,16 @@
 struct News { rec: Rec, parts: Vec<str> }
 /// A step of the server on its way to one device. Roblox sends an instance when something on it changed, and only then.
 /// `truth` is not sent: what the device's own things were like, to find a device that is wrong and that nothing tells so.
-struct Packet { arrives: u32, step: u32, news: Vec<News>, gone: Vec<Rec>, truth: Vec<Rec> }
+/// `stores`: how many things lie in each.
+struct Packet { arrives: u32, step: u32, news: Vec<News>, gone: Vec<Rec>, truth: Vec<Rec>, stores: Vec<u64> }
 struct Input { arrives: u32, step: u32, hand: Hand }
 struct Guess { step: u32, recs: Vec<Rec> }
 
 /// One player's device: its own copy of the place, which runs ahead of the server and is corrected by it.
 pub struct Device<G> {
     who: Who, name: str, on: bool, inside: bool, outside: str = "", place: G, wish: Hand, goal: Option<Vector3> = .None
+    // What they aim at: a thing, by its number, or else a point. And the last step of the server that they see.
+    target: u64 = 0, point: Option<Vector3> = .None, sees: u32 = 0
     // What the server last knew of the player's stick and keys.
     held: Hand
     // Steps on their way up, steps that may have to run again, and what the device had guessed for them.
@@ -21,6 +24,8 @@ pub struct Device<G> {
     near: Vec<u64> = [], said: Vec<Rec> = []
     // The server refused something in this step. For how many steps the device was wrong and nothing told it, and where.
     refused: bool = false, dark: u32 = 0, off: str = ""
+    // A far place that it loads, before its player is put there.
+    loads: Option<ways.Loads> = .None
     // What the player has seen and heard.
     seen: Vec<Rec> = [], cues: Vec<Cue> = [], corrected: u32 = 0
     stopped: Vec<Stop> = []
@@ -32,7 +37,7 @@ fn new_device<G: Place>(who: Who, name: str) -> Device<G> {
 /// A server, its players and the data store, in virtual time.
 pub struct Stage<G> {
     server: G, step: u32, hz: u32, net: Net, dice: Dice, keys: Vec<(str, str)>, prompts: Vec<(u64, str)>
-    nodes: Vec<Node>, kinds: Vec<Kind>, walls: Vec<Wall>, cues: Vec<str>
+    nodes: Vec<Node>, kinds: Vec<Kind>, walls: Vec<Wall>, parts: lines.Built, cues: Vec<str>
     reach: f64, last: Vec<Rec>, devices: Vec<Device<G>>
     /// How the data store does. A test may let it fail, and later be well again.
     store: Store
@@ -49,6 +54,14 @@ pub struct Stage<G> {
     /// What stopped with a mistake on the server. A test fails when something does, unless it says that it `may_stop`.
     stopped: Vec<Stop>
     may_stop: bool
+    /// What its servers are called, `server-1` and so on, and where everything stood in the last steps.
+    name: str = "server", trail: aims.Trail = aims.Trail {}
+    /// How many seconds a search for a way takes. In Roblox nobody knows it before.
+    ways_take: f64 = 0.1
+    /// What the server knows of ways, the answers that are still to come, the floors that were searched, and the walls that let a search through.
+    ways: ways.Book = ways.new_book(), seeks: Vec<ways.Seek> = [], floors: Vec<ways.Floor> = [], open_ways: Vec<u64> = []
+    /// The trips of this server, and what it wants done for them. Only a `Tour` does it; in a stage alone a trip is pretended.
+    book: trips.Book = trips.new_book("", [], 0, ""), tray: Vec<trips.Errand> = []
 }
 
 /// Opens a place from its text, as a server does.
@@ -57,14 +70,21 @@ pub fn Stage.open<G: Place + Game + std.Storable>(text: str, net: Net, seed: u64
     let kinds: Vec<Kind> = []
     Place.kinds<G>(mut kinds)
     let server = built<G>(nodes, kinds)
-    let (walls, cues): (Vec<Wall>, Vec<str>) = ([], [])
-    let reach: f64 = 0.0
+    let (walls, parts, cues, open_ways): (Vec<Wall>, Vec<lines.Part>, Vec<str>, Vec<u64>) = ([], [], [], [])
+    let (reach, looks): (f64, bool) = (0.0, Game.uses<G>().contains("lines"))
     for i in 0..nodes.len() {
         let n = nodes[i]
         if n.get(":StreamingTargetRadius") is .Num(r) { reach = r }
         // A procedural model only says how much room it has.
         let stops = n.class != "ProceduralModel" && n.get(":CanCollide") != .Flag(false)
-        if n.get(":Size") is .Spot(size) && stops { walls.push(wall_in(nodes, kinds, i, size)) }
+        // Roblox heeds `CanQuery` only where nobody can bump into the part.
+        let seen = looks && n.class != "ProceduralModel" && n.path.starts_with("Workspace.") && (stops || n.get(":CanQuery") != .Flag(false))
+        if n.get(":Size") is .Spot(size) && (stops || seen) {
+            let wall = wall_in(nodes, kinds, i, size)
+            if stops && ways.lets_through(nodes, i) { open_ways.push(walls.len()) }
+            if stops { walls.push(wall) }
+            if seen { parts.push(part_in(nodes, kinds, n, wall)) }
+        }
         if n.path.starts_with("ReplicatedStorage.Cues.") { cues.push(n.path[23..n.path.len()].clone()) }
     }
     // Which prompt asks for what: `Asks` on the ProximityPrompt inside a thing. It is that of the innermost thing, as a bolt on a door.
@@ -78,6 +98,7 @@ pub fn Stage.open<G: Place + Game + std.Storable>(text: str, net: Net, seed: u64
     for i in 0..nodes.len() { let model = model_of(nodes, kinds, i); if model != 0 { inside.push((FIRST_THING + i, model)) } }
     let last: Vec<Rec> = []
     Place.rows(server, .All, mut last)
+    let built = lines.Built { parts, things: if looks { known_in(kinds, last, inside) } else { [] } }
     // Which key presses what: the binding called `Key` in each InputAction.
     let keys: Vec<(str, str)> = []
     for a in nodes {
@@ -86,10 +107,10 @@ pub fn Stage.open<G: Place + Game + std.Storable>(text: str, net: Net, seed: u64
             for b in nodes { if b.path == at { keys.push((a.name.clone(), word(b.get(":KeyCode")))) } }
         }
     }
-    let past = Past { home: [r.same() for r in last] }
+    let past = Past { home: [r.same() for r in last], parts: built.clone() }
     Stage<G> {
         server, step: 0, hz: 20, net, dice: Dice { state: seed * 7919 + 17 }
-        keys, prompts, nodes, kinds, walls, cues, reach, last, version: version_of<G>(), devices: [], store: .Well, vault: new_vault("server 1"), shelf: [], calls: [], people: [], servers: 1, inside, started: 1000000.0, looks: 0, past, pages: [], got: [], stopped: [], may_stop: false
+        keys, prompts, nodes, kinds, walls, parts: built, cues, reach, last, version: version_of<G>(), devices: [], store: .Well, vault: new_vault("server-1"), shelf: [], calls: [], people: [], servers: 1, inside, started: 1000000.0, looks: 0, past, pages: [], got: [], stopped: [], may_stop: false, open_ways
     }
 }
 priv fn has_body(kinds: Vec<Kind>, n: Node) -> bool {
@@ -123,6 +144,33 @@ priv fn wall_in(nodes: Vec<Node>, kinds: Vec<Kind>, i: u64, size: Vector3) -> Wa
     let (off, facing) = (nodes[i].at.sub(nodes[j].at), if nodes[j].get(":LookVector") is .Spot(to) { to } else { Vector3 { z: -1.0 } })
     let own = look_of(Vector3 { y: turn.y })
     Wall { at: seen_from(facing, off), half: half_along(size, turn, own), facing: seen_from(facing, own), of: FIRST_THING + j }
+}
+/// The same for a line, with the name of the part and what it is made of.
+priv fn part_in(nodes: Vec<Node>, kinds: Vec<Kind>, n: Node, w: Wall) -> lines.Part {
+    let made = if n.get(":Material") is .Text(says) { says.clone() } else { "Plastic" }
+    lines.Part { at: w.at, half: w.half, facing: w.facing, part: n.name.clone(), made, of: w.of }
+}
+/// The things of which a line has to know more than where they are: those of which a place has one, and those that stand in others or have some in
+/// them. Who has others in it stands above them in the text, and so has a smaller number.
+priv fn known_in(kinds: Vec<Kind>, rows: Vec<Rec>, inside: Vec<(u64, u64)>) -> Vec<lines.Known> {
+    let out: Vec<lines.Known> = []
+    for r in rows {
+        let spot = place_key(kinds, r.tag) ?? continue
+        let .Spot(at) = r.vals[spot] else { continue }
+        let lone = kinds.any({ k => k.one && k.tag == r.tag })
+        if !lone && !inside.any({ two => two.0 == r.id || two.1 == r.id }) { continue }
+        let facing = if r.vals[spot + 2] is .Spot(to) { to } else { Vector3 { z: -1.0 } }
+        let one = lines.Known { id: r.id, tag: r.tag.clone(), spot, lone, at, facing }
+        let i = out.len()
+        while i > 0 && out[i - 1].id > one.id { i -= 1 }
+        let _ = try out.insert(i, one)
+    }
+    for (child, model) in inside {
+        let .Some(on) = out.find_index({ k => k.id == model }) else { continue }
+        let wearer = out[on].clone()
+        for k in mut out { if k.id == child { k.hang(wearer) } }
+    }
+    out
 }
 /// The things that one instance is, one for each of its tags.
 priv fn things_in(nodes: Vec<Node>, n: Node, kinds: Vec<Kind>, id: u64) -> Vec<Rec> {
@@ -180,7 +228,7 @@ pub fn Stage.resume<G: Place + Game + std.Storable>(text: str, moment: str, net:
         for n in lines {
             if n.path != "Hands.${d.name}" { continue }
             let hand = hand_in(n, d.who, s.last)
-            d.wish.push = hand.push
+            d.wish.push = hand.push; d.wish.aim = hand.aim
             // What was pressed is at the server already: the next step is the one that is told.
             d.up.push(Input { arrives: 0, step: 0, hand: move hand })
         }
@@ -188,7 +236,7 @@ pub fn Stage.resume<G: Place + Game + std.Storable>(text: str, moment: str, net:
     Place.own(mut s.server, Who.none())
     s.last = []
     Place.rows(s.server, .All, mut s.last)
-    s.past = Past { home: [r.same() for r in s.last], from: "as it was when this began" }
+    s.past = Past { home: [r.same() for r in s.last], from: "as it was when this began", parts: s.parts.clone() }
     s
 }
 
@@ -198,13 +246,14 @@ pub fn Stage.swap<G: Place + Game + std.Storable>(mut s: Stage<G>) {
     s.server = kept_by_place(built<G>(s.nodes, s.kinds), s.server)
     Place.own(mut s.server, Who.none())
     s.stopped = []
+    s.forget_ways()
     for d in mut s.devices { d.place = kept_by_place(Place.empty<G>(), d.place); Place.own(mut d.place, d.who); d.stopped = [] }
     s.turn("as it was when the new code came in")
 }
 /// The record of what happened begins a new page: with new code, or on the next server.
 fn Stage.turn<G: Place + Game>(mut s: Stage<G>, from: str) {
     let end = [r.same() for r in s.last]
-    let old = std.mem.replace(mut s.past, Past { home: [r.same() for r in s.last], from: from.clone() })
+    let old = std.mem.replace(mut s.past, Past { home: [r.same() for r in s.last], from: from.clone(), parts: s.parts.clone() })
     s.pages.push(Page { past: move old, end })
 }
 priv fn note_once(mut all: Vec<str>, name: str) { if !all.any({ x => x == name }) { all.push(name.clone()) } }
@@ -268,36 +317,39 @@ fn Stage.tick<G: Place + Game>(mut s: Stage<G>) needs { std.test.Asserts } {
     s.serve_saves()
     for d in mut s.devices {
         if !d.on { continue }
-        let hand = d.take_hand()
+        let hand = d.take_hand((at + ahead - d.sees).to_f64() / hz)
         d.done.push(Input { arrives: 0, step: at + ahead, hand: hand.same() })
         d.up.push(Input { arrives: s.net.arrives(at, mut s.dice), step: at + ahead, hand: move hand })
         d.held = arrived(d.up, d.held, spot_in(s.last, d.who.user_id()), at)
         hands.push(d.held.same())
         d.up.retain { one => one.arrives > at || one.step > at }
     }
-    let step = Step { now: at.to_f64() / hz, dt: 1.0 / hz, hands: s.hands_of(move hands), started: s.started }
+    s.remember((at.to_f64() - 1.0) / hz, mut hands)
+    let step = s.on_server(step_in(s.server, s.parts, at.to_f64() / hz, hz, s.hands_of(move hands), s.started))
+    s.grant(step)
     let before: Vec<Rec> = []
     Place.rows(s.server, .All, mut before)
     for h in step.hands.all {
         let by_prompt = step.hands.prompt(h)
         if h.used != 0 && by_prompt != "" {
-            if Game.why(s.server, h, by_prompt, step) == "" { note_once(mut s.got, by_prompt) } else { s.refuse(h.who) }
+            if Game.why(mut s.server, h, by_prompt, step) == "" { note_once(mut s.got, by_prompt) } else { s.refuse(h.who) }
         }
-        for name in h.new {
-            let hand = h.same()
-            hand.used = 0
-            if Game.why(s.server, hand, name, step) == "" { note_once(mut s.got, name) } else { s.refuse(h.who) }
+        for said in h.new {
+            let hand = h.presses<G>(said)
+            if Game.why(mut s.server, hand, hand.wants, step) == "" { note_once(mut s.got, hand.wants) } else { s.refuse(h.who) }
         }
     }
     while !one_step(mut s.server, step, mut s.stopped) { put_back(mut s.server, before) }
     if !s.may_stop { for one in s.stopped { std.test.fail_msg("${one.what} stopped after ${s.now()} seconds: ${one.why}") } }
     moved_by_engine(mut s.server, s.walls, step.hands, 1.0 / hz, Who.none())
-    if s.inside.len() > 0 { carry(mut s.server, .All, before, s.inside) }
+    if s.inside.len() > 0 { carry(mut s.server, .All, before, s.inside, s.kinds) }
+    s.seek_ways()
     for said in Game.broken(s.server, step) { std.test.fail_msg("a law is broken after ${s.now()} seconds: $said") }
 
     s.tell(move step)
+    s.packs_hold(before)
     for d in mut s.devices {
-        if d.on { let news = d.receive(at, at + ahead, s.kinds, s.walls, s.prompts, s.inside, hz, s.started); d.frame(move news, s.kinds, s.cues) }
+        if d.on { let news = d.receive(at, at + ahead, s.kinds, s.walls, s.parts, s.prompts, s.inside, hz, s.started); d.frame(move news, s.kinds, s.cues) }
         if d.dark > PULSE + ahead * 2 { std.test.fail_msg("the device of ${d.name} was wrong for ${d.dark} steps and nothing told it:${d.off}") }
     }
     s.none_stopped()
@@ -307,33 +359,62 @@ fn Stage.none_stopped<G>(s: Stage<G>) needs { std.test.Asserts } {
 }
 /// Their device may think that it was done.
 fn Stage.refuse<G>(mut s: Stage<G>, who: Who) { for d in mut s.devices { if d.who == who { d.refused = true } } }
+/// Where everything stands as this step begins, and the one before it, which ended at this time, has left it: for who aims. Somebody without a figure
+/// aims nowhere, whatever their device says: there is nothing that they could shoot from.
+priv fn Stage.remember<G: Place + Game>(mut s: Stage<G>, at: f64, mut hands: Vec<Hand>) {
+    if !Game.uses<G>().contains("aims") { return }
+    let (near, all) = ([r.id for r in s.last if near_of(s.kinds, r.tag) > 0.0], Vec.new<Moving>())
+    Place.bodies(s.server, mut all)
+    for h in mut hands { if !all.any({ m => m.id == h.who.user_id() }) { h.aim = Vector3 {} } }
+    s.trail.riders = []
+    for m in all { for who in m.riders { s.trail.riders.push((who.user_id(), m.id)) } }
+    all.retain { m => !near.contains(m.id) }
+    all.sort_by { a, b => a.id.cmp(b.id) }
+    let ids = [m.id for m in all]
+    s.trail.note(aims.Stood { at, ids: ids.clone(), spots: [m.body.at for m in all], of: [s.around(m.body.of, ids) for m in all] })
+}
+/// The innermost one in whose model this one stands and that is among these.
+priv fn Stage.around<G>(s: Stage<G>, move of: u64, ids: Vec<u64>) -> u64 {
+    while of != 0 && !ids.contains(of) { of = (s.inside.find({ one => one.0 == of }) ?? (0u64, 0u64)).1 }
+    of
+}
 /// What the server knows of a player's hand in this step: all presses that came in since the last one. While nothing
-/// comes in, the stick and the keys stay as they were.
-priv fn arrived(up: Vec<Input>, last: Hand, stands: Vector3, at: u32) -> Hand {
-    let hand = Hand { who: last.who, at: stands, push: last.push, down: last.down.clone() }
+/// comes in, the stick, the keys and the aim stay as they were. Of several steps at once the aim of a press is that of its own step.
+fn arrived(up: Vec<Input>, last: Hand, stands: Vector3, at: u32) -> Hand {
+    let (hand, shot) = (Hand { who: last.who, at: stands, push: last.push, down: last.down.clone(), aim: last.aim }, false)
     for one in up {
         if one.arrives > at || one.step > at { continue }
         for n in one.hand.new { hand.new.push(n.clone()) }
         if one.hand.used != 0 { hand.used = one.hand.used; hand.wants = one.hand.wants.clone() }
         hand.down = [n.clone() for n in one.hand.down]; hand.push = one.hand.push
+        let now = one.hand.new.len() > 0 || one.hand.used != 0
+        if now || !shot { hand.aim = one.hand.aim }
+        if now { shot = true }
     }
     hand
 }
 /// What stands inside a model goes where the model goes, unless a rule has put it somewhere itself.
-priv fn carry<G: Place>(mut place: G, which: Which, before: Vec<Rec>, inside: Vec<(u64, u64)>) {
+priv fn carry<G: Place>(mut place: G, which: Which, before: Vec<Rec>, inside: Vec<(u64, u64)>, kinds: Vec<Kind>) {
     let now: Vec<Rec> = []
     Place.rows(place, which, mut now)
     for (child, model) in inside {
         // the rows of a device leave out what is put away, and where that is they do not say
         if !(now.any { r => r.id == model }) || !(before.any { r => r.id == model }) { continue }
-        let way = spot_in(now, model).sub(spot_in(before, model))
-        if way.magnitude() == 0.0 || spot_in(now, child) != spot_in(before, child) { continue }
-        for r in now {
+        let way = body_at(now, model, kinds).sub(body_at(before, model, kinds))
+        if way.magnitude() == 0.0 || body_at(now, child, kinds) != body_at(before, child, kinds) { continue }
+        let to = body_at(now, child, kinds).add(way)
+        // `now` says it too, for what stands in this one: the badge on a plate
+        for r in mut now {
             if r.id != child { continue }
-            let to = r.same()
-            if first_spot(to) is .Some(i) { to.vals[i] = .Spot(spot_in(now, child).add(way)); Place.load(mut place, to, false) }
+            if place_key(kinds, r.tag) is .Some(i) { r.vals[i] = .Spot(to); Place.load(mut place, r, false) }
         }
     }
+}
+/// Which of the values of such a thing is its place. Other fields, a goal to go to, may stand in front of it.
+priv fn place_key(kinds: Vec<Kind>, tag: str) -> Option<u64> { keys_of(kinds, tag).find_index { k => k.name == ":Position" } }
+priv fn body_at(rows: Vec<Rec>, id: u64, kinds: Vec<Kind>) -> Vector3 {
+    for r in rows { if r.id == id { if place_key(kinds, r.tag) is .Some(i) { if r.vals[i] is .Spot(at) { return at } } } }
+    Vector3 {}
 }
 /// Where the position stands among the values: a body's comes first, whatever field it is.
 priv fn first_spot(r: Rec) -> Option<u64> { for i in 0..r.vals.len() { if r.vals[i] is .Spot(_) { return .Some(i) } }; .None }
@@ -362,7 +443,7 @@ const PULSE: u32 = 20
 /// Sends every device what changed, as the engine replicates attributes and positions. What a device guesses is sent
 /// again at once when the server has refused its player something, and at every pulse: a guess that only the device made
 /// would stay there otherwise, because on the server nothing changed.
-priv fn Stage.tell<G: Place>(mut s: Stage<G>, move step: Step) needs { std.test.Asserts } {
+priv fn Stage.tell<G: Place + Game>(mut s: Stage<G>, move step: Step) needs { std.test.Asserts } {
     let rows: Vec<Rec> = []
     Place.rows(s.server, .All, mut rows)
     s.past.note(move step, s.last, rows, s.stopped)
@@ -386,10 +467,10 @@ priv fn Stage.tell<G: Place>(mut s: Stage<G>, move step: Step) needs { std.test.
             let r = rows[i]
             if r.path.starts_with("ServerStorage.") { continue }
             // Without streaming everything is there from the start.
-            let near = s.reach == 0.0 || streamed(r, eye, s.reach, s.nodes)
+            let near = s.reach == 0.0 || streamed(r, eye, s.reach, s.nodes) || d.is_loading(r, s.reach)
             let had = if s.reach == 0.0 { d.seen.len() > 0 } else { d.has.contains(r.id) }
             let mine = is_own(s.kinds, r, d.who) || is_near(s.kinds, r, eye)
-            if mine { truth.push(r.same()) }
+            if mine { truth.push(sent(r, s.kinds, d.who)) }
             if near && (!had || changed[i].contains("new")) { news.push(News { rec: sent(r, s.kinds, d.who), parts: [] }) }
             else if near {
                 let due = changed[i].clone()
@@ -408,16 +489,14 @@ priv fn Stage.tell<G: Place>(mut s: Stage<G>, move step: Step) needs { std.test.
         let arrives = s.net.arrives(s.step, mut s.dice)
         // The steps come in order.
         if d.down.len() > 0 { let before = d.down[d.down.len() - 1].arrives; if before > arrives { arrives = before } }
-        d.down.push(Packet { arrives, step: s.step, news: move news, gone: move left, truth: move truth })
+        d.down.push(Packet { arrives, step: s.step, news: move news, gone: move left, truth: move truth, stores: Game.stores(s.server) })
     }
     s.last = move rows
 }
-/// A row as it goes to this player's device: of somebody else without what only they get.
+/// A row as it goes to this player's device: without what only others get, and what nobody does.
 priv fn sent(r: Rec, kinds: Vec<Kind>, to: Who) -> Rec {
-    let out = r.same()
-    if r.tag != "Player" || r.id == to.user_id() { return out }
-    let keys = keys_of(kinds, r.tag)
-    for i in 0..keys.len() { if keys[i].is_private() { out.vals[i] = .Unset } }
+    let (out, keys) = (r.same(), keys_of(kinds, r.tag))
+    for i in 0..keys.len() { out.vals[i] = keys[i].for_device(r.vals[i], to, r.tag != "Player" || r.id == to.user_id()) }
     out
 }
 /// Whether a device has this thing now. What stands in the world comes and goes
@@ -443,7 +522,7 @@ priv fn fits_the_wire(keys: [Key], r: Rec) needs { std.test.Asserts } {
 /// The instance on which a value stands. A person's quick values are on the root part of their character, with the
 /// position; a thing's are on its model, and the position is on the part that moves.
 priv fn part_of(tag: str, k: Key) -> str {
-    if k.saved > 0 { return "kept" }
+    if k.after_server() { return "kept" }
     if k.long { return "text ${k.name}" }
     if k.name.starts_with(":") { return "body" }
     if k.name.contains(":") { for child in k.name.split(":") { return child.clone() } }
@@ -456,7 +535,7 @@ priv fn parts_changed(keys: [Key], a: Rec, b: Rec) -> Vec<str> {
 }
 priv fn guessed_parts(keys: [Key], tag: str) -> Vec<str> {
     let out: Vec<str> = []
-    for k in keys { if k.saved == 0 && !k.long { note_once(mut out, part_of(tag, k)) } }
+    for k in keys { if !k.after_server() && !k.long { note_once(mut out, part_of(tag, k)) } }
     out
 }
 /// What a device had, with the instances that came put over it.
@@ -470,8 +549,8 @@ priv fn place_among(all: Vec<Rec>, r: Rec) -> u64 {
     all.len()
 }
 
-/// What the person does in the next step; a press counts once.
-priv fn Device.take_hand<G: Place>(mut d: Device<G>) -> Hand {
+/// What the person does in the next step; a press counts once. `late`: how far that step is ahead of what they see.
+priv fn Device.take_hand<G: Place>(mut d: Device<G>, late: f64) -> Hand {
     if d.goal is .Some(goal) {
         let at = d.at()
         if !(d.seen.any { r => r.id == d.who.user_id() }) {
@@ -485,8 +564,11 @@ priv fn Device.take_hand<G: Place>(mut d: Device<G>) -> Hand {
         }
     }
     d.wish.at = d.at()
+    // Whom they do not see they go on aiming at where they did.
+    let point: Option<Vector3> = if d.target == 0 { d.point } else if d.seen.any({ r => r.id == d.target }) { .Some(d.place_of(d.target)) } else { .None }
+    if point is .Some(to) { d.wish.aim = aims.told(d.wish.at, to, late) }
     let hand = d.wish.same()
-    for n in hand.new { hand.down.push(n.clone()) }
+    for n in hand.new { note_once(mut hand.down, n) }
     d.wish.new = []; d.wish.used = 0; d.wish.wants = ""
     hand
 }
@@ -519,8 +601,8 @@ priv fn Device.look_around<G: Place>(mut d: Device<G>, kinds: Vec<Kind>, mut new
 /// device had guessed for that step, the device goes back to that step and runs those since then again. What did not come
 /// stays as the device had guessed it. What a player keeps is never guessed: it comes from the server alone.
 priv fn Device.receive<G: Place + Game>(
-    mut d: Device<G>, at: u32, step: u32, kinds: Vec<Kind>, walls: Vec<Wall>, prompts: Vec<(u64, str)>, inside: Vec<(u64, u64)>, hz: f64,
-    started: f64,
+    mut d: Device<G>, at: u32, step: u32, kinds: Vec<Kind>, walls: Vec<Wall>, parts: lines.Built, prompts: Vec<(u64, str)>,
+    inside: Vec<(u64, u64)>, hz: f64, started: f64,
 ) -> Vec<Rec> {
     let news: Vec<Rec> = []
     let confirmed = 0u32
@@ -528,6 +610,7 @@ priv fn Device.receive<G: Place + Game>(
         if p.arrives > at { continue }
         let back = p.step
         confirmed = back
+        d.sees = back
         for g in p.gone { Place.lose(mut d.place, g.tag, g.id); d.seen.retain { r => r.id != g.id }; d.said.retain { r => r.id != g.id } }
         let then: Vec<Rec> = []
         for g in d.guesses { if g.step == back { then = [r.same() for r in g.recs] } }
@@ -579,7 +662,7 @@ priv fn Device.receive<G: Place + Game>(
             d.guesses.push(guess_of(d.place, back))
             for one in d.done {
                 if one.step > back && one.step < step {
-                    predict(mut d.place, one, kinds, walls, prompts, inside, hz, started, mut d.stopped)
+                    predict(mut d.place, one, kinds, walls, parts, prompts, inside, hz, started, mut d.stopped)
                     d.guesses.push(guess_of(d.place, one.step))
                 }
             }
@@ -588,34 +671,35 @@ priv fn Device.receive<G: Place + Game>(
             d.off = wrong_in(then, p.truth, kinds)
             d.dark = if d.off == "" { 0 } else { d.dark + 1 }
         }
+        Game.know_stores(mut d.place, p.stores)
     }
     d.down.retain { p => p.arrives > at }
     d.look_around(kinds, mut news)
     d.owns()
-    for one in d.done { if one.step == step { predict(mut d.place, one, kinds, walls, prompts, inside, hz, started, mut d.stopped) } }
+    for one in d.done { if one.step == step { predict(mut d.place, one, kinds, walls, parts, prompts, inside, hz, started, mut d.stopped) } }
     d.guesses.push(guess_of(d.place, step))
     for r in d.guesses[d.guesses.len() - 1].recs { news.push(r.same()) }
     if confirmed > 0 { d.done.retain { one => one.step > confirmed }; d.guesses.retain { g => g.step > confirmed } }
     news
 }
 priv fn predict<G: Place + Game>(
-    mut place: G, one: Input, kinds: Vec<Kind>, walls: Vec<Wall>, prompts: Vec<(u64, str)>, inside: Vec<(u64, u64)>, hz: f64, started: f64,
-    mut stopped: Vec<Stop>,
+    mut place: G, one: Input, kinds: Vec<Kind>, walls: Vec<Wall>, parts: lines.Built, prompts: Vec<(u64, str)>, inside: Vec<(u64, u64)>,
+    hz: f64, started: f64, mut stopped: Vec<Stop>,
 ) {
     let hands = Hands { all: [one.hand.same()], prompts: [(i, a.clone()) for (i, a) in prompts] }
-    let step = Step { now: one.step.to_f64() / hz, dt: 1.0 / hz, hands, started }
+    let step = step_in(place, parts, one.step.to_f64() / hz, hz, hands, started)
     let before: Vec<Rec> = []
     Place.rows(place, .Mine, mut before)
     while !one_step(mut place, step, mut stopped) { put_back(mut place, before) }
     keep_kept(mut place, before, kinds)
     moved_by_engine(mut place, walls, step.hands, 1.0 / hz, one.hand.who)
-    if inside.len() > 0 { carry(mut place, .Mine, before, inside) }
+    if inside.len() > 0 { carry(mut place, .Mine, before, inside, kinds) }
 }
 /// The row with what the player keeps as `from` has it.
 priv fn with_kept(row: Rec, from: Rec, kinds: Vec<Kind>) -> Rec {
     let out = row.same()
     let keys = keys_of(kinds, row.tag)
-    for i in 0..keys.len() { if keys[i].saved > 0 { out.vals[i] = from.vals[i].clone() } }
+    for i in 0..keys.len() { if keys[i].after_server() { out.vals[i] = from.vals[i].clone() } }
     out
 }
 /// Where a device's guess for a step differs from what the server had then.
@@ -625,7 +709,7 @@ priv fn wrong_in(guess: Vec<Rec>, truth: Vec<Rec>, kinds: Vec<Kind>) -> str {
         let k = place_among(guess, t)
         if k == guess.len() || with_kept(guess[k], t, kinds).equals(t) { continue }
         let keys = keys_of(kinds, t.tag)
-        for i in 0..keys.len() { if keys[i].saved == 0 && guess[k].vals[i] != t.vals[i] { out.push(" ${t.path} ${keys[i].name}") } }
+        for i in 0..keys.len() { if !keys[i].after_server() && guess[k].vals[i] != t.vals[i] { out.push(" ${t.path} ${keys[i].name}") } }
     }
     out
 }

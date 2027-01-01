@@ -764,7 +764,7 @@ pub fn Text.place(t: Text) -> str {
 
 /// `std.mem.replace(mut place, value)` and `std.mem.swap(mut a, mut b)`.
 fn Page.traded(mut o: Page, p: tree.Program, mut s: Shop, name: str, args: [tree.Arg]) -> Ready {
-    let all = o.values(p, mut s, [args[0].value, args[1].value])
+    let all = o.given(p, mut s, args)
     let first = o.is_lent_whole(p, mut s, args[0].value)
     if name == "std.mem.swap" {
         let second = o.is_lent_whole(p, mut s, args[1].value)

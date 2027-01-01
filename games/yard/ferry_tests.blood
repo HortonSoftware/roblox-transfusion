@@ -1,0 +1,62 @@
+namespace play
+
+fn both(seed: u64) -> Tour<World> needs { std.test.Asserts } { Tour.open<World>([("Town", yard()), ("Island", island())], Net.bad(), seed) }
+/// Ada casts off, with Ben on board.
+fn crossed(seed: u64) -> (Tour<World>, u64, u64) needs { std.test.Asserts } {
+    let w = both(seed)
+    let (ada, ben) = (w.join("Ada"), w.join("Ben"))
+    w.run(2.0)
+    for who in [ada, ben] { assert w.on(who, { mut s, p => s.walk(p, Vector3.new(-16.0, 3.0, 4.0)) }) }
+    assert w.on(ada, { mut s, p => s.use(p, "Ferry") }) == ""
+    assert w.run_until(30.0) { w => w.place(ada) == "Island" && w.plays(ada) && w.plays(ben) }
+    w.run(0.5)
+    (w, ada, ben)
+}
+test "everybody on the ferry comes to the same island, and it takes them home again" (seed: u64) {
+    let (w, ada, ben) = crossed(seed)
+    assert w.server(ada) == w.server(ben) && w.at(ben).text("Ben", "TripWhy") == "Dawn" && w.at(ben).num("Ben", "TripLead") == w.at(ada).num("Ada", ":UserId")
+    assert w.on(ada, { mut s, p => s.walk(p, Vector3.new(-16.0, 3.0, 4.0)) })
+    assert w.on(ada, { mut s, p => s.use(p, "Ferry") }) == ""
+    assert w.run_until(30.0) { w => w.place(ada) == "Town" && w.plays(ada) }
+    // he stayed on the shore
+    assert w.place(ben) == "Island"
+}
+test "who drops out gets back into the same raid, or gives it up" (seed: u64) {
+    let (w, ada, ben) = crossed(seed)
+    let raid = w.server(ada)
+    w.leave(ben); w.run(5.0); let _ = w.join("Ben"); w.run(3.0)
+    assert w.place(ben) == "Town" && w.on(ben, { mut s, p => s.reads(p, "Trip") }) == "You are still expected in Island"
+    w.on(ben, { mut s, p => s.press(p, "GoBack") })
+    assert w.run_until(30.0) { w => w.server(ben) == raid && w.plays(ben) }
+    w.leave(ben); w.run(5.0); let _ = w.join("Ben"); w.run(3.0)
+    w.on(ben, { mut s, p => s.press(p, "GiveUp") }); w.run(1.0)
+    assert w.on(ben, { mut s, p => s.reads(p, "Trip") }) == ""
+    // and nobody expects him any more
+    w.on(ben, { mut s, p => s.press(p, "GiveUp") }); w.on(ben, { mut s, p => s.press(p, "GoBack") }); w.run(3.0)
+    assert w.place(ben) == "Town"
+}
+test "whom the ferry cannot take home stays on the island, and is expected there" {
+    let (w, ada, ben) = crossed(1)
+    let raid = w.server(ada)
+    assert w.on(ada, { mut s, p => s.walk(p, Vector3.new(-16.0, 3.0, 4.0)) })
+    w.flights = .Bounces
+    assert w.on(ada, { mut s, p => s.use(p, "Ferry") }) == ""
+    w.run(5.0)
+    assert !w.plays(ada) && w.run_until(60.0) { w => w.plays(ada) }
+    w.run(0.5)
+    assert w.server(ada) == raid && w.server(ben) == raid && w.on(ada, { mut s, p => s.reads(p, "Trip") }) == "Could not go. Try again"
+    w.flights = .Well; w.run(8.0); w.leave(ada); w.run(3.0); let _ = w.join("Ada"); w.run(3.0)
+    assert w.on(ada, { mut s, p => s.reads(p, "Trip") }) == "You are still expected in Island"
+}
+test "nobody is taken back to an island whose server died, and the next ferry goes to another one" {
+    let (w, ada, ben) = crossed(1)
+    let raid = w.server(ada)
+    w.leave(ben); w.run(3.0); w.crash(raid); w.run(104.0)
+    let _ = w.join("Ben"); w.run(3.0)
+    w.on(ben, { mut s, p => s.press(p, "GoBack") })
+    for _ in 0u32..60 { w.run(1.0); assert !w.plays(ben) || w.place(ben) == "Town" }
+    assert w.at(ben).text("Ben", "TripLeg") == "Lost"
+    assert w.on(ben, { mut s, p => s.walk(p, Vector3.new(-16.0, 3.0, 4.0)) })
+    assert w.on(ben, { mut s, p => s.use(p, "Ferry") }) == ""
+    assert w.run_until(30.0) { w => w.plays(ben) && w.place(ben) == "Island" } && w.server(ben) != raid
+}

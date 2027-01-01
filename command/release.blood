@@ -1,10 +1,12 @@
 /// The finished programs of a release: built on this computer, packed as the zips that are attached to it, and named in programs.txt, by which every
-/// version finds its own (fetch.finished). Nothing is sent from here; AGENTS.md says what comes before and after.
+/// version finds its own (fetch.finished). A computer builds for its own kind, so this runs once on Windows and once on a Mac, in any order, and
+/// each leaves the rows of the other. Nothing is sent from here; AGENTS.md says what comes before and after.
 namespace release
 
 const HEAD: str = """
     # The finished programs of a release: the name, the number of the sources that it is made of, the zip, and its sha256.
-    # For sources with another number a row does not count: then the program is built. Written by `blood run start.release.main -- TAG`.
+    # For sources with another number a row does not count: then the program is built. The names with `-mac` are for a Mac,
+    # the others for Windows. Written by `blood run start.release.main -- TAG`.
     """
 
 pub fn run(words: [str]) -> u8 needs { sys.Here } {
@@ -27,39 +29,86 @@ priv fn make(tag: str) needs { sys.Here } fails { sys.Stop } {
     if w.root != w.home { fail sys.Stop { why: "a release is made in a clone of the framework" } }
     let root = w.root
     if fetch.git(["status", "--porcelain"], root)? != "" { fail sys.Stop { why: "commit everything first: a release is made of what is in git" } }
-    let numbers = [fetch.number_of(root)?, compiler.sources_say(root)?]
+    let numbers: Vec<str> = [fetch.number_of(root)?, compiler.sources_say(root)?]
+    // the zips of the other computer may lie there already
     let at = "$root/.cache/release/$tag"
-    sys.remove(at)?
+    sys.remove("$at/making")?
     sys.folder("$at/making")?
     tools.need_compiler(root)?
-    let small = "$at/making/transfusion.exe"
+    let small = "$at/making/transfusion${if sys.on_windows() { ".exe" } else { "" }}"
     let words: Vec<str> = [tools.blood(), "build", "start.program.main", "--release", "-o", sys.win(small)]
-    let r = sys.run(sys.Call { words, at: root.clone(), env: [] })?
+    let r = sys.run(sys.Call { words, at: root.clone(), env: parts.by_clang() })?
     if !r.ok { fail sys.Stop { why: "transfusion does not build:\n${r.out.trim()}" } }
 
-    let _ = packed(root, at, "roblox-transfusion", [small])?
-    let command = packed(root, at, "roblox-transfusion-command", [fetch.command_of(root)?])?
-    let compiler_zip = packed(root, at, "roblox-transfusion-compiler", ["${tools.bin(root)}/$f" for f in compiler.FILES])?
+    let _ = packed(root, at, ZIPS[0], [small])?
+    let command = packed(root, at, ZIPS[1], [fetch.command_of(root)?])?
+    let compiler_zip = packed(root, at, ZIPS[2], ["${tools.bin(root)}/$f" for f in compiler.FILES])?
     sys.remove("$at/making")?
-    let from = "https://github.com/HortonSoftware/roblox-transfusion/releases/download/$tag"
+    let from = "$FROM/$tag"
     if [fetch.number_of(root)?, compiler.sources_say(root)?] != numbers {
         fail sys.Stop { why: "the sources changed while the programs were made; run it again" }
     }
-    let rows: Vec<str> = ["command ${numbers[0]} $from/$command", "compiler ${numbers[1]} $from/$compiler_zip"]
+    let own: Vec<str> = ["${fetch.named("command")} ${numbers[0]} $from/$command", "${fetch.named("compiler")} ${numbers[1]} $from/$compiler_zip"]
+    let rows = joined(sys.read("$root/programs.txt") ?? "", own, numbers)
     let _ = sys.write("$root/programs.txt", "$HEAD\n${std.text.join(rows, "\n")}\n")?
-    let zips = std.text.join([".cache/release/$tag/$f" for f in sys.names(at)], " ")
-    sys.say("programs.txt names the programs of $tag. Commit it and nothing after it, push main, and then:")
-    sys.say("gh release create $tag $zips --target COMMIT --title $tag --notes \"what is new\"")
+    if old_zips_gone(tag, at, rows)? { sys.say("the zips of the other computer in $at were not those that programs.txt names, and are gone") }
+    sys.say(what_next(tag, rows, sys.names(at)))
 }
+const FROM: str = "https://github.com/HortonSoftware/roblox-transfusion/releases/download"
+/// The rows of this computer, and those of the other kind that still fit these sources.
+priv fn joined(old: str, own: Vec<str>, numbers: Vec<str>) -> Vec<str> {
+    let ours = [r.split(" ")[0].clone() for r in own]
+    let all = own.clone()
+    for row in old.split("\n") {
+        let w = row.split(" ")
+        if w.len() == 4 && !ours.contains(w[0]) && w[1] == numbers[if w[0].starts_with("command") { 0 } else { 1 }] { all.push(row.clone()) }
+    }
+    all.sort()
+    all
+}
+/// Whoever builds a second time gets other files, also from the same sources. So the zips of the other computer may be older than its rows, and then
+/// they go, all three: the one of `transfusion` has no row, and was built with the others. Answers whether any had to go.
+priv fn old_zips_gone(tag: str, at: str, rows: Vec<str>) -> bool needs { std.sys.Fs } fails { sys.Stop } {
+    let zips = ["$z-${KINDS[if sys.on_windows() { 1 } else { 0 }]}.zip" for z in ZIPS]
+    let there = [z.clone() for z in zips if sys.is_there("$at/$z")]
+    let fit = true
+    for z in zips[1..] {
+        if !there.contains(z) { fit = false; continue }
+        let row = "/$tag/$z ${fetch.sha_of("$at/$z")?}"
+        if !rows.any({ r => r.ends_with(row) }) { fit = false }
+    }
+    if fit || there.is_empty() { return false }
+    for z in there { sys.remove("$at/$z")? }
+    true
+}
+/// `there`: the zips that lie in the folder of the release.
+priv fn what_next(tag: str, rows: Vec<str>, there: Vec<str>) -> str {
+    let (here, other) = if sys.on_windows() { ("Windows", "a Mac") } else { ("a Mac", "a computer with Windows") }
+    // a row of a release before still counts when its sources are the same, but this release needs the files of both all the same
+    if rows.len() < 4 || !rows.all({ r => r.contains("/download/$tag/") }) {
+        return "programs.txt names the programs of $tag for $here. Commit it, bring that commit to $other, and run the same there."
+    }
+    let at = ".cache/release/$tag"
+    let all: Vec<str> = []
+    for k in KINDS { for z in ZIPS { all.push("$z-$k.zip") } }
+    let lacks = [z.clone() for z in all if !there.contains(z)]
+    let bring = if lacks.is_empty() { "" } else { "\nFirst bring these into $at, from the computer that made them: ${std.text.join(lacks, " ")}" }
+    """
+        programs.txt names the programs of $tag for both. Commit it and nothing after it, push main, and then:
+        gh release create $tag ${std.text.join(["$at/$z" for z in all], " ")} --target COMMIT --title $tag --notes "what is new"$bring
+        """
+}
+/// What the zips are called, and what stands behind it: the words for system and chip, by which Rokit takes the one with the fewest other words.
+const ZIPS: [str; 3] = ["roblox-transfusion", "roblox-transfusion-command", "roblox-transfusion-compiler"]
+const KINDS: [str; 2] = ["windows-x86_64", "macos-arm64"]
 /// Packs these files with the licences of what is in them, ours and Blood's. Answers the end of its row: `NAME.zip SHA256`.
 priv fn packed(root: str, at: str, name: str, files: Vec<str>) -> str needs { sys.Here } fails { sys.Stop } {
-    // Rokit takes the zip with `windows` and `x86_64` in its name and the fewest other words
-    let (making, zip) = ("$at/making/$name", "$name-windows-x86_64.zip")
+    let (making, zip) = ("$at/making/$name", "$name-${KINDS[if sys.on_windows() { 0 } else { 1 }]}.zip")
     sys.folder("$making/blood")?
     for f in files { tools.copy(f, "$making/${std.path.file_name(f) ?? ""}")? }
     tools.copy("$root/LICENSE", "$making/LICENSE.txt")?
     for f in ["LICENSE", "THIRD-PARTY-NOTICES.md", "UNICODE-LICENSE.txt"] { tools.copy("${sys.blood_at()}/$f", "$making/blood/$f")? }
-    let words: Vec<str> = ["${fetch.SYSTEM}/tar.exe", "-a", "-cf", sys.win("$at/$zip")]
+    let words: Vec<str> = [fetch.system("tar"), "-a", "-cf", sys.win("$at/$zip")]
     words.append_move(sys.names(making))
     let r = sys.run(sys.Call { words, at: making, env: [] })?
     if !r.ok { fail sys.Stop { why: "cannot pack $zip: ${r.out.trim()}" } }

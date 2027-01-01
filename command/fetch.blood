@@ -41,6 +41,10 @@ pub fn framework(home: str) -> From needs { std.sys.Fs } fails { sys.Stop } {
 
 /// How sys.blood begins what it says of a program that is not there.
 const NO_START: str = "cannot start "
+/// What a Mac says in place of git or Clang, when Apple's tools for developers are not there. It asks by itself whether it shall fetch them.
+const NO_TOOLS: [str; 3] = ["xcode-select: ", "xcrun: error", "`xcode-select --install`"]
+priv fn lacks_tools(said: str) -> bool { NO_TOOLS.any { t => said.contains(t) } }
+priv fn no_git() -> str { "this needs git; to have it: ${if sys.on_windows() { "winget install Git.Git" } else { "xcode-select --install" }}" }
 
 /// What git answers. It uses the user's own settings, so it may read what they may read.
 pub fn git(words: Vec<str>, at: str) -> str needs { sys.Here } fails { sys.Stop } {
@@ -48,9 +52,10 @@ pub fn git(words: Vec<str>, at: str) -> str needs { sys.Here } fails { sys.Stop 
     for w in words { all.push(w.clone()) }
     // where it lacks a password it shall say so, and not wait for one
     let r = try { sys.run(sys.Call { words: all, at: at.clone(), env: [sys.var("GIT_TERMINAL_PROMPT", "0")] })? } catch {
-        sys.Stop { why } => sys.stop<sys.Ran>(if why.starts_with(NO_START) { "this needs git; to have it: winget install Git.Git" } else { why })?
+        sys.Stop { why } => sys.stop<sys.Ran>(if why.starts_with(NO_START) { no_git() } else { why })?
     }
-    if r.ok { r.out } else { sys.stop<str>("git ${words[0]} says: ${r.out.trim()}")? }
+    if r.ok { return r.out }
+    sys.stop<str>(if lacks_tools(r.out) { no_git() } else { "git ${words[0]} says: ${r.out.trim()}" })?
 }
 
 priv struct Tag { name: str, commit: str }
@@ -111,8 +116,9 @@ pub fn have_from(f: From, address: str) -> str needs { sys.Here } fails { sys.St
     at
 }
 
-/// Windows has curl and tar of its own; this tar opens zip too.
+/// Windows and a Mac have curl and tar of their own; this tar opens zip too, and packs it.
 pub const SYSTEM: str = "C:/Windows/System32"
+pub fn system(name: str) -> str { if sys.on_windows() { "$SYSTEM/$name.exe" } else { "/usr/bin/$name" } }
 
 /// Fetches an archive, holds it against its sha256 if there is one, and opens it in the new folder `to`: the parts that `only` names, or all of it.
 /// `tell` gets the line that says so.
@@ -127,14 +133,14 @@ pub fn unpack(url: str, sha: str, to: str, only: [str], tell: str -> ()) needs {
         if is != sha { fail sys.Stop { why: "$url is not the file it was: sha256 $is" } }
     }
     // from inside of `to`: this tar opens no path with a letter that the code page of its Windows lacks, and a user may be called so
-    let words: Vec<str> = ["$SYSTEM/tar.exe", "-xf", "../${std.path.file_name(packed) ?? ""}"]
+    let words: Vec<str> = [system("tar"), "-xf", "../${std.path.file_name(packed) ?? ""}"]
     for part in only { words.push(part.clone()) }
     let r = sys.run(sys.Call { words, at: to.clone(), env: [] })?
     if !r.ok { fail sys.Stop { why: "cannot unpack $url: ${sys.beginning(r.out, 500)}" } }
 }
 priv fn download(url: str, file: str, at: str) needs { sys.Here } fails { sys.Stop } {
     // the first line is the server's number, or 000; after it stands what went wrong on the way
-    let words: Vec<str> = ["$SYSTEM/curl.exe", "-sSL", "-w", "%{http_code}\n", "-o", sys.win(file), url.clone()]
+    let words: Vec<str> = [system("curl"), "-sSL", "-w", "%{http_code}\n", "-o", sys.win(file), url.clone()]
     let r = sys.run(sys.Call { words, at: at.clone(), env: [] })?
     let status = r.out.split("\n")[0].clone()
     if !r.ok {
@@ -162,10 +168,13 @@ pub fn number_of(root: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
     }
     std.enc.hex_32(h.finish())[0..16].clone()
 }
+/// What a program for this computer is called in programs.txt: `command` is the one for Windows, `command-mac` the one for a Mac. Programs that are
+/// out know the first name only, and pass over the other rows.
+pub fn named(name: str) -> str { if sys.on_windows() { name.clone() } else { "$name-mac" } }
 /// programs.txt in `root` has rows NAME NUMBER ADDRESS SHA256, and one counts only for the sources with its number.
 priv fn row_of(root: str, name: str, number: str) -> Option<Vec<str>> needs { std.sys.Fs } {
     let rows = [l.split(" ") for l in (sys.read("$root/programs.txt") ?? "").split("\n")]
-    rows.find { w => w.len() == 4 && w[0] == name && w[1] == number && w[3] != "" }
+    rows.find { w => w.len() == 4 && w[0] == named(name) && w[1] == number && w[3] != "" }
 }
 /// Fetches a finished program of a release: these files of it into the new folder `to`. Answers whether it is there; if not, it has to be built.
 pub fn finished(root: str, name: str, number: str, to: str, files: [str]) -> bool needs { sys.Here } {
@@ -221,13 +230,14 @@ pub fn start_in(root: str, words: [str], at: str) -> u8 needs { sys.Here } fails
     let r = try { std.sys.Process.run_status(cmd)? } catch { _ => sys.stop<std.sys.Output>("cannot start $program")? }
     match r.status { .Code(code) => code, _ => 255 }
 }
-/// Whether the program that runs is the command of this version.
+/// Whether the program that runs is the command of this version. A Mac tells a program its path without the links in it, and ~/.cache may be one:
+/// so both are compared as they are behind all links.
 pub fn is_this(f: From) -> bool needs { sys.Here } {
-    let program = try { std.sys.Process.self_path()? } catch { _ => return false }
-    sys.slash(program).starts_with("${folder_of(f)}/")
+    let (program, at) = try { (std.sys.Fs.resolve(std.sys.Process.self_path()?)?, std.sys.Fs.resolve(folder_of(f))?) } catch { _ => return false }
+    sys.slash(program).starts_with("${sys.slash(at)}/")
 }
 /// The program of the command whose sources stand in `root`: finished as its release has it, else built. It stands below `root`: is_this() asks for
-/// that.
+/// that. On a Mac it is called command.exe as well, and so are those of the compiler: then there is one list of their files.
 pub fn command_of(root: str) -> str needs { sys.Here } fails { sys.Stop } {
     let (all, number) = ("$root/.cache/command", number_of(root)?)
     let program = "$all/$number/command.exe"
@@ -246,11 +256,13 @@ pub fn command_of(root: str) -> str needs { sys.Here } fails { sys.Stop } {
     if !sys.settled("$all/$making", "$all/$number") { fail sys.Stop { why: "cannot write $program" } }
     program
 }
+/// The Blood that the framework brought to this computer.
+pub fn blood() -> str needs { std.sys.Env } { "${sys.blood_at()}/${if sys.on_windows() { "bin/blood.exe" } else { "blood" }}" }
 /// By the Blood that the framework brought to this computer, else by the one that is installed.
 priv fn build(root: str, number: str, to: str) needs { sys.Here } fails { sys.Stop } {
     sys.say("building this command from its sources, once")
     sys.folder(to)?
-    let own = "${sys.blood_at()}/bin/blood.exe"
+    let own = blood()
     let words: Vec<str> = [if sys.is_there(own) { own } else { "blood" }, "build", "start.main", "--dev", "-o", sys.win("$to/command.exe")]
     let r = try { sys.run(sys.Call { words, at: root.clone(), env: [] })? } catch {
         sys.Stop { why } => sys.stop<sys.Ran>(if why.starts_with(NO_START) { by_hand(root, "command", number) } else { why })?
@@ -260,7 +272,7 @@ priv fn build(root: str, number: str, to: str) needs { sys.Here } fails { sys.St
     }
 }
 const README: str = "https://github.com/HortonSoftware/roblox-transfusion#without-our-programs"
-/// Whether Blood says that it finds no Clang, or no Windows SDK for it.
+/// Whether Blood says that it finds no Clang, or no Windows SDK for it, or none of Apple's tools.
 pub fn lacks_clang(said: str) -> bool {
-    ["requires Clang", "blood test --engine vm", "Windows SDK or MSVC CRT libraries were not found"].any { t => said.contains(t) }
+    lacks_tools(said) || ["requires Clang", "blood test --engine vm", "Windows SDK or MSVC CRT libraries were not found"].any { t => said.contains(t) }
 }

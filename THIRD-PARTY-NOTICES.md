@@ -10,8 +10,8 @@ The page in `docs/` is written in Blood and built with blood-web. `docs/assets` 
 by Blood, with parts of its library. Copyright (c) 2026 Anomaly. The full text is in `docs/licences.txt`, the notices of what Blood
 itself takes from others in `docs/licences-of-blood.txt`. Sources: <https://github.com/anomalyco/blood>.
 
-The zips of a release hold programs made by Blood, with parts of its library: `transfusion.exe`, `command.exe`, `print.exe` and
-`front.exe`. The last is built from Blood's own compiler. Each zip has our license as `LICENSE.txt`, and in the folder `blood` that of
+The zips of a release hold programs made by Blood, with parts of its library: `transfusion.exe` (on a Mac `transfusion`), `command.exe`,
+`print.exe` and `front.exe`. The last is built from Blood's own compiler. Each zip has our license as `LICENSE.txt`, and in the folder `blood` that of
 Blood (`LICENSE`), the notices of what Blood takes from others (`THIRD-PARTY-NOTICES.md`) and the license of Unicode
 (`UNICODE-LICENSE.txt`).
 

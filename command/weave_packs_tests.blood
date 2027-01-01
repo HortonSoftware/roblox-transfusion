@@ -1,0 +1,76 @@
+namespace weave
+
+const GEAR: str = "@derive(Copy, Word, Cell) pub enum Make { Rifle, Lint }\n@derive(Cell) pub struct Gear { make: Make, rounds: u32 }\n"
+const CRATE: str = "@derive(Thing) pub struct Crate { body: Body, loot: packs.Pack<Gear>, full: bool }\n"
+const NEAR: str = "@derive(Thing) @Thing(near: 24) pub struct Crate { body: Body, loot: packs.Pack<Gear>, full: bool }\n"
+const LOOK_FIRST: str = "if !crate.loot.is_open(by.who) { fail because(\"Look\") }"
+
+/// What the build says to a game whose players keep a bag of gear.
+fn bag_with(types: str, more: str) -> str needs { std.sys.Fs } fails { sys.Stop } {
+    let _ = sys.write("game/player.blood", PLAYER.replace("coins: u32", "coins: u32, bag: packs.Pack<Gear>"))?
+    lamp_with("$GEAR$types", more)?
+}
+
+test "weave: a pack is a player's or a thing's by whose it is, and not by what it is called" {
+    provide { std.sys.MemFs } {
+        let corpse = "@derive(Thing) pub struct Corpse { body: Body, bag: packs.Pack<Gear> }\n"
+        let toss = "pub fn toss(mut by: Person, pick: packs.Pick) fails { No } {\n    let _ = by.kept.bag.remove(by.kept.bag.find(pick)?.no)?\n}\n"
+        assert bag_with(corpse, toss)? == ""
+        let all = "pub fn all(by: Person, mut persons: Things<Person>, mut corpses: Things<Corpse>) fails { No } {\n    persons.each { mut p => p.kept.bag.give_all(mut by.kept.bag, packs.Size {}) }\n}\n"
+        assert bag_with(corpse, all)? == ""
+        let rob = "pub fn rob(mut by: Person, mut corpse: Corpse) fails { No } {\n    corpse.bag.give_all(mut by.kept.bag, packs.Size {})\n}\n"
+        assert bag_with(corpse, "$toss$rob")?.contains("`lamp.rob` takes out of `corpse.bag`, and a changed device can ask for it")
+        // also one that a block found
+        let near = "pub fn rob(mut by: Person, mut corpses: Things<Corpse>) fails { No } {\n    corpses.each { mut c => c.bag.give_all(mut by.kept.bag, packs.Size {}) }\n}\n"
+        assert bag_with(corpse, near)?.contains("`lamp.rob` takes out of `c.bag`")
+    }
+}
+test "weave: who takes out of a pack by a helper has to look in too" {
+    provide { std.sys.MemFs } {
+        let empty = "pub fn Crate.empty_into(mut c: Crate, mut bag: packs.Pack<Gear>) { c.loot.give_all(mut bag, packs.Size {}) }\n"
+        let sneak = "pub fn sneak(mut by: Person, mut crate: Crate) fails { No } {\n    LOOK\n    crate.empty_into(mut by.kept.bag)\n}\n"
+        assert bag_with("$CRATE$empty", sneak.replace("LOOK", ""))?.contains("`lamp.sneak` calls `Crate.empty_into`, which takes out of `c.loot`")
+        assert bag_with("$CRATE$empty", sneak.replace("LOOK", LOOK_FIRST))? == ""
+        // another one of the same name is none of them
+        let sack = "@derive(Cell) pub struct Sack { n: u32 }\nfn Sack.empty_into(mut s: Sack, mut bag: packs.Pack<Gear>) { s.n = 0 }\n"
+        let other = "pub fn sneak(mut by: Person, mut mill: Mill) fails { No } {\n    mill.sack.empty_into(mut by.kept.bag)\n}\n"
+        let used = "pub fn sort(mut crates: Things<Crate>, mut mill: Mill, _: Step) { crates.each { mut c => c.empty_into(mut mill.bag) } }\n"
+        assert bag_with("$CRATE$empty$sack@derive(Thing) pub struct Mill { body: Body, sack: Sack, bag: packs.Pack<Gear> }\n", "$other$used")? == ""
+    }
+}
+test "weave: a rule that runs ahead does not go by what its device does not have" {
+    provide { std.sys.MemFs } {
+        let shows = "pub fn shows(mut crate: Crate, _: Step) { crate.full = !crate.loot.is_empty() }\n"
+        assert bag_with(CRATE, shows)? == ""
+        let said = bag_with(NEAR, shows)?
+        assert said.contains("`lamp.shows` runs ahead on a player's device too, and `crate.loot` does not come there") && said.contains("or leave `near` away")
+        // by a helper, and whoever it is about
+        let helper = "pub fn Crate.is_full(c: Crate) -> bool { !c.loot.is_empty() }\n"
+        assert bag_with("$NEAR$helper", "pub fn shows(mut crate: Crate, _: Step) { crate.full = crate.is_full() }\n")?.contains("and `c.loot` does not come there")
+        assert bag_with(CRATE, "pub fn stops(mut p: Person, crates: Things<Crate>, _: Step) { p.body.here = crates.none { c => c.loot.is_empty() } }\n")?.contains("and `c.loot` does not")
+        // to shut it is no looking, and what is open for themselves a device knows
+        assert bag_with(NEAR, "pub fn shuts(mut crate: Crate, _: Step) { crate.loot.shut { _ => true } }\n")? == ""
+        assert bag_with(CRATE, "pub fn stops(mut p: Person, crates: Things<Crate>, _: Step) { p.body.here = crates.none { c => c.loot.is_open(p.who) } }\n")? == ""
+
+        let safe = "@derive(Cell) @Cell(hidden: true) pub struct Secret { code: u32, tries: u32 }\n@derive(Thing) @Thing(near: 24) pub struct Safe { body: Body, secret: Secret, open: bool }\n"
+        assert bag_with(safe, "pub fn opens(mut safe: Safe, _: Step) { safe.open = safe.secret.code == 7 }\n")?.contains("and `safe.secret` does not come there")
+        assert bag_with(safe, "pub fn sets(mut safe: Safe, _: Step) { safe.secret.code = 7 }\n")? == ""
+        assert bag_with(safe, "pub fn counts(mut secret: Secret, _: Step) { if secret.code == 7 { secret.tries += 1 } }\n")? == ""
+        assert bag_with(safe, "pub fn opens(secret: Secret, mut body: Body, _: Step) { body.here = secret.code == 7 }\n")?.contains("and `secret: Secret` does not come there")
+    }
+}
+test "weave: only an ask with a pick may say what it is about" {
+    provide { std.sys.MemFs } {
+        let page = "@derive(Screen) pub struct Page { a: Button, b: Button }\n"
+        let asks = "pub fn take(by: Person, mut crate: Crate, pick: packs.Pick) fails { No } {\n    $LOOK_FIRST\n    let _ = crate.loot.find(pick)?\n}\npub fn all(by: Person, mut crate: Crate) fails { No } { crate.full = false }\npub fn kick(by: Person, mut crate: Crate) fails { No } { crate.full = false }\n"
+        let show = "pub fn show(mut page: Page, me: Person, crates: Things<Crate>) {\n    for c in crates.all() { for one in c.loot.all() { page.a.asks_for(Ask.Take, one.pick()); page.b.asks_for(ALL, one.pick()) } }\n}\n"
+        assert bag_with("$CRATE$page", "$asks${show.replace("ALL", "Ask.All")}")? == ""
+        assert sys.read("game/build.blood")?.contains("    fn picks() -> Vec<str> { [\"Take\", \"All\"] }\n")
+        let said = bag_with("$CRATE$page", "$asks${show.replace("ALL", "wish")}")?
+        assert said.contains("only an ask that the build knows may go by a pick") && said.starts_with("lamp.blood:")
+        // one with a list goes by each of its names
+        let load = "pub fn load(mut by: Person, colour: Colour, pick: packs.Pick) fails { No } { let _ = by.kept.bag.find(pick)? }\n"
+        assert bag_with("", load)? == ""
+        assert sys.read("game/build.blood")?.contains("for with in all_of<Colour>() { out.push(name_of(Ask.Load(with))) }")
+    }
+}

@@ -20,7 +20,7 @@ priv fn list(parts: Vec<str>) -> str { "[${std.text.join(parts, ",")}]" }
 priv fn table(all: Vec<(str, Val)>) -> str { "{${std.text.join(["${quoted(k)}:${value(v)}" for (k, v) in all], ",")}}" }
 
 /// `{ outside, shot, screens: [{ screen, card, name, text, ask, why }], prompts: [{ id, thing, words, ask, far, why }] }`
-fn Arena.screen_json(a: Arena, who: u64) -> str {
+fn Arena.screen_json(mut a: Arena, who: u64) -> str {
     let screens = [
         "{\"screen\":${quoted(s.screen)},\"card\":${s.card},\"name\":${quoted(s.name)},\"text\":${quoted(s.text)},\"ask\":${quoted(s.ask)},\"why\":${quoted(s.why)}}"
         for s in a.screen(who)
