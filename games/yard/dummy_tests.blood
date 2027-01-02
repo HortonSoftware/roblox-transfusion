@@ -68,5 +68,6 @@ test "why somebody was hurt says who shot" {
     let (s, ada) = at_the_range()
     s.press(ada, "shoot"); s.run(0.5)
     let why = s.why("Dummy", "Health")
-    if !why.contains("Dummy.Health = 40 since") || !why.contains("(was 100): Ada asked for Shoot") { std.test.fail_msg(why) }
+    std.test.assert_contains("why", why, "Dummy.Health = 40 since")
+    std.test.assert_contains("why", why, "(was 100): Ada asked for Shoot")
 }

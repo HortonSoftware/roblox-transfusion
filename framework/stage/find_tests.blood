@@ -57,7 +57,7 @@ test "ways: out of a room and round to its back" {
     let far = long(den(6.0), Vector3.new(0.0, 3.0, 0.0), BEHIND)
     assert far > 100.0 && far < 135.0
     // straight where nothing is between
-    assert (long(den(6.0), Vector3.new(0.0, 3.0, 0.0), Vector3.new(9.0, 3.0, 12.0)) - 15.0).abs() < 0.01
+    std.test.assert_close("how long the way is", long(den(6.0), Vector3.new(0.0, 3.0, 0.0), Vector3.new(9.0, 3.0, 12.0)), 15.0, 0.01)
 }
 test "ways: a gap of four studs lets through, a shut room does not, and neither does another floor" {
     let (walls, from) = (den(4.0), Vector3.new(0.0, 3.0, 0.0))

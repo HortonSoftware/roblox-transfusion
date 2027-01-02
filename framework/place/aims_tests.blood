@@ -24,11 +24,13 @@ fn at_point(x: f64, z: f64, late: f64) -> Vector3 { aims.told(Vector3 {}, Vector
 
 test "an aim is a way one stud long from the eyes, and how old the picture is" {
     let aim = aiming(at_point(0.0, -40.0, 0.153)).aim(who_from(7))
-    assert aim.from == Vector3.new(0.0, 1.5, 0.0) && aim.way.distance(Vector3 { z: -1.0 }) < 0.0001 && (aim.late - 0.15).abs() < 0.0001
+    assert aim.from == Vector3.new(0.0, 1.5, 0.0) && aim.way.distance(Vector3 { z: -1.0 }) < 0.0001
+    std.test.assert_close("how old the picture is", aim.late, 0.15, 0.0001)
     // Without any age it is one stud long, or a hair less.
     for i in 0u32..50u32 {
         let own = aiming(at_point(i.to_f64() * 1.7 - 40.0, -37.0, 0.0)).aim(who_from(7))
-        assert (own.way.magnitude() - 1.0).abs() < 0.0001 && own.late < 0.0001
+        std.test.assert_close("how long the way is", own.way.magnitude(), 1.0, 0.0001)
+        assert own.late < 0.0001
     }
     assert aiming(at_point(0.0, -40.0, 0.1)).aim(who_from(8)).way == Vector3 {}
 }
@@ -44,9 +46,10 @@ test "whatever a device says, an aim is a way or none, and no picture is older t
 }
 test "by how much a line misses a point" {
     let aim = aiming(at_point(0.0, -40.0, 0.0)).aim(who_from(7))
-    assert (aim.off(Vector3.new(3.0, 1.5, -20.0)) - 3.0).abs() < 0.001 && aim.off(Vector3.new(0.0, 1.5, -500.0)) < 0.1
+    std.test.assert_close("beside it", aim.off(Vector3.new(3.0, 1.5, -20.0)), 3.0, 0.001)
+    assert aim.off(Vector3.new(0.0, 1.5, -500.0)) < 0.1
     // behind them it is how far away it is
-    assert (aim.off(Vector3.new(0.0, 1.5, 20.0)) - 20.0).abs() < 0.001
+    std.test.assert_close("behind them", aim.off(Vector3.new(0.0, 1.5, 20.0)), 20.0, 0.001)
 }
 test "somebody is seen where they stood in the picture, and only what moved is elsewhere" {
     let (step, one) = (aiming(at_point(0.0, -40.0, 0.1), on_the_way()), body_of(50, 0.0, -40.0))
@@ -133,7 +136,8 @@ test "the trail forgets what is older than counts" {
 test "a shot is judged by the picture: it hits who stood there, where they stand now, and not who stands there now" {
     let then = aiming(at_point(-5.0, -40.0, 0.1), on_the_way(), [box_at(50, 0.0, -40.0)])
     let .Some(met) = then.shot(then.aim(who_from(7)), 100.0) else { std.test.fail_msg("it met nothing"); return }
-    assert met.on(body_of(50, 0.0, -40.0)) && (met.at.z + 39.0).abs() < 0.01 && met.at.x.abs() < 1.0
+    assert met.on(body_of(50, 0.0, -40.0)) && met.at.x.abs() < 1.0
+    std.test.assert_close("where it was met", met.at.z.to_f64(), -39.0, 0.01)
     let now = aiming(at_point(0.0, -40.0, 0.1), on_the_way(), [box_at(50, 0.0, -40.0)])
     assert now.shot(now.aim(who_from(7)), 100.0) is .None
 }
