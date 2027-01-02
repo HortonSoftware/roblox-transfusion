@@ -192,6 +192,9 @@ Packs do not go into packs. Fittings are fields of the gun; one that is taken of
 
    `Drive` is an `InputContext` in the folder `Inputs` under ReplicatedStorage. A key that stands anywhere else nobody would hear, and the build says so.
    `E`, and `ButtonX` on a gamepad, belong to the prompts; the test of the place says when two things share a key.
+   A script of your own that fires a key's `Script` fires the one in `ReplicatedStorage.BloodKeys` as well: presses are counted there, and one that is
+   not counted never reaches the server, which no test shows. Each action has a context of its own there, all with the name `Drive`. So look through
+   `BloodKeys:GetChildren()` for the one that holds `Horn`; `FindFirstChild("Drive")` may find another key's.
    for fingers a button on the screen, `Horn TextButton Asks="Horn"` under `Hud`, which needs no code;
    and its sound, under `Cues`, `Mech`: `Honked AudioPlayer`. A `Moment` plays the cue `<Tag>.<Field>` for everybody when it happens, a `Phase` plays `<Tag>.<State>` (`Kaiju.Roaring`); a pilot's tag is `Player`. A cue can be a sound, particles, a `ModuleScript`, or a folder with several of them. A `ModuleScript` returns a function, which gets the thing and the text of the moment; what stands above that function runs once on each player's device, as soon as they come in, perhaps before they have a figure or a screen. How far a sound carries, an `AudioEmitter` inside it says (`DistanceAttenuationMode` and `DistanceAttenuationBounds`, in `models/Cues.model.json`), and with `Varies=0.1` it is up to a tenth higher or lower each time, so that it does not tire the ear.
 
