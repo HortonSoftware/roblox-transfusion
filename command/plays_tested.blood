@@ -199,8 +199,8 @@ priv fn of_the_game(game: str, places: Vec<str>) -> Vec<str> {
     out
 }
 /// A line of played.luau as the line of Blood that it comes from, `games/gym/play_tests.blood:12: assert ..`; as it is when that is one of the
-/// framework.
-priv fn blame(g: Game, s: Side, line: u64) -> str needs { sys.Here } fails { sys.Stop } {
+/// framework. `std: ` stands in front of a line of Blood's own library, also where that was printed into a module of the game.
+priv fn blame(g: Game, s: Side, line: u64) -> str needs { std.sys.Fs } fails { sys.Stop } {
     let luau = sys.read("${s.dir}/played.luau")?.split("\n")
     let (module, first) = module_at(luau, line)
     if module == "" { return "" }
@@ -211,7 +211,7 @@ priv fn blame(g: Game, s: Side, line: u64) -> str needs { sys.Here } fails { sys
         let n = std.num.parse_u64(two[1]) ?? 0
         if sys.is_there("${s.w.home}/$file") { return "$file:$n: ${(sys.read("${s.w.home}/$file")?.split("\n").get(n - 1) ?? "").trim()}" }
     }
-    "$module: ${luau[line - 1].trim()}"
+    "${if from == "std" { "std" } else { module }}: ${luau[line - 1].trim()}"
 }
 /// Which module a line of played.luau belongs to, and how many lines stand before it. None for what plays the tests: that stands around the modules.
 priv fn module_at(luau: [str], line: u64) -> (str, u64) {

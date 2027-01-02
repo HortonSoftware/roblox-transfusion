@@ -26,7 +26,8 @@ cut: `build.luau` then fetches its functions out of `build_1.luau`, `build_2.lua
 of a layer stays whole. Files that an earlier run wrote and this one does not are taken away; anything else in OUT stays.
 
 A `.map` leads from a line of Luau back to Blood: `# game/door.blood`, then rows of Luau line and Blood line in that file, then the
-next file. `tools.blood_line(MAP, LINE)` in `command/tools.blood` reads it.
+next file. `# std` is Blood's own library, which has no lines to name: the one row under it, `3597 0`, says where it begins.
+`tools.blood_line(MAP, LINE)` in `command/tools.blood` reads it.
 
 | Exit code | What it means |
 |---|---|

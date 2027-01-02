@@ -1142,7 +1142,8 @@ fn Shop.settled(mut s: Shop, p: tree.Program, text: str, me: str, types: [u32], 
 }
 
 /// The text of a file, and beside it one row for each line that came from Blood: the Luau line,
-/// then the Blood line. `# game/door.blood` stands before the rows of that file; `# std` is Blood's own library.
+/// then the Blood line. `# game/door.blood` stands before the rows of that file; `# std` is Blood's own library, whose lines have no number: one row
+/// with a 0 says where they begin, or they would count as the line of Blood before them.
 fn write_out(p: tree.Program, name: str, rows: [Line]) -> File {
     let text = ""
     let map = ""
@@ -1154,7 +1155,20 @@ fn write_out(p: tree.Program, name: str, rows: [Line]) -> File {
         text.push("\n")
         let path = if l.def == NOWHERE || p.defs[l.def.to_u64()].path.len() == 0 { "std" } else { p.defs[l.def.to_u64()].path.clone() }
         if l.from > 0 && path != file { map.push("# $path\n"); file = path }
+        else if l.def != NOWHERE && path == "std" && file != "std" { map.push("# std\n$at 0\n"); file = path }
         for piece in whole.split("\n") { let _ = piece; if l.from > 0 { map.push("$at ${l.from}\n") }; at += 1 }
     }
     File { path: name.clone(), text, map }
+}
+
+test "a function of the library behind one of the game does not count as the game's line" {
+    let game = tree.Def { name: "game.asks", label: "asks", path: "game/build.blood", item: .Opaque { why: "" } }
+    let library = tree.Def { name: "std.test.assert_contains", label: "assert_contains", path: "", item: .Opaque { why: "" } }
+    let p = tree.Program { defs: [game, library] }
+    let rows: Vec<Line> = [
+        Line { depth: 0, text: "function own.asks()", from: 289, def: 0 }, Line { depth: 0, text: "end", from: 0 }
+        Line { depth: 0, text: "function own.assert_contains()", from: 0, def: 1 }, Line { depth: 1, text: "assert(false)", from: 0, def: 1 }, blank()
+        Line { depth: 0, text: "function own.more()", from: 300, def: 0 }
+    ]
+    assert write_out(p, "build_1", rows).map == "# game/build.blood\n1 289\n# std\n3 0\n# game/build.blood\n6 300\n"
 }

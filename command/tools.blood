@@ -93,7 +93,8 @@ pub fn need_compiler(root: str) needs { sys.Here } fails { sys.Stop } {
     compiler.need(root)?
 }
 
-/// The place in Blood that a line of printed Luau came from, `game/door.blood:12`, by the .map beside the Luau file.
+/// The place in Blood that a line of printed Luau came from, `game/door.blood:12`, by the .map beside the Luau file. `std` for a
+/// line of Blood's own library: nobody can go there.
 pub fn blood_line(map: str, line: u32) -> Option<str> needs { std.sys.Fs } fails { sys.Stop } {
     let file = ""
     let at = ""
@@ -104,7 +105,7 @@ pub fn blood_line(map: str, line: u32) -> Option<str> needs { std.sys.Fs } fails
         if two.len() < 2 { continue }
         let luau = std.num.parse_u64(two[0]) ?? break
         if luau > line.to_u64() { break }
-        at = "$file:${two[1]}"
+        at = if file == "std" { "std" } else { "$file:${two[1]}" }
     }
     if at == "" { .None } else { .Some(at) }
 }
