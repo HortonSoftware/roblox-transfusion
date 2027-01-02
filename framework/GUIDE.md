@@ -436,6 +436,7 @@ One function from top to bottom. It runs from its top in every step. What is beh
 - **A door that they may open** has an anchored part around it with `:CanCollide=false` and a `PathfindingModifier :PassThrough=true` in it. Then the way goes through the shut door, and a rule of yours opens it for whoever stands there. Without it a shut door is a wall. Things that have a `Way` are in nobody's way either, also while they stand at their post: two who meet in a narrow passage are for your rules.
 - **No device gets to know where they want to go**, or a cheat could see where somebody was heard. That holds for what stands in a `Way`. A field of your own that says the same, like `heard`, goes into a group that is hidden as well: `@derive(Copy, Cell) @Cell(hidden: true) pub struct Ears { heard: Vector3 }`. In a test a device reads such a field as blank.
 - A `Way` is a field of the thing itself, not of a group in it, and not on a pilot, beside a `Seat` or with `near`: the build says so.
+- Only the framework builds a `Way`, and so a `Landing` and a `Trip`. Your code reads and sets their fields; a test that needs an empty one writes `Cell.blank<ways.Way>()`.
 
 **To a far place.** Roblox loads on a device what is near its player. Whoever a rule puts 800 studs away finds no floor there on their device. `landing: ways.Landing` on the pilot loads it first:
 

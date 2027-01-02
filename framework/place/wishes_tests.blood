@@ -12,7 +12,9 @@ test "what things wish for is found in their order, and what came of it gets bac
     let all: Vec<wishes.Wish> = []
     camp.guards.wishes(mut all); camp.rocks.wishes(mut all); camp.pilots.wishes(mut all)
     assert [w.id for w in all] == [3, 5, 9, 9] && all[0].what is .Way(_) && all[2].what is .Trip(_) && all[3].what is .Landing(_)
-    for w in mut all { if w.id == 5 { let way = ways.Way { going: .Walking, goal, next: goal, wanted: false }; w.what = .Way(way); w.put = .Some(Vector3.new(1.0, 2.0, 3.0)) } }
+    let way = camp.guards.its[1].way
+    way.going = .Walking; way.next = goal; way.wanted = false
+    for w in mut all { if w.id == 5 { w.what = .Way(way); w.put = .Some(Vector3.new(1.0, 2.0, 3.0)) } }
     let at = 0u64
     camp.guards.granted(all, mut at); camp.rocks.granted(all, mut at); camp.pilots.granted(all, mut at)
     assert at == 4 && camp.guards.its[0].way.going == .Asking && camp.guards.its[1].way.going == .Walking

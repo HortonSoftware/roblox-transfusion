@@ -6,7 +6,7 @@ namespace trips
 /// `Lost`: its server died.
 @derive(Copy, Eq, Show, Word, Cell) pub enum Leg { Still, Asked, Stayed, Came, Cut, Over, Lost }
 /// On a pilot. `to`: the name of a port, as the place says it. `returns`: into the raid they were in, and not into a new one.
-pub struct Trip { leg: Phase<Leg>, to: str, why: str, lead: Who, returns: bool }
+@sealed pub struct Trip { leg: Phase<Leg>, to: str, why: str, lead: Who, returns: bool }
 /// It stands on the player, for all to see, and not on their figure, which has no room for two texts. So only the server writes it, like what is kept.
 impl Cell for Trip {
     fn keys(name: str, mut out: Vec<Key>) {

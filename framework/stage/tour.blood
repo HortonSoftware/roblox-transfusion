@@ -1,6 +1,6 @@
 //! Several places of one game: their servers on one clock, with one data store, one MemoryStore and the teleports between them.
 
-pub struct Tour<G> {
+@sealed pub struct Tour<G> {
     spots: Vec<tours.Spot>, berths: Vec<tours.Berth<G>> = [], people: Vec<tours.Person> = [], posts: Vec<tours.Post> = [], jets: Vec<tours.Jet> = []
     net: Net, seed: u64, step: u32 = 0, opened: u32 = 0, raids: u32 = 0
     shelf: Vec<(u64, Vec<(str, Val)>)> = [], names: Vec<(u64, str)> = []

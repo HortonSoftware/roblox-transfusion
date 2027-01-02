@@ -106,7 +106,7 @@ priv fn Flight.fails(mut f: Flight, now: f64, rest: f64) { f.no = 0; f.again_at 
 priv struct Search { raid: str, call: Call = Call {}, since: f64 = -1.0 }
 
 /// The trips of everybody on one server.
-pub struct Book {
+@sealed pub struct Book {
     server: str = "", ports: Vec<Harbour> = [], here: u64 = 0, raid: str = ""
     priv last_no: u32 = 0, priv started: f64 = 0.0, priv people: Vec<Rider> = [], priv groups: Vec<Group> = [], priv searches: Vec<Search> = []
     priv left: Vec<Left> = []

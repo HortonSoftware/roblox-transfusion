@@ -438,7 +438,7 @@ pub fn piled(text: str) -> str {
     ""
 }
 /// A thing of a pack for who does not know its type: what an old save is mended by, and what a test looks at. `has`: its fields by their names.
-pub struct Loose { no: str, x: u32 = 0, y: u32 = 0, size: Size = Size {}, has: Saved }
+@sealed pub struct Loose { no: str, x: u32 = 0, y: u32 = 0, size: Size = Size {}, has: Saved }
 pub fn Loose.num(l: Loose, name: str) -> f64 { l.has.num(name) }
 pub fn Loose.get(l: Loose, name: str) -> Val { l.has.get(name) }
 pub fn loose(text: str) -> Vec<Loose> {
