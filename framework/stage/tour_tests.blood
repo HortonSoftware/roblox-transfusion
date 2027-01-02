@@ -391,8 +391,8 @@ test "a stage alone only pretends" {
 test "the ports of a place are looked at only in a game whose players go on trips" {
     let ports = "ReplicatedStorage\n  Ports Folder\n    Harbour Folder Depth=3\n"
     let told = listing(misfits<Coast>(ports))
-    std.test.assert_contains("the misfits", told, "Ports.Harbour leads nowhere")
-    std.test.assert_contains("the misfits", told, "has no `Depth`")
+    std.test.assert_contains("a port without a place", told, "Ports.Harbour leads nowhere")
+    std.test.assert_contains("an attribute that a port has not", told, "has no `Depth`")
     assert !(misfits<Pier>(ports).any { why => why.contains("Ports.Harbour") })
 }
 test "a key for an ask has to stand where the engine finds it" {

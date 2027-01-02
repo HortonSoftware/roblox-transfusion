@@ -117,23 +117,23 @@ test "a place that does not fit the code is told which line to change or add" {
     let less = town().replace("      Hinge HingeConstraint\n", "").replace("\n        Buy TextButton", "")
     let wrong = less.replace("Stay=3", "Stey=3").replace("MechC", "MechA").replace(":KeyCode=\"Q\"", ":KeyCode=\"E\"")
     let told = listing(misfits<World>(wrong.replace("MechB Model #Mech", "MechB Model #Mech #Door")))
-    std.test.assert_contains("the misfits", told, "Workspace.Hangar.Door: Door has no `Stey`; it has Here, Leaf, LeafSince, Stay")
+    std.test.assert_contains("an attribute that a door has not", told, "Workspace.Hangar.Door: Door has no `Stey`; it has Here, Leaf, LeafSince, Stay")
     let words = listing(misfits<World>(town().replace("Stay=3", "Leaf=\"Opne\"").replace("ReplicatedStorage\n", "ReplicatedStorage\nStarterPlayer Owns=\"Power, Cooland\"\n")))
-    std.test.assert_contains("the misfits", words, "Workspace.Hangar.Door: `Leaf` is \"Opne\"; there is no `Opne`; it knows Closed, Opening, Open")
-    std.test.assert_contains("the misfits", words, "StarterPlayer: `Owns` is \"Power, Cooland\"; there is no `Cooland`; it knows Power, Coolant")
+    std.test.assert_contains("a word that a leaf has not", words, "Workspace.Hangar.Door: `Leaf` is \"Opne\"; there is no `Opne`; it knows Closed, Opening, Open")
+    std.test.assert_contains("a word that players cannot own", words, "StarterPlayer: `Owns` is \"Power, Cooland\"; there is no `Cooland`; it knows Power, Coolant")
     let prompt = town().replace("#Terminal @-30,3,20", "#Terminal @-30,3,20\n      Prompt ProximityPrompt Asks=\"Open\"")
     assert listing(misfits<World>(prompt)).starts_with("Workspace.Hangar.Terminal.Prompt asks for `Open`, which is about a Door, and it stands on a Terminal. Nobody can sit in a Door, so nobody could ever get it")
     // What one asks for from the seat of a mech can stand anywhere: a station that lets one boost, say.
     assert misfits<World>(town().replace("#Terminal @-30,3,20", "#Terminal @-30,3,20\n      Prompt ProximityPrompt Asks=\"Boost\"")) == []
-    std.test.assert_contains("the misfits", told, "add the line `Hinge HingeConstraint` under it")
-    std.test.assert_contains("the misfits", told, "Workspace.Hangar.MechB is Mech, Door at once; one instance is one thing")
-    std.test.assert_contains("the misfits", told, "Workspace.Hangar.MechA is there twice")
-    std.test.assert_contains("the misfits", told, "add the line `Buy TextButton` under it")
+    std.test.assert_contains("a door without its hinge", told, "add the line `Hinge HingeConstraint` under it")
+    std.test.assert_contains("two kinds at once", told, "Workspace.Hangar.MechB is Mech, Door at once; one instance is one thing")
+    std.test.assert_contains("two with one name", told, "Workspace.Hangar.MechA is there twice")
+    std.test.assert_contains("a shop without its button", told, "add the line `Buy TextButton` under it")
     // What the code of a screen gives to its buttons nobody misses in the place, and what only the place can ask for they do.
     assert !told.contains("nothing in the place asks for")
     let fewer = town().replace("\n    ToDocks TextButton Asks=\"StandDocks\"", "\n    StandDocks TextButton")
     assert misfits<World>(fewer) == ["nothing in the place asks for `StandDocks`: add an InputAction with this name, or `Asks=\"StandDocks\"` on a prompt or a button"]
-    std.test.assert_contains("the misfits", told, "Drive.Boost.Key: `E` is also the key of the prompt Workspace.Hangar.MechA.Prompt; one press would do both")
+    std.test.assert_contains("one key for two things", told, "Drive.Boost.Key: `E` is also the key of the prompt Workspace.Hangar.MechA.Prompt; one press would do both")
     assert listing(misfits<World>(town().replace("Flared AudioPlayer", "Flare AudioPlayer"))).starts_with("ReplicatedStorage.Cues.Mech.Flare: nothing ever plays it; a Mech has Boosted, Flared, ")
 }
 
